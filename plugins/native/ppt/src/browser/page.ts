@@ -85,8 +85,8 @@ export interface PptState {
   removedId: string | null;
   /** The save line beside the title (`followSave`), for the open deck. */
   autosave: AutosaveController | null;
-  /** The note on show says why a save failed: the next save that lands takes it back. */
-  saveNote: boolean;
+  /** A successful save or another pin attempt only clears its own note. */
+  noteOwner: "" | "save" | "pin";
   aiAvailable: boolean;
   aiUnavailableReason: string;
   /** How each chart compares with its table, by slide; a slide not in it is still being asked about. */
@@ -110,9 +110,9 @@ export interface PptPage {
   readonly request: PptRequest;
   /** The deck routes under this plugin. */
   readonly api: string;
-  showFailure(error: unknown, fallback?: string): void;
+  showFailure(error: unknown, fallback?: string, owner?: "pin"): void;
   showSaveFailure(error: unknown): void;
-  showNote(text: string, isError?: boolean): void;
+  showNote(text: string, isError?: boolean, owner?: "pin"): void;
   /** What was just added washes once, so the eye finds it. */
   land(node: Element | null | undefined): void;
   /** Tells the placement bar what happened and where the result is. */
@@ -238,16 +238,16 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): PptState => ({
-  directory: createDirectory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, saveNote: false,
+  directory: createDirectory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, noteOwner: "",
   aiAvailable: false, aiUnavailableReason: "", chartStates: new Map(), editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`PPT page: ${name} is not installed`); };
 
-function updateNote(page: PptPage, saveNote: boolean, isError: boolean, hidden: boolean, draw?: (note: HTMLElement) => void): void {
+function updateNote(page: PptPage, owner: PptState["noteOwner"], isError: boolean, hidden: boolean, draw?: (note: HTMLElement) => void): void {
   const { note } = page.el;
   if (!note) return;
-  page.s.saveNote = saveNote;
+  page.s.noteOwner = owner;
   note.hidden = hidden;
   note.classList.toggle("is-error", isError);
   draw?.(note);
@@ -259,18 +259,18 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const el = elementsOf(bench), s = initialState();
   const page: PptPage = {
     host, el, s, work: createPageWork(bench), request: pptRequest(host), api: "/ppt",
-    showFailure(error, fallback = uiText.text("ppt.error.request")) {
+    showFailure(error, fallback = uiText.text("ppt.error.request"), owner) {
       if (isAbort(error)) return;
-      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, fallback));
+      updateNote(page, owner ?? "", true, false, note => molisWorkRequest.show(note, error, fallback));
     },
     showSaveFailure(error) {
       if (isAbort(error)) return;
       // The same retry as on the save line, where the failure names it.
       const retry = () => { if (s.saveError !== error) return; s.saveError = null; void page.save().catch(page.showSaveFailure); };
-      updateNote(page, true, true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry }));
+      updateNote(page, "save", true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry }));
     },
-    showNote(text, isError) {
-      updateNote(page, false, Boolean(isError && text), !text, note => { note.textContent = text || ""; });
+    showNote(text, isError, owner) {
+      updateNote(page, owner ?? "", Boolean(isError && text), !text, note => { note.textContent = text || ""; });
     },
     land(node) { if (node) window.molisCraft?.land(node); },
     placed(detail) { window.dispatchEvent(new CustomEvent("molis:placement-result", { detail })); },

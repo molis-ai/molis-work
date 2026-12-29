@@ -81,12 +81,29 @@ async function backToList(page: PptPage): Promise<void> {
 
 /** With charts, the person first sees which figures the version keeps; without any there is nothing to ask. */
 async function finalize(page: PptPage): Promise<void> {
-  const { id, slides } = page.open();
-  if (!slides.some(({ chart }) => chart)) return pinFixed(page);
-  // Asked first, so the window can say that a table has newer figures; saved last, so what was typed meanwhile is in the version it shows.
+  const { id } = page.open();
+  const current = () => page.s.selected?.id === id && page.s.removedId !== id && !page.host.scope.signal.aborted;
+  if (page.s.noteOwner === "pin") page.showNote("");
+  // A save can bring a chart another writer just added. Decide from the deck it kept.
+  await page.save();
+  if (!current()) return;
+  const saved = page.open();
+  if (!saved.slides.some(({ chart }) => chart)) {
+    try { await pinFixed(page, saved.version); }
+    catch (error) {
+      if ((error as Failure).code !== "ppt.seen_changed" || !current()) throw error;
+      await page.refresh({ trigger: "manual", signal: page.host.scope.signal });
+      if (current()) page.showNote(uiText.text("ppt.final.changed"), true, "pin");
+    }
+    return;
+  }
+  // Include edits made while checking whether the table has newer figures.
   await page.checkCharts();
   await page.save();
-  if (page.s.selected?.id === id) openFinal(page, id, (seen, signal) => pinFixed(page, seen, signal));
+  if (current()) openFinal(page, id, async (seen, signal) => {
+    await page.save();
+    if (current() && !signal.aborted) await pinFixed(page, seen);
+  });
 }
 
 /** Takes the picture or the chart off the slide being written, as an edit like any other. */
@@ -113,12 +130,9 @@ async function refreshChart(page: PptPage): Promise<void> {
 }
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
-async function pinFixed(page: PptPage, seen?: number, signal?: AbortSignal): Promise<void> {
-  const opened = page.open(), { id } = opened;
-  await page.save();
-  if (page.host.scope.signal.aborted || signal?.aborted) return;
-  const { title } = page.s.selected?.id === id ? page.s.selected : opened;
-  const payload = await page.request<ArtifactPinResult>("POST", deckUrl(page, id, "/pin"), seen === undefined ? {} : { read_version: seen });
+async function pinFixed(page: PptPage, seen: number): Promise<void> {
+  const { id, title } = page.open();
+  const payload = await page.request<ArtifactPinResult>("POST", deckUrl(page, id, "/pin"), { read_version: seen });
   if (page.host.scope.signal.aborted) return;
   page.placed({ verb: "versioned", title: deckTitle(title), object: { kind: "presentation", id }, artifact: payload.artifact,
     note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });
@@ -338,7 +352,7 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
   } catch (error) {
     if ((error as Failure).code === "ppt.conflict") s.saveError = error;
     if (s.saveError === error) page.showSaveFailure(error);
-    else page.showFailure(error);
+    else page.showFailure(error, undefined, command?.run === finalize ? "pin" : undefined);
   }
 }
 

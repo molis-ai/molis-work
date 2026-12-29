@@ -196,7 +196,7 @@ function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
   if (listed(next) !== listed(before)) page.renderSlideList(next);
   if (!merged.slides.length) page.showNote(uiText.text("ppt.slide.removal-conflict"), true);
-  else if (s.saveNote) page.showNote("", false);
+  else if (s.noteOwner === "save") page.showNote("", false);
   // Taken off elsewhere while the person was writing on that slide: the words stay, and what is gone is said.
   const lost = sent.slides.find(slide => {
     const was = read.slides.find(({ id }) => id === slide.id), theirs = saved.slides.find(({ id }) => id === slide.id);

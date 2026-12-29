@@ -958,6 +958,14 @@ function createPptDom() {
       }
     }
     replaceChildren(...nodes: (FakeEl | string)[]) { this.childNodes.length = 0; this._text = ""; this.append(...nodes); }
+    remove() { if (this.parentNode) this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1); this.parentNode = null; }
+    replaceWith(node: FakeEl) {
+      if (!this.parentNode) return;
+      node.parentNode = this.parentNode;
+      this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1, node);
+      this.parentNode = null;
+    }
+    onsubmit?: (event: Event) => void;
     focus() {} scrollIntoView() {} showModal() { this.open = true; } close() { this.open = false; }
     matches(selector: string): boolean {
       const matchSimple = (el: FakeEl, sel: string): boolean => {
@@ -1434,16 +1442,40 @@ test("PPT sends the space kept at the end of a deck or slide title once, not aga
   assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
 });
 
-test("PPT outline document retry reads fresh pages and keeps the exact source and pasted text", async t => {
+async function openPptClient(t: test.TestContext, id: string,
+  request: (url: string, init?: { method?: string; body?: Record<string, unknown> }) => Promise<unknown>,
+  show: UiFailureView["show"] = FAILURE_VIEW.show) {
   const { FakeEl, doc, docRoot, root } = createPptDom();
   const stop = new AbortController();
   t.after(() => stop.abort());
+  let refresh!: (event: RefreshEvent) => Promise<void>;
+  const ctx = vm.createContext({
+    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v }, setTimeout, clearTimeout,
+    molisWorkRequest: Object.assign(request, { show }),
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
+    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+    onRefresh: (listener: typeof refresh) => { refresh = listener; return () => {}; },
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+  });
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const field = (selector: string) => docRoot.querySelector(selector)!;
+  const click = async (selector: string) => { field(selector).dispatchEvent(new Event("click", { bubbles: true })); await settle(); };
+  await settle();
+  await click(`[data-ppt-id="${id}"]`);
+  return { field, click, settle, refresh, stop };
+}
+
+test("PPT outline document retry reads fresh pages and keeps the exact source and pasted text", async t => {
   const deck = { id: "deck", project_id: "p", title: "Brief", description: "", version: 1, slides,
     color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
     updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const docFor = (provider: string, title: string) => ({ id: "note", title, provider_title: provider, updated_at: null,
     page_source: { provider_id: provider, capability_id: "notes.read" } });
-  let refresh!: (event: RefreshEvent) => Promise<void>, retry: (() => void) | undefined;
+  let retry: (() => void) | undefined;
   const reads: (string | null)[] = [], writes: string[] = [];
   const request = async (url: string, init?: { method?: string }) => {
     const { pathname, searchParams } = new URL(url, "http://local");
@@ -1456,26 +1488,10 @@ test("PPT outline document retry reads fresh pages and keeps the exact source an
     if (reads.length > 2 && !cursor) return { items: [docFor("B", "Another")], next_cursor: "next", unavailable_reason: null };
     return { items: [docFor("A", cursor ? "Updated" : "First")], next_cursor: null, unavailable_reason: null };
   };
-  const ctx = vm.createContext({
-    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
-    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
-    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v }, setTimeout, clearTimeout,
-    molisWorkRequest: Object.assign(request, { show(target, failure, fallback, steps) {
-      FAILURE_VIEW.show(target, failure, fallback);
-      retry = steps?.retry;
-    } } satisfies Pick<UiFailureView, "show">),
+  const { field, click, settle, refresh, stop } = await openPptClient(t, deck.id, request, (target, failure, fallback, steps) => {
+    FAILURE_VIEW.show(target, failure, fallback);
+    retry = steps?.retry;
   });
-  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
-  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
-    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
-    onRefresh: (listener: typeof refresh) => { refresh = listener; return () => {}; },
-    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
-  });
-  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-  const field = (selector: string) => docRoot.querySelector(selector)!;
-  const click = async (selector: string) => { field(selector).dispatchEvent(new Event("click", { bubbles: true })); await settle(); };
-  await settle();
-  await click('[data-ppt-id="deck"]');
   await click("[data-ppt-outline-open]");
   const pasted = "A  line\nB";
   field("[data-ppt-outline-text]").value = pasted;
@@ -1495,4 +1511,78 @@ test("PPT outline document retry reads fresh pages and keeps the exact source an
   assert.ok(select.children[1]!.textContent.includes("Updated"));
   assert.equal(field("[data-ppt-outline-text]").value, pasted);
   assert.deepEqual(writes, []);
+});
+
+for (const whileSaving of [false, true]) test(`PPT fixed version from the editor reviews charts added elsewhere ${whileSaving ? "during an edit" : "before pinning"}`, async t => {
+  const { bound, home, ref } = await fixture(t);
+  const { presentation: deck } = await bound.invoke(actions.create, { title: "Brief" });
+  const store = openPptStore(home, ref.project_id);
+  t.after(() => store.close());
+  const id = deck.id, slide = deck.slides[0]!.id;
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let offline = false, saves = 0;
+  const pinned: string[] = [];
+  const { field, click } = await openPptClient(t, id, async (url, init) => {
+    const { pathname } = new URL(url, "http://local");
+    if (pathname === "/ppt") {
+      if (offline) throw new Error("Offline");
+      return { items: [store.get(id)], next_cursor: null, ai_available: false };
+    }
+    if (pathname.endsWith("/charts")) return { charts: [{ slide_id: slide, state: "detached" }] };
+    if (init?.method !== "POST") return { presentation: store.get(id) };
+    const { project_id: _project, ...patch } = init.body!;
+    if (pathname.endsWith("/pin")) {
+      const result = await bound.invoke(actions.artifactPin, { subject_id: id, ...patch });
+      pinned.push(result.artifact.version_uuid);
+      return result;
+    }
+    const presentation = store.update(id, patch);
+    if (++saves === 1) await release.promise;
+    return { presentation };
+  });
+  const waitFor = async (ready: () => boolean) => {
+    for (let n = 0; n < 100 && !ready(); ++n) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(ready(), field("[data-ppt-note]").textContent);
+  };
+  const save = () => click("[data-ppt-artifact-bar]");
+  const idle = () => field("[data-ppt=workbench]").getAttribute("aria-busy") === "false";
+  const title = field("[data-ppt-title]"), dialog = field("[data-ppt-final-dialog]");
+  assert.equal(title.value, deck.title);
+  store.setCharts(id, new Map([[slide, { chart: { title: "Entries", points: [{ label: "A", value: "30" }], total: "30",
+    source: { group: { key: "team", title: "Team" }, value: null }, taken_at: "2026-12-22T06:00:00.000Z" } }]]));
+  if (whileSaving) {
+    const type = (words: string) => { title.value = words; title.dispatchEvent(new Event("input", { bubbles: true })); };
+    type("First edit");
+    await save();
+    assert.equal(saves, 1);
+    type("Second  edit");
+    release.resolve();
+  } else {
+    offline = true;
+    await save();
+    await waitFor(idle);
+    assert.equal(pinned.length, 0, "a failed reread never fixes an unseen chart");
+    assert.equal(field("[data-ppt-note]").textContent, "Offline");
+    offline = false;
+    await save();
+    await waitFor(idle);
+    assert.equal(field("[data-ppt-note]").textContent, pageText("zh", "ppt")("ppt.final.changed"));
+    assert.equal(field("[data-ppt-chart-title]").value, "Entries");
+    assert.equal(pinned.length, 0);
+    await save();
+  }
+  await waitFor(idle);
+  assert.equal(pinned.length, 0);
+  assert.equal(dialog.open, true);
+  assert.equal(field("[data-ppt-note]").hidden, true);
+  assert.ok(field("[data-ppt-final-charts]").textContent.includes("Entries"));
+  assert.equal(store.get(id).title, whileSaving ? "Second  edit" : deck.title);
+  assert.equal((await bound.invoke(actions.get, { id })).fixed_ordinal, 0);
+  field("[data-ppt-final-dialog] form").onsubmit!(new Event("submit", { cancelable: true }));
+  await waitFor(() => !dialog.open);
+  assert.equal(pinned.length, 1);
+  const fixed = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(pinned[0]!)));
+  assert.equal(fixed.title, store.get(id).title);
+  assert.equal(fixed.slides[0].chart.total, "30");
 });

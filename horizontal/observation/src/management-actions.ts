@@ -494,9 +494,12 @@ export async function handleHoldsPut(
   assertPersonCaller(caller);
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
+  const initial = await resolveLiveReadableProjects(deps.env);
+  if (typeof input.project_id === "string") assertProjectReadable(initial, input.project_id);
+  await caller.beforeEffect?.();
+  // A hold can span projects even when the caller did not name one.
   const readable = await resolveLiveReadableProjects(deps.env);
   if (typeof input.project_id === "string") assertProjectReadable(readable, input.project_id);
-  await caller.beforeEffect?.();
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
 

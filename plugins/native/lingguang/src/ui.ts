@@ -111,7 +111,18 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
       > [data-lingguang-keep-group] { order: 4; }
     }
   }
+  [data-lingguang-side] .mw-page-head {
+    padding: 4px 12px 8px; justify-content: flex-end;
+    > h1 { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); }
+    .mw-page-head__actions { flex: 1; flex-wrap: wrap; }
+    .mw-page-head__actions > .mw-btn--primary { margin-inline-start: auto; }
+  }
+  [data-lingguang-side] [data-lingguang-empty] [data-lingguang-capture] { display: none; }
   @container plugin-stage (max-width: 420px) {
+    [data-lingguang-rows] .mw-stage-entry { padding-block: 10px; row-gap: 4px; }
+    [data-lingguang-rows] .plugin-stage-meta { font-size: 12px; line-height: 1.5; }
+    .lingguang-note { padding-inline: 16px; }
+    .lingguang-context { overflow-wrap: anywhere; }
     .plugin-stage-detail-bar > [data-lingguang-ask-toggle] > span, .plugin-stage-detail-bar > [data-lingguang-keep-group] > summary > svg { display: none; }
     /* Either trigger can wrap to the start of a line. Anchor the menu to the bar instead of that short line. */
     [data-lingguang-stage-workspace] > .plugin-stage-detail-bar > .plugin-stage-more {

@@ -124,6 +124,7 @@ export default function mountLingguang(host: LingguangHost): void {
   const { root: workbench } = host;
   const life = host.mountPluginClient(workbench);
   if (!life) return;
+  workbench.toggleAttribute("data-lingguang-side", host.side);
   mountLingguangWorkbench(workbench);
   const page = createPage(host, life, workbench);
   if (typeof host.surfaceFor === "function" && !host.surfaceFor("goal")) {

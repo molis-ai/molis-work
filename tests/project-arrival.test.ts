@@ -102,7 +102,7 @@ test("a summary becomes one sentence: its first paragraph, without headings or e
   assert.equal(descriptionFromSummary(longParagraph), longParagraph);
 });
 
-const kept = (extra = {}) => ({ read_at: "2026-10-01T08:00:00.000Z", waiting: 1, past: null, rows: [], now: { title: "确认入场指引", reason: { code: "asked" as const, who: "编辑", since: "2026-10-01T07:00:00.000Z" }, open: null }, ...extra });
+const kept = (extra = {}) => ({ read_at: "2026-10-01T08:00:00.000Z", waiting: 1, yours: 1, past: null, rows: [], now: { title: "确认入场指引", subjects: [{ kind: "note", id: "n1" }], reason: { code: "asked" as const, who: "编辑", since: "2026-10-01T07:00:00.000Z" }, open: null }, ...extra });
 
 test("a project's line of matters is kept beside its visit, written once while it reads the same, and one that is damaged reads as none", () => {
   withHome(home => {

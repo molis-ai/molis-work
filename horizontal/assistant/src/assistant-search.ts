@@ -11,7 +11,7 @@ const SAID_CHARS = 4_000;
  * person finds them; nothing the model answered is indexed. A part the Assistant handed out and a reply in somebody's comments are shown
  * where they belong and are not listed.
  */
-const source = defineSearchEntriesAction("assistant.search.entries", [{ kind: ASSISTANT_WORK_KIND, title: "Conversation", surface: "assistant", glyph: "message" }], "Assistant conversations", [], "project", ["user"]);
+const source = defineSearchEntriesAction("assistant.search.entries", [{ kind: ASSISTANT_WORK_KIND, title: "Conversation", title_text: { key: "workbench.object-kind.conversation" }, surface: "assistant", glyph: "message" }], "Assistant conversations", [], "project", ["user"]);
 export const assistantSearchAction = { ...source, provider_id: "system.assistant.rules", action: { ...source.action,
   title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-search-entries.title" },
   description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-search-entries.description" } } };

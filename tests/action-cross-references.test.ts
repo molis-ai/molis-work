@@ -180,6 +180,9 @@ const subject = (resultSubject: unknown, over: Part = {}) => defined("notes.save
 
 test("a result object is read from places the output declares", () => {
   assert.deepEqual(problems(subject({ id: "note.id" })), []);
+  const involved = { subject_kinds: ["folder", "note"] };
+  assert.deepEqual(problems(subject({ kind: "note", id: "note.id" }, involved)), []);
+  assert.deepEqual(problems(subject({ kind: "other", id: "note.id" }, involved)), ["Action notes.save: result subject kind must be one of the action's subject_kinds"]);
   assert.deepEqual(problems(subject({ id: "note.id", revision: "note.version" })), []);
   assert.deepEqual(problems(subject({ id: "note.key" })), ["Action notes.save: result subject position note.key is not in the output contract"]);
   assert.deepEqual(problems(subject({ id: "note.id", revision: "note.rev" })), ["Action notes.save: result subject position note.rev is not in the output contract"]);

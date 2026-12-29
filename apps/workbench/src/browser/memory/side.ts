@@ -9,7 +9,7 @@ import type {
 import { ERASED_MARK, erasedParts } from "@molis-ai/molis-work-contracts/services/memory-erase";
 import { afterPress, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { workHash } from "../assistant/work-hash.js";
+import { workHash } from "../../place-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { openSide, type SideTarget } from "./open.js";

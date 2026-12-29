@@ -13016,8 +13016,8 @@
     "workbench.settings-work-records.samples-row-note": {
       "plural_arg": "days",
       "forms": {
-        "one": "Have their own retention period ({days} day) and aren’t affected by the cleanup above; you’ll be asked before they expire.",
-        "other": "Have their own retention period ({days} days) and aren’t affected by the cleanup above; you’ll be asked before they expire."
+        "one": "Work records linked to samples are protected from cleanup for {days} day by default. Individual samples can have a different retention period. Cleanup rules apply once protection ends.",
+        "other": "Work records linked to samples are protected from cleanup for {days} days by default. Individual samples can have a different retention period. Cleanup rules apply once protection ends."
       }
     },
     "workbench.settings-work-records.samples-badge": "{count}",

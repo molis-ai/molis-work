@@ -11847,7 +11847,7 @@
     "workbench.settings-work-records.choose-btn": "選択…",
     "workbench.settings-work-records.samples-heading": "評価サンプル",
     "workbench.settings-work-records.samples-row-title": "評価用に残したサンプル",
-    "workbench.settings-work-records.samples-row-note": "独自の保持期間（{days}日間）が設定されており、上記の整理には含まれません。期限前に確認します。",
+    "workbench.settings-work-records.samples-row-note": "サンプルに関連する作業記録は、個別に期間を設定しない限り{days}日間保護されます。保護期間を過ぎると削除の対象になります。",
     "workbench.settings-work-records.samples-badge": "{count}件",
     "workbench.settings-work-records.dlg-title": "作業記録を削除",
     "workbench.settings-work-records.dlg-desc": "削除する範囲と件数を確認してください。削除した記録は復元できません。",

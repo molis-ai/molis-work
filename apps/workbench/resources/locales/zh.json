@@ -11977,7 +11977,7 @@
     "workbench.settings-work-records.choose-btn": "选择…",
     "workbench.settings-work-records.samples-heading": "评测样本",
     "workbench.settings-work-records.samples-row-title": "留作评测的样本",
-    "workbench.settings-work-records.samples-row-note": "拥有独立保留期限（{days} 天），不受上述清理规则影响；到期前会征询你的意见。",
+    "workbench.settings-work-records.samples-row-note": "与样本关联的工作记录默认保护 {days} 天，已单独设置期限的按该期限保留。保护结束后，记录可按清理规则删除。",
     "workbench.settings-work-records.samples-badge": "{count} 个",
     "workbench.settings-work-records.dlg-title": "清理工作记录",
     "workbench.settings-work-records.dlg-desc": "请核对清理范围和记录数量。删除后无法恢复。",

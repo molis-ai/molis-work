@@ -524,7 +524,8 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   assertCaller();
   if (arranged && (!landed || (journey.existing && landed.project_id !== journey.project_id))) throw contextOnboardingErrors.invalid("The adopted scene is not this round's", { key: "common.error.invalid" });
   const title = journey.adoption?.title ?? landed?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
-  const body = journey.adoption?.body ?? (input.blank === true || landed ? proposalOf(journey)?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
+  const body = journey.adoption?.body ?? (input.blank === true ? "" : landed ? proposalOf(journey)?.understanding ?? ""
+    : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
   if (!title) throw contextOnboardingErrors.invalid("Project name is required", { key: "common.error.invalid" });
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
   if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("Existing project requires the organized result", { key: "common.error.invalid" });

@@ -975,6 +975,34 @@ test("118-3 a ready-made scene picked after a talk with the Assistant does not t
 });
 
 
+test("starting blank after a proposal keeps the chosen name without adopting the suggestion, even on retry", async t => {
+  const dir = await home(t), id = randomUUID(), ports = pagesPorts(dir), title = "New  計画";
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  const proposal = { source: { kind: "draft" as const, draft_id: "d", revision: 1 }, understanding: "A screening in July", title: "Screening", first_task: "Check dates", plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
+  withContextJourneys(dir, store => {
+    const journey = store.create(id);
+    journey.phase = "arranging";
+    journey.arrangement = { target: "new_project", proposal };
+    store.save(journey);
+  });
+  const failAfterCreate: typeof withCatalog = async (options, operation) => {
+    await withCatalog(options, operation);
+    throw new Error("Creation reply lost");
+  };
+  const accepted = await adoptContextJourney(dir, id, { blank: true, title }, { ...ports, withCatalog: failAfterCreate });
+  assert.equal(accepted.phase, "failed");
+  const done = await adoptContextJourney(dir, id, {}, ports);
+  assert.equal(done.phase, "complete", done.error ?? "");
+  assert.equal(done.project_id, accepted.project_id);
+  await ports.withCatalog({ homeDirectory: dir }, catalog => {
+    assert.deepEqual(catalog.listProjects().map(project => project.display_name), [title]);
+  });
+  const saved = withContextJourneys(dir, store => store.get(id));
+  assert.equal(saved.arrangement?.proposal?.understanding, proposal.understanding);
+  assert.equal(saved.adoption?.body, "");
+  assert.equal(readProjectArrival(dir).projects[done.project_id]?.description ?? null, null);
+});
+
 test("BCD-16-onboarding-takers: a test plugin that declares a code root is found by its Manifest, and one that does not declare takes nothing", () => {
   // The declaration is the action's intake accepting `code_root` (contract-design §2.5); the Manifest's `onboarding.takes` is gone.
   const take = codingManifest.actions!.find(action => action.capability_id === "coding.onboarding.take")!;

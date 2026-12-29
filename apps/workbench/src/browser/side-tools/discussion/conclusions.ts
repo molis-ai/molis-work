@@ -111,13 +111,14 @@ export function createConclusionList(
     if (featured) {
       row.dataset.featured = message.id;
       const meta = el("div", "mw-disc-msg-head");
-      meta.append(...conclusionKind(message), el("span", "mw-disc-msg-time", formatTime(message.created_at)));
+      meta.append(...conclusionKind(message));
+      meta.title = formatTime(message.created_at);
       if ((message.thread_id ?? "") === state.target.threadId) meta.append(actions(row, message));
       row.append(meta);
       if (state.members.length > 1 || message.thread_id && !state.target.threadId)
         row.append(el("div", "mw-disc-context", [message.author.display_name, message.thread_id && !state.target.threadId ? titleOf(state, message.thread_id) : ""].filter(Boolean).join(" · ")));
       head.append(el("span", "", wordsOf(message)));
-      head.insertAdjacentHTML("beforeend", icon("chevron-down"));
+      head.setAttribute("aria-label", wordsOf(message));
     } else {
       head.innerHTML = icon(open ? "circle" : "check");
       head.append(el("span", "", wordsOf(message)));
@@ -198,7 +199,9 @@ export function createConclusionList(
       });
       more.dataset.decisionsMore = "";
       more.setAttribute("aria-expanded", String(all));
-      rows.push(line(more));
+      const meta = rows[0]?.querySelector(".mw-disc-msg-head");
+      if (meta && !all) meta.insertBefore(more, meta.querySelector(".mw-disc-msg-acts"));
+      else rows.push(line(more));
     }
     host.replaceChildren(...rows);
     if (held === null) return;

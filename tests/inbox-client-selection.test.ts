@@ -706,3 +706,28 @@ test("IPRV-02 Long titles can still open the document, original message and mate
     assert.equal(row.dataset.frameAssetTitle, title);
   }
 });
+
+test("IPRV-03 The complete Inbox message fits the frame and keeps undo for long titles", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const locale of ["en", "zh", "ja"]) for (const extra of [0, 1]) {
+    const m = mountInteractive({ still: true, locale, onRefreshEntries: readFailed });
+    const failure = m.text("inbox.client.could-not-refresh-inbox-list");
+    const overhead = m.text("inbox.note.done", { title: "𠮷" }).length + 1 + failure.length;
+    const title = "𠮷" + "报".repeat(4000 - overhead + extra);
+    const { row, mark } = m.rows[0]!;
+    row.dataset.frameAssetTitle = title;
+    m.clickTarget(m.list, mark);
+    await drain();
+    const toast = m.toasts.at(-1)!;
+    assert.ok(toast.message.length <= 4000);
+    if (!extra) assert.equal(toast.message.length, 4000);
+    assert.ok(toast.message.includes(extra ? m.text("inbox.note.done-count", { count: 1 }) : title));
+    assert.ok(toast.message.includes(failure));
+    const undo = m.undo();
+    assert.ok(undo);
+    undo();
+    await drain();
+    assert.equal(row.hidden, false);
+    assert.equal(row.dataset.frameAssetTitle, title);
+  }
+});

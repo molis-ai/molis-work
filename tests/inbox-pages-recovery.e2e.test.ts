@@ -171,9 +171,9 @@ async function prepareInbox(t: TestContext) {
   return { b, inbox, feed, source, entry, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls, holdReply, stored };
 }
 
-test("Inbox paging keeps the directory and restored tab on the entry even when its title exceeds the tab limit", async t => {
+test("IPRV-03 Inbox paging keeps the directory, restored tab and undo when the title exceeds the frame limits", async t => {
   const { b, inbox, feed, source } = await prepareInbox(t);
-  const title = "报".repeat(UI_ITEM_TITLE_LIMIT + 1);
+  const title = "报".repeat(4001);
   const { item } = feed.ingestItem({ source, externalId: "long-title", title, summary: "核对报价", body: null, occurredAt: new Date().toISOString(), attention: false });
   const { entry } = feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
   const key = attentionEntryKey(entry);
@@ -204,6 +204,13 @@ test("Inbox paging keeps the directory and restored tab on the entry even when i
   await b.reloadPage();
   await b.waitFor(listTab);
   await inbox.waitFor(list);
+  const row = '[data-inbox-row][data-inbox-entry-key="' + key + '"]';
+  await inbox.click(row + " [data-inbox-done]");
+  await b.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('" + row + "').hidden"), true);
+  await b.click("[data-toast-action]");
+  await inbox.waitFor("document.querySelector('" + row + "')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('" + row + " .inbox-title').textContent"), title);
 });
 
 test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {

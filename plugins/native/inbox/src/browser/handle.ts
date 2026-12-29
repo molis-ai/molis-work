@@ -112,11 +112,14 @@ async function finish(page: InboxPage, inFlight: Set<string>, result: Outcome, u
   const done = !applied.length || undoing ? "" : applied.length === 1 ? uiText.text(one, { title: applied[0]!.title }) : uiText.text(many, { count: applied.length });
   const count = result.errors.length;
   const reason = count ? molisWorkRequest.text(result.errors[0]) : "";
-  const words = [
-    !count ? done : done ? uiText.text("inbox.note.partial", { done, count, reason }) : uiText.text("inbox.note.failed-count", { count, reason }),
+  const message = (success: string) => [
+    !count ? success : success ? uiText.text("inbox.note.partial", { done: success, count, reason }) : uiText.text("inbox.note.failed-count", { count, reason }),
     changed ? refreshFailed ? uiText.text("inbox.error.entry-changed") : uiText.text("inbox.note.changed", { count: changed }) : "",
     refreshFailed && applied.length ? uiText.text(undoing ? "inbox.note.undone-refresh-failed" : "inbox.client.could-not-refresh-inbox-list") : "",
   ].filter(Boolean).join(" ");
+  // The frame accepts at most 4000 UTF-16 units for the entire toast. Use the count instead of cutting a title.
+  let words = message(done);
+  if (words.length > 4000 && done && applied.length === 1) words = message(uiText.text(many, { count: 1 }));
   const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied); } : undefined;
   if (words) page.host.showToast(words, { ...(count || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
   return applied;

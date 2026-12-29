@@ -283,9 +283,10 @@ export function memoriesGiven({ records, evidence }: { readonly records: readonl
       : record.fact === "agent.tool" && record.stage === "list-memories" ? opened(record) : []))];
 }
 
-/** Whether looking for memories failed for one of these rounds. One that was not to look (`skip`), or was stopped with its round, did not fail. */
-export const recallFailed = ({ records }: { readonly records: readonly ObservationQueriedRecord[] }): boolean => records.some(({ fact, stage, detail }) =>
-  fact === "agent.memory" && stage === "recalled" && (detail.retrieval === "failed" || detail.retrieval === "timeout" || detail.retrieval === "unavailable"));
+/** Whether looking for memories failed for one of these rounds, as it opened or when its AI looked them up. One stopped with its round did not fail. */
+export const recallFailed = ({ records }: { readonly records: readonly ObservationQueriedRecord[] }): boolean => records.some(({ fact, stage, outcome, detail }) =>
+  fact === "agent.tool" && stage === "list-memories" && outcome === "failed"
+  || fact === "agent.memory" && stage === "recalled" && (detail.retrieval === "failed" || detail.retrieval === "timeout" || detail.retrieval === "unavailable"));
 
 const recordedOf = (view: ActionView, answers: readonly EvaluationRecordedAnswer[]): EvaluationRecordedCapability => ({
   capability_id: view.capability_id, provider_id: view.provider.provider_id, provider_title: view.provider.title, title: view.action.title, description: view.action.description ?? view.action.title,

@@ -175,7 +175,7 @@ test("a card closed to a reader gives it nothing, by every way in; open to a plu
   const reads = async (caller: MemoryCaller) => {
     const texts = (items: readonly { text: string }[]) => items.map(item => item.text).sort();
     const listed = texts([...(await f.service.list(caller, { card_id: VENUE })).items, ...(await f.service.list(caller, { card_id: KIT })).items, ...(await f.service.list(caller, { card_id: "unfiled" })).items].filter((item, at, all) => all.findIndex(one => one.memory_id === item.memory_id) === at));
-    const bound = (await f.service.forRun(caller, { query: "场地" }))!.spaces, asked = { ...caller, spaces: bound, purpose: "task" as const, current_scene: caller.current_scene! };
+    const bound = (await f.service.forRun(caller, {}))!.spaces, asked = { ...caller, spaces: bound, purpose: "task" as const, current_scene: caller.current_scene! };
     const named = [];
     for (const { memory_id, text, kind } of (await f.service.list(person())).items) {
       const answer = await policy.authorize(asked, { appId: APP, operation: "read", scopes: [STORE], refs: [{ kind: "memory", id: memory_id, revision: 1 }], context: undefined as never, consumer: undefined as never } as never);

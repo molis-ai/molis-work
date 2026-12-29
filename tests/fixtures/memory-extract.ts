@@ -26,3 +26,11 @@ export function isMemoryExtract(raw: string): boolean {
         && !!(dest as { slots?: unknown }).slots && typeof (dest as { slots?: unknown }).slots === "object");
   } catch { return false; }
 }
+
+// Upkeep compares the memories once a Home is back after more than a day, or was never tidied: soon after a restart, in the middle of whatever the test does then.
+const TIDY = platformPromptBody("memory.tidy");
+/** An upkeep answer that finds nothing to merge or ask about. */
+export const MEMORY_TIDY_EMPTY = JSON.stringify({ duplicates: [], conflicts: [] });
+export function isMemoryTidy(raw: string): boolean {
+  try { return directCallOf(raw)?.system.startsWith(TIDY) === true; } catch { return false; }
+}

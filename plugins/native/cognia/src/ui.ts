@@ -19,6 +19,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
   .mw-select-picker { width: auto; min-width: 0; }
   .mw-select-picker__trigger, > .mw-btn { min-height: var(--control-h); border-color: transparent; background: transparent; box-shadow: none; &:hover, &[aria-expanded="true"] { background: var(--nav-hover); color: var(--ink); } }
   .mw-select-picker__trigger { width: auto; max-width: min(11rem, 100%); padding-left: 0; color: var(--muted); }
+  > .mw-btn { width: var(--compact-h); color: var(--muted); }
   [data-cognia-count] { margin-left: auto; white-space: nowrap; }
 }
 [data-cognia-scope] { margin: 6px 0; }
@@ -320,7 +321,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 /* Narrow: a row takes two lines, and the filters go under the search box. */
 @container plugin-stage (max-width: 639px) {
   [data-cognia-count] { display: none; }
-  .cognia-filters > .mw-btn { margin-left: auto; }
+  .cognia-filters { .mw-select-picker__trigger.mw-select { font-size: 13px; } > .mw-btn { margin-left: auto; } }
   .cognia-recheck { grid-template-columns: 16px minmax(0, 1fr); > .cognia-recheck-does { grid-column: 2; justify-content: flex-start; } }
   .cognia-list .cognia-row > time { display: none; }
   body.immersive-workbench .plugin-stage-shell .cognia-list .cognia-running > .cognia-name { flex: 1 1 60%; max-width: none; }

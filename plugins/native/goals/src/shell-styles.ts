@@ -144,7 +144,7 @@ export const GOALS_BASE_STYLES = `
   }
   .goal-document { width: min(100%, 1080px); min-height: 100%; margin: 0 auto; padding: 24px 32px 64px; container-type: inline-size; animation: craft-rise var(--dur-move) var(--ease-quint); }
   .goal-more { position: relative; }
-  .goal-more > summary { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); display: grid; place-items: center; color: var(--muted); cursor: pointer; list-style: none; }
+  .goal-more > summary { width: var(--compact-h); height: var(--compact-h); border: 1px solid var(--line); border-radius: 5px; background: var(--paper); display: grid; place-items: center; color: var(--muted); cursor: pointer; list-style: none; }
   .goal-more > summary::-webkit-details-marker { display: none; }
   .goal-more > summary:hover { color: var(--ink); border-color: transparent; background: var(--nav-hover); }
   .goal-more[open] > summary { color: var(--ink); border-color: var(--line-strong); background: var(--nav-active); }
@@ -448,13 +448,12 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-event-document .event-form > [data-event-back] { display: none; }
   body.immersive-workbench .goal-event-document .event-form :is(label > span, legend) { font-size: 13px; }
   body.immersive-workbench .goal-event-document .event-form :is(.form-lead,.form-note,small) { font-size: 13px; line-height: 1.65; }
-  body.immersive-workbench .goal-event-document .event-form button[type=submit] { align-self: flex-start; width: auto; min-height: 36px; background: var(--action); color: var(--action-ink); padding-inline: 16px; border-radius: 7px; }
+  body.immersive-workbench .goal-event-document .event-form button[type=submit] { align-self: flex-start; width: auto; min-height: var(--compact-h); background: var(--action); color: var(--action-ink); padding-inline: 16px; border-radius: 7px; }
   @container plugin-stage (max-width: 640px) {
     .placement-linked-material.goal-input-waiting, .placement-linked-material.goal-input-waiting:has(> .goal-input-answer) { grid-template-columns: minmax(0, 1fr) auto; }
     .goal-input-waiting > div:first-child { grid-column: 1 / -1; }
     .goal-input-waiting > .placement-linked-material-actions { grid-column: 2; }
     body.immersive-workbench .goal-event-document .event-form { padding: 0; }
-    body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }
   body.immersive-workbench .goal-node-toolbar { min-height: 32px; padding: 4px 12px; gap: 8px; }
   body.immersive-workbench .goal-event-document .goal-layout { margin: 0 16px 8px; }
@@ -465,12 +464,6 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-event-document .event-sheet,
   body.immersive-workbench .goal-event-document .reader-content { padding: 12px 16px 24px; }
   body.immersive-workbench .goal-event-document .event p { line-height: 1.6; }
-  body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 32px; }
-  @container plugin-stage (max-width: 760px) {
-    body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
-  } @media (pointer: coarse) {
-    body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
-  }
   body.immersive-workbench .goal-kanban-empty { border: 1px dashed var(--line-strong); color: var(--ink-soft); background: transparent; }
   body :is(.goal-canvas-node > .goal-status, .goal-kanban-card .goal-status) { background: transparent; border-color: transparent; }
   .goal-canvas-viewport, .goal-frame-canvas {

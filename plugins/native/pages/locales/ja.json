@@ -415,7 +415,6 @@
     "pages.import.all": "すべて選択",
     "pages.import.choose": "ファイルを選択、またはここにドロップ",
     "pages.import.close": "閉じる",
-    "pages.import.done": "完了",
     "pages.import.drop-refused": "この種類のコンテンツはドロップできません",
     "pages.import.existing": "既存のドキュメントをインポート",
     "pages.import.failed": "インポートできませんでした。ファイルを確認してもう一度お試しください。",

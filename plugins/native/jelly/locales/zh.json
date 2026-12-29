@@ -294,7 +294,7 @@
     "jelly.error.move-day-missing": "请先选择目标日期。",
     "jelly.field.no-repeat": "不重复",
     "jelly.repeat.back": "返回日程",
-    "jelly.repeat.done": "完成",
+    "jelly.repeat.done": "确定",
     "jelly.repeat.stop": "不重复",
     "jelly.repeat.stopped": "已停止重复。{date} 的日程改为单次，之前的日程保留。",
     "jelly.scope.ask-change": "要修改「{title}」的哪几次？",

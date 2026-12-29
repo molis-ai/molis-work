@@ -163,7 +163,7 @@ export function safePagesLanguage(value: unknown): string {
 
 function taskStatusText(status: string): string {
   if (status === "doing") return readPagesText("pages.editor.doing", "进行中");
-  if (status === "done") return readPagesText("pages.editor.done", "完成");
+  if (status === "done") return readPagesText("pages.editor.done", "已完成");
   return readPagesText("pages.editor.todo", "待办");
 }
 

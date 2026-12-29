@@ -174,7 +174,7 @@ export function importPanel(kit: Kit, project: string, importing: Importing): st
     const heading = partial ? readText("workbench.kit.import-incomplete") : readText("workbench.kit.import-done");
     return `<section class="kit-import" aria-labelledby="kit-import-title">${head(heading)}</header>${renderAlert({ title: file.pack.name, body, tone: partial ? "warning" : "success", role: "status" })}
       ${partial ? importDetails(importing.preview!.rows, result) : ""}
-      <footer class="kit-import__foot">${partial ? button(readText("workbench.kit.preview-again"), { attrs: act("import-preview") }) : ""}${file.package ? button(readText("workbench.kit.open-review"), { icon: "arrow", attrs: act("import-package") }) : ""}${button(readText("workbench.computer-record.completed"), { variant: "primary", size: "md", attrs: act("import-close") })}</footer></section>`;
+      <footer class="kit-import__foot">${partial ? button(readText("workbench.kit.preview-again"), { attrs: act("import-preview") }) : ""}${file.package ? button(readText("workbench.kit.open-review"), { icon: "arrow", attrs: act("import-package") }) : ""}${button(readText("common.control.close"), { variant: "primary", size: "md", attrs: act("import-close") })}</footer></section>`;
   }
   const refs = file.references.map(ref => {
     const found = here(kit, ref), categories = ref.needs?.connector_categories ?? [];
@@ -201,7 +201,7 @@ export function importPanel(kit: Kit, project: string, importing: Importing): st
     ${file.package ? section(readText("workbench.kit.content-package"), `<p class="kit-line">${icon("package")}<span>${esc(readText("workbench.kit.content-package"))}</span></p>${note(readText("workbench.kit.review-content-package"))}`) : ""}
     <footer class="kit-import__foot">${button(readText("common.control.cancel"), { variant: "ghost", size: "md", attrs: act("import-close") })}${importing.preview
       ? button(count === 0 ? readText("workbench.kit.pick-edits") : readText("workbench.kit.import-apply-edits", { n: count }), { variant: "primary", size: "md", disabled: !count, attrs: act("import-apply") })
-      : button(readText(file.package ? "workbench.kit.continue-install" : "workbench.computer-record.completed"), { variant: "primary", size: "md", attrs: act(file.package ? "import-package" : "import-close") })}</footer></section>`;
+      : button(readText(file.package ? "workbench.kit.continue-install" : "common.control.close"), { variant: "primary", size: "md", attrs: act(file.package ? "import-package" : "import-close") })}</footer></section>`;
 }
 
 /** The row that opens an entry; inside a pack it remembers what opened it, so 回到「包」 can put the focus back there. */

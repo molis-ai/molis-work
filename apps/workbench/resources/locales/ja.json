@@ -2884,7 +2884,6 @@
     "workbench.settings-evaluation.tried-failed": "保存しました。試行結果は不合格です。",
     "workbench.settings-evaluation.tried-cannot-tell": "保存しました。試行結果は判定できませんでした。",
     "workbench.settings-evaluation.tried-next": "プロンプトやモデルを変更したら、再度評価して結果を比較できます。",
-    "workbench.settings-evaluation.done": "完了",
     "workbench.settings-evaluation.save-and-try": "保存して試す",
     "workbench.settings-evaluation.just-save": "保存のみ",
     "workbench.settings-evaluation.delete": "削除",

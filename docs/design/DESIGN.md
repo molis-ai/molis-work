@@ -163,6 +163,8 @@ The Assistant’s composer keeps a short message on the same center line as the 
 
 Keep copy warm, restrained, precise, neutral and discreet about internal details. Distinguish stopping from undoing, disabling from deleting and an unknown outcome from failure. Keep raw diagnostic codes in diagnostics. Use the person's words for the object and a specific verb for the action. Prefer "Save filter" or "Delete source" over "Confirm". If a failed edit is actually preserved, say "Not saved yet. Your changes are still here, and you can try again." Remove duplicate headings and explanatory labels. Keep architecture terms out of everyday screens. Familiar developer terms such as Git and MCP belong on technical surfaces.
 
+Name the action the control performs and the state that follows it separately. For example, a Chinese task button says 「完成」 and the resulting state says 「已完成」. Once an import succeeds, a button that dismisses the result says 「关闭」. Check the handler before reusing a status label on a control. Review each locale with matching sample content, including narrow panes and dark mode. Preserve the person's words in the product.
+
 Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence case, US spelling and "turn" in English, and natural です・ます in Japanese. Format numbers, dates and lists for the active locale. Keep the user's language intact. See [localization mechanics](../../skills/molis-plugin-dev/text-and-appearance.md).
 
 ## Surfaces

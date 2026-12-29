@@ -3053,7 +3053,6 @@
     "workbench.settings-evaluation.tried-failed": "Saved. Test run failed.",
     "workbench.settings-evaluation.tried-cannot-tell": "Saved. The test run couldn’t be graded.",
     "workbench.settings-evaluation.tried-next": "After changing the prompt or model, run the test again to compare results.",
-    "workbench.settings-evaluation.done": "Done",
     "workbench.settings-evaluation.save-and-try": "Save and test",
     "workbench.settings-evaluation.just-save": "Save only",
     "workbench.settings-evaluation.delete": "Delete",

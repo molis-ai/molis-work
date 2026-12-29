@@ -219,7 +219,7 @@ export async function commitImport(page: CogniaPage, button: HTMLButtonElement):
     const rest = receipt.entries.filter(entry => entry.status === "skipped" || entry.status === "kept");
     draw(page, {
       title: uiText.text("cognia.import.done"), note: told.join(" · "), wide: rest.length > 0, body: rest.length ? fileList(rest, "") : "",
-      foot: cancelButton(uiText.text("cognia.dialog.done")) + renderButton({ label: uiText.text("cognia.import.see-source"), attrs: { "data-cognia-action": "see-source", "data-id": receipt.source_id, autofocus: "" } }),
+      foot: cancelButton(uiText.text("cognia.dialog.close")) + renderButton({ label: uiText.text("cognia.import.see-source"), attrs: { "data-cognia-action": "see-source", "data-id": receipt.source_id, autofocus: "" } }),
     });
     await reload(page);
   } catch (error) {

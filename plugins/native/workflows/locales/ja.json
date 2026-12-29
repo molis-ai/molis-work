@@ -384,7 +384,7 @@
     "workflows.start.cost-step": "ステップ {step}",
     "workflows.start.counting": "件数を数えています…",
     "workflows.start.cut": "{time} に自動実行の中断を検出しました。完了済みのステップは残ります。以下の実行結果を確認してください。",
-    "workflows.start.done": "完了",
+    "workflows.start.done": "決定",
     "workflows.start.elsewhere": "別のコンピューターで {time} にこのワークフローが自動実行されました。両方で自動実行をオンにすると、同じきっかけで 2 回実行される場合があります。",
     "workflows.start.find": "対象を探す",
     "workflows.start.gone": "監視していた{thing}が削除されたため、自動実行をオフにしました。",

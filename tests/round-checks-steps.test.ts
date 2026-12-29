@@ -26,17 +26,6 @@ test("a check before a step stops the one it names, tells the model why, and let
   assert.deepEqual(view.checks?.runs.map(one => [one.state, one.call_id, one.files]), [["stopped-step", "w1", ["deploy/prod.yml"]], ["passed", "w2", ["src/a.ts"]]]);
 });
 
-test("a check before a step that cannot run holds the step and says so; any other failure of its own lets it go on", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "no-such-program-here", { steps: "command" }), check("before-step", "exit 1", { display_name: "Grumbles", steps: "edit" })],
-    turns: [together(run("echo x > made.txt", "c1"), write("a.ts", "1;\n", "w1")), say("done")] });
-  const view = await round.written((await round.start(TOOLS)).ref);
-  assert.equal(await text(join(round.project, "made.txt")), undefined);
-  assert.equal(await text(join(round.project, "a.ts")), "1;\n");
-  const held = view.checks?.runs.find(one => one.call_id === "c1"), other = view.checks?.runs.find(one => one.call_id === "w1");
-  assert.deepEqual([held?.state, held?.reason, other?.state], ["not-run", "program-missing", "failed"]);
-  assert.match(round.result("c1") ?? "", /Guard/);
-});
-
 test("a check stops at its own limit, and the model is told it was the limit", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", checks: [check("after-changes", "sleep 20; echo late > late.txt", { pace: "batch", timeout_ms: 700 })], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
   const view = await round.written((await round.start(TOOLS)).ref), [one] = view.checks?.runs ?? [];

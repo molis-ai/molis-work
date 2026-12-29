@@ -101,3 +101,12 @@ test("S-42 turning a check off, here or by taking its allow back, stops the one 
   const view = await ended;
   assert.deepEqual([view.checks?.runs.map(one => [one.state, one.reason]), (await round.checks()).checks.map(row => row.on), await text(join(round.project, "ran.txt"))], [[["not-run", "turned-off"]], [false], "on\n"]);
 });
+
+test("S-42 a check before a step that cannot run holds the step, and says so; any other failure of its own lets it go on", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ display_name: "Guard", when: "before-step", steps: "command", command: "no-such-program-here" }, { display_name: "Grumbles", when: "before-step", steps: "edit", command: "exit 1" }],
+    turns: [together(run("echo x > made.txt", "c1"), write("a.ts", "1;\n", "w1")), say("done")] });
+  const view = await round.written((await round.start(TOOLS)).ref), of = (id: string) => view.checks?.runs.find(one => one.call_id === id);
+  assert.deepEqual([await text(join(round.project, "made.txt")), await text(join(round.project, "a.ts"))], [undefined, "1;\n"]);
+  assert.deepEqual([of("c1")?.state, of("c1")?.reason, of("w1")?.state], ["not-run", "program-missing", "failed"]);
+  assert.match(round.result("c1") ?? "", /Guard/);
+});

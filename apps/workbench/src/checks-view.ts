@@ -1,4 +1,4 @@
-import type { AgentCheckInput, AgentCheckLast, AgentCheckMoment, AgentCheckRow, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCheckInput, AgentCheckLast, AgentCheckMoment, AgentCheckProblemCode, AgentCheckRow, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { checkReasonText, escapeHtml, format, icon, renderButton, renderCheckbox, renderChoice, renderEmpty, renderInput, renderNote, renderObjectRow, renderSelect, renderSettingRow, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -17,7 +17,8 @@ const WORDS = {
   edge: { start: "workbench.checks.edge.start", end: "workbench.checks.edge.end" },
   steps: { edit: "workbench.checks.steps.edit", command: "workbench.checks.steps.command", all: "workbench.checks.steps.all" },
   suggest: { types: "workbench.checks.suggest.types", lint: "workbench.checks.suggest.lint", test: "workbench.checks.suggest.test" },
-} as const satisfies Record<string, Record<string, string>> & { readonly moment: Record<AgentCheckMoment, string> };
+  problem: { stop: "workbench.checks.problem.stop", event: "workbench.checks.problem.event", kind: "workbench.checks.problem.kind", "no-command": "workbench.checks.problem.no-command", condition: "workbench.checks.problem.condition", matcher: "workbench.checks.problem.matcher", start: "workbench.checks.problem.start", tools: "workbench.checks.problem.tools", "only-files": "workbench.checks.problem.only-files" },
+} as const satisfies Record<string, Record<string, string>> & { readonly moment: Record<AgentCheckMoment, string>; readonly problem: Record<AgentCheckProblemCode, string> };
 
 export const checkMomentWords = (when: AgentCheckMoment): string => word(WORDS.moment[when]);
 const whenWords = (check: AgentCheckInput): string => check.when === "after-changes" ? word("workbench.checks.moment-pace", { moment: checkMomentWords(check.when), pace: word(WORDS.pace[check.pace ?? "batch"]) })
@@ -86,17 +87,17 @@ const choices = (name: string, label: string, items: readonly (readonly [value: 
 /** One form for a new check and for changing one: a command is enough, the rest has its defaults. */
 function renderForm(screen: ChecksScreen): string {
   const form = screen.form!, isNew = screen.editing === "new", { read_only } = screen.view.folder;
-  const line = (label: string, body: string, note: string | undefined, forId = "") => `<div class="checks-field">${forId ? `<label for="${forId}">${text(label)}</label>` : `<span>${text(label)}</span>`}<div>${body}${note ? `<p>${text(note, { file: "{file}" })}</p>` : ""}</div></div>`;
-  const input = (name: keyof CheckForm, placeholder: string, mono = false) => renderInput({ id: `checks-${name}`, value: String(form[name] ?? ""), placeholder: word(placeholder), attrs: { "data-checks-field": name, autocomplete: "off", spellcheck: "false", ...(mono ? { translate: "no", class: "mw-input checks-mono" } : {}) } });
+  const line = (label: string, body: string, note: string | undefined, forId = "") => `<div class="checks-field">${forId ? `<label for="${forId}">${escapeHtml(label)}</label>` : `<span>${escapeHtml(label)}</span>`}<div>${body}${note ? `<p>${escapeHtml(note)}</p>` : ""}</div></div>`;
+  const input = (name: keyof CheckForm, placeholder: string, mono = false) => renderInput({ id: `checks-${name}`, value: String(form[name] ?? ""), placeholder, attrs: { "data-checks-field": name, autocomplete: "off", spellcheck: "false", ...(mono ? { translate: "no", class: "mw-input checks-mono" } : {}) } });
   const said = screen.tried?.of === "form" && screen.tried.last?.output && screen.tried.last.state !== "passed" ? command(screen.tried.last.output) : "";
   return `<form class="checks-form" data-checks-form novalidate>
-    ${line("workbench.checks.form.command", input("command", "workbench.checks.form.command-example", true), form.when === "after-changes" && form.pace === "file" ? "workbench.checks.form.file-note" : "", "checks-command")}
-    ${line("workbench.checks.form.name", input("display_name", "workbench.checks.form.name-blank"), "", "checks-display_name")}
-    ${line("workbench.checks.form.when", choices("when", word("workbench.checks.form.when"), (["before-step", "after-changes", "step-failed", "conversation", "stopped"] as const).map(when => [when, checkMomentWords(when)] as const), form.when), WORDS.moment_note[form.when])}
-    ${form.when === "after-changes" ? line("workbench.checks.form.files", input("files", "workbench.checks.form.files-blank", true), "", "checks-files")
-      + line("workbench.checks.form.pace", choices("pace", word("workbench.checks.form.pace"), [["batch", word("workbench.checks.pace.batch")], ["file", word("workbench.checks.pace.file")]], form.pace), form.pace === "batch" ? "workbench.checks.form.batch-note" : "") : ""}
-    ${form.when === "before-step" ? line("workbench.checks.form.steps", choices("steps", word("workbench.checks.form.steps"), (["edit", "command", "all"] as const).map(steps => [steps, word(WORDS.steps[steps])] as const), form.steps), "workbench.checks.form.steps-note") : ""}
-    ${line("workbench.checks.form.who", read_only ? "" : choices("shared", word("workbench.checks.form.who"), [["", word("workbench.checks.form.only-me")], ["yes", word("workbench.checks.form.team")]], form.shared ? "yes" : ""), read_only ? "workbench.checks.form.read-only-note" : form.shared ? "workbench.checks.form.team-note" : "workbench.checks.form.only-me-note")}
+    ${line(word("workbench.checks.form.command"), input("command", word("workbench.checks.form.command-example"), true), form.when === "after-changes" && form.pace === "file" ? word("workbench.checks.form.file-note", { file: "{file}" }) : "", "checks-command")}
+    ${line(word("workbench.checks.form.name"), input("display_name", word("workbench.checks.form.name-blank")), "", "checks-display_name")}
+    ${line(word("workbench.checks.form.when"), choices("when", word("workbench.checks.form.when"), (["before-step", "after-changes", "step-failed", "conversation", "stopped"] as const).map(when => [when, checkMomentWords(when)] as const), form.when), word(WORDS.moment_note[form.when]))}
+    ${form.when === "after-changes" ? line(word("workbench.checks.form.files"), input("files", word("workbench.checks.form.files-blank"), true), "", "checks-files")
+      + line(word("workbench.checks.form.pace"), choices("pace", word("workbench.checks.form.pace"), [["batch", word("workbench.checks.pace.batch")], ["file", word("workbench.checks.pace.file")]], form.pace), form.pace === "batch" ? word("workbench.checks.form.batch-note") : "") : ""}
+    ${form.when === "before-step" ? line(word("workbench.checks.form.steps"), choices("steps", word("workbench.checks.form.steps"), (["edit", "command", "all"] as const).map(steps => [steps, word(WORDS.steps[steps])] as const), form.steps), word("workbench.checks.form.steps-note")) : ""}
+    ${line(word("workbench.checks.form.who"), read_only ? "" : choices("shared", word("workbench.checks.form.who"), [["", word("workbench.checks.form.only-me")], ["yes", word("workbench.checks.form.team")]], form.shared ? "yes" : ""), read_only ? word("workbench.checks.form.read-only-note") : form.shared ? word("workbench.checks.form.team-note") : word("workbench.checks.form.only-me-note"))}
     ${said}
     ${screen.refused ? `<p class="mw-field__error" role="alert">${escapeHtml(screen.refused)}</p>` : ""}
     <div class="checks-actions">${renderButton({ label: word(isNew ? "workbench.checks.add" : "common.control.save"), type: "submit", variant: "primary", disabled: screen.busy })}
@@ -108,15 +109,15 @@ function renderForm(screen: ChecksScreen): string {
 function renderDetail(row: AgentCheckRow, screen: ChecksScreen): string {
   const { last } = row, shown = screen.scripts === row.check_id, changeable = row.origin === "own" || !screen.view.folder.read_only;
   const facts: (readonly [string, string])[] = [
-    ...(row.when === "after-changes" ? [["workbench.checks.detail.files", row.files?.length ? row.files.join(" ") : word("workbench.checks.detail.all-files")] as const] : []),
-    ...(row.when === "before-step" ? [["workbench.checks.detail.steps", word(WORDS.steps[row.steps ?? "all"])] as const] : []),
-    ["workbench.checks.detail.where", word(screen.view.sandboxed ? "workbench.checks.detail.sandboxed" : "workbench.checks.detail.unsandboxed", { folder: screen.view.folder.name })],
-    ...(row.timeout_ms === undefined ? [] : [["workbench.checks.detail.limit", word("workbench.checks.detail.seconds", { seconds: format.number(row.timeout_ms / 1000) })] as const]),
-    ...(last ? [["workbench.checks.detail.last", [checkLastWords({ ...row, on: true }).label, last.ms === undefined ? "" : word("workbench.checks.detail.took", { seconds: format.number(Math.round(last.ms / 100) / 10) })].filter(Boolean).join(" · ")] as const] : []),
+    ...(row.when === "after-changes" ? [[word("workbench.checks.detail.files"), row.files?.length ? row.files.join(" ") : word("workbench.checks.detail.all-files")] as const] : []),
+    ...(row.when === "before-step" ? [[word("workbench.checks.detail.steps"), word(WORDS.steps[row.steps ?? "all"])] as const] : []),
+    [word("workbench.checks.detail.where"), word(screen.view.sandboxed ? "workbench.checks.detail.sandboxed" : "workbench.checks.detail.unsandboxed", { folder: screen.view.folder.name })],
+    ...(row.timeout_ms === undefined ? [] : [[word("workbench.checks.detail.limit"), word("workbench.checks.detail.seconds", { seconds: format.number(row.timeout_ms / 1000) })] as const]),
+    ...(last ? [[word("workbench.checks.detail.last"), [checkLastWords({ ...row, on: true }).label, last.ms === undefined ? "" : word("workbench.checks.detail.took", { seconds: format.number(Math.round(last.ms / 100) / 10) })].filter(Boolean).join(" · ")] as const] : []),
   ];
-  return `<div class="checks-detail">${command(row.command)}${row.problem ? renderNote({ text: word(row.problem.key, row.problem.args), tone: "warning" }) : ""}
+  return `<div class="checks-detail">${command(row.command)}${row.problem ? renderNote({ text: word(WORDS.problem[row.problem.code], row.problem.args), tone: "warning" }) : ""}
     ${last?.output && last.state !== "passed" ? command(last.output, " data-tone=\"danger\"") : ""}
-    <dl>${facts.map(([name, value]) => `<dt>${text(name)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>${shown ? scriptsOf(row) : ""}
+    <dl>${facts.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>${shown ? scriptsOf(row) : ""}
     ${screen.refused ? `<p class="mw-field__error" role="alert">${escapeHtml(screen.refused)}</p>` : ""}
     <div class="checks-actions">${row.problem || !changeable ? "" : renderButton({ label: word("workbench.checks.change"), variant: "secondary", attrs: act("edit", row.check_id) })}
       ${row.problem ? "" : renderButton({ label: word("workbench.checks.try"), variant: "secondary", disabled: screen.busy, attrs: act("try", row.check_id) })}${seeScripts(row, shown)}${triedWords(screen.tried, row.check_id)}
@@ -158,14 +159,14 @@ function renderImport(screen: ChecksScreen): string {
   const rows = screen.view.importable!, usable = rows.filter(row => !row.problem), chosen = usable.filter(row => screen.picked.has(row.check_id)).length;
   return `<section class="checks-ask" aria-labelledby="checks-import-title"><h3 id="checks-import-title">${text("workbench.checks.import.title")}</h3><p>${text("workbench.checks.import.note")}</p>
     <ul>${rows.map(row => asked(row, screen.scripts, row.problem ? "" : renderCheckbox({ label: word("workbench.checks.import.take", { name: row.display_name }), checked: screen.picked.has(row.check_id), attrs: { "data-checks-pick": row.check_id } }),
-      row.problem ? renderNote({ text: word(row.problem.key, row.problem.args), tone: "warning" }) : "")).join("")}</ul>
+      row.problem ? renderNote({ text: word(WORDS.problem[row.problem.code], row.problem.args), tone: "warning" }) : "")).join("")}</ul>
     <div class="checks-actions">${renderButton({ label: word("workbench.checks.import.bring", { count: chosen }), variant: "primary", disabled: screen.busy || !chosen, attrs: act("take", "picked") })}<span class="checks-gap"></span>${renderButton({ label: word("workbench.checks.import.leave"), variant: "ghost", disabled: screen.busy, attrs: act("take", "none") })}</div></section>`;
 }
 
 /** The whole list of one folder. */
 export function renderChecksList(screen: ChecksScreen): string {
   const { view } = screen, own = view.checks.filter(row => row.origin === "own"), theirs = view.checks.filter(row => row.origin === "repository"), unseen = theirs.filter(row => row.unseen), settled = theirs.filter(row => !row.unseen);
-  const group = (label: string, rows: readonly AgentCheckRow[]) => rows.length ? `<h3 class="mw-settings-subhead">${text(label)}</h3>${rows.map(row => renderRow(row, screen)).join("")}` : "";
+  const group = (label: string, rows: readonly AgentCheckRow[]) => rows.length ? `<h3 class="mw-settings-subhead">${escapeHtml(label)}</h3>${rows.map(row => renderRow(row, screen)).join("")}` : "";
   const nothing = !view.checks.length && screen.editing !== "new";
   return `${view.folders.length > 1 ? `<div class="checks-folder">${renderSelect({ id: "checks-folder", attrs: { "data-checks-folder": true, "aria-label": word("workbench.checks.folder") },
       optionsHtml: view.folders.map(folder => `<option value="${escapeHtml(folder.workspace_id)}"${folder.workspace_id === view.folder.workspace_id ? " selected" : ""}>${escapeHtml(folder.read_only ? word("workbench.checks.folder-read-only", { name: folder.name }) : folder.name)}</option>`).join("") })}</div>` : ""}
@@ -173,7 +174,7 @@ export function renderChecksList(screen: ChecksScreen): string {
     ${view.broken ? renderNote({ text: view.broken.line === undefined ? word("workbench.checks.broken") : word("workbench.checks.broken-line", { line: view.broken.line }), tone: "warning" }) : ""}
     ${unseen.length ? renderRepositoryAsk({ rows: unseen, busy: screen.busy, ...(screen.scripts ? { scripts: screen.scripts } : {}) }) : ""}${view.importable?.length ? renderImport(screen) : ""}
     ${screen.editing === "new" ? renderForm(screen) : ""}
-    ${nothing ? renderEmpty({ title: word("workbench.checks.empty"), body: word("workbench.checks.empty-note") }) : group("workbench.checks.mine", own) + group("workbench.checks.repository", settled)}
+    ${nothing ? renderEmpty({ title: word("workbench.checks.empty"), body: word("workbench.checks.empty-note") }) : group(word("workbench.checks.mine"), own) + group(word("workbench.checks.repository"), settled)}
     ${view.suggested?.length && screen.editing !== "new" ? `<h3 class="mw-settings-subhead">${text("workbench.checks.suggested")}</h3>${view.suggested.map(one => renderSettingRow({ name: word(WORDS.suggest[one.kind]), detail: `<span class="checks-mono" translate="no">${escapeHtml(one.command)}</span> · ${escapeHtml(whenWords({ display_name: "", when: "after-changes", command: one.command }))}`, control: renderButton({ label: word("workbench.checks.add"), variant: "secondary", disabled: screen.busy, attrs: act("suggest", one.command) }) })).join("")}` : ""}`;
 }
 

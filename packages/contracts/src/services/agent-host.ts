@@ -212,7 +212,7 @@ export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemory
   AgentMemoryFormationResult, AgentMemoryDraftNote, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory.js";
 export { agentOfferActions, type AgentActionOffer, type AgentOfferCard, type AgentOfferItem, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-run-view.js";
 export { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, MOLIS_HOOKS_FILE, isCheckReceipt, type AgentCheck, type AgentCheckFolder, type AgentCheckInput, type AgentCheckLast,
-  type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckPace, type AgentCheckProblem, type AgentCheckReason, type AgentCheckRow, type AgentCheckRun, type AgentCheckScript, type AgentCheckState, type AgentCheckSteps,
+  type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckPace, type AgentCheckProblem, type AgentCheckProblemCode, type AgentCheckReason, type AgentCheckRow, type AgentCheckRun, type AgentCheckScript, type AgentCheckState, type AgentCheckSteps,
   type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "./agent-host-checks.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export { memoryStorePlace } from "./agent-host-memory.js";

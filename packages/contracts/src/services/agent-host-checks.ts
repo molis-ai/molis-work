@@ -93,8 +93,9 @@ export type AgentCheckLast = Pick<AgentCheckRun, "state" | "reason" | "exit_code
 
 export interface AgentCheckScript { readonly path: string; readonly text: string }
 
-/** Why a hook of a file cannot be used here, as a dictionary key of the platform. */
-export interface AgentCheckProblem { readonly key: `workbench.checks.problem.${string}`; readonly args?: TextArgs }
+/** Why a hook of a file cannot be used here: a code, and what of the file it is about. */
+export type AgentCheckProblemCode = "stop" | "event" | "kind" | "no-command" | "condition" | "matcher" | "start" | "tools" | "only-files";
+export interface AgentCheckProblem { readonly code: AgentCheckProblemCode; readonly args?: TextArgs }
 
 export interface AgentCheckRow extends AgentCheck {
   readonly on: boolean;

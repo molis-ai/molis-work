@@ -52,7 +52,7 @@ test("hooks of Claude Code's settings are brought over by choice, and one that c
   const claude = { hooks: { PostToolUse: [{ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: "echo \"$(node -p 'JSON.parse(require(\"fs\").readFileSync(0)).tool_input.file_path')\" >> seen.log" }] }], Stop: [{ hooks: [{ type: "command", command: "npm test" }] }] } };
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".claude/settings.json": JSON.stringify(claude) }, turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "2;\n", "w2"), say("done")] });
   const { importable = [], checks } = await round.checks();
-  assert.deepEqual([checks.length, importable.map(row => row.problem?.key)], [0, [undefined, "workbench.checks.problem.stop"]]);
+  assert.deepEqual([checks.length, importable.map(row => row.problem?.code)], [0, [undefined, "stop"]]);
   await round.change({ take: [importable[0]!.check_id] });
   const after = await round.checks();
   assert.deepEqual([after.importable, after.checks.map(row => [row.origin, row.on, row.pace])], [undefined, [["own", true, "file"]]]);

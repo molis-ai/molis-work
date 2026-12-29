@@ -74,7 +74,7 @@ export function checkOf(origin: AgentCheckOrigin, input: AgentCheckInput): Agent
   return { ...check, origin, check_id: checkId(origin, check) };
 }
 
-const problem = (key: AgentCheckProblem["key"], args?: AgentCheckProblem["args"]): AgentCheckProblem => ({ key, ...(args ? { args } : {}) });
+const problem = (code: AgentCheckProblem["code"], args?: AgentCheckProblem["args"]): AgentCheckProblem => ({ code, ...(args ? { args } : {}) });
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value : undefined;
 
 function stepsOf(matches: (name: string) => boolean): AgentCheckSteps | undefined {
@@ -86,12 +86,12 @@ function readHook(event: string, matcher: unknown, hook: Record<string, unknown>
   const at = Object.hasOwn(EVENTS, event) ? EVENTS[event]! : undefined, command = text(hook.command) ?? "";
   const pattern = typeof matcher === "string" ? matcher : undefined, matches = matcherOf(pattern);
   const base: AgentCheckInput = { display_name: text(hook.name) ?? command, when: at?.when ?? "stopped", command };
-  if (!at) return { input: base, problem: problem(event === "Stop" || event === "SubagentStop" ? "workbench.checks.problem.stop" : "workbench.checks.problem.event", { event }) };
-  if (hook.type !== undefined && hook.type !== "command") return { input: base, problem: problem("workbench.checks.problem.kind", { kind: String(hook.type) }) };
-  if (!command) return { input: base, problem: problem("workbench.checks.problem.no-command") };
+  if (!at) return { input: base, problem: problem(event === "Stop" || event === "SubagentStop" ? "stop" : "event", { event }) };
+  if (hook.type !== undefined && hook.type !== "command") return { input: base, problem: problem("kind", { kind: String(hook.type) }) };
+  if (!command) return { input: base, problem: problem("no-command") };
   // A condition of the hook's own would be ignored: it would run where its writer said it must not.
-  if (hook.if !== undefined) return { input: base, problem: problem("workbench.checks.problem.condition") };
-  if (!matches) return { input: base, problem: problem("workbench.checks.problem.matcher", { matcher: pattern! }) };
+  if (hook.if !== undefined) return { input: base, problem: problem("condition") };
+  if (!matches) return { input: base, problem: problem("matcher", { matcher: pattern! }) };
   const steps = stepsOf(matches), seconds = hook.timeout;
   const input: AgentCheckInput = { ...base,
     ...(at.edge ? { edge: at.edge } : {}),
@@ -101,9 +101,9 @@ function readHook(event: string, matcher: unknown, hook: Record<string, unknown>
     // Claude Code's scripts read one file from their input, so one that does not say otherwise runs for each.
     ...(at.when === "after-changes" ? { pace: hook.pace === "batch" ? "batch" as const : "file" as const,
       files: Array.isArray(hook.files) ? hook.files.filter((ending): ending is string => typeof ending === "string" && FILE_ENDING.test(ending)) : [] } : {}) };
-  if (at.edge === "start" && !matches("startup")) return { input, problem: problem("workbench.checks.problem.start", { matcher: pattern! }) };
-  if ((at.when === "before-step" || at.when === "step-failed") && !steps) return { input, problem: problem("workbench.checks.problem.tools", { matcher: pattern! }) };
-  if (at.when === "after-changes" && !EDITS.some(matches)) return { input, problem: problem("workbench.checks.problem.only-files", { matcher: pattern! }) };
+  if (at.edge === "start" && !matches("startup")) return { input, problem: problem("start", { matcher: pattern! }) };
+  if ((at.when === "before-step" || at.when === "step-failed") && !steps) return { input, problem: problem("tools", { matcher: pattern! }) };
+  if (at.when === "after-changes" && !EDITS.some(matches)) return { input, problem: problem("only-files", { matcher: pattern! }) };
   return { input };
 }
 

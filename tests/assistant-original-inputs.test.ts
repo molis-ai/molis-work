@@ -326,7 +326,7 @@ test("a conversation that only waits for an answer does not hold the folder it c
   await assert.rejects(idle(), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy" });
 });
 
-test("the Assistant has no command of its own; a check the person has on for that folder asks them first, there too, and what it finds goes back to it", { timeout: 90_000, skip: process.platform !== "darwin" && !(process.platform === "linux" && process.env.CI) && "no system sandbox on this platform" }, async t => {
+test("the Assistant has no command of its own; a check the person has on for that folder asks them first, there too, and what it finds goes back to it", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, { system } = await owner(home);
   const [own] = (await home.web.get<ProjectDirectories>(api + "/project-settings/directories")).directories;
   await home.web.post(`${api}/agent/checks?workspace=${own!.workspace_id}`, { save: { display_name: "Seats", when: "after-changes", pace: "batch", command: "grep -q 48 seats.js || { echo 'still 40 seats' >&2; exit 1; }", files: [".js"] }, shared: false });

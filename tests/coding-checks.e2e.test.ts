@@ -6,6 +6,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { LIMIT } from "./fixtures/after-write-round.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -19,7 +20,7 @@ const hooks = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", h
 
 // 115-3: what a conversation says of the person's checks. The card that asks about the repository's is the shell's own, over a place Coding keeps:
 // the framed page names the round and hears what was decided; it holds no command and no switch (S-42).
-test("115-3: a repository's checks are asked about after the round and looked at once turned on; a step a broken check held goes on by the person's word", { timeout: 300_000, skip: process.platform !== "darwin" && !(process.platform === "linux" && process.env.CI) && "no system sandbox on this platform" }, async t => {
+test("115-3: a repository's checks are asked about after the round and looked at once turned on; a step a broken check held goes on by the person's word", { ...LIMIT, timeout: 300_000 }, async t => {
   const steps = [{ name: "write", input: { path: "src/cap.ts", text: "export const cap = 50; // TODO full\n" } }, "The cap is 50 now.",
     { name: "write", input: { path: "src/full.ts", text: "export const full = 'Full';\n" } }, "Said so on the button.",
     { name: "write", input: { path: "deploy/prod.yml", text: "version: 2\n" } }, "The release config waits.",

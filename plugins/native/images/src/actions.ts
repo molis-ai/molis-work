@@ -44,7 +44,7 @@ import {
   publishedCopyId,
   subjectContextPage,
   type ActionShape,
-  type InferActionInput, withResultItems, actionReferenceOf
+  type InferActionInput, withResultItems, actionReferenceOf, errorCode
 } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGE_JOB_TOPICS } from "./constants.js";
@@ -258,7 +258,7 @@ function createImagesSearchHandlers(service: () => ImagesService): ActionHandler
       let job: ImageJob;
       try { job = service().getJob(callerProject(caller), input.subject_id); }
       catch (error) {
-        if (/not_found/u.test(String((error as { code?: string })?.code ?? ""))) throw imagesErrors.not_found("Image job not found for subject", { key: "images.error.job-not-found" });
+        if (/not_found/u.test(String(errorCode(error) ?? ""))) throw imagesErrors.not_found("Image job not found for subject", { key: "images.error.job-not-found" });
         throw error;
       }
       return subjectContextPage({

@@ -110,7 +110,7 @@ function portable(value: unknown, depth: number, projectId?: string): void {
   }
 }
 function record(value: unknown, keys: string[]): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid("pages.error.sync_snapshot_object_required");
+  if (!isRecord(value)) invalid("pages.error.sync_snapshot_object_required");
   const row = value as Record<string, unknown>;
   if (Object.keys(row).some(key => !keys.includes(key)) || keys.some(key => !(key in row))) invalid("pages.error.sync_snapshot_fields_mismatch");
   return row;

@@ -4,7 +4,7 @@ import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { projectHostInput } from "./prologue-inputs.js";
 import { answerProblems } from "./prologue-questions.js";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
@@ -273,7 +273,7 @@ function subagentConversation(
             attemptNumber: (view.budget?.attempt ?? 1) + 1, requestKey: key, execution: control.execution });
         } catch (error) {
           // This Host refusal is raised before continuing; the original queued answer has not been consumed.
-          if (error instanceof Error && "code" in error && error.code === "agent.directory_unauthorized") return { state: "not-applied", failure: savedRefusal(error) };
+          if (errorCode(error) === "agent.directory_unauthorized") return { state: "not-applied", failure: savedRefusal(error) };
           throw error;
         }
         if (!next) throw agentErrors.control_failed("Missing receipt for the resumed run", { key: "common.error.internal" });

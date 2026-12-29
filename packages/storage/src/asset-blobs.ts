@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { open, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid, type AssetBlobInfo, type AssetOwner, type AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { syncPath } from "./adapters/local-security-paths.js";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-database.js";
@@ -185,7 +185,7 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
     } };
   };
   const openFailed = (error: unknown): never => {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT") throw assetBlobErrors.not_local("Asset content not downloaded", { key: "workbench.storage.error.asset-not-local" });
     if (code === "ELOOP") throw assetBlobErrors.foreign("Asset file replaced by a link", { key: "workbench.storage.error.linked-file" });
     throw error;

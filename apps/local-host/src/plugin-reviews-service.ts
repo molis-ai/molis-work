@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -102,7 +103,6 @@ export interface PluginReviewsServiceOptions {
 
 const OPERATION_ID = /^[a-zA-Z0-9-]{8,80}$/;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
-const plain = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
 interface ReviewsRuntime {
   readonly options: PluginReviewsServiceOptions;
@@ -146,7 +146,7 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
   const quietDerived = [...(request.quiet_derived ?? [])];
   if (quietDerived.length && !declaration.writes_workspace) throw invalid("Only write reviews can reserve derived directories");
   const removal = request.remove_derived === undefined ? undefined : structuredClone(request.remove_derived);
-  if (removal && (!plain(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
+  if (removal && (!isRecord(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
     || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) {
     throw invalid("Removal requires a reserved worktree and a discard decision");
   }
@@ -169,9 +169,9 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
 }
 
 function commitAsOf(value: unknown): PluginReviewCommitAs {
-  const { signature, identity } = plain(value) ? value : {};
-  if (!plain(value) || signature === undefined && identity === undefined || Object.keys(value).some(name => name !== "signature" && name !== "identity")
-    || signature !== undefined && signature !== "none" && !(plain(signature) && Object.keys(signature).length === 1 && validSshPublicKey(signature.ssh))
+  const { signature, identity } = isRecord(value) ? value : {};
+  if (!isRecord(value) || signature === undefined && identity === undefined || Object.keys(value).some(name => name !== "signature" && name !== "identity")
+    || signature !== undefined && signature !== "none" && !(isRecord(signature) && Object.keys(signature).length === 1 && validSshPublicKey(signature.ssh))
     || identity !== undefined && !plainIdentity(identity)) throw invalid("Invalid commit identity or signature");
   return value as unknown as PluginReviewCommitAs;
 }
@@ -307,7 +307,7 @@ async function preparePluginReview<Result>(
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
       throw new ActionError("actions.forbidden", "Review preparation requires a writable command from this plugin", { text_key: "common.error.forbidden" });
     }
-    if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("Review requires check and execute handlers");
+    if (!isRecord(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("Review requires check and execute handlers");
     const request = structuredClone(given);
     const declaration = runtime.kindOf(request?.kind);
     const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
@@ -446,7 +446,7 @@ async function listPluginReviews(
   try {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Review records require a call from the owning plugin", { text_key: "common.error.forbidden" });
-    if (input !== undefined && (!plain(input) || Object.keys(input).some(name => name !== "kind" && name !== "workspace_id")
+    if (input !== undefined && (!isRecord(input) || Object.keys(input).some(name => name !== "kind" && name !== "workspace_id")
       || input.kind !== undefined && typeof input.kind !== "string" || input.workspace_id !== undefined && typeof input.workspace_id !== "string")) throw invalid("Invalid review kind or workspace filter");
     const check = () => {
       assertActive();
@@ -482,7 +482,7 @@ async function withdrawPluginReview(runtime: ReviewsRuntime, input: { readonly r
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))
       throw new ActionError("actions.forbidden", "Taking a review back requires a writable command from this plugin", { text_key: "common.error.forbidden" });
-    if (!plain(input) || typeof input.review_id !== "string" || Object.keys(input).length !== 1) throw invalid("Invalid review reference");
+    if (!isRecord(input) || typeof input.review_id !== "string" || Object.keys(input).length !== 1) throw invalid("Invalid review reference");
     const queue = await runtime.ports().queue();
     await queue.refresh(projectId);
     await scope.caller.beforeEffect();
@@ -547,14 +547,14 @@ export function pluginNameText(manifest: PluginManifest): OwnedTextRef {
 }
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
-  if (!plain(value) || typeof value.session_id !== "string" || !value.session_id || typeof value.run_id !== "string" || !value.run_id
+  if (!isRecord(value) || typeof value.session_id !== "string" || !value.session_id || typeof value.run_id !== "string" || !value.run_id
     || Object.keys(value).some(name => !["session_id", "run_id"].includes(name))) throw invalid("Invalid review source run reference");
   return { session_id: value.session_id, run_id: value.run_id };
 }
 
 /** A text on the card, bound to the plugin itself: a key of its own (or a shared `common.*` word), never a literal or another owner's. */
 function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef {
-  if (!plain(value) || typeof value.key !== "string" || value.literal !== undefined) throw invalid(`Review ${field} requires a text key`);
+  if (!isRecord(value) || typeof value.key !== "string" || value.literal !== undefined) throw invalid(`Review ${field} requires a text key`);
   const { owner: _owner, ...ref } = value;
   try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`Review ${field} references an unowned key`); }
 }
@@ -563,7 +563,7 @@ function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef 
 export const boundReviewFields = (list: unknown, owner: TextOwner): PluginReviewField[] => {
   if (!Array.isArray(list)) throw invalid("Review fields must be an array");
   return list.map((field, index): PluginReviewField => {
-    if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
+    if (!isRecord(field) || (field.value === undefined) === (field.value_text === undefined)
       || field.value !== undefined && typeof field.value !== "string") throw invalid(`Review field ${index + 1} requires either value or value_text`);
     const label_text = ownText(field.label_text, owner, "field.label_text");
     // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
@@ -573,7 +573,7 @@ export const boundReviewFields = (list: unknown, owner: TextOwner): PluginReview
 
 /** The plugin's document in the shape its declared kind names, with every text bound to the plugin; how much it holds is the plugin's to decide. */
 function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, owner: TextOwner): AgentPluginReviewDocument {
-  if (!plain(value) || value.shape !== declaration.document) throw invalid(`Review ${declaration.kind} requires a ${declaration.document} document`);
+  if (!isRecord(value) || value.shape !== declaration.document) throw invalid(`Review ${declaration.kind} requires a ${declaration.document} document`);
   const fields = (list: unknown, required: boolean) => {
     if (list === undefined && !required) return undefined;
     return boundReviewFields(list, owner);
@@ -591,7 +591,7 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
   if (!Array.isArray(value.files) || value.files.length === 0) throw invalid("File review requires at least one file");
   const seen = new Set<string>();
   const files = value.files.map((file, index) => {
-    if (!plain(file) || typeof file.path !== "string" || !file.path || file.path.length > 4096 || file.path.includes("\0") || path.isAbsolute(file.path)
+    if (!isRecord(file) || typeof file.path !== "string" || !file.path || file.path.length > 4096 || file.path.includes("\0") || path.isAbsolute(file.path)
       || file.path.split(/[\\/]/).includes("..") || seen.has(file.path)) throw invalid(`Invalid path for review file ${index + 1}`);
     seen.add(file.path);
     if (file.before_text !== null && typeof file.before_text !== "string" || file.after_text !== null && typeof file.after_text !== "string") throw invalid(`Invalid content for review file ${index + 1}`);

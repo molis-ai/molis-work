@@ -1,4 +1,4 @@
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage } from "node:http";
@@ -340,7 +340,7 @@ export function createPersonalNativeSession(homeDirectory: string) {
   try {
     fs.writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o600 });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (errorCode(error) !== "EEXIST") throw error;
   }
   const token = readPersonalNativeSession(homeDirectory);
   const expected = Buffer.from(token);

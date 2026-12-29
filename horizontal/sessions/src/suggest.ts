@@ -10,7 +10,7 @@ import {
   type ExternalSessionReadScope,
   type ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, redactSecrets, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter } from "./adapters/index.js";
 import type {
   AdapterSourceContext,
@@ -280,7 +280,7 @@ async function queryModelForGroups(
       }
     } catch (error) {
       if (signal.aborted || (error instanceof ActionError && error.code === "sessions.scope_changed")) throw error;
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      const code = errorCode(error);
       const reason = code === "RESOURCE_CAPACITY_FULL" || code === "agent.material_capacity_full" ? "material_capacity_full"
         : code === "agent.material_too_large" || code === "agent.material_batch_too_large" || code === "RESOURCE_LIMIT_EXCEEDED" ? "material_too_large"
         : null;

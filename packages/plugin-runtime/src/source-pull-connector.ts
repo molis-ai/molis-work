@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -269,7 +270,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     if (values && typeof values === "object" && Object.values(values).some(v => typeof v === "string" && v.length > 2048)) {
       throw errors.source_pull_connector_request_invalid("Source field exceeds 2048 characters", { key: "common.error.too-large" });
     }
-    if (!values || typeof values !== "object" || Array.isArray(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim())
+    if (!isRecord(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim())
       || preset_id !== undefined && typeof preset_id !== "string") throw errors.source_pull_connector_request_invalid("Invalid source fields or preset", { key: "common.error.invalid" });
     return { integration_id: integration(value.integration_id), values: structuredClone(values) as SourceConfiguration["values"], ...(preset_id === undefined ? {} : { preset_id }) };
   }
@@ -290,14 +291,14 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
 
 /** A request object with only the fields listed: any other is refused before anything leaves. */
 function closed(value: unknown, allowed: readonly string[], what: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw errors.source_pull_connector_request_invalid(`${what} must be an object`, { key: "common.error.invalid" });
+  if (!isRecord(value)) throw errors.source_pull_connector_request_invalid(`${what} must be an object`, { key: "common.error.invalid" });
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
   if (extra.length > 0) throw errors.source_pull_connector_request_invalid(`${what} contains unknown fields`, { key: "common.error.invalid" });
   return value as Record<string, unknown>;
 }
 
 function checkedSettings(value: unknown): Readonly<Record<string, string>> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw errors.source_pull_connector_request_invalid("Connector settings must be an object", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw errors.source_pull_connector_request_invalid("Connector settings must be an object", { key: "common.error.invalid" });
   const entries = Object.entries(value);
   if (entries.length > MAX_SETTINGS) throw errors.source_pull_connector_request_invalid(`Connector settings exceed ${MAX_SETTINGS} entries`, { key: "common.error.invalid" });
   for (const [key, setting] of entries) {
@@ -318,7 +319,7 @@ function plainCursor(value: unknown): unknown {
 function checkedEvent(value: unknown): ConnectorRawEvent {
   const event = closed(value, [...RAW_EVENT_TEXT, "payload", "cursor_after"], "Raw event");
   if (!RAW_EVENT_TEXT.every(key => key === "occurred_at" && event[key] === null || typeof event[key] === "string" && (event[key] as string).length > 0 && (event[key] as string).length <= 2_048)
-    || !event.payload || typeof event.payload !== "object" || Array.isArray(event.payload)) throw errors.source_pull_connector_request_invalid("Invalid raw event fields", { key: "common.error.invalid" });
+    || !isRecord(event.payload)) throw errors.source_pull_connector_request_invalid("Invalid raw event fields", { key: "common.error.invalid" });
   try {
     if (JSON.stringify(event).length > MAX_EVENT) throw new Error("too large");
     const copy = structuredClone(event);
@@ -417,7 +418,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
 }
 
 function checkedRequest(request: unknown): SourcePullRequest {
-  if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("Source request must be an object", { key: "common.error.invalid" });
+  if (!isRecord(request)) throw errors.source_pull_request_invalid("Source request must be an object", { key: "common.error.invalid" });
   const value = request as Record<string, unknown>, kind = value.kind;
   if (typeof kind !== "string" || !Object.hasOwn(REQUEST_FIELDS, kind)) throw errors.source_pull_request_invalid("Unknown source request kind", { key: "common.error.invalid" });
   const allowed = REQUEST_FIELDS[kind as SourcePullKind];

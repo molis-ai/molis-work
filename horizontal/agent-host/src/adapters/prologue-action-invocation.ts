@@ -1,4 +1,4 @@
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -381,7 +381,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     signal.throwIfAborted();
     return value;
   } catch (error) {
-    const code = (error as { code?: unknown })?.code;
+    const code = errorCode(error);
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
     }
@@ -569,11 +569,11 @@ export function withPinnedKnowledgeRevision(
   pinned: ReadonlyMap<string, string> | undefined,
   feedback: GatewayFeedback = feedbackFor(),
 ): unknown {
-  if (!pinned?.size || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  if (!pinned?.size || !isRecord(input)) return input;
   const record = input as Record<string, unknown>;
   if (reference.capability_id === materialsActions.read.capability_id) {
     const rawRef = record.ref;
-    if (!rawRef || typeof rawRef !== "object" || Array.isArray(rawRef)) return input;
+    if (!isRecord(rawRef)) return input;
     const refRec = rawRef as { subject?: unknown; pin?: unknown };
     const sub = refRec.subject as { kind?: unknown; id?: unknown } | undefined;
     if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return input;
@@ -593,7 +593,7 @@ export function withPinnedKnowledgeRevision(
   let expected: string | undefined;
   if (typeof rawSubject === "string") {
     expected = pinned.get(`ref:${rawSubject.trim().toLowerCase()}`);
-  } else if (rawSubject && typeof rawSubject === "object" && !Array.isArray(rawSubject)) {
+  } else if (isRecord(rawSubject)) {
     const candidate = rawSubject as { kind?: unknown; id?: unknown };
     if (typeof candidate.kind === "string" && typeof candidate.id === "string") {
       expected = pinned.get(`subject:${candidate.kind}\u0000${candidate.id}`);
@@ -614,7 +614,7 @@ export function assertPinnedMaterialResult(
   feedback: GatewayFeedback = feedbackFor(),
 ): void {
   if (!pinned?.size || reference.capability_id !== materialsActions.read.capability_id) return;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  if (!isRecord(input)) return;
   const sub = ((input as { ref?: { subject?: { kind?: unknown; id?: unknown } } }).ref?.subject);
   if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return;
   const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
@@ -640,7 +640,7 @@ export function resolveSkillHandleInput(
   input: unknown,
   handles: ReadonlyMap<string, SkillSelection> | undefined,
 ): unknown {
-  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !isRecord(input)) return input;
   const record = input as Record<string, unknown>;
   const resolveOne = (value: unknown): unknown => {
     if (typeof value !== "string") return value;

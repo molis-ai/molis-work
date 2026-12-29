@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { forgetStoppedChild, pendingChildren } from "./assistant-sdk-children.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openThere, partSteps, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -394,8 +394,7 @@ export function watchSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork
 }
 
 function isSubagentNotRunning(error: unknown): boolean {
-  const code = (value: unknown) => typeof value === "object" && value !== null && "code" in value ? (value as { code?: unknown }).code : undefined;
-  return code(error) === "SUBAGENT_NOT_RUNNING" || error instanceof Error && code(error.cause) === "SUBAGENT_NOT_RUNNING";
+  return errorCode(error) === "SUBAGENT_NOT_RUNNING" || error instanceof Error && errorCode(error.cause) === "SUBAGENT_NOT_RUNNING";
 }
 
 function reassigned() {

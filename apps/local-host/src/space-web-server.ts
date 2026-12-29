@@ -1,5 +1,5 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
@@ -381,7 +381,7 @@ export function createSpaceWebServer(
       clearInterval(timer); ctx.stop();
       if (shutdown) await shutdown();
       else if (server) await new Promise<void>((resolve, reject) => server.close(err => {
-        if (err && (err as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
+        if (err && errorCode(err) !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
       }));
     }, "web_initialization_cleanup_failed");
   }

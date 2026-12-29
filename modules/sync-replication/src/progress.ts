@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import type { SpaceSyncPolicy, SpaceSyncProgress } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { syncNamespace } from './sync-errors.js';
@@ -8,7 +9,7 @@ type Conflict = { key: string; reason: string; waiting?: boolean };
 export type ConflictCursor = ReplicaConflictCursor;
 
 export function conflictPage(conflicts: Conflict[], after?: ConflictCursor): ReplicaConflictPage {
-  const ordered = [...conflicts].sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key)));
+  const ordered = [...conflicts].sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key));
   const waitingCount = ordered.filter(item => item.waiting).length;
   // A waiting item may become actionable and move before the cursor, even if the counts stay the same.
   const snapshot = after || ordered.length > 100 ? createHash('sha256').update(JSON.stringify(ordered.map(row => [row.key, !!row.waiting]))).digest('base64url') : '';

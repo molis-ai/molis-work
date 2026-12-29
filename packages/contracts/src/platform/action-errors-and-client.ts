@@ -101,9 +101,13 @@ export class ActionError extends Error {
   }
 }
 
+/** Whether a value is a promise or anything else with a `then` method, whichever realm or library made it. */
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return typeof (value as { readonly then?: unknown } | null | undefined)?.then === "function";
+}
+
 export function requireSynchronous<T>(value: T, message = "This operation requires an asynchronous call"): Exclude<T, PromiseLike<unknown>> {
-  if (value && (typeof value === "object" || typeof value === "function") && "then" in value
-    && typeof value.then === "function") {
+  if (isThenable(value)) {
     // A rejected policy promise must not become an unhandled rejection after rejecting this call.
     void Promise.resolve(value).catch(() => undefined);
     throw new ActionError("actions.async_required", message, { text_key: "common.error.internal" });

@@ -1,7 +1,7 @@
 import { type AgentSubagentConversation, isTerminalAgentPhase, agentHostCapabilities as agent, planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginInteractionClient, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { actionCardView, type ActionCard, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardView, type ActionCard, questionDraftMaterial, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogLabels, codingErrors, wayOfRole } from "./words.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
@@ -85,7 +85,7 @@ export const codingReaskErrors = defineErrorCodes("coding", {
 export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, record: CodingSessionRecord, reask: unknown, actions: PluginActionClient):
   Promise<{ reference: ReaskRef; material: AgentTextMaterial }> {
   const { run_id: runId, pending_id: pendingId, pending_revision } =
-    (reask && typeof reask === "object" && !Array.isArray(reask) ? reask : {}) as Partial<ReaskRef>;
+    (isRecord(reask) ? reask : {}) as Partial<ReaskRef>;
   if (typeof runId !== "string" || !runId || runId.length > 200 || typeof pendingId !== "string" || !pendingId || pendingId.length > 200) {
     throw codingReaskErrors.reask_invalid("Missing or invalid reask reference", { key: "common.error.invalid" });
   }

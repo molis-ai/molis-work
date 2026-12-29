@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginContribution,
@@ -155,7 +155,7 @@ export function normalizeErrorCode(value: string): string {
 
 export function safeErrorCode(error: unknown): string {
   if (error && typeof error === "object" && "code" in error) {
-    const code = (error as { code?: unknown }).code;
+    const code = errorCode(error);
     if (typeof code === "string") return normalizeErrorCode(code);
   }
   return "plugin.executor_failed";

@@ -7,7 +7,7 @@ import {
   type ExternalToolEntry, type ExternalToolPath,
 } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import {
   sessionsErrors,
   type ExternalSessionActivity, type ExternalSessionEntry,
@@ -96,7 +96,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
   try {
     realRoot = await fs.realpath(root);
   } catch (error) {
-    if (allowMissing && (error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+    if (allowMissing && errorCode(error) === "ENOENT") return null;
     throw sourceFailure("read_error", "External tool directory missing or unreadable", false);
   }
 
@@ -109,7 +109,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
   try {
     lstat = await fs.lstat(lexical);
   } catch (error) {
-    if (allowMissing && (error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+    if (allowMissing && errorCode(error) === "ENOENT") return null;
     throw sourceFailure("read_error", "Session record missing or unreadable", false);
   }
 
@@ -130,7 +130,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
   try {
     realTarget = await fs.realpath(lexical);
   } catch (error) {
-    if (allowMissing && (error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+    if (allowMissing && errorCode(error) === "ENOENT") return null;
     throw sourceFailure("read_error", "Cannot resolve session path", false);
   }
   if (!isPathWithin(realRoot, realTarget)) {
@@ -154,7 +154,7 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
       try {
         entries = await fs.readdir(resolved.realTarget, { withFileTypes: true });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+        if (errorCode(error) === "ENOENT") return [];
         throw sourceFailure("read_error", "Cannot enumerate external sessions", false);
       }
       const result: SessionDirectoryEntry[] = [];
@@ -185,7 +185,7 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
         if (!st.isFile() && !st.isDirectory()) return null;
         return { size: st.size, mtime_ms: st.mtimeMs };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+        if (errorCode(error) === "ENOENT") return null;
         throw sourceFailure("read_error", "Cannot stat session file", false);
       }
     },
@@ -314,7 +314,7 @@ async function callCodexAppServer<T>(
         let parsed: unknown;
         try { parsed = JSON.parse(line); }
         catch { fail(sourceFailure("parse_error", "Invalid JSON from Codex app-server", false)); return; }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        if (!isRecord(parsed)) {
           fail(sourceFailure("parse_error", "Expected an object from Codex app-server", false));
           return;
         }

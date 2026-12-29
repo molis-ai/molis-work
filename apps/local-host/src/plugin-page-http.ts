@@ -288,7 +288,7 @@ const pagePerson = (context: WebRequestContext, project: LocalHostProjectReferen
 async function stagePageSelection(context: WebRequestContext, project: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
   const mount = body.mount;
   if (mount === undefined) return undefined;
-  if (!mount || typeof mount !== "object" || Array.isArray(mount)
+  if (!isRecord(mount)
     || Object.keys(mount).some(key => !["contribution_id", "surface", "target_slot_id"].includes(key)))
     throw new ActionError("actions.input_invalid", "Invalid stage mount", { text_key: "common.error.invalid" });
   const { contribution_id, surface, target_slot_id } = mount as Record<string, unknown>;

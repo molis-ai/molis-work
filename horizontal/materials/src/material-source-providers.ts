@@ -10,7 +10,7 @@ import {
   type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes, createExecutionLifetime, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, createExecutionLifetime, isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { extractHomeMaterial, extractMaterial, materialErrors, type HomeMaterialOptions } from "./material-extraction.js";
 import { decodePageText } from "./material-text-core.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
@@ -100,7 +100,7 @@ async function connectFirstLoopback(addresses: readonly LoopbackAddress[], url: 
   for (const { address } of addresses) {
     try { return await sendLocalPageRequest(url, address, signal); }
     catch (error) {
-      if (signal.aborted || (error as NodeJS.ErrnoException).code !== "ECONNREFUSED") throw error;
+      if (signal.aborted || errorCode(error) !== "ECONNREFUSED") throw error;
       last = error;
     }
   }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionView, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentRunView, type AgentStepOutcome } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantRoundOpen, assistantStateUnknown, type AssistantContextSnapshot, type AssistantExecutorOffer, type AssistantHandover, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
@@ -302,7 +302,7 @@ export class AssistantDispatch {
     this.store.saveUnsettled(this.actorId, change);
     void call.then(() => ({ state: "completed" as const }), (error: unknown) => {
       // Refused at its own check before any effect (the stop reached it first): it did not happen.
-      if ((error as { code?: unknown })?.code === "actions.cancelled" || isAbortError(error)) return { state: "not-run" as const };
+      if (errorCode(error) === "actions.cancelled" || isAbortError(error)) return { state: "not-run" as const };
       return { state: "failed" as const, failure: savedFailure(error), failure_code: assistantFailure(error).code };
     }).then(outcome => {
       try { this.store.saveUnsettled(this.actorId, { ...change, ...outcome, settled_at: this.now().toISOString() }); } catch { /* The store closed with the Host. */ }

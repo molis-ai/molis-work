@@ -1,4 +1,4 @@
-import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSharedRefusalTextKey, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
@@ -87,7 +87,7 @@ export interface PluginSupervisorReport {
 
 function safeCode(error: unknown): string {
   if (error && typeof error === "object" && "code" in error) {
-    const code = (error as { code?: unknown }).code;
+    const code = errorCode(error);
     if (typeof code === "string" && /^[a-z][a-z0-9_.]{1,63}$/u.test(code)) return code;
   }
   return "plugin.start_failed";

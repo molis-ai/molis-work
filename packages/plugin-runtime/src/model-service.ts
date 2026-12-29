@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { platformRefusal } from "./lifecycle.js";
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -255,7 +256,7 @@ function retryIdentity({ caller, definition }: PluginActionScope) {
 /** Only names cross this boundary. The Host resolves them against its current model directory. */
 function selectedModel(selection: PluginModelSelection | undefined): PluginModelSelection | undefined {
   if (selection === undefined) return undefined;
-  if (!selection || typeof selection !== "object" || Array.isArray(selection)
+  if (!isRecord(selection)
     || typeof selection.provider_id !== "string" || !selection.provider_id.trim()
     || typeof selection.model_id !== "string" || !selection.model_id.trim()) {
     throw pluginModelErrors.model_selection_invalid("Model selection requires both provider and model IDs", { key: "common.error.invalid" });
@@ -303,8 +304,7 @@ function copyTextMaterials(materials: PluginModelRequest["text_materials"]): Plu
 function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginModelSchemaOutput {
   if (output === "text") return output;
   const invalid = () => pluginModelErrors.model_request_invalid("Invalid model output specification", { key: "common.error.invalid" });
-  const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-  if (!plain(output) || !plain(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();
+  if (!isRecord(output) || !isRecord(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();
   let schema: PluginModelSchemaOutput["schema"];
   try { schema = structuredClone(output.schema); } catch { throw invalid(); }
   return { schema, ...(output.name === undefined ? {} : { name: output.name }) };

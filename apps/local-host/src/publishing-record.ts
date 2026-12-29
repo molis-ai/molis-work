@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ArtifactsCommandApi, KeptVersionsAnswer } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -121,7 +121,7 @@ function fromLibrary<T>(home: string, projectId: string, pluginId: string, read:
   } catch { return "unreadable"; }
   let stat: ReturnType<typeof lstatSync>;
   try { stat = lstatSync(file); }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : "unreadable"; }
+  catch (error) { return errorCode(error) === "ENOENT" ? null : "unreadable"; }
   if (stat.isSymbolicLink() || !stat.isFile()) return "unreadable";
   let db: ReturnType<typeof openHomeSqliteFile>;
   try { db = openHomeSqliteFile(file, { readOnly: true, waitForLock: true }); } catch { return "unreadable"; }

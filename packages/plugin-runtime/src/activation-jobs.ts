@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ActionError,
@@ -265,7 +266,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       const state = { open: true }, close = () => { state.open = false; };
       let result: T;
       try { result = window.run(state, run); } catch (error) { close(); throw error; }
-      if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(close, close);
+      if (isThenable(result)) void result.then(close, close);
       else close();
       return result;
     },

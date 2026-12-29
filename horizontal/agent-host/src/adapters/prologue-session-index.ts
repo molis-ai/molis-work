@@ -1,5 +1,5 @@
 import type { SupplementContext } from "../material-instructions.js";
-import { isIsoTimestamp, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -205,7 +205,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
       // the caller hears the Host's own word for it rather than the SDK's.
-      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
+      if (errorCode(error) === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
       throw error;
     } finally { bytes.fill(0); }
   };

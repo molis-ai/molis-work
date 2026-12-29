@@ -4,7 +4,7 @@ import type { PluginSyncCollection, SyncApprovalOutcomeDeclaration } from "@moli
 import type { ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { OwnedTextRef, ReviewDecisionReference, ReviewEvidence, ReviewRequirement, ReviewRequest, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ApprovalRuleOwner, ProjectReviewCoverage, ProjectTrustedDecision, ReviewPresentation, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { canonicalJsonText, isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
@@ -230,7 +230,7 @@ function readLocatedDecision(row: LocatedDecisionRow): ProjectTrustedDecision {
   let record: ProjectTrustedDecision;
   try { record = JSON.parse(row.record_json) as ProjectTrustedDecision; }
   catch { throw unreadableDecision(row); }
-  if (!record || typeof record !== "object" || Array.isArray(record) || !("request_key" in record)) throw unreadableDecision(row);
+  if (!isRecord(record) || !("request_key" in record)) throw unreadableDecision(row);
   return record;
 }
 
@@ -361,7 +361,6 @@ type Facts = Readonly<Record<string, ProjectReplicaRows>>;
 
 const invalidOutcome = () => new ActionError("actions.conflict", "Synced outcome does not match the original decision", { text_key: "common.error.conflict" });
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
-const compareText = (left: string, right: string) => left < right ? -1 : Number(left > right);
 
 /** The declared columns of an outcome's table, without the section's sequence fields: those differ between copies of one history. */
 function stableColumns(collection: PluginSyncCollection, declaration: SyncApprovalOutcomeDeclaration): readonly string[] {
@@ -375,7 +374,7 @@ function outcomeOf(kind: string, declaration: SyncApprovalOutcomeDeclaration, co
   const subject = rows[0]?.[declaration.subject_column];
   if (typeof subject !== "string" || !subject || rows.some(row => row[declaration.subject_column] !== subject)) throw invalidOutcome();
   const stable = rows.map(row => Object.fromEntries(columns.map(column => [column, row[column] ?? null])))
-    .sort((a, b) => compareText(canonicalJsonText(a)!, canonicalJsonText(b)!));
+    .sort((a, b) => compareCodeUnits(canonicalJsonText(a)!, canonicalJsonText(b)!));
   return { kind, id: subject, digest: "sha256:" + createHash("sha256").update(canonicalJsonText(["approval-outcome", 1, kind, stable])!).digest("hex") };
 }
 

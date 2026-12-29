@@ -2,7 +2,7 @@ import { PLUGIN_MARKET_CATEGORIES, stageOpeningView, type PluginFileHandlerDecla
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
-import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
+import { isValidFileHandlerExtension, isValidFileHandlerMimeType, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { sanitizeSvgDataUri, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 
@@ -36,7 +36,7 @@ function sanitizeToolbarActions(value: unknown): DirectoryViewToolbarAction[] | 
   const seen = new Set<string>();
   const actions: DirectoryViewToolbarAction[] = [];
   for (const raw of value) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    if (!isRecord(raw)) continue;
     const item = raw as Record<string, unknown>;
     const id = key(item.id), label = line(item.label_text);
     if (!id || !label || seen.has(id)) continue;
@@ -62,7 +62,7 @@ function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | 
   if (!Array.isArray(value) || value.length === 0) return undefined;
   const handlers: PluginFileHandlerDeclaration[] = [];
   for (const raw of value) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    if (!isRecord(raw)) continue;
     const item = raw as Record<string, unknown>;
     const extensions = Array.isArray(item.extensions) ? [...new Set(item.extensions.filter(isValidFileHandlerExtension))] : undefined;
     const mime_types = Array.isArray(item.mime_types) ? [...new Set(item.mime_types.filter(isValidFileHandlerMimeType))] : undefined;

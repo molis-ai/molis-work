@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -392,7 +393,7 @@ function textAt(value: unknown, pointer: string): string {
   let current = value;
   for (const token of oauthPointerTokens(pointer)) {
     if (Array.isArray(current) && /^\d+$/u.test(token)) current = current[Number(token)];
-    else if (current && typeof current === "object" && !Array.isArray(current) && Object.hasOwn(current, token)) current = (current as OAuthDeclarationJson)[token];
+    else if (isRecord(current) && Object.hasOwn(current, token)) current = (current as OAuthDeclarationJson)[token];
     else return "";
   }
   if (typeof current === "string") return current.trim();
@@ -411,7 +412,7 @@ function valuesAt(value: unknown, path: readonly string[]): string[] | null {
     for (const item of value) all.push(...(valuesAt(item, rest) ?? []));
     return all;
   }
-  const next = value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, head) ? (value as OAuthDeclarationJson)[head] : undefined;
+  const next = isRecord(value) && Object.hasOwn(value, head) ? (value as OAuthDeclarationJson)[head] : undefined;
   return next === undefined ? null : valuesAt(next, rest);
 }
 

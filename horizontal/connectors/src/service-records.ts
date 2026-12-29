@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { isDeepStrictEqual } from "node:util";
@@ -43,7 +44,7 @@ function presentationReference(id: string): string {
 function parseStoredPresentation(raw: string): StoredPresentation | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    if (!isRecord(parsed)) return undefined;
     return parsed as StoredPresentation;
   } catch {
     return undefined;
@@ -52,7 +53,7 @@ function parseStoredPresentation(raw: string): StoredPresentation | undefined {
 
 function protocolStateOf(stored: StoredPresentation | undefined): string | undefined {
   const protocol = stored?.protocol;
-  if (!protocol || typeof protocol !== "object" || Array.isArray(protocol)) return undefined;
+  if (!isRecord(protocol)) return undefined;
   return typeof protocol.state === "string" && protocol.state.length > 0 ? protocol.state : undefined;
 }
 
@@ -202,7 +203,7 @@ type Words = {
 };
 
 function stable(value: unknown): string {
-  return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+  return JSON.stringify(value, (_, item) => isRecord(item)
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 }
 

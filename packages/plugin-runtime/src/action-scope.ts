@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ActionError,
@@ -232,7 +233,7 @@ function runOpen<S extends object, T>(store: AsyncLocalStorage<S>, scope: S, han
   const end = () => { ended.add(scope); };
   let result: T;
   try { result = checkedPermissionResult(scope, store.run(scope, handle)) as T; } catch (error) { end(); throw error; }
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(end, end);
+  if (isThenable(result)) void result.then(end, end);
   else end();
   return result;
 }
@@ -492,7 +493,7 @@ export function isActivePluginRouteControl(value: unknown): boolean {
 
 function checkedPermissionResult(scope: object, result: unknown): unknown {
   const check = () => assertPluginPermissionChecks(heldKey(scope));
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") {
+  if (isThenable(result)) {
     return Promise.resolve(result).then(value => { check(); return value; }, error => { check(); throw error; });
   }
   check(); return result;

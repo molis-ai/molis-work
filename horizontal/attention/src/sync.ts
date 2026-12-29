@@ -2,7 +2,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, type PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition, PluginSyncCollectionOwner } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { isAttentionId, type AttentionOwnedEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { checkAttentionEntry, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { checkAttentionEntry, splitFields, sqlPlaceholders, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPortableConfig, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const syncErrors = defineErrorCodes("host", { attention_sync_invalid: "invalid", attention_sync_scope: "forbidden" });
@@ -97,7 +97,7 @@ function upsert(db: PluginSyncBusinessDatabase, entry: AttentionOwnedEntry, revi
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }

@@ -8,7 +8,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import { forgetOwnedAttachments, conversationAttachmentFile, keepConversationFile, keepReceivedFile, type KeptAttachment, type ReceivedAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "@molis-ai/molis-work-service-materials";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { ActionError, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject, type ActionView, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -123,7 +123,7 @@ export class AssistantMaterialAccess {
     let kept: KeptAttachment;
     try { kept = "path" in input ? await attachments.attachReceived({ file_name: name, path: input.path }, control) : await attachments.attach({ file_name: name, data_base64: input.data }, control); }
     catch (error) {
-      const code = (error as { code?: string })?.code;
+      const code = errorCode(error);
       if (code === "material.locked_pdf") throw assistantErrors.invalid("Encrypted PDF", { key: "workbench.material-native.error.locked-pdf" });
       if (code === "material.invalid_pdf" || code === "material.extraction_failed" && materialTypeOf(name) === "pdf") throw assistantErrors.invalid("Invalid PDF", { key: "workbench.material-native.error.invalid-pdf" });
       if (code === "material.locked_office") throw assistantErrors.invalid("Office document is locked", { key: "workbench.material.error.office-locked" });

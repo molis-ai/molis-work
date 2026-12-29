@@ -1,6 +1,6 @@
 import { webSurfaceSession, hostLog } from "@molis-ai/molis-work-host-base";
 import { homeLayoutChanged, pluginPagesFor } from "./plugin-page-authority.js";
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -132,8 +132,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     const current = () => {
       if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
       if (!store.db.open) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.local.error.project-closed" });
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      assertCallerCurrent(caller);
     };
     current();
     return { layouts: createHomeLayouts(store.db, caller), control: { beforeEffect: caller.beforeEffect, current }, now: () => ports.now().toISOString() };

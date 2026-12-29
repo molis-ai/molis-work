@@ -2,7 +2,7 @@ import { ACTION_ERROR_CODE, ActionError } from "@molis-ai/molis-work-contracts/p
 import { hostLog, readSyncReason, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { parsePartitionEnablementKey, validatePortablePartitionEnablement, validatePortableProject, validateProjectSyncKey } from "@molis-ai/molis-work-module-projects";
 import { hasProtectedSyncPayloads, syncNamespace, type PersonalSync, type SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
-import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncJsonContent, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { createLazyFileSecretStore, createLocalPayloadProtection, ensureStorageSpace, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { SqliteReplica } from "@molis-ai/molis-work-sync-journal";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -185,7 +185,7 @@ export function createPersonalCatalogRegistration(home: string, spaceId: string,
       try { await withCatalog({ homeDirectory: home }, () => {}); withProjectCatalogReplica(home, authorize, protection, () => {}); available = true; }
       catch (error) {
         authorize();
-        const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+        const code = errorCode(error);
         const name = sqliteErrorName(error);
         if (name === "SQLITE_BUSY" || name === "SQLITE_LOCKED" || code === "storage.catalog_probe_busy") throw error;
         available = false;
@@ -200,7 +200,7 @@ export function createPersonalCatalogRegistration(home: string, spaceId: string,
         authorize();
         if (catalog.recycle.isRecycled(event.key)) {
           try { catalog.recycle.inspect(event.key); return; }
-          catch (error) { if (!error || typeof error !== "object" || !("code" in error) || error.code !== "catalog.recycle_missing") throw error; }
+          catch (error) { if (errorCode(error) !== "catalog.recycle_missing") throw error; }
         }
         if (catalog.listPartitions().some(p => p.project_id === event.key)) return;
         const input = { project_id: event.key, display_name: value.project.title, actor_id: userId };
@@ -233,7 +233,7 @@ export function createPersonalCatalogRegistration(home: string, spaceId: string,
         if (existing) return "replay" as const;
         if (!catalog.recycle.isRecycled(projectId) || catalog.recycle.isStagedCopy(projectId)) return "skip" as const;
         try { catalog.recycle.inspect(projectId); return "finalize" as const; }
-        catch (error) { if (error && typeof error === "object" && "code" in error && error.code === "catalog.recycle_missing") return "skip" as const; throw error; }
+        catch (error) { if (errorCode(error) === "catalog.recycle_missing") return "skip" as const; throw error; }
       });
       check();
       if (state === "skip") return false;
@@ -295,7 +295,7 @@ export function createPersonalEnablementRegistration(home: string, spaceId: stri
       try { await withCatalog({ homeDirectory: home }, () => {}); withPartitionEnablementReplica(home, authorize, protection, userId, () => {}); available = true; }
       catch (error) {
         authorize();
-        const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+        const code = errorCode(error);
         const name = sqliteErrorName(error);
         if (name === "SQLITE_BUSY" || name === "SQLITE_LOCKED" || code === "storage.catalog_probe_busy") throw error;
         available = false;

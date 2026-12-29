@@ -23,7 +23,7 @@ import { agentConversationActions } from "@molis-ai/molis-work-contracts/service
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readRound, roundRequest, withRound } from "./rounds.js";
-import { searchEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, subjectContextPage, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -503,7 +503,7 @@ const ROUTES: RouteMaker[] = [
       await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; details?: unknown; problems?: unknown }) => {
         // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
         if (error?.code === "agent.answer_invalid" && question?.questions) {
-          const base = error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : {};
+          const base = isRecord(error.details) ? error.details : {};
           const problems = Array.isArray(error.problems) ? error.problems : Array.isArray(base.problems) ? base.problems : undefined;
           throw new ActionError("agent.answer_invalid", "Agent rejected the submitted answer", { kind: "invalid", text_key: "coding.server.answer-shape", details: { ...base, ...(problems ? { problems } : {}), questions: question.questions } });
         }

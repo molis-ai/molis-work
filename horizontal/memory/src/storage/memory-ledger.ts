@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { decideMemoryForgetting, decodeMemoryForgetting } from "./memory-forgetting.js";
 import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
-import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { sqliteTableExists, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * The Host's memory ledger: what the platform knows around Prologue memory entries, in the unified `home` block
@@ -84,7 +84,7 @@ const suggestionNote = (record: MemoryCandidateRecord): MemoryCandidateRecord =>
 
 function parseRevisionBody(body: string): MemoryRevision {
   const raw = JSON.parse(body) as Record<string, unknown>;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)
+  if (!isRecord(raw)
     || Object.keys(raw).some(key => key !== "version" && key !== "change" && key !== "by" && key !== "at")
     || typeof raw.version !== "number" || !Number.isSafeInteger(raw.version) || raw.version < 1
     || typeof raw.change !== "string" || !REVISION_CHANGES.has(raw.change)

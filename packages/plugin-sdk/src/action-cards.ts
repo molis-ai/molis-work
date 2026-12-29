@@ -1,10 +1,11 @@
+import { isRecord } from "./json-value.js";
 import { actionFieldChild, actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionFieldWords, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isExactAction, actionReferenceOf } from "./actions.js";
-import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } from "./errors.js";
+import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody, errorCode } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
 import { recurrenceValueText } from "./ui/recurrence-text.js";
@@ -89,7 +90,7 @@ export interface ActionCardPorts<Card extends ActionCard = ActionCard> {
 }
 
 type Schema = { type?: unknown; oneOf?: unknown; anyOf?: unknown; properties?: Record<string, Schema> };
-const plainObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc";
+const plainObject = (value: unknown): value is Record<string, unknown> => isRecord(value) && (value as { type?: unknown }).type !== "doc";
 const allowsNull = (declared: unknown): boolean => {
   if (!declared || typeof declared !== "object") return false;
   const schema = declared as Schema;
@@ -109,7 +110,7 @@ function isTextField(schema?: Schema): boolean {
  * `<kind>_id`, `subject_id` or `id` (the convention for change actions on an existing object).
  */
 export function cardSubject(view: Pick<ActionView, "action" | "operation">, input: unknown): { kind: string; id: string } | null {
-  if (view.operation !== "command" || view.action.subject_kinds.length !== 1 || !input || typeof input !== "object" || Array.isArray(input)) return null;
+  if (view.operation !== "command" || view.action.subject_kinds.length !== 1 || !isRecord(input)) return null;
   const kind = view.action.subject_kinds[0]!, record = input as Record<string, unknown>;
   for (const key of [`${kind.replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}_id`, "subject_id", "id"]) {
     const value = record[key];
@@ -274,7 +275,7 @@ const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancel
 function isCancelledOrRevoked(error: unknown): boolean {
   if (isAbortError(error)) return true;
   if (error && typeof error === "object") {
-    const code = (error as { code?: unknown }).code;
+    const code = errorCode(error);
     if (typeof code === "string" && CANCELLED_OR_REVOKED_CODES.has(code)) return true;
   }
   const kind = actionErrorKind(error);

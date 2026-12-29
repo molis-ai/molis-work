@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { givenService } from "./plugin-local-tools-service.js";
 import { pluginEvidenceFor } from "./plugin-attention-service.js";
@@ -11,7 +12,7 @@ import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-actions-client.js";
-import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -433,7 +434,7 @@ function guardCallback<Args extends unknown[], R>(
   return (...args) => {
     try {
       const result = fn(...args);
-      if (result && (typeof result === "object" || typeof result === "function") && typeof (result as { readonly then?: unknown }).then === "function") {
+      if (isThenable(result)) {
         return Promise.resolve(result).catch((error: unknown) => { noteFailure(error); throw error; }) as R;
       }
       return result;
@@ -748,7 +749,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
 /** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */
 function pageGrant(context: PluginStartContext, permission: string): void {
   try { context.requireGrant(permission); } catch (error) {
-    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? platformRefusal(new ActionError("actions.forbidden", "Plugin installation changed or lost its grant", { text_key: "workbench.plugins.error.access-lost" })) : error;
+    throw errorCode(error) === "plugin.grant_denied" ? platformRefusal(new ActionError("actions.forbidden", "Plugin installation changed or lost its grant", { text_key: "workbench.plugins.error.access-lost" })) : error;
   }
 }
 

@@ -1,6 +1,6 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { PrologueRuntimePort } from "./prologue.js";
@@ -76,7 +76,7 @@ async function cancelSessionWaits(deps: SessionsPortDeps, sessionIds: Iterable<s
   for (const sessionId of sessionIds) {
     for (const wait of deps.runtime.waits.list({ session: sessionId, states: ["waiting"] })) {
       await deps.runtime.waits.cancel(wait.ref.id, note).catch((error: unknown) => {
-        const code = (error as { code?: string })?.code ?? "";
+        const code = errorCode(error) ?? "";
         if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
         throw error;
       });
@@ -125,7 +125,7 @@ async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly
       try {
         await deps.runtime.subagents.cancel(child.ref);
       } catch (error) {
-        const code = (error as { code?: string })?.code;
+        const code = errorCode(error);
         const current = deps.runtime.subagents.get(child.ref);
         if (code === "SUBAGENT_NOT_RUNNING" && (!current || (current.state !== "running" && current.queued === undefined))) continue;
         throw error;

@@ -2,7 +2,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
@@ -336,7 +336,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
-      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
+      catch (error) { throw errorCode(error) === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         content: documentText(document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
     })),
@@ -376,7 +376,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.fileContent, (input) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject.id); }
-      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
+      catch (error) { throw errorCode(error) === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       const title = pagesDisplayTitle(document);
       return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${documentMarkdown(document.body)}\n` });
     })),

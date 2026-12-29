@@ -92,7 +92,7 @@ function strings(value: unknown): string[] {
 }
 
 function isSchema(value: unknown): value is Schema {
-  return !!value && typeof value === "object" && !Array.isArray(value);
+  return isRecord(value);
 }
 
 // The checks a group of action declarations gets as a whole: the actions one declaration points at (the undo command, the job's

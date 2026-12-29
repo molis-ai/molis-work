@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, requireSynchronous, type ActionAvailability, type ActionCallContext,
+import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, type ActionAvailability, type ActionCallContext,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
-  type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -62,8 +62,7 @@ export interface CharacterCallGuard { beforeWrite(): Promise<void>; current(): v
 
 export function characterCallGuard(caller: ActionExecutionContext): CharacterCallGuard {
   const current = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
+    assertCallerCurrent(caller);
   };
   return { current, beforeWrite: async () => { caller.signal?.throwIfAborted(); await caller.beforeEffect(); current(); } };
 }

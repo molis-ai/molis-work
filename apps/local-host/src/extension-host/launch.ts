@@ -19,7 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, parse, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CREDENTIAL_PATH_RULES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { installationDataRoot } from "../product-home.js";
@@ -130,7 +130,7 @@ function reachableProtected(path: string): { path: string; directory: boolean } 
     const next = join(at, name);
     let stat: ReturnType<typeof lstatSync>;
     try { stat = lstatSync(next, { throwIfNoEntry: false }); } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = errorCode(error);
       if (code === "EACCES" || code === "EPERM") return { path: at, directory: true };
       // A link to a name no file system keeps leads nowhere.
       if (code === "ENAMETOOLONG") return undefined;

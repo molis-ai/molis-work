@@ -1,8 +1,7 @@
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { createHash } from "node:crypto";
 import {
-  ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, pinActionSubject, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
+  ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, pinActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -373,8 +372,7 @@ function personEvidence(caller: AcceptanceCaller): void {
 }
 
 const checkAuthority = (caller: ActionCallContext) => () => {
-  caller.signal?.throwIfAborted();
-  requireSynchronous(caller.assert_authority_current?.());
+  assertCallerCurrent(caller);
 };
 
 /** Cited evidence is looked up as the caller: what it cannot read backs nothing, and a round is only ever one of its own session. */

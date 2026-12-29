@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ExactActionReference, type InferActionInput,
+  ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ExactActionReference, type InferActionInput, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -111,7 +111,7 @@ export function lettersProvider(home: string, host: HostProjects, clientFor: (ca
         };
       }),
       bindActionHandler(letterActions.send, async (input, caller) => {
-        const check = () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); };
+        const check = () => { assertCallerCurrent(caller); };
         await caller.beforeEffect();
         check();
         const bound = projectReviewForSystemWrite(caller, caller.project_id!, LETTERS_PROVIDER_ID), project = await resolveProject(caller.project_id!), own = inHand.get(input.request_id);

@@ -1,3 +1,4 @@
+import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   PluginManifest,
@@ -52,10 +53,6 @@ export interface PluginResolution {
   /** Blocked by an unsatisfied required Capability or by a cycle. */
   blocked: string[];
   diagnostics: PluginResolutionDiagnostic[];
-}
-
-function portTypeKey(artifactTypeId: string, schemaVersion: number): string {
-  return `${artifactTypeId}@${schemaVersion}`;
 }
 
 /**

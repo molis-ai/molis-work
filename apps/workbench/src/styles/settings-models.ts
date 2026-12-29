@@ -387,23 +387,21 @@ export const CAPABILITIES_STYLES = `
   .capability-detail-meta { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 10px; }
   .capability-detail section { margin-top: 28px; }
   .capability-detail section h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 500; }
-  .capability-facts { display: grid; grid-template-columns: fit-content(30%) minmax(0,1fr); align-items: baseline; margin: 0; gap: 16px 32px; line-height: 1.65; }
+  .capability-facts { display: grid; grid-template-columns: fit-content(30%) minmax(0,1fr); align-items: baseline; margin: 0; padding-block: 18px; gap: 14px 28px; line-height: 1.65; }
   .capability-facts dt { font-size: 13px; color: var(--muted); }
   .capability-facts dd { margin: 0; color: var(--ink); font-size: 14px; }
   .capability-fields { margin: 0; }
   .capability-fields > div { padding: 6px 0; }
   @container kit (max-width: 420px) {
     .capability-facts { grid-template-columns: minmax(0,1fr); gap: 4px; }
-    .capability-facts dd { margin-bottom: 12px; }
+    .capability-facts dd:not(:last-child) { margin-bottom: 12px; }
     .capability-detail section { margin-top: 20px; }
   }
   .capability-fields dt { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
   .capability-fields :is(small, dd) { color: var(--muted); font-size: 12px; }
   .capability-fields dd { margin: 4px 0 0; }
   .capability-contract summary { cursor: pointer; padding: 10px 0; font-size: 13px; color: var(--ink-soft); }
-  .capability-contract summary svg { width: 14px; height: 14px; }
-  .capability-contract .capability-contract { margin-inline-start: 14px; }
-  .capability-contract pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; padding: 12px; background: var(--rail); }
+  .capability-contract pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; padding: 12px; border-radius: var(--r-row); background: var(--paper); }
   .capability-detail code { overflow-wrap: anywhere; }
   .capability-uses { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
   .capability-uses li { display: grid; gap: 3px; }

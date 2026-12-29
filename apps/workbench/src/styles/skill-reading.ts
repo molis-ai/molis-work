@@ -61,10 +61,8 @@ body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.pr
 .kit-detail .settings-markdown p { text-wrap: pretty; }
 .kit-detail .prompt-passage > span::after { content: ""; display: block; height: 1em; }
 .kit-detail pre.skill-full-text { font: 13px/1.75 var(--font-mono); max-width: 100%; margin: 0; }
-.kit-detail .kit-heading .mw-btn, .kit-reading-controls .mw-btn { background: none; box-shadow: none; border-color: transparent; }
-.kit-detail .kit-heading .mw-btn:hover, .kit-reading-controls .mw-btn:hover { background: var(--nav-hover); }
 .kit-detail :is(.prompt-editor,.kit-prompt-form) { min-width: 0; grid-template-columns: minmax(0,1fr); }
-.kit-detail :is(.prompt-editor,.kit-prompt-form) textarea { width: 100%; min-height: 16em; font-size: 14px; line-height: 1.8; }
+.kit-detail :is(.prompt-editor,.kit-prompt-form) textarea { width: 100%; min-height: clamp(16em, 42dvh, 32em); font-size: 14px; line-height: 1.8; }
 @media (pointer:coarse) { .kit-detail .mw-btn { min-height: 44px; min-width: 44px; } }
 .kit-rows.skill-grid { margin-block: clamp(20px,3.6cqi,46px) 24px; }
 .kit-motion { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow-x: clip; }

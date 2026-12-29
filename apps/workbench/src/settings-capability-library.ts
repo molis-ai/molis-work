@@ -99,7 +99,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     const permissions = action.action.permissions.length
       ? uiText("common.generated.formatted", { value: listArg(action.action.permissions) })
       : uiText("workbench.capabilities.no-additional-permissions");
-    return `<section aria-label="${uiText("workbench.capabilities.call-requirements")}"><dl class="capability-facts">
+    return `<dl class="capability-facts" aria-label="${uiText("workbench.capabilities.call-requirements")}">
       <dt>${uiText("workbench.capabilities.compatible-uses")}</dt>
       <dd>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}${noPlaces}</dd>
       <dt>${uiText("workbench.capabilities.capability-scope")}</dt>
@@ -108,12 +108,12 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
       <dt>${uiText("workbench.capabilities.current-uses")}</dt>
       <dd>${used.length ? `<ul class="capability-uses">${used.join("")}</ul>` : uiText("workbench.capabilities.nothing-scope-uses-yet")}
       ${(model.usage_issues ?? []).map(issue => `<p class="capability-unavailable" role="status">${e(issue)}</p>`).join("")}</dd>
-      </dl></section>`;
+      </dl>`;
   }
   function detail(action: ActionView): string {
     const properties = action.action.input_schema.properties as Record<string, Record<string, unknown>> | undefined;
     const required = action.action.input_schema.required as readonly string[] | undefined;
-    const schema = (label: string, value: unknown) => `<details class="capability-contract"><summary>${icon("chevron-right")}${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
+    const schema = (label: string, value: unknown) => `<details class="mw-disclosure capability-contract"><summary>${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
     const fields = properties && Object.keys(properties).length
       ? `<dl class="capability-fields">${Object.entries(properties).map(([name, field]) => `<div><dt><code>${e(name)}</code><small>${uiText(required?.includes(name) ? "workbench.capabilities.required" : "workbench.capabilities.optional")}</small></dt><dd>${e(typeof (field.description ?? field.title) === "string" ? String(field.description ?? field.title) : field.type ?? uiText.text("workbench.capabilities.structured-input"))}</dd></div>`).join("")}</dl>`
       : `<p>${uiText("workbench.capabilities.review-input-contract-supply-required-parameters")}</p>`;
@@ -122,9 +122,9 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
         <div class="capability-detail-meta kit-source">${status(action)}<span>${uiText(kinds[action.action.kind]!)}</span><span>${e(libraryProviderText(action))}</span></div>
         ${libraryDescriptionText(action) === libraryTitleText(action) ? "" : `<p class="kit-description">${e(libraryDescriptionText(action))}</p>`}</header>
       ${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(actionRefusalText(action.availability, uiText.text))}</p>` : ""}
-      ${uses(action)}
-      <section><details class="capability-contract">
-        <summary>${icon("chevron-right")}${uiText("workbench.capabilities.technical-details")}</summary>
+      <section class="mw-section-well kit-records">${uses(action)}
+      <details class="mw-disclosure capability-contract">
+        <summary>${uiText("workbench.capabilities.technical-details")}</summary>
         <p>${uiText("workbench.capabilities.capability-identity")} <code>${e(action.capability_id)}</code></p>
         <h3>${uiText("workbench.capabilities.required-input")}</h3>${fields}
         ${schema("workbench.capabilities.view-input-contract", action.action.input_schema)}

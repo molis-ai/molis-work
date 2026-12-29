@@ -67,6 +67,8 @@ export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButto
       if (editButton) void rendered.then(() => spacePrompt(preview));
     }
   };
+  // Assigning the prompt's value leaves the caret at the end. Start at the top only once.
+  if (editButton) area.setSelectionRange(0, 0);
   change(Boolean(editButton));
   toggle.addEventListener("click", () => { change(!area.hidden); if (!area.hidden) area.focus(); });
   return toggle;

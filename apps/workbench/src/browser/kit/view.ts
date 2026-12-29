@@ -250,10 +250,14 @@ function linkedSkills(kit: Kit, refs: Of<"role">["role"]["skills"]) {
   return section(kindName("skill"), `<div class="kit-chips">${chips.join("")}</div>`);
 }
 
+function records(content: string) {
+  return content ? `<div class="mw-section-well kit-records">${content}</div>` : "";
+}
+
 function supplement(entry: KitEntry, source: string, more = "") {
   const content = more + versionBlock(entry) + usageBlock(entry) + source;
   const label = readText(entry.usage.kind === "not_counted" ? "workbench.kit.source-info" : "workbench.kit.source-details");
-  return content ? `<details class="kit-supplement"><summary>${icon("chevron-right")}${esc(label)}</summary><div>${content}</div></details>` : "";
+  return content ? `<details class="mw-disclosure kit-supplement"><summary>${esc(label)}</summary><div>${content}</div></details>` : "";
 }
 
 function promptDetail(kit: Kit, entry: Of<"prompt">, pack: KitPack, source: string): string {
@@ -270,27 +274,27 @@ function promptDetail(kit: Kit, entry: Of<"prompt">, pack: KitPack, source: stri
   return `<div class="kit-prompt-editor">
     <header class="kit-heading"><h3 tabindex="-1">${esc(entry.name)}</h3><div class="kit-edit"></div><div class="kit-source">${context}</div></header>
     ${unavailable(entry)}<div data-kit-prompt-editor="${esc(key)}"></div></div>
-    ${linkedSkills(kit, entry.prompt.skills)}${supplement(entry, source, more)}`;
+    ${linkedSkills(kit, entry.prompt.skills)}${records(supplement(entry, source, more))}`;
 }
 
-function roleLinks(label: string, count: number, content: string) {
-  if (!count) return "";
-  if (count <= 6) return section(label, content);
-  return `<details class="kit-role-links"><summary>${icon("chevron-right")}${esc(label)} <span>${count}</span></summary>${content}</details>`;
+function roleLinks(label: string, items: readonly { name: string; key?: string }[], footer = "") {
+  if (!items.length) return "";
+  const folded = items.length > 6;
+  const links = items.map(item => item.key
+    ? button(item.name, { variant: folded ? "link" : "secondary", attrs: act("item", item.key) })
+    : badge(item.name));
+  const content = `<div class="kit-chips">${links.join("")}</div>${footer}`;
+  return folded ? `<details class="mw-disclosure kit-role-links"><summary>${esc(label)} <span>${items.length}</span></summary>${content}</details>`
+    : section(label, content);
 }
 
 function roleDetail(kit: Kit, entry: Of<"role">, pack: KitPack, source: string): string {
   const prompts = (pack.roles.find(row => row.role === entry.key)?.prompts ?? []).map(key => kit.byKey.get(key)).filter((prompt): prompt is KitEntry => Boolean(prompt));
-  const tools = entry.role.host_tools.map(name => kit.catalog.entries.find(candidate => candidate.kind === "tool" && candidate.ref.tool === name));
-  const chips = `<div class="kit-chips">${entry.role.host_tools.map((name, index) => {
-    const tool = tools[index];
-    return tool ? button(tool.name, { attrs: act("item", tool.key) }) : badge(name);
-  }).join("")}</div>${note(readText("workbench.kit.tools-informational"))}`;
-  const list = `<div class="kit-chips">${prompts.map(prompt => button(prompt.name, { attrs: act("item", prompt.key) })).join("")}</div>`;
+  const tools = entry.role.host_tools.map(name => kit.catalog.entries.find(candidate => candidate.kind === "tool" && candidate.ref.tool === name) ?? { name });
   const places = entry.where.length ? section(readText("workbench.kit.where-used"), whereBlock(entry)) : note(readText("workbench.kit.unused-now"));
-  const links = roleLinks(kindName("prompt"), prompts.length, list) + roleLinks(kindName("tool"), tools.length, chips);
+  const links = roleLinks(kindName("prompt"), prompts) + roleLinks(kindName("tool"), tools, note(readText("workbench.kit.tools-informational")));
   return `${entryHeader(entry, manage(entry, readText("workbench.kit.manage-role")))}${unavailable(entry)}${linkedSkills(kit, entry.role.skills)}
-    ${links ? `<div class="kit-role-contents">${links}</div>` : ""}${supplement(entry, source, places)}`;
+    ${records(links + supplement(entry, source, places))}`;
 }
 
 const ORIGIN: Record<KitToolOrigin, string> = {
@@ -304,7 +308,7 @@ function toolDetail(kit: Kit, entry: Of<"tool">, source: string): string {
   const origin = section(readText("workbench.picker.source"), note(readText(ORIGIN[entry.tool.origin])));
   return `${entryHeader(entry)}${unavailable(entry)}
     ${section(readText("workbench.kit.tool-roles"), opened + note(readText("workbench.kit.tools-cannot-be-switched")))}
-    ${supplement(entry, source, origin)}`;
+    ${records(supplement(entry, source, origin))}`;
 }
 
 function serverInventory(tools: Of<"mcp">[]): string {
@@ -314,7 +318,7 @@ function serverInventory(tools: Of<"mcp">[]): string {
     : readText("workbench.kit.tools-open", { total: tools.length, open });
   const mixed = open > 0 && open < tools.length;
   const items = tools.map(tool => `<li><span>${esc(tool.name)}</span>${mixed ? entryMark(tool) : ""}</li>`);
-  return `<details class="kit-inventory"><summary>${icon("chevron-right")}${esc(count)}</summary><ul>${items.join("")}</ul></details>`;
+  return `<details class="mw-disclosure kit-inventory"><summary>${esc(count)}</summary><ul>${items.join("")}</ul></details>`;
 }
 
 /** Server state and the saved tool list belong to the connection. Client grants belong to outbound access. */
@@ -329,16 +333,16 @@ function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
     const version = versionBlock(entry, ref.owner === "connection" ? readText("workbench.kit.server-updated") : undefined);
     const exported = exportControl(kit, pack);
     const actions = renderNowBlock({ status: "", actions: library + (exported?.actions ?? ""), menu: exported?.menu });
-    return `<header class="kit-server"><h3 tabindex="-1">${esc(entry.name)}</h3>
-      <p class="kit-source">${serverMark(entry, true)}<span class="kit-dot">·</span>${esc(scopeName(entry))}</p>
-      ${entry.description ? `<p>${esc(entry.description)}</p>` : ""}</header>
-      <div class="kit-server-now">${inventory}${manageLink}</div>
-      <details class="kit-connection"><summary>${icon("chevron-right")}${esc(readText("workbench.kit.server-details"))}</summary>
+    const connection = `<details class="mw-disclosure kit-connection"><summary>${esc(readText("workbench.kit.server-details"))}</summary>
         <div>${section(readText("workbench.kit.server-direction"), note(readText("workbench.kit.inbound-only")))}
         ${enabled ? section(readText("workbench.kit.server-switch"), note(enabled)) : ""}
         ${places.length ? section(readText("workbench.kit.where-used"), note(globalThis.format.list.text(places))) : ""}
         ${version}${section(readText("workbench.picker.source"), note(pack.name))}${usageBlock(entry)}
         ${note(readText("workbench.kit.inventory-read-only"))}${actions}</div></details>`;
+    return `<header class="kit-server"><h3 tabindex="-1">${esc(entry.name)}</h3>
+      <p class="kit-source">${serverMark(entry, true)}<span class="kit-dot">·</span>${esc(scopeName(entry))}</p>
+      ${entry.description ? `<p>${esc(entry.description)}</p>` : ""}</header>
+      <div class="kit-server-now">${inventory}${manageLink}</div>${records(connection)}`;
   }
   if (ref.part === "outbound") {
     const clients = state.granted_to ?? [];
@@ -374,9 +378,9 @@ function skillOuter(kit: Kit, entry: Of<"skill">, project: string, source: strin
   const settings = project ? `/projects/${encodeURIComponent(project)}/settings` : "/settings";
   const assigned = associations ? `<div class="kit-associated">${associations}</div>` : "";
   return `<div class="kit-related">${assigned}${related}</div>
-    <details class="kit-outer"><summary>${icon("chevron-right")}${esc(readText("workbench.kit.extras"))}</summary>
-      ${associations ? "" : note(readText("workbench.kit.no-assignments"))}${extras}
-      <div class="kit-chips">${goTo(readText("workbench.kit.role-skills"), settings + "/characters")}${goTo(readText("workbench.kit.scenes"), settings + "/scenes")}</div>${source}</details>`;
+    <details class="mw-disclosure kit-outer"><summary>${esc(readText("workbench.kit.extras"))}</summary>
+      <div class="kit-activity">${associations ? "" : note(readText("workbench.kit.no-assignments"))}${extras}
+        <div class="kit-chips">${goTo(readText("workbench.kit.role-skills"), settings + "/characters")}${goTo(readText("workbench.kit.scenes"), settings + "/scenes")}</div>${source}</div></details>`;
 }
 
 function sourceBlock(kit: Kit, pack: KitPack) {

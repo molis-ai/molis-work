@@ -106,11 +106,11 @@ const stateControls = (
   failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
-  const group = el("fieldset", compact ? "skill-segments" : "mw-radio-group");
+  const group = el("fieldset", compact ? "mw-toggle-group skill-segments" : "mw-radio-group");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
   group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
   for (const state of ["off", "auto", "manual"] as const) {
-    const label = el("label", "mw-check-row");
+    const label = el("label", compact ? "mw-toggle" : "mw-check-row");
     const radio = el("input", "", null, {
       type: "radio",
       name: "skill-state-" + skillKey(skill),
@@ -481,13 +481,14 @@ export const detail = (
   const title = el("h3", "", skill.name, { tabIndex: -1 });
   header.append(
     title,
-    el("p", "kit-description", skill.description),
     el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label,
       readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project")].filter(Boolean).join(" · ")),
+    el("p", "kit-description", skill.description),
   );
   const failure = el("div", "", null, { hidden: true });
-  const controls = el("div", "kit-reading-controls");
-  controls.append(
+  const usage = el("div", "kit-skill-use");
+  usage.append(
+    el("span", "", readText("workbench.settings-skills.usage"), { ariaHidden: "true" }),
     stateControls(
       skill,
       project,
@@ -500,7 +501,8 @@ export const detail = (
       true,
     ),
   );
-  box.append(header, controls, failure);
+  const controls = el("div", "kit-reading-controls");
+  box.append(header, usage, failure);
   if (!skill.availability.available) {
     const reason = el("div", "mw-alert");
     reason.setAttribute("role", "status");
@@ -520,10 +522,12 @@ export const detail = (
   if (skill.state !== "off" && skill.availability.available) {
     const full = el("article", "skill-full-text", skill.excerpt);
     full.setAttribute("aria-label", readText("workbench.kit.skill-text"));
-    const open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.kit.source"), { type: "button" });
+    const open = actionButton(readText("workbench.kit.source"));
     open.dataset.skBody = "";
-    controls.append(open);
-    box.append(full);
+    controls.append(el("h4", "", readText("workbench.kit.skill-text")), open);
+    const documentBody = el("section", "kit-skill-body");
+    documentBody.append(controls, full);
+    box.append(documentBody);
     let raw = false, source: string | undefined;
     const show = () => {
       open.textContent = readText(raw ? "workbench.kit.preview" : "workbench.kit.source");
@@ -545,11 +549,11 @@ export const detail = (
     };
     open.onclick = () => { raw = !raw; show(); };
     void read();
-  }
-  const info = el("details", "kit-facts");
+  } else box.append(controls);
+  const info = el("details", "mw-disclosure kit-facts");
   info.append(el("summary", "", readText("workbench.kit.requirements")), facts(skill));
   box.append(info);
-  const activity = box.querySelector(".kit-outer") ?? info;
+  const activity = box.querySelector(".kit-activity") ?? info;
   if (skill.enabled) {
     activity.append(
       el(

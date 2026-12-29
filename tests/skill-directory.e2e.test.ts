@@ -11,7 +11,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
+test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
   const site = await serveHomeRuntime(t);
   const profile = await mkdtemp(join(tmpdir(), "skill-wall-"));
   let browser: ChromeHarness | undefined;
@@ -42,6 +42,17 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
     await page.evaluate("Promise.allSettled(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished))");
     const image = await page.command("Page.captureScreenshot", { format: "png" }) as { data: string };
     await writeFile(join(target, name + ".png"), Buffer.from(image.data, "base64"));
+  };
+  const toggleDetails = async (selector: string) => {
+    const before = await page.evaluate<boolean>(`document.querySelector('${selector}').open`);
+    await page.click(selector + " > summary");
+    // The native content can remain hidden or clipped after the open attribute has changed.
+    await page.wait(`(() => {
+      const fold = document.querySelector('${selector}');
+      const end = fold.lastElementChild;
+      return fold.open === ${!before} && end.checkVisibility() === fold.open
+        && (!fold.open || end.getBoundingClientRect().bottom <= fold.getBoundingClientRect().bottom + 1);
+    })()`);
   };
   const visibleWidth = async () => {
     const overflow = await page.evaluate(`(() => {
@@ -129,9 +140,24 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   assert.ok(await page.evaluate("document.querySelector('.kit-detail .mw-prose strong').getBoundingClientRect().bottom < innerHeight / 2"), "a short skill starts in the first half of the window");
   assert.ok(await page.evaluate("!document.querySelector('.kit-detail').innerText.includes(t.text('workbench.kit.no-assignments'))"));
   await capture("reading");
-  await page.click(".kit-outer summary");
+  assert.ok(await page.evaluate(`(() => {
+    const usage = document.querySelector('[data-kit-skill] fieldset');
+    const selected = usage.querySelector('input:checked').closest('label');
+    const resting = usage.querySelector('input:not(:checked)').closest('label');
+    const source = document.querySelector('[data-sk-body]');
+    return getComputedStyle(selected).backgroundColor !== getComputedStyle(resting).backgroundColor
+      && selected.getBoundingClientRect().height >= 24
+      && source.getBoundingClientRect().top > usage.getBoundingClientRect().bottom
+      && source.getBoundingClientRect().bottom <= document.querySelector('.kit-detail .mw-prose').getBoundingClientRect().top;
+  })()`), "the selected mode stands out, with document actions between the mode and the text");
+  await toggleDetails(".kit-facts");
+  await capture("skill-requirements");
+  assert.ok(await page.evaluate("document.querySelector('.kit-facts dd').checkVisibility() && !document.querySelector('.kit-outer').open"));
+  await toggleDetails(".kit-facts");
+  await toggleDetails(".kit-outer");
+  await capture("skill-usage");
   assert.ok(await page.evaluate("document.querySelector('.kit-outer').innerText.includes(t.text('workbench.kit.no-assignments'))"));
-  await page.click(".kit-outer summary");
+  await toggleDetails(".kit-outer");
   await page.click("[data-sk-body]");
   assert.equal(await page.evaluate("document.querySelector('.skill-full-text').textContent"), skills[0]!.body);
   await capture("reading-source");
@@ -195,6 +221,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   assert.equal(await page.evaluate(`document.querySelector('${raw}').checkVisibility()`), false);
   await page.click(change);
   assert.ok(await page.evaluate(`document.querySelector('${raw}').value.length > 0`));
+  assert.equal(await page.evaluate(`document.querySelector('${raw}').selectionStart`), 0);
   await page.fill(raw, "## Draft\n\n**Same text**");
   await page.click(change);
   await page.wait("document.querySelector('.kit-prompt-editor .mw-prose strong')?.textContent === 'Same text'");
@@ -217,7 +244,13 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   await capture("prompt-reading-390");
   await resize(1440);
   await page.click("[data-prompt-edit]");
+  assert.equal(await page.evaluate("document.querySelector('.prompt-editor textarea').scrollTop"), 0);
+  await capture("prompt-editing");
   await page.fill(".prompt-editor textarea", "## Draft\n\n**Keep these words**");
+  await page.evaluate("document.querySelector('.prompt-editor textarea').setSelectionRange(3, 8)");
+  await page.click("[data-prompt-edit]");
+  await page.click("[data-prompt-edit]");
+  assert.deepEqual(await page.evaluate("((a) => [a.selectionStart, a.selectionEnd])(document.querySelector('.prompt-editor textarea'))"), [3, 8]);
   await page.click(".kit-rail button:nth-child(2)");
   assert.notEqual(await page.evaluate("document.querySelector('.kit-detail').dataset.key"), prompt);
   await page.click(".kit-rail button:first-child");
@@ -252,10 +285,10 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   assert.ok(await page.evaluate(`document.querySelector('${roles}').checkVisibility()
     && document.querySelector('.kit-detail').innerText.includes(t.text('workbench.characters.execution-read-only'))
     && !document.querySelector('#kit-export-menu-button').checkVisibility()`));
-  await page.click(".kit-supplement summary");
+  await toggleDetails(".kit-supplement");
   assert.ok(await page.evaluate("document.querySelector('#kit-export-menu-button').checkVisibility()"));
   await capture("tool-expanded");
-  await page.click(".kit-supplement summary");
+  await toggleDetails(".kit-supplement");
   const role = await page.evaluate(`document.querySelector('${roles}').innerText`);
   const tool = await page.evaluate<string>("document.querySelector('.kit-rail [aria-current] strong').textContent");
   await page.click(roles);
@@ -263,8 +296,14 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   assert.ok((await page.evaluate<string>("document.querySelector('.kit-detail [data-list-up]').innerText")).includes(tool));
   await capture("tool-role");
   const group = ".kit-role-links";
-  await page.click(group + " summary");
+  await toggleDetails(group);
   assert.ok(await page.evaluate(`document.querySelector('${group} [data-kit-act=item]').checkVisibility()`));
+  assert.ok(await page.evaluate(`(() => {
+    const list = document.querySelector('${group}');
+    const entries = list.querySelectorAll('[data-kit-act=item]');
+    return entries.length === Number(list.querySelector("summary span").textContent)
+      && entries[entries.length - 1].getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom;
+  })()`), "the last linked prompt fits inside the expanded group");
   await capture("tool-role-prompts");
   await page.click("[data-kit-act=up]");
   assert.ok(await page.evaluate("!!document.querySelector('.kit-detail h3 code') && !document.querySelector('.kit-supplement').open"));
@@ -285,8 +324,14 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   await go("/settings/mcp", ".kit-row");
   await page.wait("document.querySelectorAll('.kit-row').length >= 2");
   await capture("mcp");
-  await page.click(".kit-row");
+  const target = await page.evaluate<number>(`[...document.querySelectorAll('.kit-row strong')].findIndex(title => title.textContent === "设计资料室")`);
+  assert.ok(target >= 0);
+  await page.click(`.kit-rows li:nth-child(${target + 1}) .kit-row`);
   await capture("mcp-reading");
+  await resize(390);
+  await visibleWidth();
+  await capture("mcp-reading-390");
+  await resize(1440);
   // SDIR-04 A saved connection with no local tool list cannot tell us that the remote server has zero tools.
   const server = await page.evaluate<string>("document.querySelector('.kit-detail h3').textContent");
   const date = updated.get(server);
@@ -296,7 +341,8 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   assert.ok(!overview.includes(date) && !overview.includes(await page.evaluate<string>("t.text('workbench.kit.external-clients')")));
   assert.ok(await page.evaluate(`document.querySelector('.kit-detail a[href="/settings/connections"]')?.checkVisibility()
     && !document.querySelector('#kit-export-menu-button')?.checkVisibility()`));
-  await page.click(".kit-connection summary");
+  await toggleDetails(".kit-connection");
+  await capture("mcp-details");
   const expanded = await page.evaluate<string>("document.querySelector('.kit-detail').innerText");
   assert.equal(expanded.split(server).length, 2, "the scope does not repeat the server name");
   assert.equal(expanded.split(date).length, 2, "the configuration date is shown once");
@@ -305,7 +351,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   await step("Escape");
   await page.wait("!document.querySelector('#kit-export-menu').matches(':popover-open')");
   await page.click(".kit-detail h3");
-  await step("ArrowDown");
+  await step(target === 0 ? "ArrowDown" : "ArrowUp");
   const second = await page.evaluate("document.querySelector('.kit-rail [aria-current] strong').textContent");
   assert.equal(await page.evaluate("document.querySelector('.kit-detail h3').textContent"), second);
   assert.notEqual(second, server);
@@ -347,12 +393,12 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on dem
   const technical = ".capability-detail section > .capability-contract";
   assert.ok(await page.evaluate(`document.querySelector('.capability-detail').innerText.includes(t.text('workbench.capabilities.required-permissions'))
     && !document.querySelector('${technical} code').checkVisibility()`));
-  await page.click(technical + " > summary");
+  await toggleDetails(technical);
   assert.ok(await page.evaluate(`document.querySelector('${technical} code').checkVisibility()`));
-  await page.click(technical + " .capability-contract summary");
+  await toggleDetails(technical + " .capability-contract");
   assert.ok(await page.evaluate(`!!JSON.parse(document.querySelector('${technical} pre').innerText)`));
   await capture("action-expanded");
-  await page.click(technical + " > summary");
+  await toggleDetails(technical);
   for (const width of [600, 390]) {
     await resize(width);
     assert.equal(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`), false);

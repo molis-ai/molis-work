@@ -516,8 +516,10 @@ function drawSkill(box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>
   skillUi()?.detail(box, entry.skill, project, { notice, redraw });
   if (outer) {
     const facts = box.querySelector(".kit-facts")!;
-    facts.before(box.querySelector(".kit-related")!);
-    facts.after(outer);
+    const records = document.createElement("div");
+    records.className = "mw-section-well kit-records";
+    facts.before(box.querySelector(".kit-related")!, records);
+    records.append(facts, outer);
   }
   decorate(box, entry);
 }

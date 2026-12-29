@@ -83,7 +83,17 @@ const item = (state: PullsState, id: string, mark: string, title: string, sub: s
   const open = state.items.has(id);
   return `<section class="pr-item"${quiet ? " data-quiet" : ""}><button type="button" class="pr-line" data-pull-do="item" data-value="${id}" data-pull-anchor="item:${id}" aria-expanded="${open}">${mark}<strong>${title}</strong><small>${sub}</small>${icon("chevron-down")}</button>${open ? `<div class="pr-in">${inside()}</div>` : ""}</section>`;
 };
-const fact = (mark: string, title: string, sub = "") => `<section class="pr-item"><div class="pr-line">${mark}<strong>${title}</strong><small>${sub}</small></div></section>`;
+const fact = (mark: string, title: string, sub = "", wrap = false) => `<section class="pr-item"><div class="pr-line"${wrap ? " data-wrap" : ""}>${mark}<strong>${title}</strong><small>${sub}</small></div></section>`;
+
+/** The pull request may be on another branch, or even a same-named branch in a different repository. */
+function conflictHelp(state: PullsState, pull: PullDetail): string {
+  const target = state.answer?.state === "ready" ? state.answer.repository : null;
+  if (!pull.head || !pull.base || !pull.head_repository || (pull.from_fork && (!target?.owner || !target.name))) return uiText("git.pulls.conflict-source-unknown");
+  return uiText("git.pulls.conflict-help", {
+    base: pull.from_fork && target ? `${target.owner}/${target.name}:${pull.base}` : pull.base,
+    head: pull.from_fork ? `${pull.head_repository}:${pull.head}` : pull.head,
+  });
+}
 
 export const failing = (pull: PullDetail) => pull.check_rows.filter(check => check.state === "failed");
 const openThreads = (state: PullsState) => state.talk?.threads.filter(thread => !thread.resolved) ?? [];
@@ -114,7 +124,7 @@ function left(state: PullsState, pull: PullDetail): string[] {
   if (threads) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads }), talkSay(state, () => format.list([...new Set(openThreads(state).map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))])), () => talk(state)));
   const stray = strayFixes(state, pull);
   if (stray.length) rows.push(item(state, "fixes", ring("answer"), uiText("git.fix.stray", { count: stray.length }), format.list([...new Set(stray.flatMap(fix => fix.left.map(baseName)))]), () => stray.map(fix => fixPart(state, pull, fix.kind, fix.target).below).join("")));
-  if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), uiText("git.pulls.state.conflict", { base: pull.base }), uiText("git.pulls.conflict-help", { base: pull.base })));
+  if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), pull.base ? uiText("git.pulls.state.conflict", { base: pull.base }) : uiText("git.change.conflict"), conflictHelp(state, pull), true));
   else if (pull.merge_state === "behind") rows.push(fact(ring("answer"), uiText("git.pulls.state.behind", { base: pull.base }), uiText("git.pulls.behind-help", { base: pull.base })));
   rows.push(...unsettled(pull, true));
   // GitHub holds it back and nothing above says why: a rule of the repository, such as a merge queue or a number of approvals.

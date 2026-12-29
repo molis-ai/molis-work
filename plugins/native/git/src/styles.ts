@@ -88,6 +88,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-line > strong { font-weight: var(--weight-control, 500); white-space: nowrap; }
 .pr-item[data-quiet] > .pr-line > strong { font-weight: 400; color: var(--ink-soft); }
 .pr-line > small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pr-line[data-wrap] { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px 12px; padding-block: 6px; }
+.pr-line[data-wrap] > :is(strong, small) { grid-column: 2; white-space: normal; overflow-wrap: anywhere; }
 .pr-in { padding: 0 0 16px 28px; }
 .pr-flat { padding: 0 0 8px; }
 .pr-hint { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--muted); }

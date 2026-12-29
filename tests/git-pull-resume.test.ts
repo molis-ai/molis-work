@@ -26,21 +26,21 @@ const talk: PullTalk = {
   comments: [{ id: "c1", handled: false, body: "Closed by then.", hidden: [], url: null, at: stamp, author: "li", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, note: null }],
 };
 
-async function frame(t: TestContext) {
+async function frame(t: TestContext, locale: "zh" | "ja" | "en" = "zh", source: Partial<Pick<PullDetail, "head_repository" | "from_fork" | "head" | "base" | "mergeable">> = {}) {
   const page = mountGitClientHarness(t, path => {
     if (path === "/git/state") return { workspace, view: { phase: "ready", counts: { conflicts: 0, staged: 0, changes: 0 } }, items: [], next_cursor: null, handed: [] };
     if (path === "/git/summary") return { workspace, summary: { head_commit: "a".repeat(40), revision: "v", branch: "topic", branches: ["main", "topic"], main_branch: "main",
       merging: false, staged: [], conflicted: [], upstream: "origin/topic", ahead: 0, behind: 0, remotes: [{ name: "origin" }] } };
     if (path === "/git/operations") return { workspace, items: [], next_cursor: null };
-    if (path === "/git/pulls") return { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [pull], open_total: 1, merged: [], read_at: stamp };
+    if (path === "/git/pulls") return { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [{ ...pull, ...source }], open_total: 1, merged: [], read_at: stamp };
     if (path === "/git/pulls/sends") return { sends: [], now: stamp };
-    if (path === "/git/pulls/detail") return detail;
+    if (path === "/git/pulls/detail") return { ...detail, ...source };
     if (path === "/git/pulls/discussion") return talk;
     if (path === "/git/pulls/check") return { ...check, title: null, summary: null, text: null, url: null, failed_steps: ["Test opening hours"], places: [], places_total: 0 };
     if (path === "/git/pulls/file") return { ...file, patch: null, previous_path: null };
     if (path === "/git/pulls/fixes") return { fixes: [], notes: { on: false, since: null, taken: [] }, takers: [], local: { head: "topic", upstream: "origin/topic", behind: false, merging: false, remote: "origin" } };
     assert.fail(path);
-  });
+  }, { locale });
   page.setVisible(true);
   await waitUntil(() => !page.q("[data-git-refresh]").disabled && page.count("GET /git/pulls") === 1, "repository ready");
   await setImmediate();
@@ -78,6 +78,29 @@ for (const part of ["sends", "detail", "discussion", "check", "file", "complete"
     if (part === "file" || part === "complete") assert.ok(section.textContent.includes(pageText("zh", "git")("git.pulls.no-patch")));
     page.q("[data-pull-do=item][data-value=talk]").click();
     assert.ok(section.textContent.includes("Closed by then."), section.textContent);
+    assert.ok(page.requests.every(key => key.startsWith("GET ")), page.requests.join(", "));
+  });
+}
+
+for (const locale of ["zh", "en", "ja"] as const) {
+  for (const source of ["local", "fork", "unknown"] as const) test(`conflict instructions for a different PR branch (${locale}, ${source})`, async t => {
+    const fork = source !== "local", base = "main", head = fork ? base : "feature/初回注文&delivery";
+    const page = await frame(t, locale, { head, base, from_fork: fork, head_repository: source === "unknown" ? null : fork ? "lin/shop" : "corner/shop", mergeable: "conflicting" });
+    page.q("[data-pull-do=open]").click();
+    await setImmediate();
+    const words = pageText(locale, "git");
+    const row = page.q("[data-git-pulls]").querySelectorAll(".pr-line").find(line => line.querySelector("strong")?.textContent === words("git.pulls.state.conflict", { base }));
+    assert.ok(row);
+    assert.ok(row.checkVisibility());
+    const help = row.querySelector("small")!.textContent;
+    if (source === "unknown") {
+      assert.equal(help, words("git.pulls.conflict-source-unknown"));
+    } else {
+      const target = fork ? "corner/shop:main" : base, branch = fork ? "lin/shop:main" : head;
+      assert.ok(help.includes(target) && help.includes(branch), help);
+      assert.equal(help, words("git.pulls.conflict-help", { base: target, head: branch }));
+    }
+    assert.equal(page.q("[data-git-branch]").textContent, "topic");
     assert.ok(page.requests.every(key => key.startsWith("GET ")), page.requests.join(", "));
   });
 }

@@ -21,7 +21,6 @@ import { markNativeWindow, NATIVE_WINDOW_MARK } from "./fixtures/native-window.j
 /** The width sweeps treat windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
 const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
   command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
-import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
 test("native navigation keeps the window buttons on the same center line as each page's controls", { timeout: 90_000 }, async t => {
@@ -794,24 +793,27 @@ test("a project list that could not be read still opens on the personal space, a
   const { evaluate, waitFor, navigate, click, view, command, sessionId, origin } = chooser;
   for (const width of [1440, 390]) {
     await view(width, 900);
-    // The page the Host sends when the catalog does not answer, shown on the real server so its scripts are the real ones.
+    // Leave the old page before interrupting one catalog read. The Host serves both the
+    // failed chooser and its retry at the real address, in the same page session.
     await navigate(() => command("Page.navigate", { url: origin + "/health" }, sessionId));
-    const html = renderMolisWorkProjectIndex([], "goals-risk-test-control-token-0123456789", { now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true });
-    await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
-    await waitFor("document.querySelector('#row-personal .credit-letter')");
+    t.mock.method(MolisWorkProjectCatalog.prototype, "listProjects", () => {
+      throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
+    }, { times: 1 });
+    await chooser.open("/");
     assert.deepEqual(await evaluate(rowIds), ["personal"], "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，个人空间仍可正常使用。/);
     assert.equal(await evaluate("!!document.querySelector('#chooser-line [data-act=reload-list]')"), true, "with a way to try again");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
     if (width === 1440) {
-      // The failed page was placed at /health. Retry from the chooser's address against the seeded project list.
-      await evaluate(`history.replaceState(null, "", "/"); ${input}.focus()`);
+      await evaluate(`${input}.focus()`);
       const words = "把周五的行程记在个人空间";
       const receiver = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent";
       await command("Input.insertText", { text: words }, sessionId);
       await waitFor(`${receiver} === '个人空间'`);
       await click("#chooser-line [data-act=reload-list]");
-      await waitFor(`${shown} === ${JSON.stringify(chooser.projectId)}`);
+      await waitFor("!document.querySelector('#chooser-line [data-act=reload-list]')");
+      assert.deepEqual(await evaluate(rowIds), [chooser.projectId, "personal", ...chooser.others]);
+      assert.equal(await evaluate(shown), chooser.projectId);
       assert.equal(await evaluate(selected), "personal");
       assert.equal(await evaluate(receiver), "个人空间");
       assert.equal(await evaluate(`${input}.value`), words);

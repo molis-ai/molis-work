@@ -946,6 +946,24 @@ test("unsubmitted CSV, column requests and version notes follow their table, inc
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
 
+test("DPRV-04 a version note and a column queued during a save keep the words at each press", async t => {
+  const f = await holdSave(t, "confirmed");
+  await f.open();
+  typeValue(f.find("title"), "送货清单");
+  await f.wait(f.first.waiting, "saving the title");
+  const note = f.find("version-note"), name = f.find("ai-prompt");
+  typeValue(note, "待发货");
+  f.find("snapshot").click();
+  typeValue(note, "下一版");
+  typeValue(name, "送达日");
+  f.find("generate").click();
+  typeValue(name, "经办人");
+  f.first.release();
+  await f.wait(() => f.ready() && f.columns().length === 2, "column after snapshot");
+  assert.deepEqual([f.bench.querySelector(".dataset-version-note")?.textContent, f.readStored(f.a.id).columns[1]?.name], ["待发货", "送达日"]);
+  assert.deepEqual([note.value, name.value], ["下一版", "经办人"]);
+});
+
 test("DPRV-04 a version stays saved when its history refresh fails, and the next note stays in the editor", async t => {
   const snapshot = holdPageRequest(t);
   const f = await interruptRefresh(t, "/versions", "/versions", "history-read", snapshot);
@@ -1901,8 +1919,9 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   assert.equal(workspace.hidden, false);
   assert.equal(f.readStored(first).title, "别处修改后的新表");
 
-  await confirm(f.find("back"));
-  await f.wait(() => workspace.hidden, "back to list");
+  f.find("back").click();
+  await f.wait(() => workspace.hidden || dialog.open, "back to list");
+  assert.equal(dialog.open, false, "a refused discard is not an unsaved edit");
   const second = await create();
   await discard();
   await f.wait(() => f.ready() && workspace.hidden, "delete closes editor even if the stage flag changed");

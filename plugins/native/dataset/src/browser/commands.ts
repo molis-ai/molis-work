@@ -126,9 +126,9 @@ function showNewColumns({ el, land }: DatasetPage, before: Dataset): void {
  * Adds a column from the prompt box: by its name, or named by the model. The table stays open to typing meanwhile, and may no longer be
  * the one open when the answer comes; its list row is then all that changes.
  */
-async function generateColumn(page: DatasetPage, withModel: boolean): Promise<void> {
+async function generateColumn(page: DatasetPage, prompt: string, withModel: boolean): Promise<void> {
   const { el, s } = page;
-  const table = s.selected!, prompt = el.aiPrompt.value;
+  const table = s.selected!;
   await page.save();
   if (!page.scope.alive || s.selected?.id !== table.id) return;
   // The same ask sent again is the same request: one key until the column is added, so a column already added is not added twice.
@@ -241,14 +241,13 @@ async function replaceWithCsv(page: DatasetPage, id: string, current: () => bool
   if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
-async function importPasted(page: DatasetPage, button: HTMLElement, { id }: Dataset): Promise<void> {
+function importPasted(page: DatasetPage): RunCommand {
   const { el, s } = page, csv = el.csvInput.value, body = { csv, ...importOptions(page) };
-  await page.work.press(button.closest("button"), () => page.work.inTurn(async () => {
-    if (s.selected?.id !== id || !page.scope.alive) return;
-    const seq = s.editorSeq;
+  return () => {
+    const seq = s.editorSeq, id = s.selected!.id;
     const current = () => page.scope.alive && seq === s.editorSeq;
-    await replaceWithCsv(page, id, current, async () => body, () => page.submitted(id, "csvInput", csv));
-  }));
+    return replaceWithCsv(page, id, current, async () => body, () => page.submitted(id, "csvInput", csv));
+  };
 }
 
 function chooseImportFile(page: DatasetPage): void {
@@ -283,7 +282,6 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
     }, () => { input.value = ""; });
   } catch (error) {
     if (!current()) return;
-    if ((error as Failure).code === "dataset.conflict") s.saveError = error;
     page.showFailure(error, uiText.text("dataset.import.failed"));
   }
 }
@@ -323,12 +321,12 @@ async function exportJson(page: DatasetPage): Promise<void> {
   });
 }
 
-async function saveVersion(page: DatasetPage): Promise<void> {
+async function saveVersion(page: DatasetPage, note: string): Promise<void> {
   const { el, s } = page;
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
-  const id = s.selected.id, note = el.versionNote.value;
+  const id = s.selected.id;
   await page.request("POST", datasetUrl(page, id, "/versions"), { note });
   page.scope.assertCurrent();
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
@@ -391,15 +389,17 @@ async function showView(page: DatasetPage, grouped: boolean): Promise<void> {
  * (`page.work`); a `here` one only changes what is on the page and runs at once, and a `beside` one waits for a model and holds nothing
  * else up. An `open` one belongs to the table it was pressed on: when that table has been left by its turn, it is dropped.
  */
+type RunCommand = (page: DatasetPage, found: HTMLElement, open: Dataset) => void | Promise<void>;
 interface Command {
   readonly selector: string;
   readonly when?: "here" | "beside";
   readonly open: boolean;
-  run(page: DatasetPage, found: HTMLElement, open: Dataset): void | Promise<void>;
+  /** Capture what the person submitted before waiting for any earlier write. */
+  prepare(page: DatasetPage): RunCommand;
 }
-
-const always = (selector: string, run: Command["run"]): Command => ({ selector, open: false, run });
-const withOpen = (selector: string, run: Command["run"], when?: Command["when"]): Command => ({ selector, open: true, run, ...(when ? { when } : {}) });
+const always = (selector: string, run: RunCommand): Command => ({ selector, open: false, prepare: () => run });
+const onPress = (selector: string, prepare: Command["prepare"], when?: Command["when"]): Command => ({ selector, open: true, prepare, ...(when ? { when } : {}) });
+const withOpen = (selector: string, run: RunCommand, when?: Command["when"]) => onPress(selector, () => run, when);
 
 /** In the order they are looked for: the first control the click is inside (and that can be used now) is the command. */
 const COMMANDS: readonly Command[] = [
@@ -415,13 +415,13 @@ const COMMANDS: readonly Command[] = [
   withOpen("[data-dataset-paste-open]", grid.openPaste, "here"),
   withOpen("[data-column-remove]", (page, found, open) => grid.removeColumn(page, open, found), "here"),
   withOpen("[data-row-remove]", (page, found, open) => grid.removeRow(page, open, found), "here"),
-  withOpen("[data-dataset-generate]", (page) => generateColumn(page, false)),
-  withOpen("[data-dataset-generate-ai]", (page) => generateColumn(page, true), "beside"),
-  withOpen("[data-dataset-import]", importPasted, "here"),
+  onPress("[data-dataset-generate]", page => generateColumn.bind(null, page, page.el.aiPrompt.value, false)),
+  onPress("[data-dataset-generate-ai]", page => generateColumn.bind(null, page, page.el.aiPrompt.value, true), "beside"),
+  onPress("[data-dataset-import]", importPasted),
   withOpen("[data-dataset-import-file]", chooseImportFile, "here"),
   withOpen("[data-dataset-export-csv]", exportCsv),
   withOpen("[data-dataset-export-json]", exportJson),
-  withOpen("[data-dataset-snapshot]", saveVersion),
+  onPress("[data-dataset-snapshot]", page => saveVersion.bind(null, page, page.el.versionNote.value)),
   withOpen("[data-dataset-rollback]", (page, found, { id }) => takeVersion(page, id, found.closest<HTMLElement>("[data-version-id]")?.dataset.versionId)),
   withOpen("[data-dataset-delete]", deleteTable),
 ];
@@ -430,7 +430,6 @@ const COMMANDS: readonly Command[] = [
 function showCommandFailure(page: DatasetPage, error: unknown, column?: ColumnRequest): void {
   const { s } = page, table = s.selected?.id;
   const failure = error as Failure;
-  if (page.scope.alive && failure.code === "dataset.conflict") s.saveError = error;
   const details = failure.code === "dataset.invalid" ? failure.body?.details : undefined;
   const truncated = details?.truncated === true;
   const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
@@ -457,10 +456,11 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
   const found = button.closest<HTMLElement>(command.selector)!, pressedOn = s.selected?.id;
+  const execute = command.prepare(page);
   const paging = found.closest("[data-dataset-pager]") ? s.pageSeq : null;
   const run = async () => {
     if (paging !== null && paging !== s.pageSeq) return;
-    if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found, s.selected!);
+    if (!command.open || page.scope.alive && s.selected && s.selected.id === pressedOn) await execute(page, found, s.selected!);
   };
   try {
     await (command.when === "here" ? run() : page.work.press(button, () => command.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));

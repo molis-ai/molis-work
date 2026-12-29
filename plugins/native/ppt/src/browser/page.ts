@@ -205,7 +205,6 @@ function pptRequest(host: PptHost): PptRequest {
     readRefusal: true,
     scope: host.scope,
     fallback: () => uiText.text("ppt.error.request"),
-    codes: { "ppt.conflict": () => uiText.text("ppt.error.conflict") },
   });
 }
 

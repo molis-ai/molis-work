@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
@@ -73,4 +74,19 @@ test("C-09 stopped while the model answers, the check keeps nothing", { timeout:
   // The next one finds nothing and ends after the stopped one's answer has come: what is kept by then could only be that one's.
   assert.deepEqual((await f.check()).result, { checked: 2, compared: true, found: 0, unread: [] });
   assert.equal(f.kept(), 0);
+});
+
+test("122-3 what the person refused their Assistant one by one is not read for the check either, nor are the work items where it may not read those", { timeout: 180_000 }, async t => {
+  const f = await checked(t, async () => FOUND), project_id = f.project.project_id, reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project_id }), client = f.host.actionClient(reference), me = () => f.host.localPersonContext(reference);
+  const refuse = (id: string) => f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: { kind: "partition", partitionId: project_id }, subjectKey: "assistant", capability: capability.action(id), origin: "explicit_grant", effect: "deny", source: "ui_toggle" });
+  for (const [title, text] of [["Guide", OPENS], ["Signup", ENTERS]] as const) {
+    const { document } = await client.invoke(await me(), pagesActions.create, { title, body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] } }) as { document: { id: string } };
+    await f.matter(title, { kind: "pages_document", id: document.id });
+  }
+  await refuse("pages.subject.read");
+  const { result } = await f.check();
+  assert.deepEqual([result?.compared, result?.unread.length, f.asked.length], [false, 2, 0], "told as not read, and no model is asked");
+  await refuse("mainline.read");
+  assert.equal((await f.check()).type, "error");
+  assert.equal(f.asked.length, 0);
 });

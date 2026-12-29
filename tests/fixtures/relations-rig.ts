@@ -42,7 +42,7 @@ export async function relationsRig(t: TestContext) {
     suggest: (request: RelationSuggestRequest, caller = agent("s-1")) => suggestRelation(running(caller), client, items, request),
     withdraw: (relation_id: string, caller = agent("s-1")) => withdrawRelation(running(caller), items, { relation_id }),
     /** `answer`: what the model says when it is given the matters. `generation`: another model than that. */
-    check: (answer: (prompt: string) => unknown, { keptFromAi = () => false, generation, ...call }: Partial<Pick<RelationCheckPorts, "keptFromAi">> & { generation?: Parameters<typeof relationCheck>[1] } & Partial<ActionCallContext> = {}) => relationCheck({ home: rig.home, items, relations, keptFromAi },
+    check: (answer: (prompt: string) => unknown, { keptFromAi = () => false, refusedAssistant = () => false, generation, ...call }: Partial<Pick<RelationCheckPorts, "keptFromAi" | "refusedAssistant">> & { generation?: Parameters<typeof relationCheck>[1] } & Partial<ActionCallContext> = {}) => relationCheck({ home: rig.home, items, relations, refusedAssistant, keptFromAi },
       generation ?? (() => (async (prompt: string, options: { beforeDispatch?(): Promise<void> }) => { await options.beforeDispatch?.(); return { structured: answer(prompt), validateResult() {} }; }) as never)).run(running({ ...person, ...call }), client),
   };
 }

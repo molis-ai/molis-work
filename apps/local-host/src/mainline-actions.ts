@@ -1,6 +1,6 @@
 import {
   ActionError, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
+  type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -44,13 +44,15 @@ export interface MainlineHostPorts {
   relations?: RelationPorts;
   /** What the person keeps from AI, for the check that has a model read their matters. Without it there is none. */
   keptFromAi?(projectId: string, subject: ActionSubject): boolean;
+  /** What the person refused their Assistant, for the same check. */
+  refusedAssistant?(caller: ActionCallContext, view: Omit<ActionView, "availability">): boolean;
   /** The lines kept of the person's other projects, for their personal space. */
   elsewhere?: ElsewherePorts;
 }
 
-export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests"> & Required<Pick<MainlineHostPorts, "keptFromAi">>, elsewhere?: ElsewherePorts): MainlineHostPorts {
+export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests"> & Required<Pick<MainlineHostPorts, "keptFromAi" | "refusedAssistant">>, elsewhere?: ElsewherePorts): MainlineHostPorts {
   const manifests = async (caller: ActionCallContext) => (await scopeInstallations(plugins, caller)).installations.flatMap(({ record, manifest }) => manifest && !["disabled", "quarantined", "uninstalled"].includes(record.state) ? [manifest] : []);
-  return { homeDirectory, ...(elsewhere ? { elsewhere } : {}), ...(relations ? { relations: relationPorts({ ...relations, manifests }), keptFromAi: relations.keptFromAi } : {}), declarations: async caller => {
+  return { homeDirectory, ...(elsewhere ? { elsewhere } : {}), ...(relations ? { relations: relationPorts({ ...relations, manifests }), keptFromAi: relations.keptFromAi, refusedAssistant: relations.refusedAssistant } : {}), declarations: async caller => {
     const { installations } = await scopeInstallations(plugins, caller);
     return installations.filter(({ record }) => !["disabled", "quarantined", "uninstalled"].includes(record.state))
       .flatMap(({ record, manifest }) => !manifest?.presentation ? [] : manifest.presentation.objects.map(object => ({ ...object, owner: record.plugin_id,
@@ -104,7 +106,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.holdsCandidates, (input, caller) => holdsCandidates(caller, items, input)),
     bindActionHandler(mainlineItemActions.holdsCreate, (input, caller) => holdsCreate(caller, clientFor(caller), items, input)),
   ] : [];
-  const relations = host?.relations, keptFromAi = host?.keptFromAi, checks = items && relations && keptFromAi ? relationCheck({ home: host.homeDirectory, items, relations, keptFromAi }) : undefined, relationHandlers = items && relations && checks ? [
+  const relations = host?.relations, keptFromAi = host?.keptFromAi, refusedAssistant = host?.refusedAssistant, checks = items && relations && keptFromAi && refusedAssistant ? relationCheck({ home: host.homeDirectory, items, relations, keptFromAi, refusedAssistant }) : undefined, relationHandlers = items && relations && checks ? [
     bindActionHandler(relationActions.find, (input, caller) => findRelations(caller, clientFor(caller), items, relations, input)),
     bindActionHandler(relationActions.decide, (input, caller) => decideRelation(caller, clientFor(caller), items, relations, input, tasks(caller))),
     bindActionHandler(relationActions.undo, (input, caller) => undoRelation(caller, items, input)),

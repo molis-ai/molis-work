@@ -291,7 +291,6 @@
     "coding.change.unknown": "Result unknown",
     "coding.change.write-number": "Write {number}",
     "coding.change.writes": "Change records: {count}",
-    "coding.character.brought-in": "Role selected. Choose a model and how to run the task, then start it.",
     "coding.character.gone": "This role is unavailable. Remove it or choose another. Your draft will be kept.",
     "coding.character.gone-title": "Selected role unavailable",
     "coding.character.native": " · requires an external AI tool",
@@ -313,7 +312,6 @@
     "coding.character.save": "Save role choice",
     "coding.character.saved": "Role saved. It takes effect next turn. The current task keeps its original role.",
     "coding.character.session-changed": "The session changed; close this and choose again for the current session.",
-    "coding.character.session-failed": "Couldn’t start a Coding session with the selected role.",
     "coding.character.skills": "Skills to load with this role (leave all unchecked to load only its rules)",
     "coding.character.title": "Choose a role",
     "coding.character.tools": "Built-in tools: {tools}.",
@@ -493,7 +491,7 @@
     "coding.facts.actions-limited": "Only actions allowed by the selected role",
     "coding.facts.character": "Selected role this turn",
     "coding.facts.compaction": "Context compaction",
-    "coding.facts.compaction-value": "Automatic · updates the working snapshot above an estimated {tokens} tokens",
+    "coding.facts.compaction-value": "Automatic · sums up the earlier part above an estimated {tokens} tokens",
     "coding.facts.configuration": "settings {version}",
     "coding.facts.empty": "This turn’s results, checks and run record show here.",
     "coding.facts.host-tools": "Built-in tools this turn",
@@ -706,7 +704,6 @@
     "coding.integration.target": "Apply to: {path}",
     "coding.integration.title": "Bring back changes from the worktree",
     "coding.integration.unresolved": "Unresolved conflicts: {count}. Choose what to keep with the buttons, or edit the text and remove conflict markers before integrating.",
-    "coding.intent.changed-by-assistant": "The assistant set the next turn to “{intent}”.",
     "coding.intent.discuss": "Read-only",
     "coding.intent.execute": "Make changes",
     "coding.intent.plan": "Plan",
@@ -807,8 +804,8 @@
     "coding.meter.compactions-value": {
       "plural_arg": "calls",
       "forms": {
-        "one": "{calls} call · {tokens} tokens",
-        "other": "{calls} calls · {tokens} tokens"
+        "one": "{calls} request · {tokens} tokens",
+        "other": "{calls} requests · {tokens} tokens"
       }
     },
     "coding.meter.compaction-cost": "No cost was reported for compaction between turns. The total covers turns only.",

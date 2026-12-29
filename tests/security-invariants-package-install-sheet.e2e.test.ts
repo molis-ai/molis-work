@@ -303,7 +303,19 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
     await p.child.waitFor("window.pageHost");
     // Putting the reinstall off leaves nothing installed and the kept note untouched.
     await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
-    await p.staged("review"); await p.ready(); await p.press(p.control("later"));
+    await p.staged("review"); await p.ready();
+    // PBU-47-5: before a decision the person can read where the package came from and where it goes.
+    const metadata = await browser.evaluate<boolean[]>(`(() => {
+      const head = document.querySelector("[data-install-sheet] .install-sheet__head");
+      const bounds = head.getBoundingClientRect();
+      return [...head.querySelectorAll(".install-chip > span, .install-sheet__author")].map(label => {
+        const rect = label.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom
+          && label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1;
+      });
+    })()`);
+    assert.deepEqual(metadata, [true, true, true], `source, destination and author fit at ${width} in ${lang}`);
+    await p.press(p.control("later"));
     assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
     assert.deepEqual(await saved(), before);
     assert.equal(await p.installed(), undefined);
@@ -358,6 +370,7 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const name = 'R&D <em>sample</em>';
     const row = { name, plugin_id: ${JSON.stringify(PACKAGE_PLUGIN_ID)}, install_id: 'fixture', state: 'running', uninstall_target: {},
       manifest_available: true, permissions: [{ permission: 'storage:private', reason: name }], jobs: [], consents: [] };
+    const missingId = crypto.randomUUID();
     const recoveryErrors = ['plugin.package_missing', 'plugin.integration_declaration_conflict', 'unknown', 'plugin.integration_declaration_conflict'];
     const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
       if (home.querySelector('details')) { observer.disconnect(); resolve(); }
@@ -370,6 +383,7 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
       if (path === trust + '/overview') return { plugins: [row] };
       if (path === '/api/settings/plugin-permissions/list') return { plugins: recoveryErrors.map((recovery_error, index) => ({
         ...row, plugin_id: crypto.randomUUID(), install_id: 'recover-' + index, state: 'installed', recovery_error, ...(index === 3 ? { recovery_holder: name } : {}),
+        ...(index === 0 ? { plugin_id: missingId, name: missingId, manifest_available: false } : {}),
       })) };
       // The assistant can independently request a recommendation while the settings page is open.
       if (!path.includes('/api/plugin-trust/') && !path.includes('/api/plugins/') &&
@@ -384,9 +398,12 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const recovery = [...home.querySelectorAll('.plugin-trust-body .settings-form-error')].map(node => node.textContent);
     const expected = ['workbench.unavailable-plugin-stage.package-damaged', 'workbench.settings-plugins.integration-id-taken',
       'workbench.settings-plugins.retry-start', 'workbench.settings-plugins.integration-id-taken-by'].map(key => globalThis.t.text('workbench.settings-plugins.could-not-start-error', { error: globalThis.t.text(key, { plugin: name }) }));
+    const missing = home.querySelector('#plugin-trust-description-home-recover-0');
+    const label = missing.querySelector('strong').textContent;
     const view = { homeControls: home.querySelectorAll('button,input,select').length,
+      identifiesMissing: label !== missingId && label.includes(missingId) && missing.closest('summary').getAttribute('aria-label').includes(label),
       recoveryMessages: recovery.length === expected.length && recovery.every((text, index) => text === expected[index]),
-      homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
+      homeName: home.querySelector('#plugin-trust-description-home-recover-1 strong').textContent, markup: home.querySelectorAll('em').length,
       permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
     const refreshed = new Promise(resolve => new MutationObserver((_, observer) => {
       if (!project.contains(projectButtons[0])) { observer.disconnect(); resolve(); }
@@ -396,6 +413,6 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     globalThis.molisWorkRequest = original;
     return { ...view, requests };
   })()`);
-  assert.deepEqual(result, { homeControls: 0, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
+  assert.deepEqual(result, { homeControls: 0, identifiesMissing: true, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
     requests: [{ path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } }] });
 });

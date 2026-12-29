@@ -1,3 +1,4 @@
+import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,13 +16,40 @@ import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
-import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
+import { markNativeWindow, NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
 
 /** The width sweeps treat windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
 const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
   command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
 import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
+
+test("native navigation keeps the window buttons on the same center line as each page's controls", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, origin, projectId, navigate, setViewport, evaluate } = browser;
+  await markNativeWindow(command, sessionId);
+  for (const [path, controls] of [
+    ["/", [".arrival-brand > svg", "[data-global-search-open]"]],
+    ["/onboarding?mode=new-project", [".arrival-brand > svg", "#cx-skip"]],
+    [`/projects/${projectId}/`, ["[data-directory-toggle]"]],
+    // This settings page opens on its own. Ordinary settings links open inside the workbench.
+    ["/settings/update?desktop=running", [".project-preferences-chrome > span", ".project-preferences-chrome > a"]],
+  ] as const) {
+    await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    for (const width of [1180, 760, 460, 761, 1600]) {
+      await setViewport(width, 760);
+      const [bar, ...items] = await evaluate<{ left: number; y: number }[]>(`["header[data-tauri-drag-region]", ...${JSON.stringify(controls)}].map(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return { left: rect.left, y: rect.top + rect.height / 2 };
+      })`);
+      const center = width > 760 ? 26 : 24;
+      assert.equal(bar.y, center, `${path} at ${width}px would move the native buttons`);
+      assert.equal(items[0].left, 88, `${path} at ${width}px would move the first control`);
+      items.forEach(({ y }, i) => assert.ok(Math.abs(y - center) <= 1, `${path} at ${width}px: ${controls[i]} is centered at ${y}`));
+    }
+  }
+});
 
 // The project list in a real browser (docs/design/whole-product, 项目入口): names set like a film's credits, one of them in focus, one
 // line under them, the workbench's bar. These follow a person through it — which name is in focus, what the keys and the pointer do,
@@ -37,16 +65,16 @@ const lineFailure = zh("workbench.project-arrival-http.can-t-read-project-summar
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 /** What was kept of the seeded project when it was last open: every kind of row, and one title longer than its place. */
 const FRONT = "确认周六入场指引，时间和入口都改了";
-const keptLine = () => ({ read_at: hoursAgo(1), waiting: 2, past: { title: "开发者排好了两个场次", at: hoursAgo(26) },
-  now: { title: FRONT, reason: { code: "asked", who: "编辑", since: hoursAgo(3) }, said: "", matter: "河岸放映会", open: { surface: builtinPluginUuid("goals"), id: "guide", title: "入场指引" }, source: { icon: "document", title: "Pages" } },
+const keptLine = (): ProjectLine => ({ read_at: hoursAgo(1), waiting: 2, yours: 2, past: { title: "开发者排好了两个场次", at: hoursAgo(26) },
+  now: { title: FRONT, subjects: [], reason: { code: "asked", who: "编辑", since: hoursAgo(3) }, said: "", matter: "河岸放映会", open: { surface: builtinPluginUuid("goals"), id: "guide", title: "入场指引" }, source: { icon: "document", title: "Pages" } },
   rows: [
-    { title: "给报名页加场次选择，同时核对每一场的人数上限和候补规则，改完要再通知一遍志愿者", way: { code: "waiting", reason: { code: "asked", who: "开发者", since: hoursAgo(50) } }, open: null },
-    { title: "场地方在回：露台能用到几点", way: { code: "running", who: "助理" }, open: null },
-    { title: "放映后收反馈", way: { code: "dated", at: hoursAgo(-48) }, open: null },
+    { title: "给报名页加场次选择，同时核对每一场的人数上限和候补规则，改完要再通知一遍志愿者", subjects: [], way: { code: "waiting", reason: { code: "asked", who: "开发者", since: hoursAgo(50) } }, open: null },
+    { title: "场地方在回：露台能用到几点", subjects: [], way: { code: "running", who: "助理" }, open: null },
+    { title: "放映后收反馈", subjects: [], way: { code: "dated", at: hoursAgo(-48) }, open: null },
   ] });
 
 /** The seeded project (with goals), three empty ones, and the chooser's own memory of when each was opened. */
-async function openChooser(t: TestContext) {
+async function openChooser(t: TestContext, line = keptLine()) {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
   const { homeDirectory, projectId } = browser;
@@ -57,7 +85,7 @@ async function openChooser(t: TestContext) {
   mkdirSync(join(homeDirectory, "config"), { recursive: true });
   const memory = { schema_version: 1, last_project_id: projectId!, projects: {
     // Under an hour ago: two hours ago is yesterday when the test runs just after midnight.
-    [projectId!]: { last_opened_at: hoursAgo(1 / 3), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。", line: keptLine() },
+    [projectId!]: { last_opened_at: hoursAgo(1 / 3), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。", line },
     [others[0]!]: { last_opened_at: hoursAgo(30), description: null },
     [others[1]!]: { last_opened_at: hoursAgo(200), description: null },
   } };
@@ -99,6 +127,8 @@ async function openChooser(t: TestContext) {
   const open = async (path = "/", mode: "pass" | "hold" | "fail" = "pass") => {
     await briefs(mode);
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    // Only the chooser binds the arrow keys and adds letters. Project pages wait for their own surface.
+    if (path === "/") await waitFor("document.querySelector('#row-personal .credit-letter')");
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
   return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };
@@ -109,6 +139,7 @@ const selected = "document.querySelector('.chooser').dataset.selected";
 const shown = "document.querySelector('.credit[aria-current]').dataset.id";
 const rowIds = "[...document.querySelectorAll('.credits .credit')].map(row => row.dataset.id)";
 const lineText = "document.querySelector('#chooser-line').textContent";
+const emptyProjectLines = [zh("workbench.project-line.begin"), zh("workbench.project-line.not-kept")];
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
 const find = "[data-global-search-open]";
 
@@ -119,7 +150,7 @@ test("the list opens on the project last opened, says where it stands, and Enter
   await view(1440);
   await chooser.command("Network.enable", {}, chooser.sessionId);
   const reads: string[] = [];
-  const routes = ["/api/assistant/surface-kinds", "/api/assistant/executors"];
+  const routes = ["/api/assistant/surface-kinds"];
   t.after(chooser.on("Network.requestWillBeSent", ({ request }) => {
     const { pathname } = new URL((request as { url: string }).url);
     if (routes.some(route => pathname.endsWith(route))) reads.push(pathname);
@@ -180,13 +211,18 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
     await command("Network.setCookie", { name: "molis_work_locale", value: lang, url: origin }, sessionId);
     await navigate(() => command("Page.navigate", { url }, sessionId));
     assert.deepEqual(documents.at(-1), { status: 503, mimeType: "text/html" });
+    // This static error page can reach DOMContentLoaded before its stylesheet arrives.
+    await waitFor("document.readyState === 'complete'");
     assert.equal(await evaluate("document.documentElement.lang"), lang === "zh" ? "zh-CN" : "en");
     assert.equal(await evaluate("document.querySelector('main h2')?.innerText"), heading);
     assert.equal(await evaluate("document.querySelector('main p')?.innerText"), guidance);
     assert.equal(await evaluate("document.querySelector('main a[href]')?.innerText"), retry);
     assert.equal(await evaluate("[...document.querySelectorAll('main h2, main p, main a[href]')].every(node => node.checkVisibility())"), true);
     assert.doesNotMatch(await evaluate<string>("document.documentElement.outerHTML"), /actions\.service_unavailable|synthetic catalog failure|catalog\.sqlite/u);
-    if (width < 600) assert.ok(await evaluate<number>("document.querySelector('main a[href]').getBoundingClientRect().height") >= 44);
+    if (width < 600) {
+      const size = await evaluate<{ width: number; height: number }>("document.querySelector('main a[href]').getBoundingClientRect().toJSON()");
+      assert.ok(size.width >= 44 && size.height >= 44, `Retry target was ${size.width} × ${size.height}`);
+    }
     await assertLayoutClean(evaluate, `workbench 503 (${lang}, ${width}px, ${scheme})`);
   }
 
@@ -293,7 +329,7 @@ test("the arrow keys bring another name into focus and the line follows; what th
   assert.equal(await evaluate(selected), projectId, "looking is not choosing");
   await press("End");
   assert.equal(await evaluate(shown), others[2]);
-  await waitFor(`/还没有事项|还没存过/.test(${lineText})`);
+  await waitFor(`${JSON.stringify(emptyProjectLines)}.includes(${lineText}.trim())`);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.credit')].map(row => [row.style.getPropertyValue('--d'), row.tabIndex])"), [["3", -1], ["3", -1], ["2", -1], ["1", -1], ["0", 0]], "the rest stand back by how far they are, and are not tab stops");
   await press("Home");
   await press("ArrowDown"); await press("ArrowDown");
@@ -357,7 +393,7 @@ test("going down the names asks the Host for nothing: each brings its line with 
     return { shown, down, back: ${lineText} };
   })()`);
   assert.equal(burst.shown, others[2], "four names down");
-  assert.match(burst.down, /还没有事项|还没存过/);
+  assert.ok(emptyProjectLines.includes(burst.down.trim()), burst.down);
   assert.ok(burst.back.includes(FRONT), "and back at the first, its own again");
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await evaluate<string[]>("window.__asked.filter(url => url.includes('/api/projects/'))"), []);
@@ -579,6 +615,34 @@ test("the personal space opens from the list with one click", { timeout: 60_000 
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
 });
 
+test("a live project shows its running indicator beside the name when nothing is waiting", { timeout: 90_000 }, async t => {
+  const line = keptLine();
+  const chooser = await openChooser(t, { ...line, waiting: 0, yours: 0, now: null, rows: line.rows.filter(row => row.way.code === "running") });
+  if (!chooser) return;
+  await chooser.openInHost(chooser.projectId);
+  chooser.remember();
+  const rowId: string = "row-" + chooser.projectId;
+  for (const width of [1440, 390]) {
+    await chooser.view(width);
+    await chooser.open("/", "hold");
+    await chooser.settled();
+    const mark: { visible: boolean; fits: boolean; count: boolean; followsText: boolean; stroke: number } = await chooser.evaluate(`(() => {
+      const row = document.getElementById(${JSON.stringify(rowId)}), icon = row.querySelector('[data-running] svg');
+      const box = icon.getBoundingClientRect(), parent = row.getBoundingClientRect();
+      const size = parseFloat(getComputedStyle(row.querySelector('.credit-name')).fontSize) + 2;
+      const segment = icon.querySelector('[data-ring-segments] path');
+      const stroke = parseFloat(getComputedStyle(segment).strokeWidth) * box.width / icon.viewBox.baseVal.width;
+      return { visible: icon.checkVisibility() && box.width > 0 && box.height > 0,
+        followsText: Math.abs(box.width - size) < 0.1 && Math.abs(box.height - size) < 0.1, stroke,
+        fits: box.left >= parent.left && box.right <= parent.right && box.top >= parent.top && box.bottom <= parent.bottom,
+        count: row.querySelector('[data-waiting]').checkVisibility() };
+    })()`);
+    assert.ok(mark.visible && mark.fits && mark.followsText, JSON.stringify({ width, mark }));
+    assert.ok(mark.stroke >= 1.4, String(mark.stroke));
+    assert.equal(mark.count, false, String(width));
+  }
+});
+
 test("reading the open projects again fails quietly over what was kept; a line that never came says so, and retry reads it", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
@@ -593,6 +657,7 @@ test("reading the open projects again fails quietly over what was kept; a line t
   await press("Home");
   assert.ok((await evaluate<string>(lineText)).includes(FRONT), "the one that was kept stands as it was");
   assert.equal(await evaluate("document.querySelector('.credit[aria-current] [data-waiting]').textContent"), "2");
+  assert.equal(await evaluate("document.querySelector('.credit[aria-current] [data-running]').checkVisibility()"), false, "the count takes precedence");
   await press("End");
   await briefs("pass");
   // A typed Enter (a key with its character), which presses a button as a person's would.

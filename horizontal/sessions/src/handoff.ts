@@ -16,7 +16,7 @@ import {
   type ExternalSessionHistoryInput,
   type ExternalSessionHistoryOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, nowIso, titleLine, type SessionsCaller } from "./runtime-view.js";
@@ -30,7 +30,7 @@ type ReadHistory = (input: ExternalSessionHistoryInput, caller: SessionsCaller) 
  * stopped once, a receiver is started once. Whoever receives answers for its own work; here is only whether it took it.
  */
 export class SessionHandoffs {
-  private readonly turns = new Map<string, Promise<unknown>>();
+  private readonly turns = createKeyedQueue();
 
   constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly control: SessionControl, private readonly history: ReadHistory) {
     control.onEnded(sessionKey => { void this.inTurn(sessionKey, () => this.stopped(sessionKey)).catch(() => { /* the handoff says itself that nobody took it, or the store is closed */ }); });
@@ -43,12 +43,7 @@ export class SessionHandoffs {
   }
 
   /** Two windows, or a stop and a press, act on one session one after the other, so a handoff starts its receiver once. */
-  private inTurn<T>(sessionKey: string, work: () => Promise<T>): Promise<T> {
-    const next = (this.turns.get(sessionKey) ?? Promise.resolve()).then(work, work), settled = next.then(() => undefined, () => undefined);
-    this.turns.set(sessionKey, settled);
-    void settled.then(() => { if (this.turns.get(sessionKey) === settled) this.turns.delete(sessionKey); });
-    return next;
-  }
+  private inTurn<T>(sessionKey: string, work: () => Promise<T>): Promise<T> { return this.turns.run(sessionKey, work); }
 
   async read(input: ExternalSessionHandoffReadInput, caller: SessionsCaller): Promise<ExternalSessionHandoffReadOutput> {
     const { session } = await this.control.checked(input.session_key, caller);
@@ -103,10 +98,14 @@ export class SessionHandoffs {
     return this.store.handoff(input.handoff_id)!;
   }
 
-  /** What the Assistant or a plugin starts with, for the one start this handoff waits for; any other start of it is refused. */
-  async brief(input: { handoff_id: string; request_id: string; to: ExternalSessionHandoffReceiver }, caller: SessionsCaller): Promise<{ session_key: string; project_id: string | null; title: string; carried: string[]; conversation: string | null }> {
+  /**
+   * What the Assistant starts with, for the one start this handoff waits for; any other start of it is refused. `work_id`: the work it became, which asks
+   * once more for the plugin the person chose, as that is given its part; the start may not be settled yet by then.
+   */
+  async brief(input: { handoff_id: string; request_id: string; to: ExternalSessionHandoffReceiver; work_id?: string }, caller: SessionsCaller): Promise<{ session_key: string; project_id: string | null; title: string; carried: string[]; conversation: string | null }> {
     const handoff = this.of(input, caller), { to } = handoff;
-    if (handoff.stage !== "ready" || handoff.request_id !== input.request_id || to.kind === "tool" || to.kind !== input.to.kind || to.kind === "plugin" && to.plugin_id !== (input.to as { plugin_id?: string }).plugin_id) throw changed();
+    const taken = handoff.stage === "taken" && input.work_id !== undefined && handoff.target?.id === input.work_id;
+    if (handoff.stage !== "ready" && !taken || handoff.request_id !== input.request_id || to.kind === "tool" || to.kind !== input.to.kind || to.kind === "plugin" && to.plugin_id !== (input.to as { plugin_id?: string }).plugin_id) throw changed();
     const { session, tool } = await this.control.checked(handoff.session_key, caller);
     let conversation = handoff.whole ? "" : null;
     if (handoff.whole) for await (const page of this.conversation(handoff.session_key, caller)) conversation += `${page}\n`;

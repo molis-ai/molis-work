@@ -8,10 +8,10 @@ import { createFileSecretStore, KeychainUnavailableError, runWithMolisWorkHome }
 import { DEFAULT_PROMPT_CACHE_MODE, MANAGED_CREDENTIAL_REF, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, managedAccountLease, readManagedPreferences } from "./managed-models.js";
 import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
@@ -172,7 +172,7 @@ function resolveTextSelection(home: string, options: HostTextOptions): ResolvedT
       const selected = selectConfiguredTextModel(home, opened.store, options.selection);
       if (selected) { keepOpen = true; return { kind: "configured", selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id }, opened }; }
       // A managed track that cannot run or a disabled/invalid saved provider never silently activates an environment credential.
-      if (managedPreferences(opened.store).active_track === "managed" || options.selection?.provider_id === MANAGED_PROVIDER_ID || opened.store.list().length) return undefined;
+      if (readManagedPreferences(home, opened.store).active_track === "managed" || options.selection?.provider_id === MANAGED_PROVIDER_ID || opened.store.list().length) return undefined;
     }
     if (options.selection || options.savedOnly) return undefined;
     const env = options.env ?? process.env, initial = environmentModel(env);
@@ -195,6 +195,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
   const claimCatalog = handoffCatalog(resolved.opened);
   if (resolved.kind === "configured") {
     const { selection } = resolved;
+    const payer = selection.provider_id === MANAGED_PROVIDER_ID ? managedAccountLease(home) : undefined;
     return async (prompt, request) => {
       const catalog = callCatalog(home, claimCatalog());
       try {
@@ -204,7 +205,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
         if (!before) throw unavailable();
         assertVisionInput(request, before.model.vision);
         const sent = withUnmarkedImagesNote(home, request, before.model.vision), managed = before.provider.auth_mode === "molis_account";
-        const lease = managed ? managedAccountLease(home) : undefined;
+        const lease = managed ? payer : undefined;
         if (managed && !lease) throw unavailable();
         let token = "";
         if (lease) { lease.assertCurrent(); token = await lease.accessToken(); request?.signal?.throwIfAborted(); lease.assertCurrent(); }
@@ -658,7 +659,7 @@ function classifyCompleteTextFailure(error: unknown, state: {
   if (state.authorityFailure && error === state.authorityFailure.cause) throw error;
   if (isDispatchRefusal(error)) throw new ActionError("actions.execution_failed", "Text dispatch refused", { text_key: "workbench.host-complete-text.error.not-sent", cause: error });
   if (!state.answered && state.deadline?.aborted) throw new ActionError("actions.timeout", "Text generation timed out before the first response", { text_key: "common.error.model-timed-out" });
-  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  const code = errorCode(error);
   if (code === "agent.storage_busy" || code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") {
     throw new ActionError("actions.service_unavailable", `Inference service unavailable: ${code}`,
       { text_key: code === "agent.storage_busy" ? "workbench.host-complete-text.error.service-busy" : "common.error.unavailable" });

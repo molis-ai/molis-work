@@ -44,6 +44,8 @@ export interface WorkEvent {
   occurred_at: string;
   /** When it starts or falls due: what is ahead is ordered by it, and by `occurred_at` without it. */
   scheduled_at?: string;
+  /** That day is one they mean to do it on, not the one it is due: once it has gone by it is not late. */
+  planned?: true;
   /** The state ring's current value for it; absent for an event with nothing behind it. */
   state?: StateRingState;
   /**
@@ -72,7 +74,7 @@ export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: 
 const WORK_EVENT_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: workEventId, event_kind: workEventId, subject: ACTION_SUBJECT_SCHEMA, occurred_at: workEventInstant, scheduled_at: workEventInstant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: workEventId, summary: workEventText, content: workEventText,
-  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true },
+  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true }, planned: { const: true },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: workEventToken, title: workEventId, icon: workEventToken }, required: ["surface", "title", "icon"] };

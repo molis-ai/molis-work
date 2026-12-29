@@ -29,7 +29,7 @@ type SandboxAnswer = { ok: boolean; output?: unknown; error?: { code: string; te
 
 /** What a page reports without expecting anything: the preview has no shell to tell. */
 const REPORTS: ReadonlySet<FrameUp["type"]> = new Set<FrameUp["type"]>(["interaction", "interaction-claim", "context", "modal", "announce", "storage", "invalidate",
-  "frame-asset-layout", "placement-slots", "placement-materials-sync", "character-run-target", "context-report", "context-key", "on-closing", "transfer-pressed",
+  "frame-asset-layout", "placement-slots", "placement-materials-sync", "context-report", "context-key", "on-closing", "transfer-pressed",
   "transfer-anchor-set", "replace-own-url", "shortcut", "draft-flushed"]);
 const SHELL_NOTES: ReadonlySet<string> = new Set(["setTitle", "status", "recordGone", "recordSelected", "hideDirectory"]);
 

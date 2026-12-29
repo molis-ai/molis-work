@@ -2,6 +2,7 @@ import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai
 import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
+import { projectLinesFor } from "./project-lines.js";
 import { hostArrangement } from "./arrangement-host.js";
 import { assistantPersonActions } from "./assistant/assistant-action-policy.js";
 import {
@@ -25,9 +26,9 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { agentReviewProvider } from "./agent-review-http.js";
 import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
-import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
+import { assistantSettingsProvider } from "@molis-ai/molis-work-service-assistant";
 import { modelSettingsProvider } from "@molis-ai/molis-work-service-models";
-import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import type { SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import { authorizationManagementProvider } from "./authorization-management.js";
 import { automationAdoptionProvider } from "./automation-adoption.js";
 import type { RecommendationEntry } from "./automation-recommendations.js";
@@ -198,7 +199,10 @@ export function buildHostPlatformProviders(parts: {
     agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), voiceInputProvider(localHost),
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
     pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
-    mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins) }) : undefined, taskReviews),
+    mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins) }, {
+      home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home),
+      keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
+    }) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
     ...(assistantStore ? [

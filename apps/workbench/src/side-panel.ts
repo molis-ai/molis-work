@@ -372,7 +372,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
 .side-files-tool:focus-visible,.side-files-row:focus-visible,.side-files-body:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
 .side-files-list{flex:1;min-height:0;overflow:auto;padding:4px 0 12px}
-.side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6}
+.side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .side-files-group{margin:8px 0 0}
 .side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 14px 4px;color:var(--muted);font-size:12px;font-weight:500}
 .side-files-folder{margin:0;padding:6px 14px 2px 22px;color:var(--faint,var(--muted));font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -384,8 +384,9 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-row small{flex:none;color:var(--faint,var(--muted));font-size:11px}
 .side-files-more{margin:4px 14px;font-size:12px}
 .side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
-.side-files-preview-title{display:grid;flex:1;min-width:4em}
-.side-files-preview-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+.side-files-preview-title{display:grid;flex:1 1 15em;min-width:0}
+.side-files-preview-title strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px;font-weight:500}
+.side-files-preview-head .mw-btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
 .side-files-preview-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
 .side-files-preview-head .mw-btn[hidden]{display:none}
 .side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
@@ -403,14 +404,14 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-body :is(p,ul,ol,blockquote){margin:0 0 .8em}
 .side-files-body blockquote{padding-left:12px;border-left:3px solid var(--line);color:var(--ink-soft,var(--ink))}
 .side-files-body code{padding:1px 4px;border-radius:4px;background:var(--wash,var(--nav-hover));font:12px var(--font-mono,ui-monospace,monospace)}
-.side-files-body a{color:var(--accent)}
+.side-files-body a{color:var(--accent-strong)}
 .side-files-body .file-preview-table{overflow:auto;border:1px solid var(--line);border-radius:8px}
 .side-files-body .file-preview-table table{border-collapse:collapse;min-width:100%;font-size:12px}
 .side-files-body .file-preview-table :is(th,td){border-width:0 0 1px;padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .side-files-body .file-preview-table th{position:sticky;top:0;background:var(--paper);font-weight:600}
 .side-files-truncated,.side-files-problem{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink-soft,var(--ink));font-size:12px}
 .side-files-source{margin:0 0 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-.side-files-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.side-files-link{padding:0;border:0;background:none;color:var(--accent-strong);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
 .side-files-state{max-width:42%;overflow-wrap:anywhere}
 @container side-panel (width < 265px){
@@ -560,6 +561,9 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
 export const SIDE_PANEL_STYLES = String.raw`
 html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
 html body.immersive-workbench .mw-side-column[hidden]{display:none}
+@media(width > 760px){
+  body.immersive-workbench[data-side-open=true]>.mw-env-badge{right:calc(var(--side-panel-width,320px) + var(--frame-gap,8px) + 16px)}
+}
 .mw-side-column .mw-side-block{min-height:230px}
 .mw-side-column .mw-side-block[data-folded]{min-height:46px}
 .mw-side-column .mw-side-block[hidden]{display:none}

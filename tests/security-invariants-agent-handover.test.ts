@@ -8,16 +8,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workExecutorRoleOf, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentHostCapabilities, agentRoundMessages, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID, type AssistantPendingReview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishSteps } from "./fixtures/board-report.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
 import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -31,12 +34,12 @@ import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-rec
 import { mayWork } from "../apps/local-host/dist/may-run-agents.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { workTakers } from "../apps/local-host/dist/work-takers.js";
-import { assistantBackgroundTasks } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { assistantBackgroundTasks } from "../horizontal/assistant/dist/assistant-line-actions.js";
+import { WorkExecutor } from "../horizontal/assistant/dist/work-executor.js";
 import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-host-store.js";
 import { currentPluginInvocation, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
@@ -198,7 +201,7 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
   assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "将「登录页按钮」交给 Coding 处理"]);
-  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["你的原话", "把登录页按钮改成蓝色"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
   const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
@@ -235,6 +238,120 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.deepEqual(there.runs.map(run => run.phase), ["completed", "completed"]);
   assert.equal(there.runs[0]!.frozen.directory?.canonical_path, h.f.directory);
   assert.ok(!h.seen.coding[0]!.tools!.some(tool => tool.name === "check-delegated-work"), "it may use a helper and hands nothing on");
+});
+
+test("S-agent-handover S-character-role-scope C-11 under a role that only reads, the Assistant hands Coding what is only looked at: nothing goes to a role that may change things, nor back into a conversation the person has since set to", { timeout: 300_000 }, async t => {
+  const READER = `plugin:${CODING}/reader`, look = (role?: string): Call => hand({ title: "看登录页", brief: "登录页按钮现在是什么颜色", acceptance: "说出颜色", role });
+  const refused = (said: string) => assert.match(said.slice(said.lastIndexOf('[{"content":')), /changes nothing, so a part goes only to a role marked `read_only`/u);
+  let part = "", session = "";
+  const seen = Promise.withResolvers<void>();
+  const h = await chain(t, { assistant: [
+    () => hand(), said => { refused(said); return look(READER); }, () => "让 Coding 看看。", () => "是红的。",
+    () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "顺手改成蓝色" } }), said => { refused(said); return "这段对话只看不改。"; }],
+  coding: [(_said, { tools }) => { assert.deepEqual(tools!.filter(({ name }) => ["write", "edit", "run-command", "change-capability", "delegate-work"].includes(name)), [], "nothing there changes anything"); return seen.promise.then(() => "按钮是红的。"); }] });
+  const say = async (text: string, more: object = {}) => (await h.api<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), scope: h.project_id, ...more })).work.work_id;
+  const id = await say("@Coding 登录页按钮现在什么颜色", { character: { kind: "plugin", plugin_id: CODING, role_id: "reader" } });
+  const card = await h.card(id);
+  assert.deepEqual([card.summary, card.fields.find(({ label }) => label === "处理方式")?.value], ["将「看登录页」交给 Coding 处理", "只看不改"], "the first is refused without asking the person");
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  seen.resolve();
+  await h.settled(id, 2);
+  part = (await h.parts(id))[0]!.work_id;
+  session = (await h.sessions())[0]!.session_id;
+  const runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session}`)).runs;
+  assert.deepEqual((await runs()).map(run => [run.phase, run.frozen.execution]), [["completed", "read-only"]]);
+  // The person has it change things there from now on: that is theirs to do, and no way round the role here.
+  await h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })).invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["artifact:read", "artifact:write", "storage:private"] }, executorRoles.find(role => role.capability_id.endsWith("session.update"))!, { session_id: session, mode: "execute" });
+  await say("改成蓝色吧", { work_id: id });
+  await h.settled(id, 3);
+  assert.deepEqual([(await runs()).length, (await h.parts(id)).length, (await h.read(id)).reviews], [1, 1, []]);
+});
+
+test("S-agent-handout S-13 what the person says while Coding is at work on a part goes into that round as they wrote it, and is kept there as passed on, not as said by them there", { timeout: 300_000 }, async t => {
+  const WORDS = "按钮别用蓝色，\n用「绿色」  ", working = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let part = "", heard = "";
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part } }), said => { assert.match(said, /What the person said is with it now/u); return "转过去了。"; }, () => "都好了。"],
+    coding: [() => { working.resolve(); return held.promise.then(() => "先看到这里。"); }, said => { heard = said; return "按你说的改了。"; }] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await working.promise;
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  await h.say(WORDS, id);
+  await h.settled(id, 2);
+  held.resolve();
+  await h.settled(id, 3);
+  assert.equal(heard.replaceAll("\\", "").split(WORDS.replace("\n", "n")).length - 1, 1, "word for word, and once");
+  const [session] = await h.sessions(), { runs } = await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`);
+  assert.deepEqual(runs.map(run => run.turns.filter(turn => turn.steer).map(({ text, steer }) => [text, steer!.source, steer!.original])), [[[WORDS, "host", undefined]]]);
+  assert.deepEqual([(await h.read(id)).reviews, (await h.parts(id)).length], [[], 1], "nothing more is asked, and it is the same part");
+});
+
+/** The person begins a round of their own in that Coding conversation, on Coding's page. */
+const theirsInCoding = (h: Awaited<ReturnType<typeof chain>>, session: string, text: string) => h.api(`/api/plugins/${CODING}/sessions/${session}/runs`,
+  { task: text, original_input: { input_id: randomUUID(), text }, intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+
+test("S-agent-handout what the person said for a part, and Coding was stopped before it read, is not carried into the round they begin there themselves", { timeout: 300_000 }, async t => {
+  const working = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let part = "";
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part } }), () => "转过去了。"], coding: [() => { working.resolve(); return held.promise.then(() => "没人听见。"); }] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await working.promise;
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  await h.say("WORDS 按钮别用蓝色", id);
+  await h.settled(id, 2);
+  const { session_id } = (await h.sessions())[0]!, there = () => h.api<{ session: { queued_inputs?: unknown[] }; runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session_id}`);
+  await h.api(`/api/plugins/${CODING}/sessions/${session_id}/control`, { run_id: (await there()).runs[0]!.ref.run_id, kind: "stop" });
+  await until(async () => (await there()).runs[0]!.phase === "stopped");
+  assert.deepEqual((await there()).session.queued_inputs ?? [], [], "nor does it wait there");
+  await theirsInCoding(h, session_id, "THEIRS 另外看看标题");
+  // Their own round holds the hand-out tools too.
+  const theirs = await until(async () => [...h.seen.assistant, ...h.seen.coding].map(({ messages }) => JSON.stringify(messages)).find(said => said.includes("THEIRS")));
+  assert.equal(theirs.includes("WORDS"), false);
+});
+
+test("S-agent-handout what the person says for a part goes into no round they have going on in Coding themselves, also while the part waits for its helper", { timeout: 300_000 }, async t => {
+  const held = Promise.withResolvers<void>(), mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); mine.resolve(); });
+  let part = "", answer = "", passed = false;
+  // Their own round holds the hand-out tools too, so what it says is told by its words.
+  const coding = (said: string): string | Promise<string> => {
+    if (said.includes("MIX_THE_PAINT") && !said.includes("登录页按钮改成蓝色")) return held.promise.then(() => "调好了。");
+    if (said.includes("THEIRS") && !said.includes("标题好了")) { running.resolve(); return mine.promise.then(() => "标题好了。"); }
+    return said.includes("调好了") ? "蓝色好了。" : "先等颜料。";
+  };
+  const either: Reply = said => {
+    if (said.includes("THEIRS")) return coding(said);
+    if (!said.includes("WORDS")) return "收到。";
+    if (!passed) { passed = true; return { name: "follow-up-delegated-work", input: { work_id: part } }; }
+    answer ||= said;
+    return "知道了。";
+  };
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 8 }, () => either)],
+    coding: [() => ({ name: "delegate-work", input: { subagent: { instruction: "MIX_THE_PAINT", idempotencyKey: "paint", background: true } } }), ...Array.from({ length: 8 }, () => coding)] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  const { session_id } = (await h.sessions())[0]!, runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session_id}`)).runs;
+  await until(async () => (await runs()).at(-1)?.phase === "completed");
+  await theirsInCoding(h, session_id, "THEIRS 另外看看标题");
+  await running.promise;
+  await h.say("WORDS 用绿色", id);
+  await h.settled(id, 2);
+  assert.match(answer, /What they said is kept for it as they wrote it/u);
+  mine.resolve();
+  await until(async () => (await runs())[1]?.phase === "completed");
+  assert.equal(JSON.stringify((await runs()).map(run => run.turns)).includes("WORDS"), false);
 });
 
 type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; changes: string[] };
@@ -291,31 +408,59 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   assert.deepEqual([(await h.read(second)).reviews, await h.parts(second)], [[], []], "nobody is asked for what cannot be done, and it is not done here instead");
 });
 
-for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`S-agent-handover once Coding is turned off, what ${whose} and it finished long ago keeps no conversation from being stopped, put away or deleted with its project`, { timeout: 180_000 }, async t => {
-  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
+test("S-agent-handover C-08 a follow-up that is to hand work to Coding asks the person while they are there: let for good, it goes there when due with nobody asked; a no leaves it to be asked then", { timeout: 300_000 }, async t => {
+  const follow = (more: object): Call => ({ name: "change-capability", input: { capability_id: "assistant.followups.add", provider_id: "system.assistant.rules", input: { text: "再把按钮改一次", label: "再改一次", hands_to: [BUILDER], ...more } } });
+  const h = await chain(t, { assistant: [() => follow({ after_seconds: 86_400 }), said => { assert.match(said.slice(-1200), /asks_then[^\]]*Coding/u); return "设好了，到时候再问你。"; },
+    () => follow({ after_seconds: 3 }), said => { assert.doesNotMatch(said, /asks_then/u); return "设好了。"; }, () => hand(), () => "到点交出去了。", () => "收到。"], coding: [() => "改好了。"] });
+  const first = await h.say("明天再改一次按钮");
+  // Setting it is asked about like any other change; then whether it may hand work there.
+  const set = async (id: string) => { const card = await h.card(id); assert.equal((await h.decide(id, "approve")).status, 200); return until(async () => (await h.read(id)).reviews.find(one => one.review_id !== card.review_id)); };
+  const later = JSON.stringify(await set(first));
+  assert.match(later, /再把按钮改一次/u, "what it is to hand over is on the card");
+  assert.match(later, /到点后/u, "and that it is for later");
+  assert.equal((await h.read(first)).scheduled?.length, 1, "it is set, whatever they say to that");
+  assert.equal((await h.decide(first, "reject")).status, 200);
+  await h.settled(first, 1);
+  const second = await h.say("过一会儿再改一次按钮");
+  await set(second);
+  assert.equal((await h.decide(second, "approve", { remember: "permanent" })).status, 200);
+  await until(async () => (await h.parts(second))[0]?.state === "completed");
+  const { rounds, reviews } = await h.read(second);
+  assert.match(rounds[1]!.text, /再把按钮改一次/u);
+  assert.deepEqual([reviews, (await h.sessions()).length, await h.parts(first)], [[], 1, []]);
+});
+
+test("S-agent-handover stopping at the question about what a follow-up will hand over leaves it set, and nothing says it is not", { timeout: 300_000 }, async t => {
+  let told = "";
+  const h = await chain(t, { assistant: [() => ({ name: "change-capability", input: { capability_id: "assistant.followups.add", provider_id: "system.assistant.rules", input: { text: "再把按钮改一次", label: "再改一次", hands_to: [BUILDER], after_seconds: 86_400 } } }), said => { told = said; return "明天会再改一次。"; }], coding: [] });
+  const id = await h.say("明天再改一次按钮"), first = await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await until(async () => (await h.read(id)).reviews.find(one => one.review_id !== first.review_id));
+  await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+  await until(async () => { const { work, scheduled } = await h.read(id); return work.state === "stopped" && scheduled?.length === 1; });
+  await h.say("设好了吗？", id);
+  const view = await until(async () => { const now = await h.read(id); return now.rounds.length === 2 && now.rounds[1]!.phase === "completed" ? now : undefined; });
+  assert.deepEqual([view.scheduled?.length, view.work.state, view.unsettled_writes], [1, "completed", undefined]);
+  assert.match(told.replaceAll("\\", ""), /"capability_id":"assistant\.followups\.add"\},"state":"completed"/u);
+});
+
+test("S-agent-handover once Coding is turned off, what the Assistant's AI handed over and it finished long ago keeps no conversation from being stopped, put away or deleted with its project", { timeout: 180_000 }, async t => {
+  const replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
   t.after(() => reply.resolve("太晚了。"));
-  const h = await chain(t, given ? { assistant: [], coding: [] } : { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
-  let id: string;
-  if (given) {
-    id = (await h.api<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: h.project_id, executor: { kind: "plugin", plugin_id: CODING } })).work.work_id;
-    await h.settled(id, 1);
-  } else {
-    id = await h.say("把登录页按钮改成蓝色");
-    await h.card(id);
-    await h.decide(id, "approve");
-    await h.settled(id, 1);
-    done.resolve("按钮改成蓝色了。");
-    await h.settled(id, 2);
-  }
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  await h.decide(id, "approve");
+  await h.settled(id, 1);
+  done.resolve("按钮改成蓝色了。");
+  await h.settled(id, 2);
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
   await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
-  if (!given) {
-    await h.say("再写一段长的", id);
-    await replying.promise;
-    await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
-    await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
-    assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
-  }
+  await h.say("再写一段长的", id);
+  await replying.promise;
+  await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+  await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
+  assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
   await h.api(`/api/assistant/works/${id}/archive`, { archived: true });
   const { origin, controlToken } = h.f, idempotency_key = randomUUID();
   const left = async () => {
@@ -782,6 +927,32 @@ test("S-agent-handover C-08 the card shows all that goes there, a text by its ti
   await answer(w, "approve");
   await w.ended(ref);
   await until(async () => w.seen.part.length);
+});
+
+test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attached and named goes along as theirs: the card says it word for word as it is sent, apart from what the Assistant wrote, and it opens no round of the person's there", { timeout: 300_000 }, async t => {
+  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", SPEC = "圆角 4px", h = await chain(t, { assistant: [() => hand({ materials: [{ title: "备注", text: NOTE }] }), () => "交给 Coding 了。"], coding: [() => "改好了。"] });
+  const person: ActionCallContext = { actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action: { source: "management", conversation_ref: "named-skill", message_ref: "confirm" }, permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
+  const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })), own = <T>({ capability_id }: { capability_id: string }, input: object) => client.invoke(person, { capability_id }, input) as Promise<T>;
+  await own(pluginInstallActions.confirm, { preview_id: (await own<{ preview_id: string }>(pluginInstallActions.preview, { bundle: contentBundle(packageAuthor()) })).preview_id, consent: true });
+  const { ref, name } = (await own<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {})).skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
+  // Only a Skill the person named may be read at all.
+  await own(skillCatalogActions.setState, { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "manual" });
+  const { work: { work_id: id } } = await h.api<AssistantSendResult>("/api/assistant/send", { text: WORDS, request_id: randomUUID(), scope: h.project_id,
+    materials: [{ material_id: "spec", kind: "text", title: "规范", text: SPEC, explicit: true }, { material_id: "skill", kind: "method", title: name, explicit: true, method: { kind: "skill", ref } }] });
+  const card = await h.card(id), fields = card.fields.map(({ label, value }) => [label, value]);
+  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["点名的技能", name], ["你附上的 · 规范", SPEC], ["随附材料 · 备注", NOTE]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
+  await h.decide(id, "approve");
+  await until(async () => (await h.parts(id))[0]?.state === "completed");
+  const [session] = await h.sessions(), [run] = (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`)).runs;
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[ref, true]]);
+  assert.equal(run!.original_input?.written_by, "host", "their words are told in it, and do not open it");
+  const [first] = h.seen.coding, raw = (first!.messages as Array<{ content: string | Array<{ text?: string }> }>).map(({ content }) => typeof content === "string" ? content : content.map(part => part.text ?? "").join("\n")).join("\n");
+  assert.deepEqual(JSON.parse(/"person_said":(\[[^\n]*?\])\}/u.exec(raw)![1]!), [WORDS], "their words alone are said to be theirs");
+  const given = JSON.parse(/"materials":(\[.*\])\}$/mu.exec(raw)![1]!) as Array<{ source: string; title: string; text: string }>;
+  assert.deepEqual(given.map(({ source, title, text }) => [source, title, text]), [["person", "规范", SPEC], ["assistant", "备注", NOTE]], "what they attached is told apart from what the Assistant sends");
+  assert.ok(!first!.tools!.some(tool => ["surface-list", "surface-act", "check-delegated-work"].includes(tool.name)), "no side panel, and it hands nothing on");
+  const [part] = await h.parts(id);
+  assert.deepEqual((await h.read(part!.work_id)).rounds.map(round => [round.written_by, round.person_said]), [["host", [WORDS]]]);
 });
 
 test("S-agent-handover C-08 a no stands for the round it was said in: asked again there, it is the same no without a card, and the next round may ask again", { timeout: 120_000 }, async t => {

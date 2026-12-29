@@ -103,7 +103,12 @@ function createController(root: HTMLElement) {
     clear();
     if (outstanding) ({ intent, intentOwner, notice } = outstanding);
     find(".sub-list").hidden = true;
-    top.innerHTML = `<div class="sub-state-box"><p role="alert">${t(code)}</p>${btn("refresh", "retry")}</div>`;
+    const login = code === "login"
+      ? `<button type="button" class="mw-btn mw-btn--primary" data-unified-account-link>${globalThis.t("workbench.account.sign-in-register")}</button>`
+      : "";
+    top.innerHTML = `<div class="sub-head"><h1>${t("title")}</h1></div>
+      <div class="sub-state-box"><p role="alert">${t(code)}</p>
+        <div class="sub-actions">${login}${btn("refresh", "retry")}</div></div>`;
   }
 
   function conflict(r: Round) {

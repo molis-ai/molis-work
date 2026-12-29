@@ -12,14 +12,14 @@ import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { directoryList, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml, NO_FAVICON_LINK, pluginTextOwner, resolveManifestText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginOperationOf, waitingPlace, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
-import { assistantWords } from "./assistant/assistant-errors.js";
+import { assistantWords } from "@molis-ai/molis-work-service-assistant";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
 import { handleNotificationsHttp, installedPagesPort } from "./notifications/http.js";
@@ -81,7 +81,6 @@ import { handleLocalCatalogWebRequest } from "./web-catalog.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, requestHeader, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { htmlLang } from "./web-locale.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { WebRequestContext, WebRoute } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
@@ -304,7 +303,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.
     response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
-    response.end(`<!doctype html><html lang="${htmlLang()}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">${NO_FAVICON_LINK}</head><body style="margin:16px;font:13px/1.6 system-ui,sans-serif;color:GrayText;background:Canvas">${escapeHtml(uiText.text(slot === "home" ? "workbench.home.view-gone" : "workbench.project-platform-routes.side-panel-content-gone-plugin-may-have-been"))}</body></html>`);
+    response.end(workbenchRenderer.renderUnavailableSideView(slot));
     return true;
   }
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });

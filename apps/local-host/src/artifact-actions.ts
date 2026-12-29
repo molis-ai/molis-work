@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { lstatSync } from "node:fs";
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
@@ -32,6 +33,7 @@ import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./proje
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { openLibraryOriginal, versionBodyContent } from "./version-bodies.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The enabled plugins' input ports that take this version's type, and what each reads now (artifact-positioning, 2026-10-04). */
 export function artifactPluginInputs(platforms: readonly PluginPlatform[], artifact: ArtifactVersionRecord): ArtifactPluginInput[] {
@@ -120,7 +122,7 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
         if (!installations.length) throw pluginArtifactErrors.plugin_denied("Missing artifact installation identity", { key: "common.error.forbidden" });
         for (const installation of installations) assertIssuedArtifactReader(installation, projectId!);
         if (installations.some(({ declaration: { manifest } }) => !(artifact ? manifest.artifacts.consumes : manifest.process_items?.consumes)
-          ?.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
+          ?.some(type => sameArtifactType(type, record)))) {
           throw pluginArtifactErrors.plugin_denied("Undeclared artifact type or version", { key: "common.error.forbidden" });
         }
       }
@@ -181,7 +183,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
       let db: ReturnType<typeof openHomeSqliteFile>;
       try { db = openHomeSqliteFile(file, { readOnly: true }); } catch { continue; }
       try {
-        if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='context_edges'").get()) continue;
+        if (!sqliteTableExists(db, "context_edges")) continue;
         const adapter: ContextLedgerDatabase = {
           exec: sql => db.exec(sql),
           prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,

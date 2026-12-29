@@ -1,6 +1,6 @@
 import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type Effect, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
+import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type DynamicTool, type Effect, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -193,6 +193,8 @@ export interface RoundState {
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
+    /** The person's own words opened it. */
+    readonly asked?: boolean;
     /** A conversation's own round only: aborted once it is stopped, revoked or over. */
     readonly signal?: AbortSignal }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */
@@ -207,7 +209,8 @@ export interface RoundState {
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
-  readonly queueChanges: Set<(session: string) => void>;
+  /** Told whose conversation's board reads differently though nothing was written on it: a queued sub-task, its goal, a round that ended. */
+  readonly viewChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
@@ -220,6 +223,8 @@ export interface RoundState {
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
   readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
+  /** Each sub-task's own text reader. The runtime hands a child its parent's round tools, and those come before what is bound to its session. */
+  readonly childReaders: Map<string, DynamicTool>;
   /** Who hears each model request the runtime's rounds send (the run store, which records it against its round). */
   readonly modelRequests: Set<(request: ModelRequestObserved) => void>;
   /** Who hears that the Host puts a question of its own to the person for a round, and that it is over (the run store: the round waits for approval meanwhile). */
@@ -236,8 +241,8 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
+    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
 

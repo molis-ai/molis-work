@@ -3,7 +3,7 @@ import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link"
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
-import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, renderStateRing, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
   DROP_ZONE_CLIENT_SCRIPT,
@@ -29,7 +29,8 @@ import type { WebProjectNavigation } from "../settings-navigation.js";
 import { renderPluginDirectoryData, type PluginDirectory } from "../plugin-directory.js";
 import { pluginDirectoryFor } from "../plugin-catalog.js";
 import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
-import { agoWords, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLine, type ProjectLineView } from "./project-line.js";
+import { agoWords, projectLineNow, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLineView } from "./project-line.js";
+import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 
 
 /** Provider marks are part of the sign-in choices, independent of installed integrations. */
@@ -199,7 +200,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
    * is the one shown; the rest stand back by how far they are from it (`--d`).
    */
   const credit = (row: CreditRow, index: number, waiting: number, running: boolean) =>
-    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true"></i>${renderKbd("↵")}</span></span></a>`;
+    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true">${renderStateRing({ state: "running" })}</i>${renderKbd("↵")}</span></span></a>`;
 
   /**
    * The project list, set like the credits at the end of a film (docs/design/whole-product, 项目入口): one plain ground, a small column of
@@ -231,7 +232,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
     const first = projects.length || arrival.load_error ? [] : [{ id: "new", name: uiText.text("workbench.chooser.new-project"), href: "/onboarding?mode=new-project",
       when: uiText.text("workbench.chooser.start-here"), say: uiText.text("workbench.chooser.one-project-one-piece-of-work") }];
     const shown = [...first, ...rows];
-    const views = new Map(shown.map(row => [row.id, { project_id: row.id, personal: row.id === PERSONAL, line: arrival.lines?.[row.id]?.line ?? null,
+    const views = new Map(shown.map(row => [row.id, { project_id: row.id, personal: row.id === PERSONAL, line: projectLineNow(arrival.lines?.[row.id]?.line),
       live: arrival.live?.has(row.id) === true, description: arrival.lines?.[row.id]?.description ?? null } satisfies ProjectLineView]));
     const lineOf = (row: CreditRow): string => row.say !== undefined ? `<p class="credits-say"><span>${escapeHtml(row.say)}</span></p>` : renderProjectLine(views.get(row.id)!);
     const line = arrival.load_error

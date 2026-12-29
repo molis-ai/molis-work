@@ -38,7 +38,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { sameActionReference, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sameActionReference, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
 
@@ -56,19 +56,18 @@ export function withinCharacter(client: AgentActionClient, character: Pick<Agent
   if (!named) return client;
   const listed = (ref: ActionReference) => ref.provider_id === SKILLS_PROVIDER_ID && SKILL_READS.has(ref.capability_id) || named.some(one => sameActionReference(one, ref));
   const allows = (ref: ActionReference) => isMemoryLookUp(ref) || listed(ref);
-  const refOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
   const required = (ref: ActionReference, within = allows) => {
     if (!within(ref)) throw agentErrors.role_execution_exceeded("Selected action exceeds the character's tool scope", { key: "workbench.agent-host.error.character-scope" });
   };
   const { discoverOne, check, prepareReview, offer, direct } = client;
   return {
     ...client,
-    discover: async () => (await client.discover()).filter(view => listed(refOf(view))),
-    ...(discoverOne && { discoverOne: async ref => { const view = await discoverOne(ref); return view && allows(refOf(view)) ? view : undefined; } }),
+    discover: async () => (await client.discover()).filter(view => listed(actionReferenceOf(view))),
+    ...(discoverOne && { discoverOne: async ref => { const view = await discoverOne(ref); return view && allows(actionReferenceOf(view)) ? view : undefined; } }),
     ...(check && { check: async (ref, input) => { required(ref); return check(ref, input); } }),
-    ...(prepareReview && { prepareReview: async (view, ...rest) => { required(refOf(view), listed); return prepareReview(view, ...rest); } }),
+    ...(prepareReview && { prepareReview: async (view, ...rest) => { required(actionReferenceOf(view), listed); return prepareReview(view, ...rest); } }),
     ...(offer && { offer: async (proposal, ...rest) => { required(proposal.reference, listed); return offer(proposal, ...rest); } }),
-    ...(direct && { direct: view => listed(refOf(view)) && direct(view) }),
+    ...(direct && { direct: view => listed(actionReferenceOf(view)) && direct(view) }),
     invoke: async (ref, ...rest) => { required(ref); return client.invoke(ref, ...rest); },
   };
 }

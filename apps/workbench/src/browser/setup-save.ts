@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { BlueprintOpening } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { BlueprintSetupCaptureResult, BlueprintSetupSaveResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { overflowSides } from "@molis-ai/molis-work-design-system/browser";
@@ -14,7 +15,6 @@ import type { SetupSaveClient, SetupSaveHost } from "./shell/setup-save.js";
  */
 const say = (key: string, values?: Record<string, string | number>) => globalThis.t.text(key, values);
 const words: SetupWords = ref => "literal" in ref ? ref.literal : globalThis.say.text("owner" in ref ? ref : { ...ref, owner: "workbench" });
-const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let leave: (() => void) | null = null;
 /** What is still to be put back once the workbench has moved to its place again. */
@@ -90,7 +90,7 @@ function open(host: SetupSaveHost): void {
     app!.dataset.setupSave = "open"; void work!.offsetWidth; work!.style.transition = "";
     Object.assign(mark.style, { position: "fixed", left: x + "px", top: y + "px", width: width + "px", height: height + "px", pointerEvents: "none" });
     document.body.append(mark);
-    setTimeout(() => { mark.remove(); if (!still()) circle?.animate([{ transform: "none" }, { transform: "scale(1.16)" }, { transform: "none" }], { duration: 320, easing: "ease-out" }); }, 900);
+    setTimeout(() => { mark.remove(); if (!isCraftStill()) circle?.animate([{ transform: "none" }, { transform: "scale(1.16)" }, { transform: "none" }], { duration: 320, easing: "ease-out" }); }, 900);
     return mark;
   }
   function close(focus = true) {
@@ -104,7 +104,7 @@ function open(host: SetupSaveHost): void {
     sized.disconnect();
     const over = () => { if (settling !== over) return; settling = null; view.remove(); delete app!.dataset.setupSave; for (const pane of app!.querySelectorAll<HTMLElement>("[data-setup-shown]")) delete pane.dataset.setupShown; };
     settling = over;
-    if (still()) over(); else setTimeout(over, 620);
+    if (isCraftStill()) over(); else setTimeout(over, 620);
     if (focus) back?.focus({ preventScroll: true });
   }
   async function save() {
@@ -155,7 +155,7 @@ function open(host: SetupSaveHost): void {
   work.inert = true;
   leave = close;
   void capture();
-  setTimeout(() => { name.focus({ preventScroll: true }); name.select(); }, still() ? 0 : 420);
+  setTimeout(() => { name.focus({ preventScroll: true }); name.select(); }, isCraftStill() ? 0 : 420);
 }
 
 const style = document.createElement("style");

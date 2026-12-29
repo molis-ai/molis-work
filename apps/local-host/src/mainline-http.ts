@@ -14,15 +14,16 @@ import {
   type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { actionReferenceOf, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, readPages, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { matterEvidence, onlyOpenHolder } from "./assistant/assistant-work-line.js";
+import { matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
 import { convertTargets } from "./placement-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
@@ -312,6 +313,7 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/release", mainlineItemActions.holdsRelease as ActionDefinition],
   ["holds/candidates", mainlineItemActions.holdsCandidates as ActionDefinition],
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
+  ["elsewhere/read", elsewhereActions.read as ActionDefinition],
   ["relations/find", relationActions.find as ActionDefinition],
   ["relations/decide", relationActions.decide as ActionDefinition],
   ["relations/undo", relationActions.undo as ActionDefinition],
@@ -360,9 +362,9 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const { source, event_id, address } = (event ?? {}) as { source?: Partial<ActionReference>; event_id?: unknown; address?: unknown };
   if (!source || typeof event_id !== "string") return undefined;
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
-  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
+  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && isExactAction(one, source));
   if (!view) return undefined;
-  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
+  const { events } = await actions.invoke(actionReferenceOf(view) as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
   const found = events.find(one => one.event_id === event_id);
   return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
 }

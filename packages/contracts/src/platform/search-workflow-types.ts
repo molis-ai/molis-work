@@ -119,7 +119,12 @@ export const SEARCH_ENTRIES_OUTPUT_TYPE = "molis.search.entries.page.v1";
 export interface SearchOpenTarget { surface: string; id: string }
 /** Static declaration read from the directory: which object kinds a source lists, and where each opens. */
 export interface SearchSourceKind {
-  kind: string; title: string; surface: string;
+  kind: string;
+  /** What an object of this kind is called, in English: models read it, and people do where `title_text` has no word. */
+  title: string;
+  /** The same name in the declaring plugin's own dictionary (the Workbench's for a platform source), shown to people in their language. One line, no arguments. */
+  title_text?: TextRef;
+  surface: string;
   /** The icon an object of this kind shows wherever the shell draws one (the SDK's `PLUGIN_ICON_NAMES`); none is a plain file (M8). */
   glyph?: string;
   /**
@@ -251,7 +256,9 @@ export interface WorkflowPayload {
 /** What a station made or received: its object (`kind` is the station's `subject_kind`) and its title. */
 export interface WorkflowCreateInput { title: string; request_id?: string }
 export interface WorkflowItemRef { readonly subject: ActionSubject; readonly title: string }
-export interface WorkflowStartItem { readonly item_id: string; readonly title: string; readonly caption: string; readonly at: string | null }
+/** `at` orders the list: when the station took the item in or last changed it. `published_at` is when the item's own source says it was
+ * published, given only by a station that keeps that date and only where it has one. */
+export interface WorkflowStartItem { readonly item_id: string; readonly title: string; readonly caption: string; readonly at: string | null; readonly published_at?: string }
 export type WorkflowStartPosition = Pick<WorkflowStartItem, "at" | "item_id">;
 /** The version each role of the protocol is at now; a station declares every role at this version (the platform refuses another).
  * Until the first external install (contract phase one, `docs/system/CONTRACT-CHANGES.md` §3) a role changes shape at its current number;
@@ -306,7 +313,7 @@ const workflowText = { type: "string" } as const;
 const workflowNullableText = { type: ["string", "null"] } as const;
 // The outputs stay erased: only the inputs are compared, and the exported type keeps no literal.
 const item: ActionSchema = object({ subject: ACTION_SUBJECT_SCHEMA, title: workflowText });
-const startItem: ActionSchema = object({ item_id: { type: "string", minLength: 1 }, title: workflowText, caption: workflowText, at: workflowNullableText });
+const startItem: ActionSchema = object({ item_id: { type: "string", minLength: 1 }, title: workflowText, caption: workflowText, at: workflowNullableText, published_at: workflowText }, ["item_id", "title", "caption", "at"]);
 const requestId = { type: "string", minLength: 1, maxLength: 160 } as const;
 const payloadProperties = { title: workflowText, body: workflowText, url: workflowNullableText, source: workflowNullableText, source_ref: ACTION_SUBJECT_SCHEMA } as const;
 const payload: ActionSchema = object(payloadProperties, ["title", "body"]);
@@ -360,7 +367,7 @@ interface WorkflowStationSpec { id: string; title: string; icon: string; create?
 
 const ROLE_TITLE = { list: "List available content", read: "Read content", receive: "Receive content", create: "Create blank content", append: "Append rows", summary: "Add up a table", pictures: "Read the pictures in an item" } as const;
 const ROLE_SUMMARY = {
-  list: "List all content this provider offers for workflow handoff.",
+  list: "List all content this provider offers for workflow handoff. at is when the provider took the item in or last changed it. published_at is when the item's source says it was published, present only where that date is kept.",
   read: "Read existing content for a workflow by its exact reference.",
   receive: "Write incoming workflow content at the receiving station.",
   create: "Create empty content for the workflow at this station.",

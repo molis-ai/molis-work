@@ -2,7 +2,7 @@ import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "@molis-ai/molis-work-contracts/p
 import { AGENT_TEXT_MATERIAL_ID_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as closed, createActionDefinition, type ActionShape, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
 import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -121,7 +121,7 @@ function withActionText<I, O>(definition: ActionDefinition<I, O>, description: s
     action: { ...definition.action, owner_only: true, description, title_text: { key: titleKey }, description_text: { key: descriptionKey } },
   };
 }
-const body = (request: PluginRouteRequest) => request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {};
+const body = (request: PluginRouteRequest) => isRecord(request.body) ? request.body : {};
 const params = (input: InferActionInput<typeof sessionInput> & Partial<InferActionInput<typeof roundInput>>) =>
   ({ sessionId: input.session_id, ...(typeof input.run_id === "string" ? { runId: input.run_id } : {}) });
 const without = <I extends Record<string, unknown>>(input: I, key: keyof I) =>
@@ -211,7 +211,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ subject_id: request.params.sessionId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   // System search: every session of the project by version; its text is read back through `coding.subject`.
-  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "Coding 对话", surface: CODING_PLUGIN_ID, glyph: "code", watchable: true }], "coding sessions", ["artifact:read"]),
+  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "Coding session", title_text: { key: "coding.intake.session.title" }, surface: CODING_PLUGIN_ID, glyph: "code", watchable: true }], "coding sessions", ["artifact:read"]),
       "List versioned coding session index entries for this project. Full content is read separately.", "coding.action.search-entries.title", "coding.action.search-entries.description"), {
     toInput: request => ({ cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null, limit: Number(request.query.limit ?? 500) }),
     toRequest: input => ({ method: "GET", params: {}, query: query(input, ["cursor", "limit"]), body: {} }) }),

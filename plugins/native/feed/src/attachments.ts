@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, assertCallerCurrent, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage,
+  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage, sha256Json, errorCode
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -305,7 +305,7 @@ export class FeedAttachments {
       done.then(ended, ended);
     } catch (error) {
       // The person does not let Feed use the account by itself: files are fetched when they are opened, each by the person's own press.
-      if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
+      if (errorCode(error) !== "plugin.grant_denied") throw error;
     }
   }
 
@@ -356,7 +356,7 @@ export class FeedAttachments {
           revision: `${row.item_id}:${row.byte_length ?? ""}`, title: row.name, folder: [feedDisplayTitle(row)], media_type: mediaTypeOf(row), size: row.byte_length, updated_at: row.updated_at,
           open: { surface: FEED_PLUGIN_ID, id: row.item_id } }] : []);
         return { entries, next_cursor: rows.length > page.length && last ? JSON.stringify([last.item_id, last.attachment_id]) : null,
-          collection_revision: createHash("sha256").update(JSON.stringify(entries.map(entry => [entry.subject.id, entry.revision]))).digest("hex") };
+          collection_revision: sha256Json(entries.map(entry => [entry.subject.id, entry.revision])) };
       }),
       bindActionHandler(feedAttachmentActions.content, async (input, caller) => {
         const { attachment, file, files } = await here(input.subject.id, caller.signal), media_type = mediaTypeOf(attachment);

@@ -19,7 +19,7 @@ export { ACTION_CHANGE_TEXT_SCHEMA, actionDotPathValue, type ActionChangeText, d
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
-export { assertCallerCurrent, type CallerCurrentCheck, requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
+export { assertCallerCurrent, errorCode, type CallerCurrentCheck, requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
 export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
 export { delegationPersonEntry } from "./action-types-meta.js";
@@ -32,7 +32,7 @@ export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECT
 export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
-export { actionInputRevision, actionInputSubject, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, receivesText, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
@@ -614,7 +614,7 @@ export interface ActionMetadata {
   readonly input_subject?: { readonly id: string; readonly expected_revision?: string };
   /**
    * Where a command's output names the object it created or changed: dot paths to its id and new revision, e.g.
-   * `{ id: "document.id", revision: "document.version" }`. The object's kind is the action's single subject kind. Written, it is an object, and both paths must be
+   * `{ id: "document.id", revision: "document.version" }`. An action involving several kinds may name the one it changes with `kind` from `subject_kinds`. Both paths must be
    * in this action's `output_schema` (checked at registration). Callers that keep relations to results (the Assistant's work) use it;
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment. `false`: what it answers with, and an `id` it is
    * given, are of something else than its subject kind (a draft from a material, a conversation about an idea), so no caller keeps a relation
@@ -622,7 +622,7 @@ export interface ActionMetadata {
    * object and only its answer is none to keep: a delete leaves nothing to open. A command that changes several objects at once says `false` as
    * well and names each where it writes (`services.ui.invalidate`, `subjects`).
    */
-  readonly result_subject?: { readonly id: string; readonly revision?: string } | false;
+  readonly result_subject?: { readonly kind?: string; readonly id: string; readonly revision?: string } | false;
   /**
    * A command that deletes the very object it is asked to: the one its `input_subject` names, or `id` in its input. Whatever waits for that
    * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.
@@ -784,6 +784,9 @@ export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "p
 export function actionReachesSession(action: Pick<ActionMetadata, "agent_session">, caller: Pick<ActionCallContext, "audience" | "agent_session">): boolean {
   return caller.audience !== "agent" || action.agent_session === caller.agent_session;
 }
+
+/** Whether a plugin is behind a call. How the person's matters bear on each other is not told to one here (S-plugin-context). */
+export const pluginBehind = (caller: ActionCallContext): boolean => caller.principal?.kind === "plugin" || !!caller.host_plugin || caller.delegated_by !== undefined || !!caller.enclosing_plugins?.length || !!caller.answers_plugins?.length;
 
 export interface ActionView extends ActionReference {
   readonly operation: "query" | "command";

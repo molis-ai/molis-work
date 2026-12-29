@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionCallContext, ActionReference, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionResultSubject, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -5,11 +6,9 @@ import type { AgentActionStep, AgentRunView, AgentStepUndo } from "@molis-ai/mol
 import { activeLocale, hostLog, readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { GATEWAY_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { titleIn } from "./assistant/assistant-present.js";
-import { capabilityStepReader, type CapabilityStepReader } from "./action-words.js";
-import {
-  actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoesHere, undoOf, undosTold, undosToTell, undoView, writeUndo,
-} from "./change-undos.js";
+import { titleIn, actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoesHere, undoOf, undosTold, undosToTell, undoView, writeUndo } from "@molis-ai/molis-work-service-assistant";
+import { capabilityStepReader } from "./action-words.js";
+import { type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**
@@ -21,7 +20,6 @@ const inUndos = <T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2
 let written = 0;
 const writeUndos = (home: string, work: Parameters<typeof withHomeDatabase<void>>[2]): void => { try { inUndos<void>(home, work); } finally { written++; } };
 const conversation = (conversation_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, conversation_id });
-const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** For one round: what it was last offered, so that a change runs without asking only while its undo is offered too. */
 export class RoundChanges {
@@ -33,7 +31,7 @@ export class RoundChanges {
   /** The whole directory as it is now. */
   all(views: readonly ActionView[]): readonly ActionView[] {
     this.#offered.clear();
-    for (const view of views) this.#offered.set(actionKey(refOf(view)), view);
+    for (const view of views) this.#offered.set(actionKey(actionReferenceOf(view)), view);
     return views;
   }
   /** One action as it is now, or that it is offered no longer. */

@@ -298,14 +298,6 @@ export interface ContentPackageInput {
   skills: readonly FolderSkill[];
 }
 
-/**
- * The unsigned payload of a content package holding these Skills, read back through `parseContentPackage` (the Host's own reading)
- * before it is returned. Duplicate ids and undeclared files are refused.
- */
-export function contentPackagePayload(input: ContentPackageInput): PluginPackagePayload {
-  return completeContentPackagePayload(contentPackageDraft(input), input.publisher);
-}
-
 /** The same Skill pack declaration and files, ready to hand to the Host's signing action. */
 export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): ContentPackageDraft {
   const manifest = { plugin_uuid: input.plugin_uuid, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),

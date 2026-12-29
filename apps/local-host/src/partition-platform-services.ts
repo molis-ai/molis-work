@@ -9,7 +9,7 @@ import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services
 import { AttentionDispositions, attentionOverviewNotificationRows } from "@molis-ai/molis-work-service-attention";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
-import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
@@ -130,9 +130,6 @@ function onPartitionMainDatabase(home: string, partitionId: string, work: (db: R
   }
 }
 
-const hasTable = (db: ReturnType<typeof openHomeSqliteFile>, table: string) =>
-  db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== undefined;
-
 /** The partitions whose roots are on disk, by id: the same partitions a discarded library is removed from (`discardPartitionLibraries`). */
 export function partitionIdsOnDisk(home: string): string[] {
   return partitionRootsOnDisk(home).flatMap(root => {
@@ -145,7 +142,7 @@ export function partitionIdsOnDisk(home: string): string[] {
 /** The person's handling of an owner's entries in one partition goes when the owner's data goes there (batch 113 item 20). */
 export function forgetPartitionAttentionHandling(home: string, partitionId: string, ownerPluginUuid: string): void {
   onPartitionMainDatabase(home, partitionId, db => {
-    if (hasTable(db, "attention_dispositions")) new AttentionDispositions(db).forgetOwner(ownerPluginUuid);
+    if (sqliteTableExists(db, "attention_dispositions")) new AttentionDispositions(db).forgetOwner(ownerPluginUuid);
   });
 }
 
@@ -275,7 +272,6 @@ export function platformDueEntries(home: string, ownerId: string) {
     },
   };
 }
-export type PlatformDueEntries = ReturnType<typeof platformDueEntries>;
 
 const overviewKey = (library: OverviewLibrary) => JSON.stringify([library.partition_id, library.install_id]);
 

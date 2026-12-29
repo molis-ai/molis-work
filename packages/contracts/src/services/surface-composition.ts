@@ -4,6 +4,7 @@ import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
 import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
 import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/context-ledger.js";
+import { HOME_BLOCK_WIDTHS, type HomeBlockWidth } from "./home-blocks.js";
 import { SKILL_SELECTION_SCHEMA, SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "./skills.js";
 
 // The composition service's public contract (specs/shared-sources-and-surfaces §6; the service is batch 15's, specs/surface-composition).
@@ -213,7 +214,7 @@ export interface SurfaceBlockOffer extends Pick<PresentationBlockDeclaration, "g
 export interface SurfaceBlockRequest { plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string }
 /**
  * `disabled`: its plugin is off here. `unoffered`: no plugin here offers it (removed, or gone from a new version). `answer` is the owner's,
- * with its words still unbound: `owner_prefix` binds them where they are drawn. `looks` are those this answer can take.
+ * with its words still unbound: `owner_prefix` binds them where they are drawn. `looks` are those this answer can take, the one it opens with first.
  */
 export type SurfaceBlockResult =
   | { state: "ok"; title: OwnedTextRef; gives: PresentationBlockGives; owner_prefix: string; answer: PresentationBlockAnswer; looks: PresentationBlockLook[] }
@@ -382,8 +383,7 @@ export { HOME_PLATFORM_BLOCKS, type HomePlatformBlock };
 export const HOME_BLOCK_FORMS = ["row", "card"] as const;
 export const HOME_PICTURE_HEIGHTS = ["short", "medium", "tall"] as const;
 /** How much of the page's six columns a block takes. A narrow page puts every block on its own row. */
-export const HOME_BLOCK_WIDTHS = [2, 3, 4, 6] as const;
-export type HomeBlockWidth = (typeof HOME_BLOCK_WIDTHS)[number];
+export { HOME_BLOCK_WIDTHS, type HomeBlockWidth };
 
 /** What every block has, whatever is in it. `id` is the block's own, so the same content can stand on the page twice. */
 export interface HomeBlockFrame {
@@ -456,11 +456,11 @@ export type HomePieceContent =
 export const HOME_INK_TONES = ["ink", "accent", "amber", "red"] as const;
 /** `points` run x, y, x, y in the drawing's own measure. */
 export interface HomeInkStroke { tone: (typeof HOME_INK_TONES)[number]; size: number; points: number[] }
-/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. `off`: taken off, and can be put back. `done_at`: when the person last had it done from a card. */
+/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. `off`: taken off, and can be put back. `done_at`: when the person last had it done from a card. `unsure`: it was started and nobody knows whether it was done, so the person is told to look before doing it again. */
 export type HomeCardItem = (
   | { kind: "object"; subject: ActionSubject }
   | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject }
-  | { kind: "action"; title: string; summary: string; reference: ExactActionReference; input: Record<string, unknown>; done_at?: string }) & { off?: true };
+  | { kind: "action"; title: string; summary: string; reference: ExactActionReference; input: Record<string, unknown>; done_at?: string; unsure?: true }) & { off?: true };
 export interface HomePiece { piece_id: string; content: HomePieceContent; created_at: string }
 /** A picture as it was kept, before a piece shows it. */
 export interface HomePictureKept { asset: string; media_type: string }
@@ -478,7 +478,7 @@ export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "items"], properties: { kind: { const: "card" }, items: { type: "array", minItems: 1, items: { oneOf: [
     { type: "object", required: ["kind", "subject"], properties: { kind: { const: "object" }, off: TAKEN_OFF, subject: ACTION_SUBJECT_SCHEMA } },
     { type: "object", required: ["kind", "plugin_id", "block_id"], properties: { kind: { const: "figure" }, off: TAKEN_OFF, ...FIGURE_REF } },
-    { type: "object", required: ["kind", "title", "summary", "reference", "input"], properties: { kind: { const: "action" }, off: TAKEN_OFF, title: text, summary: { type: "string" }, reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: text, provider_id: text } }, input: { type: "object" }, done_at: { type: "string", format: "date-time" } } },
+    { type: "object", required: ["kind", "title", "summary", "reference", "input"], properties: { kind: { const: "action" }, off: TAKEN_OFF, title: text, summary: { type: "string" }, reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: text, provider_id: text } }, input: { type: "object" }, unsure: TAKEN_OFF, done_at: { type: "string", format: "date-time" } } },
   ] } } } },
 ] } as const;
 

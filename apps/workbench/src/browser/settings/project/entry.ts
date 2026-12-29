@@ -30,11 +30,24 @@ const followProjects = async () => {
   const rows = next.querySelector("[data-project-panel] .project-panel-list");
   if (rows) {
     const fresh = document.importNode(rows, true);
+    const name = document.querySelector("[data-project-home] span"), nextName = next.querySelector("[data-project-home] span");
+    if (name && nextName) name.textContent = nextName.textContent;
+    const find = list.querySelector<HTMLInputElement>("[data-project-picker]:not([hidden]) [data-project-find]");
+    const focused = find && list.contains(document.activeElement);
     for (const live of ["[data-project-matters]", "[data-project-waiting]"]) {
       const mine = list.querySelector(live);
       if (mine) fresh.querySelector(live)?.replaceWith(mine);
     }
     list.replaceChildren(...fresh.childNodes);
+    // The editor stays mounted and hidden while its picker is open, even when a rename lands mid-search.
+    if (find) {
+      list.querySelector<HTMLElement>("[data-project-choose]")!.ariaExpanded = "true";
+      list.querySelector<HTMLElement>("[data-project-picker]")!.hidden = false;
+      const search = list.querySelector<HTMLInputElement>("[data-project-find]")!;
+      search.value = find.value;
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      if (focused) search.focus({ preventScroll: true });
+    }
   }
   const home = document.querySelector('[data-work-surface="home"]'),
     theirs = next.querySelector('[data-work-surface="home"]');

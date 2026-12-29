@@ -1,4 +1,4 @@
-import { ACTION_ERROR_CODE, ActionError, type ActionUserAction, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, ActionError, type ActionUserAction, isSharedRefusalTextKey, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginArtifactReadView, PluginConsentRecord, PluginInstalledView, PluginJobView, PluginPendingDefaultSource, PluginPermissionView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -29,7 +29,7 @@ export class RecoveryErrors {
   private readonly failures = new Map<string, RecoveryFailure>();
 
   set(pluginId: string, reason: unknown): void {
-    const code = reason && typeof reason === "object" && "code" in reason ? reason.code : undefined;
+    const code = errorCode(reason);
     this.failures.set(pluginId, {
       code: typeof code === "string" && ACTION_ERROR_CODE.test(code) ? code : UNREADABLE,
       ...storedPluginFailureText(reason),

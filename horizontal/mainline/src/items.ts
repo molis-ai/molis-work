@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,7 +14,7 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { untilCancelled } from "./sources.js";
-import { LINKS_SCHEMA, pluginBehind, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
+import { LINKS_SCHEMA, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -160,7 +160,7 @@ export class MainlineStore {
   }
   /** `requestKey` names the request that asks: sent again, it gives the item it made the first time. */
   createLight(name: string, groupId?: string, requestKey?: string): WorkItem {
-    const item_id = requestKey === undefined ? randomUUID() : uuidFromDigest(createHash("sha256").update(JSON.stringify([this.actorId, this.projectId, requestKey])).digest("hex"));
+    const item_id = requestKey === undefined ? randomUUID() : uuidFromDigest(sha256Json([this.actorId, this.projectId, requestKey]));
     const item: WorkItem = { item_id, name: nonblankName(name), created_at: this.now() };
     return writeArrangement(this.scope, arrangement => { const made = this.item(item_id); if (made) return made; placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return item; });
   }
@@ -588,7 +588,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
   const owners = itemIds.length ? directory.filter(view => view.availability.available && isItemBelongingAction(view)) : [], issues: MainlineIssue[] = [], asked = new Set(itemIds);
   const groups = await Promise.all(owners.map(async view => {
-    const source = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const source = actionReferenceOf(view);
     try { return (await client.invoke({ ...caller, query_only: true }, source, { item_ids: itemIds }) as WorkItemBelongingResult).items.map(one => ({ source, ...one })); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source, title: view.action.title, code: codeOf(error) }); return []; }
   }));

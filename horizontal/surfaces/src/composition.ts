@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type HomeLayout, type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { composeHome } from "./home.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
@@ -36,7 +35,7 @@ function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
   return ports.home;
 }
 
-const revisionFor = (data: unknown) => createHash("sha256").update(canonicalJsonText(data, "null")).digest("hex");
+const revisionFor = (data: unknown) => sha256CanonicalJson(data);
 const CACHE_LIMIT = 64;
 const reasonKeys = {
   home: "workbench.surfaces.reason.home",

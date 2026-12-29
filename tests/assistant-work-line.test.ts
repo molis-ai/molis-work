@@ -6,9 +6,9 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
-import { AssistantOutcomes } from "../apps/local-host/dist/assistant/assistant-outcomes.js";
-import { directEligible } from "../apps/local-host/dist/change-undos.js";
+import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, lineOrder, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../horizontal/assistant/dist/assistant-work-line.js";
+import { AssistantOutcomes } from "../horizontal/assistant/dist/assistant-outcomes.js";
+import { directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
@@ -244,4 +244,10 @@ test("what the person answered is kept in the words they were asked in and their
     [{ text: "几点开放？", said: ["18:30", "雨天改室内"] }, { text: "多少人？", said: ["40 人"] }, { text: "放进哪篇？", said: ["入场指引"] }]);
   assert.deepEqual(answeredNotes({ prompt: "可以吗", options: [{ value: "y", label: "可以" }] }, { text: "y" }), [{ text: "可以吗", said: ["可以"] }]);
   assert.deepEqual(answeredNotes({ prompt: "说说看", options: [] }, { text: "  " }), []);
+});
+
+test("122-3 the Assistant is told which day is only a plan, so it calls nothing late for having passed one", () => {
+  const step = { key: "k", subject: { kind: "todo_item", id: "a" }, title: "写稿", asks: [] }, day = "2026-12-28";
+  const { now, ahead } = lineOrder({ done: [], idle: [], now: [{ ...step, reason: { code: "due", at: day, planned: true } }, { ...step, reason: { code: "due", at: day } }], ahead: [{ ...step, way: { code: "dated", at: day }, event: { planned: true } as never }, { ...step, way: { code: "dated", at: day } }] });
+  assert.deepEqual([...now, ...ahead].map(one => [one.day, one.planned]), [[day, true], [day, undefined], [day, true], [day, undefined]]);
 });

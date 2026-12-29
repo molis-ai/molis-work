@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResult, RelationsFindRequest, RelationsFindResult, RelationUndoRequest } from "@molis-ai/molis-work-contracts/services/relations";
-import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, resolveActionSubject, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
-import { dropLink, other, pluginBehind, readLinks, writeLink, type StoredLink } from "./links.js";
+import { dropLink, other, readLinks, writeLink, type StoredLink } from "./links.js";
 import { type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
 
 /** One conversation, by what stands for it in a matter, the closest first: the matter it was opened in, or an object a matter may hold. `conversation`: the object it is itself. */
@@ -27,7 +26,7 @@ export interface RelationPorts {
 /** The work line looks as far back. */
 const LOOK_BACK_MS = 30 * 24 * 3_600_000;
 const keyOf = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
-const relationId = ({ kind, code, a, b, rests_on }: FoundRelation): string => createHash("sha256").update(JSON.stringify([kind, code, a, b, ...rests_on])).digest("hex").slice(0, 40);
+const relationId = ({ kind, code, a, b, rests_on }: FoundRelation): string => sha256Json([kind, code, a, b, ...rests_on]).slice(0, 40);
 
 /** `things`: what each matter has in it, a finished one's too. */
 interface Matters { readonly items: ReadonlyMap<string, WorkItem>; readonly open: ReadonlySet<string>; readonly things: ReadonlyMap<string, readonly ActionSubject[]>; readonly links: readonly StoredLink[] }
@@ -153,7 +152,7 @@ function namesFor(caller: ActionExecutionContext, client: ActionClient, { items 
         // Gone, or not the caller's to read: nothing is said of it. Anything else is a read that failed, and is said to be one.
         const kind = actionErrorKind(error);
         // Only its owner can say that it is gone. That nobody here reads it for the caller may as well be a permission they lack.
-        if (kind === "not_found") { if ((error as { code?: string }).code !== "actions.subject_unavailable") gone.add(key); } else if (kind !== "forbidden" && !aside.has(key)) failed = true;
+        if (kind === "not_found") { if (errorCode(error) !== "actions.subject_unavailable") gone.add(key); } else if (kind !== "forbidden" && !aside.has(key)) failed = true;
         return undefined;
       }
     })();

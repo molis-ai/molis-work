@@ -2,7 +2,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type PresentationBlockAnswer, type PresentationBlockAnswers, type PresentationBlockDeclaration, type PresentationBlockGives,
+import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_DECIMAL, PRESENTATION_FORM_KINDS, type PresentationBlockAnswer, type PresentationBlockAnswers, type PresentationBlockDeclaration, type PresentationBlockGives,
   type PresentationBlockInput, type PresentationBlockLook, type PresentationBlockSeries, type PresentationBlockValue, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -22,7 +22,7 @@ const refused = (part: string) => new ActionError("actions.input_invalid", `Inva
 
 /** An object with only these keys. A key outside the contract is refused, so a reference cannot claim an owner, a project or an installation. */
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw refused(part);
+  if (!isRecord(value)) throw refused(part);
   const record = value as Record<string, unknown>;
   if (Object.keys(record).some(key => !keys.includes(key))) throw refused(part);
   return record;
@@ -211,7 +211,7 @@ export function presentationBlockLooks<G extends PresentationBlockGives>(gives: 
   return PRESENTATION_BLOCK_LOOKS[gives].filter(look => (able as Partial<Record<PresentationBlockLook, boolean>>)[look]);
 }
 
-const valueLooks = ({ value, max }: PresentationBlockValue) => ({ figure: true, progress: value !== null && max !== undefined && value >= 0 });
+const valueLooks = ({ value, max }: PresentationBlockValue) => ({ figure: true, progress: typeof value === "number" && max !== undefined && value >= 0 });
 
 function seriesLooks({ points, total }: PresentationBlockSeries) {
   const known = points.flatMap(point => point.value === null ? [] : [point.value]), positive = known.length > 0 && known.every(value => value >= 0);
@@ -227,9 +227,11 @@ const OWN_PATH = /^\/(?!\/)[^\\\s?#]+$/u;
 const DOT_SEGMENT = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu;
 
 const isFigure = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const isWord = (value: unknown) => isRecord(value) && (typeof value.literal === "string" || typeof value.key === "string");
+const isName = (value: unknown): value is string => typeof value === "string" && value !== "";
+const isWord = (value: unknown) => isRecord(value) && (typeof value.literal === "string" || isName(value.key));
 const isSubject = (value: unknown) => isRecord(value) && typeof value.kind === "string" && value.kind !== "" && typeof value.id === "string" && value.id !== "";
-const isMoment = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u;
+const isMoment = (value: unknown) => typeof value === "string" && MOMENT.test(value) && Number.isFinite(Date.parse(value));
 const optional = (value: unknown, holds: (value: unknown) => boolean) => value === undefined || holds(value);
 const isNamedFigure = (value: unknown) => isRecord(value) && isFigure(value.value) && isWord(value.label);
 
@@ -243,11 +245,15 @@ function blockShapeProblems(gives: PresentationBlockGives, answer: unknown): str
   const list = (at: string, value: unknown, each: (item: unknown) => boolean) =>
     Array.isArray(value) ? value.flatMap((item, index) => wrong(`${at}[${index}]`, each(item))) : wrong(at, false);
   const { choices, choice, rest } = answer;
-  const base = [...wrong("as_of", isMoment(answer.as_of)), ...wrong("choice", optional(choice, value => typeof value === "string")),
-    ...(choices === undefined ? [] : list("choices", choices, item => isRecord(item) && typeof item.id === "string" && isWord(item.label))),
+  const base = [...wrong("as_of", isMoment(answer.as_of)), ...wrong("choice", optional(choice, isName)),
+    ...(choices === undefined ? [] : [...wrong("choices", Array.isArray(choices) && choices.length > 1), ...list("choices", choices, item => isRecord(item) && isName(item.id) && isWord(item.label))]),
     ...wrong("rest", optional(rest, value => Number.isSafeInteger(value) && Number(value) > 0)), ...wrong("unit", optional(answer.unit, isWord))];
-  if (gives === "value") return [...base, ...wrong("value", answer.value === null || isFigure(answer.value)), ...wrong("max", optional(answer.max, value => isFigure(value) && value > 0)),
-    ...wrong("previous", optional(answer.previous, isNamedFigure))];
+  if (gives === "value") {
+    const { value, max, previous } = answer;
+    const exact = isRecord(value) && Object.keys(value).length === 1 && typeof value.decimal === "string" && PRESENTATION_DECIMAL.test(value.decimal);
+    return [...base, ...wrong("value", value === null || isFigure(value) || exact),
+      ...wrong("max", optional(max, limit => !exact && isFigure(limit) && limit > 0)), ...wrong("previous", optional(previous, prior => !exact && isNamedFigure(prior) && optional((prior as Record<string, unknown>).better, better => better === "up" || better === "down")))];
+  }
   if (gives === "series") return [...base, ...wrong("total", optional(answer.total, value => isFigure(value) && value >= 0)), ...wrong("reference", optional(answer.reference, isNamedFigure)),
     ...list("points", answer.points, item => isRecord(item) && isWord(item.name) && (item.value === null || isFigure(item.value))
       && optional(item.at, value => typeof value === "string" && isCalendarDate(value)) && optional(item.subject, isSubject))];

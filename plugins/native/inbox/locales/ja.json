@@ -135,6 +135,8 @@
     "inbox.permission.actions-delegate.reason": "あなたの権限で Feed の記事を読み取り、Pages での文書作成や判断ルールの取得を行うため",
     "inbox.permission.connections-use.reason": "文書にまとめるとき、連携済みの情報元アカウントから原文を読み取るため",
     "inbox.next.title": "受信箱の次のステップ提案",
+    "inbox.next.trigger": "項目が受信箱に入ったとき、または再判断するとき",
+    "inbox.next.description": "項目の内容から次のステップを提案して保存します。選ぶのはあなたで、自動では実行しません。",
     "inbox.next.rule.title": "受信箱項目の次のステップを提案",
     "inbox.next.rule.description": "受信箱の項目に対して実行可能な操作を提案し、実行するかどうかはあなたが決定します。",
     "inbox.actions.stage-read.title": "受信箱の画面を読み取る",
@@ -217,6 +219,9 @@
     "inbox.note.failed-count": "{count} 件を更新できませんでした：{reason}",
     "inbox.batch.label": "選択した項目",
     "inbox.batch.count": "{count} 件を選択中",
+    "inbox.batch.select": "複数選択",
+    "inbox.batch.cancel": "選択を終了",
+    "inbox.batch.all": "すべて選択",
     "inbox.batch.clear": "選択を解除",
     "inbox.pager.previous": "前の項目",
     "inbox.pager.next": "次の項目",
@@ -228,7 +233,10 @@
     "inbox.ui.ai-actions": "AI で処理",
     "inbox.ui.message-summary": "メッセージの概要",
     "inbox.ui.no-preview": "プレビューはありません",
-    "inbox.ui.original-actions": "元のメッセージの操作",
+    "inbox.ui.inbox-list": "受信箱の一覧",
+    "inbox.ui.original-actions": "元のメッセージを表示",
+    "inbox.ui.collapse-original": "元のメッセージを閉じる",
+    "inbox.ui.open-in-plugin": "{plugin}で開く",
     "inbox.ui.open-todo": "作成したタスクを見る"
   }
 }

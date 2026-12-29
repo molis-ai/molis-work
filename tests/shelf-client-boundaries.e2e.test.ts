@@ -1,8 +1,9 @@
 import "./fixtures/host-provisions.js";
 import { fileURLToPath } from "node:url";
 import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench/testing";
+import { renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES } from "@molis-ai/molis-work-design-system";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -24,7 +25,8 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { bindShelfPreferences } from "../modules/shelf/dist/surface/device-preferences.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
-import { wordDocument, xlsx } from "./fixtures/office-files.js";
+import { blankPng, pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
+import { captureIndex } from "./fixtures/reading-index.js";
 import { shelfTestAi } from "./shelf-test-ai.js";
 import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings, platformReads } from "./shelf-direct-actions.js";
 
@@ -45,7 +47,9 @@ after(async () => {
   try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
 });
 
-interface PageOptions { readonly ports?: { readonly materials: ShelfMaterialPorts; readonly ai?: ShelfAiPorts }; readonly empty?: boolean; readonly locale?: "zh" | "en" | "ja"; readonly native?: boolean; readonly settings?: boolean }
+// Before a selection the bar has only its icon. Wait for the command to be bound to its menu.
+const moreReady = "document.querySelector('[data-shelf-bar] [data-shelf-more]')?.popoverTargetElement?.matches('[data-shelf-more-menu]')";
+interface PageOptions { readonly ports?: { readonly materials: ShelfMaterialPorts; readonly ai?: ShelfAiPorts }; readonly empty?: boolean; readonly locale?: "zh" | "en" | "ja"; readonly native?: boolean; readonly settings?: boolean; readonly project?: boolean }
 async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
@@ -62,6 +66,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions, jobs, invokeBackground: (definition, input) => actions.invoke(definition, input) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
+  let delayedPath = "/file";
   let delayNextFile: (() => Promise<void>) | undefined;
   /** The next request to this method and path is handled and its answer breaks off, or is `instead`. Broken before its head, Chrome would send the request again. */
   let lostAnswer: { request: string; instead?: { status: number; body: unknown } } | undefined;
@@ -73,7 +78,8 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
     delayNextRead = () => { ready(); return wait; };
     return { started, release };
   };
-  const delayFile = () => {
+  const delayFile = (suffix = "/file") => {
+    delayedPath = suffix;
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     delayNextFile = () => { entered.resolve(); return release.promise; };
     return { started: entered.promise, release: () => release.resolve() };
@@ -81,10 +87,10 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const locale = options.locale ?? "zh", text = pageText(locale, "shelf");
   const escape = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const snapshot = await shelf.snapshot();
-  const html = `<!doctype html><html data-resolved-theme="light"><head><meta charset="utf-8"><style>
-    ${BASE_STYLES}${MEDIA_ZOOM_STYLES}
-    :root{--content-side:#f5f5f4;--content-paper:#fff;--content-ink:#242424;--content-muted:#777;--content-line:#ddd}
-    ${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}">
+  const base = options.settings ? BASE_STYLES : renderMolisWorkPluginBaseStylesheet().replace(/@font-face\s*\{[^}]*\}/g, "");
+  const html = `<!doctype html><html lang="${locale}" data-resolved-theme="light"><head><meta charset="utf-8"><style>
+    ${base}${MEDIA_ZOOM_STYLES}${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}" ${options.project ? 'data-route-prefix="/projects/event"' : ""}>
+    ${renderIconSprite()}
     ${withPageText(locale, ["shelf"], () => options.settings ? renderShelfSettings({ settings: snapshot.settings, ai: snapshot.ai, storage_path: snapshot.root, primitives: { escape, text } })
       : renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text } }))}
     <script src="/fixture.js"></script></body></html>`;
@@ -119,7 +125,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/platform/shelf/" && delayNextRead) { const wait = delayNextRead; delayNextRead = undefined; await wait(); }
-      if (request.method === "GET" && url.pathname.endsWith("/file") && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
+      if (request.method === "GET" && url.pathname.endsWith(delayedPath) && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
       const file = result.bytes === undefined ? undefined : Buffer.from(result.bytes);
       // Match the Host transport: the bytes in this response determine the editor's ETag.
       response.writeHead(result.status, { "content-type": result.mime || "application/json; charset=utf-8", "cache-control": "no-store",
@@ -156,7 +162,8 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   await command("Page.navigate", { url: origin }, sessionId);
   // The settings page is drawn before its script runs: a button seen that early does nothing yet.
   if (options.settings) await waitFor("window.booted");
-  else await waitFor(`document.querySelector('[data-shelf-list=materials] ${options.empty ? ".shelf-ways" : "[data-shelf-item]"}') && document.querySelector('[data-shelf-bar]')?.textContent.length > 0`);
+  else if (options.empty) await waitFor("document.querySelector('[data-shelf-list=materials] .shelf-ways') && document.querySelector('[data-shelf-bar] [data-shelf-act=pick]:enabled')");
+  else await waitFor(`document.querySelector('[data-shelf-list=materials] [data-shelf-item]') && ${moreReady}`);
   refresh = () => evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
 }
@@ -194,6 +201,128 @@ test("the desktop Shelf opens and copies the selected file from the narrow previ
   assert.deepEqual(await evaluate("[window.openedFile, window.copiedFiles]"), [file.relative_path, [file.relative_path]]);
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
   await waitFor(`!${open}.checkVisibility() && !${copy}.checkVisibility()`);
+});
+
+for (const locale of ["zh", "en", "ja"] as const) {
+  test(`a narrow project Shelf reads a presentation and keeps local actions in reach without a model (${locale})`, { timeout: 90_000 }, async t => {
+    const page = await openShelfBrowser(t, { ports: { materials: { extract: extractMaterial } }, locale, native: true, project: true });
+    if (!page) return;
+    const { shelf, evaluate, waitFor, command, sessionId } = page;
+    const file = await shelf.admit({ filename: "年度工作总结-展览与教育项目-修订版.pptx", bytes: Buffer.from(pptx("West gallery opens in March")) });
+    await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(file.item_id)}]}}))`);
+    await waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
+    const reachable = (selector: string) => evaluate<boolean>(`(() => {
+      const node = document.querySelector(${JSON.stringify(selector)});
+      if (!node?.checkVisibility()) return false;
+      if (!node.textContent.trim() && !node.querySelector("svg use")?.getBBox().width) return false;
+      const r = node.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+        node.scrollWidth <= node.clientWidth + 1 && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })()`);
+    for (const [width, height] of [[209, 280], [320, 560], [390, 700], [600, 720]] as const) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      for (const selector of ["[data-shelf-collapse]", "[data-shelf-open-file]", "[data-shelf-copy-file]", "[data-shelf-act=extract]", "[data-shelf-more]"])
+        assert.ok(await reachable(selector), `${locale} ${width}px ${selector}`);
+      assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').checkVisibility()"), false);
+      if (locale === "zh" && width <= 320) await captureIndex(page, `shelf-presentation-${width}`);
+      await evaluate("document.querySelector('[data-shelf-more]').click()");
+      await waitFor("document.querySelector('[data-shelf-more-menu]').matches(':popover-open')");
+      for (const selector of ["[data-shelf-put=\"\"]", "[data-shelf-project-material]", "[data-shelf-choose-model]"])
+        assert.ok(await reachable(selector), `${locale} ${width}px ${selector}`);
+      if (locale === "zh" && width === 320) await captureIndex(page, "shelf-presentation-menu");
+      await evaluate("document.querySelector('[data-shelf-more]').click()");
+    }
+    await evaluate("document.querySelector('[data-shelf-open-file]').click()");
+    assert.equal(await evaluate("window.openedFile"), file.relative_path);
+    await evaluate("document.querySelector('[data-shelf-act=extract]').click()");
+    await waitFor("document.querySelector('[data-shelf-run]')?.checkVisibility()");
+    assert.ok(await reachable("[data-shelf-run]"));
+    await evaluate("document.querySelector('[data-shelf-back]').click()");
+    await waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
+  });
+}
+
+test("a presentation opens between its neighbours, remembers the slide, and relinquishes the preview on selection", { timeout: 55_000 }, async t => {
+  const page = await openShelfBrowser(t, { ports: { materials: { extract: extractMaterial } }, native: true, project: true });
+  if (!page) return;
+  const { shelf, evaluate, waitFor, command, sessionId } = page;
+  const older = (await shelf.snapshot()).materials[0]!;
+  const deck = await shelf.admit({ filename: "年度工作总结-展览与教育项目-修订版.pptx", mime: "application/octet-stream",
+    bytes: Buffer.from(pptx("年度工作总结", ["展览与教育项目", ""], blankPng())) });
+  const newer = await shelf.admit({ filename: "四月活动排期.md", bytes: Buffer.from("东馆四月开幕") });
+  const row = (id: string) => `[data-shelf-item="${id}"]`;
+  const el = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+  const press = (selector: string) => evaluate(el(selector) + ".click()");
+  const showing = (num: number, text: string) => waitFor(`${el("[data-shelf-page]")}.textContent === '${num} / 3' &&
+    ${el("[data-shelf-document]")}?.innerText.includes(${JSON.stringify(text)})`);
+  await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 610, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor(el(row(newer.item_id)));
+  await press(row(deck.item_id));
+  await showing(1, "年度工作总结");
+  await waitFor("document.querySelector('.shelf-cover')?.naturalWidth > 0");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-prev]').disabled"), true);
+  await press("[data-shelf-next]");
+  await showing(2, "展览与教育项目");
+  const stage = el("[data-shelf-stage-workspace]");
+  const isInline = `(() => {
+    const [before, current, preview, after] = [${el(row(newer.item_id))}, ${el(row(deck.item_id))}, ${stage}, ${el(row(older.item_id))}].map(n => n.getBoundingClientRect());
+    const button = ${el("[data-shelf-collapse]")}, rect = button.getBoundingClientRect(), style = getComputedStyle(button);
+    const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    const name = ${el(row(deck.item_id))}.querySelector(".shelf-file").getBoundingClientRect();
+    return name.right <= rect.left - ring && rect.right + ring <= current.right &&
+      before.height > 0 && before.bottom <= current.top && current.bottom <= preview.top && preview.bottom <= after.top &&
+      after.bottom <= innerHeight && preview.width > 0 && preview.left >= 0 && preview.right <= innerWidth;
+  })()`;
+  assert.equal(await evaluate(isInline), true);
+  assert.equal(await evaluate("document.querySelector('.shelf-cover')"), null);
+  await captureIndex(page, "shelf-inline-320");
+  await command("Emulation.setDeviceMetricsOverride", { width: 209, height: 520, deviceScaleFactor: 1, mobile: false }, sessionId);
+  assert.equal(await evaluate(isInline), true);
+  for (const selector of ["[data-shelf-prev]", "[data-shelf-next]", "[data-shelf-more]"]) {
+    assert.equal(await evaluate(`(() => {
+      const node = ${el(selector)}, r = node.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })()`), true, selector);
+  }
+  await captureIndex(page, "shelf-inline-209");
+  await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 610, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await press("[data-shelf-enlarge]");
+  await waitFor("!document.querySelector('[data-shelf-search]').checkVisibility({visibilityProperty:true})");
+  await press("[data-shelf-next]");
+  await showing(3, "本页没有可提取的文字");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-next]').disabled"), true);
+  await press("[data-shelf-prev]");
+  await showing(2, "展览与教育项目");
+  await press("[data-shelf-collapse]");
+  await waitFor(isInline);
+  const late = page.delayFile("/text");
+  t.after(late.release);
+  await press("[data-shelf-prev]");
+  await late.started;
+  await press(row(newer.item_id));
+  await waitFor("document.querySelector('[data-shelf-preview]').innerText.includes('东馆四月开幕')");
+  late.release();
+  await press(row(deck.item_id));
+  await showing(2, "展览与教育项目");
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
+  const activeInk = `getComputedStyle(${el("[data-shelf-tab][aria-pressed=true]")}).color`;
+  const lightInk = await evaluate(activeInk);
+  await evaluate('document.documentElement.dataset.resolvedTheme = "dark"');
+  // The buttons animate their color. Check the selected tab after it reaches the new theme's text color.
+  await waitFor(`${activeInk} !== ${JSON.stringify(lightInk)} && ${activeInk} === getComputedStyle(${el(row(deck.item_id))}).color`);
+  assert.equal(await evaluate(isInline), true);
+  await captureIndex(page, "shelf-inline-touch-dark");
+  await press(row(deck.item_id));
+  await waitFor(stage + ".hidden");
+  await press("[data-shelf-multi]");
+  for (const id of [deck.item_id, newer.item_id]) await press(row(id));
+  await waitFor("document.querySelector('[data-shelf-foot-left]').innerText === '已选 2 项'");
+  assert.equal(await evaluate(stage + ".hidden"), true);
+  await press("[data-shelf-tab=clipboard]");
+  await waitFor("document.querySelector('[data-shelf-list=clipboard] li').checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('[aria-selected=true]').length"), 0);
 });
 
 test("Shelf isolated client boundaries use production UI and real file HTTP", { timeout: 90_000 }, async t => {
@@ -279,6 +408,7 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     for (const name of ["混合目录", "外部.txt", "不可读.txt"]) assert.equal(names.filter(n => n === name).length, 1);
     await evaluate(`document.querySelector('[data-shelf-item="${folder.item_id}"] .shelf-glyph').click()`);
     await waitFor(`document.querySelector('[data-shelf-child="empty.txt"]')`);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-shelf-child="empty.txt"]')).paddingLeft`), "24px");
     await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
     await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('这份文件是空的。')");
   });
@@ -322,18 +452,43 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   await waitFor("selected() === 3");
   await evaluate("key('a',{ctrlKey:true})");
   assert.equal(await evaluate("selected()"), 14);
-  await evaluate("key('Escape');key('Home');key('End')");
+  const headerPositions = `["[data-shelf-search]", "[data-shelf-tab=materials]"].map(s => document.querySelector(s).getBoundingClientRect().top)`;
+  await evaluate("key('Escape');key('Home')");
+  const beforeScroll = await evaluate(headerPositions);
+  await evaluate("key('End')");
   assert.equal(await evaluate("selected() === 0 && document.activeElement === rows().at(-1)"), true);
   const scroll = await evaluate<number>("document.querySelector('.shelf-side-scroll').scrollTop");
   assert.ok(scroll > 0);
+  assert.deepEqual(await evaluate(headerPositions), beforeScroll);
   await evaluate("key('Enter')");
   await waitFor("document.querySelector('[data-shelf-collapse]') === document.activeElement");
-  await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'true' && document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && !document.querySelector('[data-shelf=directory]').checkVisibility()");
+  await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'true' && document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && document.querySelector('[data-shelf-search]').checkVisibility() && rows().at(-1).getBoundingClientRect().bottom <= document.querySelector('[data-shelf-stage-workspace]').getBoundingClientRect().top");
   await evaluate("document.querySelector('[data-shelf-collapse]').click()");
   await waitFor("rows().at(-1) === document.activeElement");
   await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'false' && !document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && document.querySelector('[data-shelf=directory]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('.shelf-side-scroll').scrollTop"), scroll);
   assert.equal(await evaluate("document.querySelector('[data-shelf-search]').value"), "Review");
+});
+
+test("writing a note stores literal text, including a URL, without changing the clipboard", async t => {
+  const browser = await openShelfBrowser(t, { empty: true }); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser;
+  const note = "https://example.invalid/notes";
+  await evaluate("document.querySelector('[data-shelf-side-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-note]').checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-note]').click()");
+  await waitFor("document.querySelector('[data-shelf-note-dialog]').open");
+  await evaluate(`{
+    const form = document.querySelector('[data-shelf-note-form]');
+    form.querySelector('textarea').value = ${JSON.stringify(note)};
+    form.requestSubmit();
+  }`);
+  await waitFor(`document.querySelector('[data-shelf-preview]').innerText.includes(${JSON.stringify(note)})`);
+  const snapshot = await shelf.snapshot();
+  assert.equal(snapshot.clipboard.length, 0);
+  assert.equal(snapshot.materials.length, 1);
+  assert.equal(snapshot.materials[0]!.kind, "text");
+  assert.equal(shelf.readFile(snapshot.materials[0]!.item_id).bytes.toString("utf8"), note);
 });
 
 test("Decision 91: Shelf pastes a plain-text note that starts with File:", { timeout: 35_000 }, async t => {
@@ -531,7 +686,9 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   const clip = await shelf.addClipboard("复制到剪贴板的一段话 4471"); assert.ok(clip);
   await command("Page.reload", {}, sessionId);
   const row = `document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}]')`;
-  await waitFor(`${row} && document.querySelector('[data-shelf-bar]')?.textContent.length > 0`);
+  await waitFor(`${row} && ${moreReady}`);
+  await evaluate("document.querySelector('[data-shelf-tab=clipboard]').click()");
+  await waitFor(`${row}.checkVisibility()`);
   await evaluate(`(() => { window.allowCopy = false; window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
     writeText: (text) => window.allowCopy ? (window.copied.push(text), Promise.resolve()) : Promise.reject(new Error('denied')) } }); })()`);
   const promoted = () => requests.filter(line => line === "POST /api/platform/shelf/clipboard").length;
@@ -701,6 +858,10 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
   assert.equal(await evaluate(retryable), false, "nobody knows whether it started: no button that might pay twice");
   assert.equal(starts(), 2);
   await evaluate("document.querySelector('[data-shelf-back]').click()");
+  // Back from a failed action keeps the material open. Fold it before selecting it again.
+  await waitFor("document.querySelector('[data-shelf-search]').checkVisibility({visibilityProperty:true})");
+  await evaluate("document.querySelector('[data-shelf-list=materials] [aria-expanded=true]').click()");
+  await waitFor("document.querySelector('[data-shelf-stage-workspace]').hidden");
   // The browser sent it again by itself, and the Host answers that it already has this one.
   loseAnswer("POST /api/platform/shelf/jobs", { status: 409, body: { error: "already submitted", code: "request.in_flight" } });
   await start();
@@ -844,6 +1005,8 @@ test("the Shelf follows a recipe changed in Settings while it is open: the run u
   await press("[data-shelf-collapse]");
   await pick();
   await words("第三版。");
+  await press("[data-shelf-more]");
+  await waitFor("document.querySelector('[data-shelf-arrange]')?.checkVisibility()");
   await press("[data-shelf-arrange]");
   await press('[data-shelf-hide-act="redact"]');
   await waitFor("document.querySelector('[data-shelf-restore-act=redact]')");
@@ -859,8 +1022,11 @@ test("with no model only what this machine does alone is offered, with a way to 
   await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(pdf.item_id)}]}}))`);
   await waitFor("document.querySelector('[data-shelf-act=extract]')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.shelf-bar-scroll [data-shelf-act]')].map(node => node.dataset.shelfAct)"), ["extract"]);
-  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').hidden"), false);
-  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint] a').getAttribute('href')"), "/settings/models");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('[data-shelf-choose-model]').checkVisibility()"), false);
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-choose-model]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-choose-model]').getAttribute('href')"), "/settings/models");
 });
 
 // R-06: what lands on the Shelf from another page, the assistant or another window shows in the one that is open. The platform tells every

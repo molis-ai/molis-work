@@ -9,7 +9,7 @@ import { createServer } from "node:net";
 import { promisify } from "node:util";
 import { chmod, copyFile, link, lstat, mkdtemp, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-service-installer";
@@ -627,6 +627,32 @@ test("plugin-dev skill is published under skills and linked from Cursor", async 
   }
   assert.ok((await lstat(cursor)).isSymbolicLink());
   assert.equal(await readlink(cursor), "../../skills/molis-plugin-dev");
+});
+
+test("a terminal's first start does not make the same installation look changed", { skip: process.platform === "win32" && "no execute bits" }, async () => {
+  await withTemporaryDirectory(async (directory) => {
+    const source = await fixtureSource(directory, "1.0.0");
+    const home = join(directory, ".molis-work");
+    const helper = join("node_modules", "node-pty", "prebuilds", "darwin-arm64", "spawn-helper");
+    const metadata = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
+    metadata.dependencies["node-pty"] = "1.1.0";
+    await writeFile(join(source, "package.json"), JSON.stringify(metadata));
+    await mkdir(dirname(join(source, helper)), { recursive: true });
+    await writeFile(join(source, "node_modules", "node-pty", "package.json"), JSON.stringify({ name: "node-pty", version: "1.1.0" }));
+    await writeFile(join(source, helper), "helper", { mode: 0o644 });
+
+    const install = () => hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
+    const first = await install();
+    assert.equal(first.status, "installed");
+    assert.equal((await stat(join(first.release_directory, helper))).mode & 0o777, 0o755, "the release carries an executable helper");
+    // What the terminal does on first use when it runs from this source.
+    await chmod(join(source, helper), 0o755);
+    assert.equal((await install()).status, "unchanged");
+    await writeFile(join(source, helper), "another helper");
+    assert.equal((await install()).status, "refreshed", "its content still counts");
+    await chmod(join(source, "dist", "cli", "main.js"), 0o755);
+    assert.equal((await install()).status, "refreshed", "any other file's execute bit still counts");
+  });
 });
 
 test("IMETA-03 same-version content changes refresh atomically and identical content stays unchanged", async () => {

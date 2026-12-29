@@ -691,6 +691,8 @@ export interface AgentDelegatedWork {
   follow_ups: number;
   /** The person took this part back into the delegating work: it is finished there, not followed up here. */
   taken_back?: boolean;
+  /** As it is handed out or called back: what the person attached that did not go along (`AgentHandoutOriginal.left_out`). */
+  left_out?: readonly string[];
   /** What the delegating round should make of this state, in words (set when the person took it back). */
   note?: string;
   /** Its requirements and where each stands, when it was handed any. */
@@ -708,8 +710,22 @@ export interface AgentHandoutInput {
   requirements?: AgentDelegatedRequirement[];
 }
 
-/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. Made by `permit` and used by the call it was made for. */
-export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean }
+/**
+ * What goes along with a part as the person gave it: their words, whole, and what they named or attached with them. The Host puts it in from its own
+ * record. The Agent that hands the part out neither writes it nor can say that words of its own are the person's.
+ */
+export interface AgentHandoutOriginal {
+  /** Each thing they said for it, oldest first, by what the runtime knows it as: what opened the round, and what they added while it ran. */
+  readonly said: ReadonlyArray<{ readonly input_id: string; readonly text: string }>;
+  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. `text`: absent where it stays with its owner, and only goes along as the part begins. */
+  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text?: string; readonly at: string }>;
+  readonly skills?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly ref: SkillSelection }>;
+  /** By title, what they attached that cannot go along: a picture, a file without text, one that may not be read any more. */
+  readonly left_out?: readonly string[];
+}
+
+/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. `original`: what they were shown goes along. Made by `permit` and used by the call it was made for. */
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
 
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
@@ -728,12 +744,22 @@ export interface AgentDelegation {
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
   follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
   /**
+   * What the person has said since the part was last given anything of theirs goes to it as they wrote it: into the round it is at work in, or beside its
+   * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Refused where nothing of the
+   * part's own is under way that could take it in: it is kept for the part then, and goes along with its next `follow_up`. Absent, a part is told more once it has ended.
+   */
+  pass_on?(workId: string, signal?: AbortSignal, call_id?: string): Promise<AgentDelegatedWork>;
+  /**
    * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
    * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
    * nothing half done. It is given all that `start` is, so the person reads what goes. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.
    */
   permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  /** The same for a round whose role changes nothing: a part goes only to a role another plugin declares to read only, and is told more, answered or stopped only while it works so there. Absent, such a round hands nothing on. */
+  looking?(): AgentDelegation;
+  /** It is that one (`looking`). */
+  readonly looks?: true;
 }
 
 /**

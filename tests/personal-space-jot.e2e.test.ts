@@ -103,17 +103,34 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   assert.equal(await evaluate(`${allProjects}.hidden`), false);
   assert.equal((await web.get<{ first_run_required: boolean }>("/api/onboarding/status")).first_run_required, false);
 
+  // Both entries in the personal menu use the very same draft as the line on its home.
+  const jot = "document.querySelector('[data-bar-panel=jot] [data-jot-text]')";
+  await click("[data-bar-menu=projects]");
+  await waitFor("document.querySelector('[data-ml-path] [data-bar-menu=jot]')?.checkVisibility()");
+  await click("[data-ml-path] [data-bar-menu=jot]");
+  await waitFor(`${jot}?.checkVisibility() && document.activeElement === ${jot}`);
+  const words = "  周四前给王总回电话 ";
+  await type(words);
+  await press("Escape");
+  assert.equal(await evaluate("document.querySelector('[data-work-surface=home] [data-jot-text]').value"), words);
+  await click("[data-bar-menu=projects]");
+  await click("[data-project-more]");
+  await click(".project-panel-jot");
+  await waitFor(`${jot}?.checkVisibility() && document.activeElement === ${jot}`);
+  assert.equal(await evaluate(`${jot}.value`), words);
+  await press("Escape");
+
   // Where it goes is what Manifests declare. One that is off is turned on by choosing it, and says so there.
   await click("[data-jot-text]");
   await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选择后将在个人空间自动启用'");
   await choose("[data-jot]", "待办");
   await waitFor("document.querySelector('[data-jot-note]').textContent === '已在个人空间启用「待办」。'", 30_000);
   await click("[data-jot-text]");
-  await type("  周四前给王总回电话 ");
   assert.equal(await evaluate(`document.querySelector("[data-jot-text]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true, bubbles: true }))`), true, "a candidate being confirmed is not a save");
   await press("Enter");
   await waitFor(`${CARDS}.includes('已保存到「待办」')`, 20_000);
   assert.equal(await evaluate("document.querySelector('[data-jot-text]').value"), "");
+  assert.equal(await evaluate(`${jot}.value`), "", "saving once clears the menu draft too");
   assert.deepEqual(todos().map(item => [item.title, item.notes, item.sources.map(source => source.manually_entered)]), [["周四前给王总回电话", "", [true]]], "the person's own words, noted by hand");
 
   // Undo takes it back and gives the sentence back; the same sentence saved again is a new one.

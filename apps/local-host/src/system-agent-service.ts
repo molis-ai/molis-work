@@ -1,10 +1,10 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
 import {
-  managedAccountLease, savedModelIdleMinutes, configuredRunModel,
+  managedInferenceLease, savedModelIdleMinutes, configuredRunModel,
   openConfiguredModels, type ModelProviderStore, bindPrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homePrompts } from "./agent-definitions/instructions.js";
@@ -18,7 +18,7 @@ import { computerSurfacesFor } from "./computer/computer-http.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { assistantMemorySourcePort } from "./assistant/assistant-memory-bridge.js";
+import { assistantMemorySourcePort } from "@molis-ai/molis-work-service-assistant";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
@@ -50,7 +50,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
   const whileRuntimeIsOurs = async <T>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); }
     catch (error) {
-      if ((error as { code?: unknown }).code === "agent.storage_busy") throw new ProjectDeletedDeferred("Another process holds the agent sessions store and will resume cleanup");
+      if (errorCode(error) === "agent.storage_busy") throw new ProjectDeletedDeferred("Another process holds the agent sessions store and will resume cleanup");
       throw error;
     }
   };
@@ -172,11 +172,14 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveCredential: async (ref, channel, control) => {
           if (channel === "mcp") return connectors.resolveMcpCredential(ref, control);
           if (ref === MANAGED_CREDENTIAL_REF) {
-            const lease = managedAccountLease(storageHome);
-            if (!lease) return null;
             try {
+              const current = () => models(store => store && managedInferenceLease(storageHome, store));
+              const lease = await current();
+              if (!lease) return null;
+              const token = await lease.accessToken();
+              const latest = await current();
               lease.assertCurrent();
-              return await lease.accessToken();
+              return latest?.signal === lease.signal ? token : null;
             } catch {
               return null;
             }

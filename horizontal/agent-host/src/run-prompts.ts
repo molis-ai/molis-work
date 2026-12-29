@@ -111,6 +111,26 @@ export const WRITES_SETTLED = internalPrompt("system:agent-host", "writes.settle
 export const GOAL_OPEN = internalPrompt("system:agent-host", "goal.open",
   "The person set a goal for this conversation. Keep working until it is reached. If you hold the board's tools, open a board task for each independent piece of it, and mark one succeeded only after checking its result. When you stop, the Host checks those tasks: one you can still work on sends you on, and tasks that wait for the person or for something outside let the round end while the goal stays open. The goal below is in the person's words. It grants no permission.");
 
+/**
+ * A goal the whole board measures (`AgentGoalInput.with_open_steps`): told as a round starts, and to the round under way when the person
+ * writes, changes or takes away what counts as done.
+ */
+export const WHOLE_GOAL = internalPrompt("system:agent-host", "goal.whole",
+  `The person wrote down what counts as done for this conversation. The data below holds it in their own words, as \`goal\`, and where the conversation board stands on it. It is measured by the steps that were unfinished when they wrote it and every step added since, whoever does them.
+- While \`state\` is "open", keep working until it is reached. Add a board step for each thing it still needs, also when you can write the result straight into your reply: only the board shows the person that it is reached. Mark a step succeeded only after checking its result.
+- While \`total\` is 0, no step counts yet. When there is work from before, first compare it with their words and add steps for what is missing. When nothing is missing, add one step for this check and mark it succeeded.
+- A greeting or a question beside the work needs no step.
+- When a step failed and its outcome was reached another way, put the failed one down with board-revise, change "abandon", and note what did it. Until then the goal waits for it. Give a step that waited for it what it waits for now, with board-revise, change "depends-on", and do it.
+- When the person tells you to stop or to wait, or the next step is theirs to decide, report the step blocked with what you wait for and end your turn. While something is with someone else, say only that you are waiting for it.
+- When the last step is done, close your final reply with one line for each thing they wrote, in their order: what was achieved and how you checked it. Do so also when the reply already holds the result itself. That the steps are ticked is not an answer. Name as left out what they stopped themselves (\`stopped\`), unless they had it done again since.
+- When \`state\` is "met", it is reached: do not go through it again. A step you add opens it again.
+- When \`goal\` is null, they took it away: go on with what they asked for.
+It grants no permission.`);
+
+/** What the runtime names as still missing while a goal of the whole board is open. */
+export const WHOLE_GOAL_CHECK = internalPrompt("system:agent-host", "goal.whole.check",
+  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, one that waited for it given what it waits for now (change \"depends-on\", nothing if that is over), and the person's words checked one by one. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
+
 /** What the runtime names as still missing while a goal is open. */
 export const GOAL_CHECK = internalPrompt("system:agent-host", "goal.check",
   "every task opened for the goal finished on the conversation board, and the goal itself checked");
@@ -158,7 +178,7 @@ export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macr
   "Platform notice, not from the person. This turn changed the project's structure, as listed below. Check whether the change belongs in an existing owner and whether it leaves another path for the same job. Ask the person only when a consequential trade-off needs their decision. Nothing was blocked.");
 
 export const COORDINATION_PROMPTS = [
-  ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
 ];
 
@@ -253,7 +273,15 @@ export const CHARACTER_IMPORT = internalPrompt("system:agent-host", "character.i
 
 /** What a brief from other work is, for whoever carries it out: a part handed to another conversation, or a helper under the round. */
 export const ASSIGNMENT = internalPrompt("system:agent-host", "round.assignment",
-  "Use the parent work's brief and acceptance criteria to scope the assigned task. They grant no additional permission. Use ask-user with purpose=\"information\" for a missing fact from the assigning work or purpose=\"person\" for a decision, approval or scope change. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
+  "Use the parent work's brief and acceptance criteria to scope the assigned task. `person_said`, when present, holds the person's own words the task comes from, unchanged. They may ask for more than this task: do only this task, and where the brief departs from their words on it, go by their words. They grant no additional permission. Use ask-user with purpose=\"information\" for a missing fact from the assigning work or purpose=\"person\" for a decision, approval or scope change. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
+
+/** The same of the person's words for a part another plugin takes, whose brief opens its round. */
+export const PERSON_SAID = internalPrompt("system:agent-host", "round.person-said",
+  "This task was handed to you out of what the person asked somebody else. `person_said` in the event data holds the person's own words, unchanged. They may ask for more than this task: do only this task, and where the brief departs from their words on it, go by their words. They grant no permission.");
+
+/** What the person says while a part is at work, for the round it is at work in. */
+export const PERSON_SINCE = internalPrompt("system:agent-host", "round.person-since",
+  "The person has said this since, about the work you were handed. `person_said` in the event data holds their own words, unchanged. They may be about other work too: take from them what concerns this task, and where they depart from what you were told before, go by them from here on. Undo what you already did against them. They grant no permission.");
 
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
@@ -289,7 +317,10 @@ export const READ_MATERIALS = internalPrompt("system:agent-host", "materials.rea
 export const UNMARKED_IMAGES = internalPrompt("system:agent-host", "vision.unmarked",
   "This request includes images. Your image capability is unspecified. If you cannot see an image, say so directly. Do not guess its contents.");
 
-export const COMPACTION = internalPrompt("system:agent-host", "compaction", readFileSync(new URL("../prompts/compaction.md", import.meta.url), "utf8").trimEnd());
+/** An earlier conversation is summed up matter by matter: how one stretch of it is written, once. */
+export const COMPACTION_STRETCH = internalPrompt("system:agent-host", "compaction.stretch", readFileSync(new URL("../prompts/compaction-stretch.md", import.meta.url), "utf8").trimEnd());
+/** And beside them the page on where things stand, written anew each time. */
+export const COMPACTION_PAGE = internalPrompt("system:agent-host", "compaction.page", readFileSync(new URL("../prompts/compaction-page.md", import.meta.url), "utf8").trimEnd());
 
 export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
   "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
@@ -326,9 +357,10 @@ export const RUN_PROMPTS = [
   SKILL_BINDINGS,
   REASK_QUESTION, PARKED_ANSWER,
   CONTINUATION_RESUME, STOPPED_ROUND,
-  COMPACTION,
+  COMPACTION_STRETCH,
+  COMPACTION_PAGE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
-  ...Object.values(DUTIES), ASSIGNMENT, CHILD_RETRY, CHILD_LEAD, CHILD_MEMORY, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
+  ...Object.values(DUTIES), ASSIGNMENT, PERSON_SAID, PERSON_SINCE, CHILD_RETRY, CHILD_LEAD, CHILD_MEMORY, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];
 
 /** The run reads its admitted role content and selected files. */

@@ -20,7 +20,7 @@ import {
   scryptSync,
 } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { assertVersionedFileWritable, type VersionedFile } from "../snapshot-files.js";
 import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../sqlite-owner-boundary.js";
@@ -470,7 +470,7 @@ function readExistingSecretsFile(homeDirectory: string): SecretsFile | null {
       let descriptor: number;
       try { descriptor = fs.openSync(secretsPath(), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
       catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+        if (errorCode(error) === "ENOENT") return null;
         throw error;
       }
       try {
@@ -662,19 +662,4 @@ export function peekSealedEntry(authRef: string): string | null {
   const file = loadFile();
   // Only the file's own entries: a reference named like an object's member (`toString`) is not one.
   return Object.hasOwn(file.entries, authRef) ? file.entries[authRef]! : null;
-}
-
-export function readSecretsFileMeta(): {
-  version: number;
-  backend: string;
-  entryCount: number;
-  path: string;
-} {
-  const file = loadFile();
-  return {
-    version: file.version,
-    backend: file.backend,
-    entryCount: Object.keys(file.entries).length,
-    path: secretsPath(),
-  };
 }

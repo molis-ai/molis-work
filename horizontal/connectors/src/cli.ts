@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
@@ -13,7 +13,7 @@ import {
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { parseJson, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, redactSecrets, sha256Json, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthPointerTokens } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import {
   LOCAL_SEARCH_PATH_SYNTAX,
@@ -62,7 +62,7 @@ function valueAt(value: unknown, pointer: string): unknown {
   for (const token of oauthPointerTokens(pointer)) {
     if (Array.isArray(value) && /^\d+$/u.test(token)) value = value[Number(token)];
     else if (Array.isArray(value) && token === "length") value = value.length;
-    else if (value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, token)) value = (value as Record<string, unknown>)[token];
+    else if (isRecord(value) && Object.hasOwn(value, token)) value = (value as Record<string, unknown>)[token];
     else return undefined;
   }
   return value;
@@ -344,7 +344,7 @@ export async function cliConnectionApi(home: string, id: string, service: string
   return { token: call.spec.binary, fetchImpl };
 }
 
-function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+function record(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 
 /** Identity output stays in the Host. Only the public label and a fingerprint leave this call. */
 export async function readCliIdentity(call: CliCall, signal?: AbortSignal, beforeRead?: () => void | Promise<void>,
@@ -357,7 +357,7 @@ export async function readCliIdentity(call: CliCall, signal?: AbortSignal, befor
   const account = await cliIdentity(spec, output, async args => { await beforeRead?.(); check(); return executeCommand(args); });
   check();
   if (!account || call.echoed(account.label) || account.stable.some(call.echoed)) throw new ConnectorCliError("CLI did not return a verifiable account", { key: "workbench.connectors.error.cli-identity" });
-  const fingerprint = createHash("sha256").update(JSON.stringify([service.declaration.service_id, account.shape, account.stable])).digest("hex");
+  const fingerprint = sha256Json([service.declaration.service_id, account.shape, account.stable]);
   return { label: account.label, fingerprint };
 }
 

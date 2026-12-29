@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingErrors } from "./words.js";
@@ -42,7 +43,7 @@ export interface CodingPlanContent {
 }
 
 export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" | "human"): CodingPlanContent {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Invalid plan object", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw codingErrors.invalid("Invalid plan object", { key: "common.error.invalid" });
   const entry = value as Record<string, unknown>;
   const text = (value: unknown, label: string, optional = false): string => {
     if (typeof value !== "string" || !optional && !value.trim()) {
@@ -62,7 +63,7 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
   };
   if (!Array.isArray(entry.steps) || !entry.steps.length) throw codingErrors.invalid("Plan has no steps", { key: "coding.server.plan-steps-count" });
   return { title: text(entry.title, "coding.field.plan-title"), steps: entry.steps.map((step: unknown, index: number) => {
-    if (!step || typeof step !== "object" || Array.isArray(step)) throw codingErrors.invalid("Invalid plan step object", { key: "common.error.invalid" });
+    if (!isRecord(step)) throw codingErrors.invalid("Invalid plan step object", { key: "common.error.invalid" });
     const one = step as Record<string, unknown>;
     const parsed: CodingPlanStep = { title: text(one.title, "coding.field.plan-step"), acceptance: text(one.acceptance, "coding.field.plan-acceptance") };
     if (one.after !== undefined && one.after !== null) {

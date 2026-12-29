@@ -31,14 +31,15 @@ import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-mo
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
-import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
+import { hostedPlace } from "../horizontal/assistant/dist/assistant-hosted.js";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { workflowsManifest } from "@molis-ai/molis-work-plugin-workflows";
-import { assistantActionContext, assistantActionRows, mayBeGiven } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
+import { assistantActionContext, assistantActionRows, mayBeGiven } from "../horizontal/assistant/dist/assistant-round-actions.js";
+import { endRounds, wroteInParts } from "../horizontal/assistant/dist/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { workTakers } from "../apps/local-host/dist/work-takers.js";
 
 const DESK = "3d1c7a52-9c0e-4b77-8d6e-5a2f1b9c4e11", SHOP = "6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a12", OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c13", READER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c14";
 const MAKER = { kind: "plugin", plugin_id: SHOP, role_id: "maker" } as const;
@@ -630,6 +631,14 @@ test("S-agent-works S-agent-handover C-08 C-11 work a plugin sends into another 
   await w.turn(DESK, false);
   await sixth.over;
   assert.deepEqual([asks(), w.seen.shop.length], [[], 3]);
+});
+
+test("S-character-role-scope which roles of a plugin only read is what its Manifest declares: one that edits text, or runs commands, is none of them", { timeout: 60_000 }, async t => {
+  const taker = shop(), kinds = { looker: "read-only", editor: "text-edit", checker: "operate" } as const, prompts = Object.keys(kinds).map(id => agentPrompt(id, `You are the ${id}.`)), manifest = { ...taker.manifest, prompts: [...taker.manifest.prompts!, ...declarationsOf(prompts)],
+    agent: { roles: [...taker.manifest.agent!.roles, ...Object.entries(kinds).map(([role_id, execution]) => ({ role_id, name: role_id, execution, prompts: [role_id], host_tools: ["read-file" as const] }))], conversation: { takes_work: {} } } };
+  const w = await world(t, {}, [desk(), { ...taker, manifest, prompt_bodies: { ...taker.prompt_bodies, ...bodiesOf(prompts) } }]);
+  const [workshop] = (await workTakers({ localHost: w.host, homeDirectory: w.home, project: async () => w.project.reference }).list(w.project.project_id)).filter(({ plugin_id }) => plugin_id === SHOP);
+  assert.deepEqual(workshop!.roles.map(({ role_id, read_only, mode }) => [role_id, read_only, mode]), [["maker", undefined, "maker"], ["looker", true, "looker"], ["editor", undefined, "editor"], ["checker", undefined, "checker"]]);
 });
 
 test("S-agent-works C-08 what the person said yes to is what is sent: asked for again with another role, folder or words after its start failed, it is done as the new card says and not as the one before", { timeout: 180_000 }, async t => {

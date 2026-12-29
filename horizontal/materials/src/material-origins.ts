@@ -16,7 +16,7 @@ import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-cont
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
-import { createInFlightCoalescer, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { createInFlightCoalescer, pageCursor, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, type HomeTables, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { activationPartition } from "./activation-partition.js";
 
@@ -88,7 +88,7 @@ function registration(home: string, identity: string[]): Registration {
 }
 
 function fileFailure(error: unknown): never {
-  const code = (error as NodeJS.ErrnoException)?.code;
+  const code = errorCode(error);
   if (code === "ENOENT" || code === "ENOTDIR") throw materialOriginalErrors.missing("Original file moved or deleted", { key: "workbench.material.error.original-missing" });
   throw materialOriginalErrors.unreadable("Cannot read original file", { key: "workbench.material.error.original-unreadable" });
 }
@@ -453,7 +453,7 @@ async function objectOrigin(reading: OriginReading, subject: ActionSubject, pin:
   // A 成果库 version is an import only when it came in as a file; one a plugin pinned is that plugin's object.
   const kept = subject.kind === ARTIFACT_SUBJECT_KIND ? parseArtifactSubjectId(subject.id) : null;
   const base = { source: kept && reading.ports.imported(kept) ? "import" as const : "object" as const, owner };
-  const view = lookup.view, reader = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const view = lookup.view, reader = actionReferenceOf(view);
   const read = await withinDeadline(reading, () => reading.ports.client.invoke(reading.caller, reader, { subject_id: subject.id }).then(
     context => ({ context: context as ActionSubjectContext }), (error: unknown) => ({ error })));
   if (read === "late") return { ...base, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };

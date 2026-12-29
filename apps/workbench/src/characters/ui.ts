@@ -85,7 +85,7 @@ export const CHARACTERS_STYLES = `
 
   .characters-group-label { margin: 12px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
   @container plugin-stage (max-width: 760px) { .characters-row { grid-template-columns: minmax(0, 1fr) 14px; } .characters-row-meta { grid-column: 1; justify-content: flex-start; } .characters-row-chevron { grid-row: 1; grid-column: 2; } }
-  .roles-link { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
+  .roles-link { color: var(--accent-strong); font-size: 12px; text-underline-offset: 3px; }
   .roles-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .roles-drawer .mw-drawer__shell { display: flex; flex-direction: column; }
   .roles-drawer__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -163,10 +163,9 @@ export const renderCharacterImport = () => `
   </dialog>
   <dialog class="mw-dialog mw-dialog--form characters-dialog" data-character-run-dialog aria-labelledby="character-run-heading">
     <div class="mw-form mw-dialog__shell"><header class="mw-form__header"><h2 id="character-run-heading">${uiText("workbench.characters.use")}</h2><p data-character-run-title></p></header><section class="mw-form__body">
-      <label>${uiText("workbench.characters.working-directory")}<select class="mw-input" data-character-run-workspace></select></label>
       <label>${uiText("workbench.characters.task")}<textarea class="mw-input" data-character-run-task rows="4" placeholder="${uiText("workbench.characters.task-example")}"></textarea></label>
-      <div class="characters-run-modes"><section><h3>${uiText("workbench.characters.internal")}</h3><p>${uiText("workbench.characters.internal-hint")}</p><p data-character-internal-status></p><details class="mw-disclosure"><summary>${uiText("workbench.characters.pick-skills")}</summary><div data-character-run-skills></div></details><button class="mw-btn mw-btn--primary" type="button" data-character-run-internal>${uiText("workbench.characters.continue-run")}</button></section>
-      <section><h3 data-character-native-name>${uiText("workbench.characters.local-agent")}</h3><p data-character-native-notice></p><button class="mw-btn mw-btn--secondary" type="button" data-character-run-native>${uiText("workbench.characters.start-native")}</button></section></div>
+      <div class="characters-run-modes"><section><h3>${uiText("workbench.characters.internal")}</h3><p>${uiText("workbench.characters.internal-hint")}</p><p data-character-internal-status></p><button class="mw-btn mw-btn--primary" type="button" data-character-run-internal>${uiText("workbench.characters.continue-run")}</button></section>
+      <section><h3 data-character-native-name>${uiText("workbench.characters.local-agent")}</h3><p data-character-native-notice></p><label>${uiText("workbench.characters.working-directory")}<select class="mw-input" data-character-run-workspace></select></label><button class="mw-btn mw-btn--secondary" type="button" data-character-run-native>${uiText("workbench.characters.start-native")}</button></section></div>
       <p role="status" class="characters-hint" data-character-run-notice></p></section><footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-character-run-close>${uiText("common.control.close")}</button></footer></div>
   </dialog>`;
 
@@ -178,7 +177,7 @@ export const renderCharacterSource = () => `<section class="roles-dsec" data-cha
 // 角色 is the Host's own page (CHR-1, decision #26) in two places (docs/design/role-scope, plan C): inside a project the settings
 // cover shows it as a stage surface (project settings › 角色: this project's default and members); Settings › 角色 draws it over the
 // personal space (the person's default and originals). The same browser program (src/browser/characters) fills both from one
-// catalog read. New and existing roles share an editor over the page and come back to it.
+// catalog read. New and existing roles share an editor in the list's place.
 export interface CharactersUiModel {
   route_prefix: string;
   /** `project`: this project's roles; `personal`: the person's own, read in the personal space. */
@@ -191,10 +190,14 @@ export interface CharactersUiModel {
 const RUNTIME_NAMES = JSON.stringify(Object.fromEntries(CHARACTER_IMPORT_RUNTIMES.map(id => [id, externalTool(id).display_name])));
 
 /** The editor refreshes its header and footer while the fields stay in place. */
-function renderDrawer(): string {
-  return `<dialog class="mw-drawer mw-drawer--right roles-drawer" data-character-drawer aria-labelledby="roles-drawer-title">
+function renderDrawer(scope: "personal" | "project"): string {
+  const title = `roles-${scope}-editor-title`;
+  return `<section class="roles-drawer" data-character-drawer aria-labelledby="${title}" hidden>
     <form class="mw-form mw-drawer__shell" data-character-editor novalidate>
-      <header class="mw-form__header roles-drawer__head" data-character-drawer-head></header>
+      <header class="mw-form__header roles-drawer__head" data-character-drawer-head>
+        <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon" data-roles-drawer="back" data-character-back aria-label="${uiText("common.control.back")}">${icon("chevron-left")}</button>
+        <div class="roles-opening"><h2 id="${title}" data-character-heading></h2><span data-character-caption></span></div>
+      </header>
       <div class="mw-form__body mw-scroll roles-drawer__body" data-character-drawer-body>
         <div data-character-portrait aria-hidden="true"></div>
         <div class="roles-script">
@@ -232,7 +235,7 @@ function renderDrawer(): string {
       <p class="roles-drawer__notice" data-character-drawer-notice role="alert" aria-live="polite"></p>
       <footer class="mw-form__footer roles-drawer__foot" data-character-drawer-foot></footer>
     </form>
-  </dialog>`;
+  </section>`;
 }
 
 /** The role page. Its sections are read once and drawn by the program; system and plugin roles are listed only in Settings. */
@@ -247,11 +250,14 @@ export function renderCharacters(model: CharactersUiModel): string {
     <p class="roles-hint">${uiText("workbench.characters.builtin-hint")}</p>
     <div class="roles-builtin-list" data-character-builtin-list role="list"><p class="roles-hint mw-loading">${uiText("workbench.characters.loading")}</p></div>
   </details>` : "";
-  const body = `<style>${CHARACTERS_STYLES}</style>${heading}
-    <div class="roles-body" data-character-body aria-busy="true"><p class="roles-hint mw-loading">${uiText("workbench.characters.loading")}</p></div>
-    ${builtin}
-    <p class="roles-notice" data-character-notice role="status" aria-live="polite"></p>
-    ${renderDrawer()}
+  const body = `<style>${CHARACTERS_STYLES}</style>
+    <div class="roles-list">
+      ${heading}
+      <div class="roles-body" data-character-body aria-busy="true"><p class="roles-hint mw-loading">${uiText("workbench.characters.loading")}</p></div>
+      ${builtin}
+      <p class="roles-notice" data-character-notice role="status" aria-live="polite"></p>
+    </div>
+    ${renderDrawer(personal ? "personal" : "project")}
     ${renderCharacterImport()}`;
   return `<section class="settings-document roles-page" aria-labelledby="${personal ? "settings-title" : "roles-title"}" data-settings-panel="characters" ${data}>${body}</section>`;
 }

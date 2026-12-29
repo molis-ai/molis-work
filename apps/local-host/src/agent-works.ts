@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { randomUUID } from "node:crypto";
 import { requireSynchronous, setOffByItself, type ActionCallContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -422,7 +423,7 @@ async function acceptedFirstRound(ports: AgentWorkPorts, row: Row, start: () => 
 /** The words it starts with are the plugin's, never the person's: nobody is told that they said them. */
 const hostWords = (text: string) => ({ input_id: randomUUID(), text, written_by: "host" as const, occurred_at: new Date().toISOString() });
 /** What a conversation is opened for. The same words for another role or folder are something else. */
-const askedAs = (...what: readonly unknown[]): string => createHash("sha256").update(JSON.stringify(what.map(one => one ?? null))).digest("hex");
+const askedAs = (...what: readonly unknown[]): string => sha256Json(what.map(one => one ?? null));
 /** The one opened for this request before and not started, where it was opened there and for the very same. */
 const sameAs = (before: Row | undefined, place: string, asked: string): Row | undefined => before?.place === place && before.asked === asked ? before : undefined;
 /** The folder it is done in where nobody can be asked: the one that was named, else the one that plugin works in. */

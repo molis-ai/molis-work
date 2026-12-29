@@ -105,7 +105,7 @@ const PAGE_PRIMITIVE_TAIL = `${INTERACTION_TEXTURE_STYLES}${PRIMITIVE_STYLES}${M
 /** The pages that hold the rule editor (settings) and Feed's rule page (Workbench) also take the keep-edits parts. */
 const KEEP_EDITS_TAIL = `${PAGE_PRIMITIVE_TAIL}${KEEP_EDITS_STYLES}${SOURCE_LADDER_STYLES}${APPEARANCE_PARTS_STYLES}${AUTHORIZATION_LAYOUT_STYLES}${AUTHORIZATION_SETTINGS_STYLES}${AUTOMATION_STYLES}`;
 /** The Assistant's questions, action cards and next steps, where the Assistant is (the workbench and the project chooser). */
-const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUESTION_STYLES}${INTERACTION_OPTION_STYLES}${INTERACTION_DATE_STYLES}${INTERACTION_NUMBER_STYLES}${INTERACTION_REFERENCE_STYLES}${INTERACTION_OPERATION_STYLES}${INTERACTION_STEP_STYLES}`;
+const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUESTION_STYLES}${INTERACTION_DATE_STYLES}${INTERACTION_NUMBER_STYLES}${INTERACTION_REFERENCE_STYLES}${INTERACTION_OPERATION_STYLES}${INTERACTION_STEP_STYLES}`;
 
 /** Shared workbench presentation. Kept outside project HTML so the browser can reuse it. Settings opened inside a project draw
  *  here, so the settings pages' own sheets (the connectors' among them) are here as well as in the settings sheet. */
@@ -218,6 +218,12 @@ body.immersive-workbench .mw-select-picker__trigger[aria-invalid="true"]:focus-v
     }
     sheet = stripped.replace(/\btransparent\b/g, "#0000");
   }
+  // Frame timing tokens live on :root. Share the two repeated duration/curve
+  // pairs without freezing either token to the value of a specific skin.
+  sheet = sheet
+    .replaceAll("var(--dur-move) var(--ease-quint)", "var(--mw-move)")
+    .replaceAll("var(--dur-hover) var(--ease-quint)", "var(--mw-hover)");
+  sheet += "\n:root{--mw-move:var(--dur-move) var(--ease-quint);--mw-hover:var(--dur-hover) var(--ease-quint)}";
   const reducedMotionBodies: string[] = [];
   sheet = sheet.replace(/(^|\n|\})[ \t]*@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g, (whole, lead: string, body: string) => {
     const trimmed = body.trim();
@@ -274,10 +280,12 @@ export const SYNC_INDICATOR_SCRIPT = readFileSync(new URL("../dist/sync-indicato
 
 export function workbenchClientSource(): string {
   // Keep the public factory at script scope. The page programs run in their original
-  // order and share private literals without adding any page globals.
+  // order and share private literals without adding any page globals. Local
+  // bindings let the minifier give frequently used browser globals short names.
+  // Shared controls keep their own global bindings even when installed in the middle of the page.
   return `${UI_REQUEST_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT};
-(()=>{${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_MEMORY_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}
-})();`;
+((document,window,globalThis,Math,Object,JSON,Array,String,Number,Boolean,Promise,Map,Set,encodeURIComponent,Error,Intl,WeakMap,WeakSet,installFoundation)=>{${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT};installFoundation();${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_MEMORY_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}
+})(document,window,globalThis,Math,Object,JSON,Array,String,Number,Boolean,Promise,Map,Set,encodeURIComponent,Error,Intl,WeakMap,WeakSet,()=>{${VISUAL_FOUNDATION_CLIENT_SCRIPT}});`;
 }
 let compiledClient: string | undefined;
 export function renderMolisWorkWorkbenchClientScript(): string {

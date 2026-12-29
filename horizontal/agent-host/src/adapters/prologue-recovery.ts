@@ -3,11 +3,11 @@ import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput,
 import { normalizeWritePath, type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
 import { agentToolActivityKind } from "../tool-catalog.js";
 import { originalInputOf } from "./prologue-model-switch.js";
-import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_STOP_CATEGORIES, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_STOP_CATEGORIES, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -15,13 +15,14 @@ import { recordRecoveredRun } from "./prologue-effects.js";
 import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { type createPrologueCheckpoints, inspectReviewEffect } from "./prologue-checkpoints.js";
-import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
+import { claimsRun, readAsItStands, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { goalObjective, goalOf } from "./prologue-goal.js";
+import { boardGoal, goalObjective, goalOf, wholeGoalNote } from "./prologue-goal.js";
+import { WHOLE_GOAL } from "../run-prompts.js";
 import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { answersTo } from "./prologue-network.js";
@@ -142,10 +143,10 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
    * What waits for the next round, without the platform's reminders (taken back here, where every page reads the queue); a session
    * that cannot be opened leaves it unknown (undefined), never empty.
    */
-  const queued = async (index: SessionIndex) => {
+  const queued = (index: SessionIndex) => readAsItStands(async () => {
     const session = await runtime.sessions.open(index.ref);
-    return session ? (await withoutQueuedReminders(index, session)).map(input => queuedInput(index, input)) : undefined;
-  };
+    return session ? (await queuedForLater(index, session)).map(input => queuedInput(index, input)) : undefined;
+  });
 
   const inspect = async (sessionId: string): Promise<AgentRecoveryReport> => {
     const index = await sessionIndex.read(sessionId);
@@ -619,6 +620,12 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     if (!saved || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { saved, session };
   };
+  /** The page shows it with the board, and the round under way goes by it from here on. */
+  const wholeGoalChanged = async (session: string, goal: AgentBoardDoneWhen | null) => {
+    for (const notify of state.viewChanges) notify(session);
+    const run = state.liveSessions.get(session), active = run ? state.activeRuns.get(run) : undefined;
+    if (active?.live()) await active.steer(wholeGoalNote(goal), WHOLE_GOAL, { note: { notice: "plan-updated" } });
+  };
   return {
     async read(ref) {
       const { saved, session } = await open(ref), goal = goalOf(await session.objective()), at = (session_id: string) => ({ ...ref, session_id });
@@ -629,9 +636,14 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     async setGoal(ref, goal, rules) {
       const { session } = await open(ref), board = await boards.read(ref.session_id);
       if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
-      await session.setObjective(goalObjective(goal, board, await session.objective(), rules));
+      const objective = await session.setObjective(goalObjective(goal, board, ref.session_id, await session.objective(), rules));
+      if (goal.with_open_steps) await wholeGoalChanged(ref.session_id, (await boardGoal(objective, board, ref.session_id, index))!);
     },
-    async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
+    async closeGoal(ref) {
+      const { session } = await open(ref), whole = goalOf(await session.objective())?.with_open_steps;
+      await session.closeObjective();
+      if (whole) await wholeGoalChanged(ref.session_id, null);
+    },
     async setStepPause(ref, mode) {
       await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
       // The question it stands at now is there because of the switch. Nobody is to be asked any more, so it goes, and no answer is written down as the person's.
@@ -649,7 +661,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       const conversation = saved.conversation ?? saved.ref.id;
       // Unread platform execution reminders belong only to the round that emitted them; strip them before handoff so none
       // migrate into the successor's queue without `supplements` metadata to hide them.
-      await withoutQueuedReminders(saved, session);
+      await queuedForLater(saved, session);
       // The board exists before the hand-over, so what this session holds on it moves with everything else it holds.
       await boards.open(saved.ref.id);
       // A session is handed over once, so its own id is the key: asked again after a crash, the runtime answers the same successor.

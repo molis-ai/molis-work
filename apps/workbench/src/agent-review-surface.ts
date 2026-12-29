@@ -1,3 +1,4 @@
+import { countChangedLines } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { listArg, dateArg, say, t as uiText, renderButton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   AgentPluginOperation,
@@ -8,10 +9,10 @@ import type {
   AgentToolOperationReviewDocument,
   ReviewNotice,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readReviewNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewNotice, readReviewWords, refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { refusedAsUnreadable, renderReviewFields, renderTextDiff, reviewChecks, renderOpens } from "./agent-review-diff.js";
+import { renderReviewFields, renderTextDiff, reviewChecks, renderOpens } from "./agent-review-diff.js";
 
 /**
  * The Host's review surface: where a user decides whether an Agent's side
@@ -330,7 +331,7 @@ function deckOf(row: AgentReviewRow): string | undefined {
 }
 
 /** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
-type DeckChoice = "approve" | "always" | "files" | "skip" | "fix";
+type DeckChoice = "approve" | "always" | "files" | "no-more" | "skip" | "fix";
 interface DeckOption { readonly value: DeckChoice; readonly title: string; readonly description: string; readonly recommended?: boolean; readonly danger?: boolean; readonly attrs: string }
 
 /** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
@@ -396,7 +397,8 @@ function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   const verb = (key: string) => p.escape(uiText.text(key));
   if (document.kind === "text-edit") {
     const change = reviewTextChange(document);
-    const counts = change ? `<span class="agent-review-card__count"><span data-added>+${change.proposed.ops.filter(op => op.kind === "insert").length}</span> <span data-removed>−${change.proposed.ops.filter(op => op.kind === "delete").length}</span></span>` : "";
+    const lines = change && countChangedLines(change.proposed.ops);
+    const counts = lines ? `<span class="agent-review-card__count"><span data-added>+${lines.added}</span> <span data-removed>−${lines.removed}</span></span>` : "";
     return `${verb(document.exists ? "workbench.agent-review.deck-verb-edit" : "workbench.agent-review.deck-verb-create")} ${code(document.target_path)}${counts}`;
   }
   if (document.kind === "command" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-run")} ${code(reviewLabel(row))}`;
@@ -440,10 +442,10 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
   const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
-  const change = document.kind === "text-edit" ? reviewTextChange(document) : null;
-  const approved = document.kind === "text-edit" && change
-    ? document.exists ? word("workbench.agent-review.deck-approve-edit", { added: change.proposed.ops.filter(op => op.kind === "insert").length, removed: change.proposed.ops.filter(op => op.kind === "delete").length })
-      : word("workbench.agent-review.deck-approve-create", { added: change.proposed.ops.filter(op => op.kind === "insert").length })
+  const change = document.kind === "text-edit" ? reviewTextChange(document) : null, lines = change && countChangedLines(change.proposed.ops);
+  const approved = document.kind === "text-edit" && lines
+    ? document.exists ? word("workbench.agent-review.deck-approve-edit", { ...lines })
+      : word("workbench.agent-review.deck-approve-create", { added: lines.added })
     : document.kind === "command" && (document.escalate || document.grants) ? word("workbench.agent-review.deck-approve-extra")
     : document.kind === "command" ? word("workbench.agent-review.deck-approve-command")
     : document.kind === "step-continuation" ? word("workbench.agent-review.step-continue-hint")
@@ -463,6 +465,8 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
       description: word(handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
+    ...canApprove && keep.includes("conversation") ? [{ value: "no-more" as const, title: word("workbench.agent-review.step-no-more"), description: word("workbench.agent-review.step-no-more-desc"),
+      attrs: `data-agent-review-approve="${id}" data-agent-review-remember="conversation"` }] : [],
   ];
   return { options, fallback: options.find(option => option.recommended)?.value ?? null };
 }

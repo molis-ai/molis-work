@@ -241,8 +241,8 @@ function mountHomeAndDeferred(
     globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+    read: (suffix, body, signal, readOnly) =>
+      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
@@ -349,7 +349,7 @@ function mountMainlineWidgets(
 ) {
   const { route, project, editing, navigation, tabWorkspace: tw } = page;
   const { showToast } = editing;
-  if (!project.project_id || project.project_id === "personal") return;
+  if (!project.project_id) return;
   let mainlineSwitcherHandle: ReturnType<typeof globalThis.molisWorkMainline.mountMainlineSwitcher> | null = null;
   const workItemContentsHandle = globalThis.molisWorkMainline?.mountWorkItemContents?.({
     route,
@@ -449,7 +449,6 @@ function mountAssistantAndSurfaces(
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
     pluginTitle: (plugin) => tw?.pluginTitle(plugin)!,
     project: { id: project.project_id, title: project.display_name },
-    onExecutors: (partitionId, offers) => refs.pluginWorkbench?.syncExecutors?.(partitionId, offers),
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
   // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
@@ -753,7 +752,6 @@ export function mountShell(ui: ShellUi) {
     saveUiState: docs.saveUiState,
     setMobileView: editing.setMobileView,
     openPlugin: (plugin) => tw?.openPlugin(plugin),
-    executors: () => refs.assistantIsland?.executors?.() ?? null,
   });
   bindNavigation();
   installVoicePort();

@@ -1,5 +1,5 @@
 import type {
-  AssistantCard, AssistantCharacter, AssistantDelegatedQuestion, AssistantExecutorOffer, AssistantMaterial, AssistantObjectRef,
+  AssistantCard, AssistantCharacter, AssistantDelegatedQuestion, AssistantMaterial, AssistantObjectRef,
   AssistantPendingReview, AssistantPluginMessage, AssistantRound, AssistantWork, AssistantWorkView,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -40,7 +40,6 @@ export interface Host {
   spaces?(): { id: string; label: string; current: boolean }[];
   /** Turns the input to another of those spaces (`setProject`). */
   moveTo?(id: string): void;
-  onExecutors?(id: string, offers: AssistantExecutorOffer[] | null): void;
   lineEvent?(subject: Subject): LineEvent | null;
   lineEvents?(): LineEvent[];
   lineFocus?(subject: Subject | null): void;
@@ -105,10 +104,13 @@ export interface Session {
   unseen: boolean;
 }
 export interface Selection {
-  nextScope: "personal" | "project"; nextExec: string; nextMode: string;
-  nextChar?: AssistantCharacter | null; pendingChar?: AssistantCharacter | null; talkDraft: string;
+  nextScope: "personal" | "project";
+  /** The role the next message changes to: null for none; left out, it stays as it is (`pendingChar`: the conversation in front; `nextChar`: a new one). */
+  nextChar?: null; pendingChar?: AssistantCharacter | null;
   /** 无痕 for the conversation the next message starts: from its first word on. */
   nextRemembering?: MemoryConversation;
+  /** What counts as done in it, as the person typed it. */
+  readonly nextDoneWhen: ReturnType<typeof import("./done-when.js").createNextDoneWhen>;
 }
 export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
 export interface RecordElement extends HTMLElement {
@@ -119,7 +121,7 @@ export interface PageMessage {
   source: AssistantPluginMessage["source"] & { title: string };
   object: AssistantObjectRef | null; thread: NonNullable<AssistantPluginMessage["thread"]> | null;
   materials: { kind?: "object"; title: string; text?: string; url?: string }[];
-  text: string; work_id: string | null; executor: string | null;
+  text: string; work_id: string | null;
 }
 export interface StepRowHandle {
   paint(): void;

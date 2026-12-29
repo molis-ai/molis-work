@@ -29,11 +29,11 @@ import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
-import { composeAssistantInput } from "../apps/local-host/dist/assistant/assistant-inputs.js";
-import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { AssistantMaterialAccess } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { readComposerMaterials } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { earlierAttachments } from "../horizontal/assistant/dist/assistant-earlier-attachments.js";
+import { composeAssistantInput } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { formatSentMaterialBlock, sourceMaterials } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -716,7 +716,7 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(0, 3), list.attachments);
     assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(3).map(({ title, round: at }) => [title, at]), [["Second letter", 3]]);
     const results = (JSON.parse(fourth.sent.at(-1)!) as { messages: Array<{ content: Array<{ type: string; content?: string }> }> }).messages.at(-1)!.content.filter(item => item.type === "tool_result");
-    const refused = homePrompts(home).inForce("system:agent-host", "tool.read-text.unavailable").body;
+    const refused = homePrompts(home).inForce("system:agent-host", "tool.feedback.round-missing").body.replace("{{last}}", "4");
     assert.deepEqual(results.map(item => String(item.content).includes(refused)), [true, false, true, true, true], JSON.stringify(results));
     assert.ok(String(results[1]!.content).includes("555-0199"), "the same material id in another round is that round's own text");
     assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);
@@ -765,5 +765,16 @@ test("only the person's own copies count as earlier attachments, and a failed re
     assert.equal(await list.read("earlier-3", signal), undefined);
     failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
     await assert.rejects(list.read("earlier-3", signal), { code: "ERR_SQLITE_ERROR" });
+
+    store.addRound(work.work_id, { run_id: "two", text: "More", context: null, started_at: "2026-12-02T00:00:00.000Z", materials: [
+      text("file", { text: "new copy" }), text("page", { text: "another page" }),
+    ] });
+    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, "UTC")!;
+    assert.deepEqual(kept.material.listed_texts, [
+      { id: "earlier-1", title: "pasted" }, { id: "earlier-2", title: "page", nth: 1 },
+      { id: "earlier-4", title: "file", nth: 2 }, { id: "earlier-5", title: "page", nth: 2 },
+    ]);
+    assert.equal(await kept.read("earlier-3", signal), undefined);
+    assert.deepEqual(await kept.read("earlier-4", signal), { text: "new copy" });
   } finally { store.close(); }
 });

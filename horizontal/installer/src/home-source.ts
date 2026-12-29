@@ -1,3 +1,4 @@
+import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
@@ -73,6 +74,19 @@ export async function digestPaths(root: string, entries: readonly string[]): Pro
   return hash.digest("hex");
 }
 
+/**
+ * node-pty ships this macOS helper without its execute bit, and the terminal adds the bit on first use, possibly in the very source being
+ * installed. So a release always carries the helper executable, and the digest reads it that way in both states.
+ */
+const isTerminalHelper = (file: string) => path.basename(file) === "spawn-helper";
+
+/** Makes the terminal's helpers in one copied package executable, so the terminal never has to change an installed release. */
+export async function makeTerminalHelpersExecutable(directory: string): Promise<void> {
+  for (const entry of await fs.readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && isTerminalHelper(entry.name)) await fs.chmod(path.join(entry.parentPath, entry.name), 0o755);
+  }
+}
+
 async function appendPath(hash: ReturnType<typeof createHash>, root: string, target: string): Promise<void> {
   const relative = path.relative(root, target).split(path.sep).join("/");
   const state = await fs.lstat(target);
@@ -86,7 +100,7 @@ async function appendPath(hash: ReturnType<typeof createHash>, root: string, tar
     return;
   }
   if (!state.isFile()) return;
-  hash.update(`file\0${relative}\0${state.mode & 0o777}\0`);
+  hash.update(`file\0${relative}\0${isTerminalHelper(target) ? 0o755 : state.mode & 0o777}\0`);
   hash.update(await fs.readFile(target));
   hash.update("\0");
 }
@@ -183,7 +197,7 @@ export async function removedByOverrides(sourceDirectory: string): Promise<Set<s
   let text: string;
   try { text = await fs.readFile(path.join(sourceDirectory, "pnpm-workspace.yaml"), "utf8"); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (errorCode(error) !== "ENOENT") throw error;
     const release = JSON.parse(await fs.readFile(path.join(sourceDirectory, "package.json"), "utf8")) as { "molis-work"?: { removed_dependencies?: unknown } };
     const listed = release["molis-work"]?.removed_dependencies;
     return new Set(Array.isArray(listed) ? listed.filter((pair): pair is string => typeof pair === "string" && /^[^>\s]+>[^>\s]+$/u.test(pair)) : []);
@@ -268,7 +282,7 @@ async function walkAncestorPackageJson(start: string, name: string, candidateOf:
       const metadata = JSON.parse(await fs.readFile(candidate, "utf8")) as { name?: unknown };
       if (metadata.name === name) return await fs.realpath(candidate);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+      if (errorCode(error) !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
     }
     const parent = path.dirname(directory);
     if (parent === directory) return null;
@@ -357,7 +371,7 @@ export async function computeSourceContentDigest(
     for (const nested of dependency.nests ?? []) await visit(nested);
   };
   for (const dependency of runtimeDependencies) await visit(dependency);
-  return createHash("sha256").update(JSON.stringify({ root_digest: rootDigest, dependencies })).digest("hex");
+  return sha256Json({ root_digest: rootDigest, dependencies });
 }
 
 /** The name `safeReleaseName` gives a release directory. */

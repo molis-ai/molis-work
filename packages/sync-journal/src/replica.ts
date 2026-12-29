@@ -7,6 +7,7 @@ import { SYNC_ERROR_TEXT_KEYS, syncErrorTextKey, type SyncConflictState, type Sy
 import { canonicalJsonValue, createSyncConflictIndex, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { rollbackPreservingError, sqliteErrorName } from '@molis-ai/molis-work-storage';
 import { rememberScopedConflictJournal, registerProtectedConflictPages, registerReplicaConflictPage } from './replica-conflict-page.js';
+import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
@@ -247,7 +248,7 @@ export function replicaDeletionSchemaSql(namespace:string):string {
 const DELETION_JOURNAL = /^(sync_[a-f0-9]{28})_replica_resolutions$/;
 /** The journals of one library that hold a deleted original without a time, or one kept long enough. Read-only. */
 export function dueLocalDeletions(db:ReplicaDatabase,now:number):string[] {
-  const named=(name:string)=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
+  const named=(name:string)=>sqliteTableExists(db, name);
   return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%replica_resolutions'").all().flatMap(row=>{
     const namespace=DELETION_JOURNAL.exec(String(row.name))?.[1];
     if(!namespace)return [];

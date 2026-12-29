@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
@@ -11,7 +12,7 @@ import {
 import { assertSecretStoreWritable, createLazyFileSecretStore, personalStorageSpace, type SecretStore } from "@molis-ai/molis-work-storage";
 import { configuredAccountEnvironment, localAccountGeneration } from "./active-release-profile.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { connectionClosed, pageOwnRequest, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
+import { connectionClosed, pageOwnRequest, type WebSessionConnection, secretMatches } from "@molis-ai/molis-work-host-base";
 
 /**
  * Where the account's credentials are kept, and the question asked before anything is sent: can `security/secrets.json` take this login's
@@ -106,7 +107,7 @@ export class PersonalAuth {
   constructor(readonly config: PersonalCloudConfig, private readonly secrets: AccountSecrets, private readonly http: typeof fetch = fetch, private readonly now = () => Date.now()) {
     const generation = localAccountGeneration();
     const scope = generation ? { config, generation } : config;
-    this.key = `molis.installation.account:${createHash("sha256").update(JSON.stringify(scope)).digest("hex")}`;
+    this.key = `molis.installation.account:${sha256Json(scope)}`;
     this.active = this.owner(true);
     // Home borrows this stable port, while its original installation lease fences every operation.
     this.sessions = new Proxy(this.active.manager, {
@@ -339,16 +340,10 @@ export function createPersonalNativeSession(homeDirectory: string) {
   try {
     fs.writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o600 });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (errorCode(error) !== "EEXIST") throw error;
   }
   const token = readPersonalNativeSession(homeDirectory);
-  const expected = Buffer.from(token);
-  return (request: IncomingMessage): boolean => {
-    const value = request.headers[NATIVE_SESSION_HEADER];
-    if (typeof value !== "string") return false;
-    const supplied = Buffer.from(value);
-    return supplied.length === expected.length && timingSafeEqual(supplied, expected);
-  };
+  return (request: IncomingMessage): boolean => secretMatches(token, request.headers[NATIVE_SESSION_HEADER]);
 }
 
 /** Read the existing OS capability; a forwarding client never creates a native identity. */

@@ -9,11 +9,10 @@ declare global {
 }
 
 import { createHash } from "node:crypto";
-export { createExecutionLifetime, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
+export { createExecutionLifetime, createKeyedQueue, type KeyedQueue, readBoundedBody, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
-export { parseConnectionSlots } from "./host-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
@@ -40,8 +39,8 @@ export { defineSettingsActions, validateSettingsDeclaration, type SettingsAction
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
 export { readSkillFrontmatter, skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
-export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./content-package.js";
-export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
+export { contentPackageDraft, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./content-package.js";
+export { parsePluginSyncDeclaration } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-content.js';
 export { definePluginSyncErrors, syncFailureCode, syncReasonText } from "./sync-errors.js";
@@ -59,7 +58,7 @@ export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
 export { reviewTextChange, type ReviewTextChange } from "./text-diff.js";
 export { isOwnedTextRef, isReviewDocumentReadable, isReviewWords } from "./review-document.js";
-export { DIFF_STEP_BUDGET, splitLines, joinLines, reconstructSides, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
+export { DIFF_STEP_BUDGET, splitLines, joinLines, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
 /** A message's `{name}` values filled in, with `{count|one|other}` for a word that agrees with a number. */
 export { fillMessage } from "./json-value.js";
 /**
@@ -83,7 +82,7 @@ export { askForRecord, judgmentNotAnswered, ruleStillServes } from "./judgments.
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
-export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
+export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, isExactAction, sameActionReference, sha256CanonicalJson, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, createPluginRouteBinder, projectRouteFields, routeJsonObject, routePageQuery, type PluginRouteBinder, type PluginRouteBinderOptions } from "./routes.js";
@@ -350,6 +349,7 @@ export {
   madeOnce,
   readOnlyPluginDatabase,
   sqlPlaceholders,
+  sqliteTableExists,
   type CreationTokenConsumeOptions,
   type CreationTokenErrors,
   type CreationTokenStore,
@@ -367,7 +367,7 @@ export { syncAggregateDeclaration, parseSyncTracking, parseSyncAggregates } from
 export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './plugin-sync.js';
 
 export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./overview-rows.js";
-export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
+export { checkOverviewRow, overviewRows, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";
 export { bindDirectoryListHandler, bindTitleDirectoryHandler, type DirectoryContents, directoryList, titleDirectory, type TitleDirectoryOptions } from "./subject-pages.js";
 export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./subject-pages.js";

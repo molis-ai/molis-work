@@ -5,7 +5,7 @@ import { assertChildRoleTools, childRoleToolsFit, handsOut, helperTools, type Ch
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { COMPACTION, currentCharacterMatches } from "./run-prompts.js";
+import { COMPACTION_PAGE, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
@@ -370,7 +370,7 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
  * so installing, upgrading or switching an action off takes effect at once. Any role may use it, within its Character's actions; only one
  * that may operate requests changes.
  */
-export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined, handsWork: boolean): Promise<FrozenRole["action_gateway"]> {
+export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined, handsWork: boolean, mode: Pick<AgentRole, "host_tools">): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
   const granted = withinCharacter(await grantedActions(source), character);
@@ -379,13 +379,16 @@ export async function frozenGateway(source: ActionSource, character: AgentFrozen
   }
   // A role the person chose may hold the round to less than its mode; what a mode of the caller's own may do, the caller says (a round that only reads and may suggest).
   const acts = source.execution === "operate" || !character;
+  // What the caller hands on itself is not held to that role: one of the person's own that leaves the built-in tools out leaves this as it is.
+  // Under one that only reads, a mode that hands work on still hands on what only reads (`looking`), and nothing else.
+  const delegate = acts ? handsWork || character && character.ref.kind !== "plugin" ? granted.delegate : undefined
+    : mode.host_tools.some(handsOut) ? granted.delegate?.looking?.() : undefined;
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer && acts ? { offer: (offer: AgentActionOffer, signal?: AbortSignal) => { validateCharacter?.(); return granted.offer!(offer, signal); } } : {}),
     ...(granted.offerCard && acts ? { offerCard: (card: AgentOfferCard, signal?: AbortSignal) => { validateCharacter?.(); return granted.offerCard!(card, signal); } } : {}),
-    // What the caller hands on itself is not held to that role. A role of the person's own that leaves the built-in tools out leaves this as it is.
-    ...(granted.delegate && acts && (handsWork || character && character.ref.kind !== "plugin") ? { delegate: granted.delegate } : {}),
+    ...(delegate ? { delegate } : {}),
     ...(granted.deliver ? { deliver: granted.deliver } : {}),
     ...(granted.memory ? { memory: granted.memory } : {}), ...(granted.reader ? { reader: granted.reader } : {}),
     // Which changes may run without a confirmation stays the caller's call (a declared undo, the person's setting).
@@ -425,8 +428,8 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   return { mcp, sources };
 }
 
-/** The platform's own words on what a summary keeps, with nothing of the plugin's added to them. */
-const PLATFORM_SUMMARY: AgentPromptText = { owner_id: COMPACTION.owner_id, prompt_id: COMPACTION.prompt_id, hash: promptHash(COMPACTION.body), body: "" };
+/** The platform's own words on what a summary keeps, with nothing of the plugin's added to them. They go by the page every compaction writes. */
+const PLATFORM_SUMMARY: AgentPromptText = { owner_id: COMPACTION_PAGE.owner_id, prompt_id: COMPACTION_PAGE.prompt_id, hash: promptHash(COMPACTION_PAGE.body), body: "" };
 
 /** How the round's earlier part is summed up as its window fills: in the platform's words, and what the plugin adds to them when it declares a prompt. */
 export function frozenCompaction(adapter: AgentRuntimeAdapter, authority: PromptAuthority): FrozenRole["compaction"] {

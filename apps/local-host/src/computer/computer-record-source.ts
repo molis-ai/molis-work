@@ -2,7 +2,6 @@
  * Computer records as a file source of the Assistant (the 文件 tab, specs/computer-use §5) and the Host's route that lists the
  * records never filed under a project. The records themselves are `ComputerRecords` in `@molis-ai/molis-work-service-computer`.
  */
-import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   bindActionHandler,
@@ -15,7 +14,7 @@ import {
   type BoundActionClient,
   type FileEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindFileEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { sendLocalWebRefusal } from "../web-http.js";
@@ -89,7 +88,7 @@ export function computerRecordFileSource(homeDirectory: string): { definitions: 
   const records = new ComputerRecords(homeDirectory);
   const file = (record: ComputerRecord) => {
     const title = titleOf(record), text = renderMarkdown(record);
-    const revision = createHash("sha256").update(JSON.stringify([title, text])).digest("hex");
+    const revision = sha256Json([title, text]);
     return { title, text, revision };
   };
   const entries = (caller: ActionCallContext): FileEntry[] => recordsOwnedBy(records.list(), caller.project_id).map(record => {

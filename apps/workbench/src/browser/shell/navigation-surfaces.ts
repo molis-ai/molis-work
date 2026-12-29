@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { homeFrameFrom, sideFrameFrom } from "./pane-messages.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { objectsOf } from "../home/objects.js";
@@ -390,8 +391,8 @@ function mountEditingWorkspace(
         globalThis.molisWorkHomeView?.mountHome({
           root: surface,
           shown: () => page.pageLifetime.visible,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: (suffix, body, signal, readOnly) =>
+            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
           navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
           market: () => page.tabWorkspace?.setExclusive("market"),
           picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),
@@ -645,7 +646,7 @@ function bindNavigationClicks(page: EventsPage) {
         const deepLinkScrollTarget = docs.revealDeepLinkTarget(targetElement);
         requestAnimationFrame(() =>
           deepLinkScrollTarget.scrollIntoView({
-            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            behavior: isCraftStill() ? "auto" : "smooth",
             block: "start",
           }),
         );

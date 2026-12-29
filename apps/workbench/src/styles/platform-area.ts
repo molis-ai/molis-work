@@ -21,7 +21,7 @@ export const PLATFORM_AREA_STYLES = /* @__PURE__ */ (() => {
 [data-framed-area-cramped]{position:absolute;inset:0;box-sizing:border-box;display:grid;place-items:center;margin:0;padding:12px 14px;border-radius:var(--r-card);background:var(--surface-soft);box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-size:12px;line-height:18px;text-align:center;overflow:hidden}
 [data-framed-area-cramped][hidden]{display:none}
 .mw-platform-area__head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
-.mw-platform-area__kicker{display:inline-flex;align-items:center;gap:6px;flex:none;height:22px;padding:0 8px 0 6px;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:var(--weight-control,560);white-space:nowrap}
+.mw-platform-area__kicker{display:inline-flex;align-items:center;gap:6px;flex:none;height:22px;padding:0 8px 0 6px;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent-strong);font-size:11px;font-weight:var(--weight-control,560);white-space:nowrap}
 .mw-platform-area__kicker svg{width:13px;height:13px;flex:none}
 .mw-platform-area__owner{flex:1 1 0;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
 .mw-platform-area__lead{flex:1 0 100%;margin:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
@@ -60,7 +60,7 @@ export const SEND_AREA_STYLES = `
 .send-area__row.is-one-of{grid-template-columns:minmax(0,1fr);gap:4px}.send-area__row.is-one-of>:first-child{padding-top:0}
 body .send-area .send-area__row :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;margin:0}
 body .send-area .send-area__row textarea{min-height:40px;padding-block:7px;line-height:1.7;resize:none;overflow:hidden}
-.send-area__row.is-list{align-items:start;grid-template-columns:6em minmax(0,1fr);line-height:1.6}.send-area__row.is-list>ul{display:grid;gap:4px;margin:0;padding:0;list-style:none;overflow-wrap:anywhere}.send-area__row.is-list em{margin-left:6px;padding:2px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-style:normal;font-weight:600;white-space:nowrap}.send-area__row.is-list small{display:block;color:var(--muted);font-size:12px;line-height:18px}
+.send-area__row.is-list{align-items:start;grid-template-columns:6em minmax(0,1fr);line-height:1.6}.send-area__row.is-list>ul{display:grid;gap:4px;margin:0;padding:0;list-style:none;overflow-wrap:anywhere}.send-area__row.is-list em{margin-left:6px;padding:2px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-style:normal;font-weight:600;white-space:nowrap}.send-area__row.is-list small{display:block;color:var(--muted);font-size:12px;line-height:18px}
 .send-area__row>output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
 .send-area__facts{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}.send-area__facts output{color:var(--ink-soft)}
 .send-area__foot{display:grid;gap:10px;min-width:0}
@@ -149,7 +149,7 @@ export const PLACEMENT_SLOT_STYLES = /* @__PURE__ */ (() => `
     svg { width: 13px; height: 13px; }
     &:hover { background: var(--nav-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -1px; }
-    &[aria-pressed="true"] { color: var(--accent); }
+    &[aria-pressed="true"] { color: var(--accent-strong); }
     /* Where a header is short of room the glyph stays; its name is still read out. */
     &:not(.placement-related-row > *) {
       @media (max-width: 760px) { order: -1; padding: 0 9px; > span { display: none; } }
@@ -281,6 +281,9 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-rows:empty { display: none; }
   /* The person's own arrangement (decision 132): six columns, a cell as wide as they set it, and one column where the page is narrow. */
   .immersive-home .mw-first-page__column { container: home-column / inline-size; }
+  .immersive-home .mw-first-page__meta { flex-wrap: wrap; }
+  .home-page-actions { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+  .immersive-home .mw-first-page__version { max-inline-size: 100%; white-space: normal; margin-inline-end: 0; }
   .home-groups { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px 32px; align-items: start; margin-block-start: 26px; }
   .home-groups > * { grid-column: 1 / -1; min-inline-size: 0; }
   @container home-column (min-width: 560px) {
@@ -289,8 +292,10 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   }
   @container home-column (max-width: 559px) { .home-cell__resize { display: none; } }
   .home-cell { position: relative; }
-  /* What is scrolled to stops under the line that stays at the top. */
-  .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block: 72px 24px; }
+  /* While the page is customized the input says so in a line over it and suggests in its first line: that much more of the foot is under it.
+     What is scrolled to stops between that and the line that stays at the top, which takes two rows in a narrow window. */
+  .home-scroll.home-scroll:has(.home-groups.is-editing) { padding-block-end: 136px; scroll-padding-block: 72px 84px; }
+  .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block-end: 24px; }
   .home-cell > .home-cell__body { container-type: inline-size; min-inline-size: 0; }
   .home-cell .mw-first-page__section, .home-cell .mw-first-page__facts, .home-cell .mw-first-page__lede, .home-cell .mw-first-page__section > h2 { margin-block-start: 0; }
   .home-cell.is-tinted > .home-cell__body { padding: 14px 18px; border-radius: 14px; background: var(--mist, color-mix(in srgb, var(--ink) 4%, var(--paper))); }

@@ -19,7 +19,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, PERSONAL_SPACE_PROJECT_I
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryServicePorts, memoryInputSnapshots } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
@@ -32,7 +32,6 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
 import { scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
-import { memoryInputSnapshots } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { prefsOf, savePrefs } from "./fixtures/memory-prefs.js";
 
 installHostUiText();
@@ -841,7 +840,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and in a
     const hostRound = parentTools.length, person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
     const door = (await memory.write(person, { text: DOOR })).memory!;
     hostScript.push(() => reply({ name: "erase-from-memory", input: { memory_id: door.memory_id, passage: "5521-7730" } }), said => { refusals.push(said); return reply(undefined, "没有抹。"); });
-    await service.dispatcher.dispatch(store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "（按定时安排）再整理一下抄送规则", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true });
+    await service.dispatcher.dispatch(store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "（按定时安排）再整理一下抄送规则", [], null, "host", undefined, undefined, undefined, { byHost: true });
     await until(() => refusals.length, "the host-started round");
     assert.deepEqual(parentTools[hostRound], parentTools[0], "the same tools in a round the Host started");
     assert.deepEqual([parentTools[hostRound]!.includes("erase-from-memory"), (await memory.list(person)).items.map(item => item.text)], [true, [DOOR]], "called there, it erases nothing");

@@ -6,7 +6,7 @@ import type { FormKind, PresentationBlockAnswer, PresentationBlockInput, Present
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HomeLayouts } from "./home-layouts.js";
 import type { SurfaceCorrections } from "./stores.js";
@@ -124,7 +124,7 @@ export const invalidInput = (message: string) => new ActionError("actions.input_
 export const isValidTimestamp = isIsoTimestamp;
 
 export function readFailureReason(error: unknown): string {
-  if (typeof (error as { code?: unknown })?.code === "string") return String((error as { code: string }).code);
+  if (typeof errorCode(error) === "string") return String(errorCode(error));
   return error instanceof Error ? error.name : "error";
 }
 

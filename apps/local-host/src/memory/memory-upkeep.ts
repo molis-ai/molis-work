@@ -1,3 +1,4 @@
+import { actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -200,7 +201,7 @@ export async function objectTitles(localHost: HostPersonEntry, reference: LocalH
   for (const object of unique) {
     const reader = findSubjectReader(views, object.kind, { plugin_id: object.plugin_id });
     if (reader.found !== "one") continue;
-    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id },
+    const read = await Promise.resolve(client.invoke(context, actionReferenceOf(reader.view),
       { subject_id: object.id })).catch(() => null) as { title?: unknown } | null;
     if (read && typeof read.title === "string" && read.title.trim()) out[memoryObjectKey(object)] = { title: read.title.trim(), owner: reader.view.provider.title };
   }
@@ -225,11 +226,11 @@ async function objectState(localHost: HostPersonEntry, ref: { kind: string; id: 
   for (const view of candidates) {
     signal?.throwIfAborted();
     try {
-      await client.invoke(context, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.id });
+      await client.invoke(context, actionReferenceOf(view), { subject_id: ref.id });
       return "ok";
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;
+      if (readerOutcome(String(errorCode(error) ?? "")) !== "missing") allMissing = false;
     }
   }
   return allMissing ? "missing" : "unknown";

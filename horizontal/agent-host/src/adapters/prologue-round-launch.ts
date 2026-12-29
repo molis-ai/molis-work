@@ -2,7 +2,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTerminalEventType, type DynamicTool, type ExactRef, type Run } from "@prologue/sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -19,7 +19,7 @@ import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js
 import { roundTextReader, stopSdkRun } from "./prologue-common.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import { earlierStepReader } from "./prologue-earlier-steps.js";
-import { remindersOn, withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { remindersOn, queuedForLater } from "./prologue-execution-reminders.js";
 import { roundMcp } from "./prologue-mcp-dispatch.js";
 import { rolePromptReader, roundReferenceKinds } from "./prologue-model-switch.js";
 import type { ChildDispatches, ChildMaterials, ChildRole, RunDeps, Session, Started } from "./prologue-node-port.js";
@@ -276,11 +276,11 @@ function buildRoundReader(
     const earlier = await readEarlierStep(id, runId);
     fences.runDone.signal.throwIfAborted();
     fence();
-    return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
+    return gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
   }, index.ref.id, input.selectPrompt, id => {
     const quotes = heldQuotes.get(id);
     return originals.has(id) ? fences.openings.whole(id) : quotes ? fences.openings.of(subject => quotes.some(quote => quote.subject.kind === subject.kind && quote.subject.id === subject.id)) : gateway.results.from(id);
-  }) : undefined;
+  }, deps.state.childReaders) : undefined;
   return { readOpening, reader };
 }
 
@@ -369,11 +369,11 @@ async function stageRoundOpenings(
   const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
   // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
   const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
-  // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
+  // What was for an earlier round alone and never got its answer may wait in the session's queue: it is not carried into this round. Taken
   // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
-  if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder)) {
+  if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder || item.this_round)) {
     await surfaceControl.beforeEffect();
-    await withoutQueuedReminders(index, session);
+    await queuedForLater(index, session);
   }
   // For what a plugin's job starts: the Assistant has its own word on a stop, and a part it handed out still comes back after one.
   if (fences.goingOn && input.started_by === "job" && await heldByStop(runtime, fences.goingOn)) throw agentErrors.queue_given_up("The person stopped the session while this round was prepared", { key: "workbench.agent-host.error.wait-given-up" });
@@ -478,7 +478,7 @@ export async function handleRunStartError(
   // Not accepted by the SDK: refused while the context was still being packed (the runtime creates the run only after
   // that) is a settled refusal; anything else, or a caller no longer current, takes the intent back.
   if (!deps.effects.accepted()) {
-    const code = (error as { code?: string }).code;
+    const code = errorCode(error);
     let current = true;
     try { requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); } catch { current = false; }
     // The conversation did not fit the window: nothing was sent, and the caller may say so instead of "unconfirmed".
@@ -486,7 +486,7 @@ export async function handleRunStartError(
     if (!current || !code || !REFUSED_BEFORE_RUN.has(code)) await abandon();
     else await deps.index.update(input.session_id, saved => { saved.attempts[attemptIndex]!.refused = { code, at: new Date().toISOString() }; }).catch(() => undefined);
   }
-  if ((error as { code?: string }).code === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("Cannot verify original session opening for history replay", { key: "workbench.prologue.error.history-unverified" });
+  if (errorCode(error) === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("Cannot verify original session opening for history replay", { key: "workbench.prologue.error.history-unverified" });
   throw error;
 }
 

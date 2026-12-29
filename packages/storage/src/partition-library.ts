@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -10,6 +11,7 @@ import { canonicalHomePath, isPathInsideRoot } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-connection.js";
 import { assertSafeSqlitePath, narrowSqliteSidecarsOwnerOnly, prepareOwnerOnlySqliteFile } from "./sqlite-owner-boundary.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 
 /**
@@ -226,9 +228,9 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
         lease.release();
         throw error;
       }
-      if (typeof (result as { then?: unknown } | null)?.then === "function") {
+      if (isThenable(result)) {
         const settle = () => lease.release();
-        (result as PromiseLike<unknown>).then(settle, settle);
+        result.then(settle, settle);
       } else {
         lease.release();
       }
@@ -422,7 +424,7 @@ export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion
 
 /** Whether `molis_fixed_versions` exists in this library. */
 export function hasFixedVersionsTable(db: { prepare(sql: string): { get(...parameters: string[]): unknown } }): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
+  return sqliteTableExists(db, FIXED_VERSIONS_TABLE);
 }
 
 export function fixedVersionRows(db: FixedVersionsDatabase) {

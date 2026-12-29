@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ActionError, actionDotPathValue, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -7,7 +7,7 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type BoundReviewOffer, type ProjectReviewCoverage, type ProjectTrustedDecision, type TrustedReviewCommand, type TrustedReviewLookup, type TrustedReviewRead, type TrustedReviewReference, type TrustedReviewRow } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { currentPluginAction, inPluginInstance, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJson, canonicalJsonText, isRecord, isExactAction, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
 import { readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -377,15 +377,13 @@ async function holdCommand(host: HostActionClients & HostActionDirectory & HostA
   entry.assertCurrent();
   const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
-  const row = rows.find(view => view.capability_id === lookup.action.capability_id
-    && view.provider.provider_id === lookup.action.provider_id && view.action.scope === "project"
+  const row = rows.find(view => isExactAction(view, lookup.action) && view.action.scope === "project"
     && (view.provider.kind === "system" || view.provider.project_id === project.project_id && view.provider.kind === "plugin")
     && view.action.requires_trusted_decision === true);
   if (!row?.action.trusted_decision_request) throw missing();
   const reader = { ...row.action.trusted_decision_request, provider_id: row.provider.provider_id };
   if (row.provider.kind === "system") {
-    const related = rows.find(view => view.capability_id === reader.capability_id
-      && view.provider.provider_id === reader.provider_id && view.provider.kind === "system");
+    const related = rows.find(view => isExactAction(view, reader) && view.provider.kind === "system");
     if (!related) throw missing();
     const owner = { kind: "trusted-decision", scope: "project", project_id: project.project_id, provider_id: row.provider.provider_id } as const;
     const preparedReader = host.prepareActionReview(caller, { ...related, availability: { available: true } },
@@ -398,8 +396,7 @@ async function holdCommand(host: HostActionClients & HostActionDirectory & HostA
       sharedOwner: ["system", reader.provider_id], targetOwner, assertCurrent };
   }
   if (!row.provider.plugin_id || !row.provider.plugin_install_id) throw missing();
-  const related = rows.find(view => view.capability_id === reader.capability_id
-    && view.provider.provider_id === reader.provider_id && view.provider.plugin_install_id === row.provider.plugin_install_id);
+  const related = rows.find(view => isExactAction(view, reader) && view.provider.plugin_install_id === row.provider.plugin_install_id);
   if (!related) throw missing();
   const installations = await host.projectActionInstallations(project), install = installations?.get(row.provider.plugin_install_id);
   if (!install || install.plugin_id !== row.provider.plugin_id || !install.installation_generation || install.state !== "running") throw missing();
@@ -454,17 +451,17 @@ async function loadOffer(
   // the frozen command and the call that runs are the same value, and the call is not refused after the decision for a dropped field.
   const commands = Object.fromEntries(Object.entries(offer.commands)
     .map(([id, command]) => [id, assertActionInput(held.definition.action.input_schema, command)])) as typeof offer.commands;
-  const version = createHash("sha256").update(canonicalJsonText([
+  const version = sha256CanonicalJson([
     held.owner, lookup.action, lookup.request_id, lookup.draft, rulesRevision, target, request.requirements,
     request.summary, request.approver, request.choices.map(({ id, label, accepts, returns }) => [id, label, accepts, returns]),
     commands, whole_choices, round_id, request.expires_at,
-  ], "null")).digest("hex");
+  ]);
   const reference: TrustedReviewReference = { owner: held.owner, id: fullId(held.owner, lookup.action, lookup.request_id, round_id), version };
   const view: ReviewRequest & { reference: TrustedReviewReference } = { ...request, reference, target: { ...target, owner: held.targetOwner } };
   function teamBallot(choice: string): TeamApprovalBallot {
     // Local installation generations guard dispatch but differ across Homes. The shared
     // identity pins the same signed manifest and the same action, project and review round.
-    const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
+    const digest = (value: unknown) => sha256CanonicalJson(value);
     const reviewId = digest([project.project_id, held.sharedOwner, lookup.action, lookup.request_id, round_id]);
     // The presentation validator has bound every requirement/evidence target to this owner.
     // Keep referenced prior decisions exact; only remove machine-local installation locators.

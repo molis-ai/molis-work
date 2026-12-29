@@ -1,5 +1,6 @@
 import { defineErrorCodes, hasErrorCodePrefix, type ActionError } from "../platform/action-errors-and-client.js";
 import type { BlobSource } from "../platform/asset-ref.js";
+import { isCredentialPath } from "../platform/credential-paths.js";
 import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
 import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type MaterialType } from "./material-formats.js";
@@ -18,7 +19,11 @@ export interface MaterialSource { readonly file_name: string; readonly blob: Blo
 /** A file whose bytes are already in memory, as a decoded upload is. */
 export interface MaterialBytes { file_name: string; bytes: Uint8Array }
 export interface MaterialLine { text: string; confidence: number | null }
-export interface MaterialPage { number: number; text: string; method: string; confidence: number | null; lines?: MaterialLine[] }
+export interface MaterialPage {
+  number: number; text: string; method: string; confidence: number | null; lines?: MaterialLine[];
+  /** Embedded raster preview from a presentation, only on an explicit slide read. */
+  preview?: { mime: "image/png" | "image/jpeg"; base64: string };
+}
 export interface MaterialExtraction {
   text: string;
   title?: string;
@@ -46,7 +51,9 @@ export interface MaterialLimits {
 export interface MaterialExtractionOptions {
   signal?: AbortSignal;
   limits?: Partial<MaterialLimits>;
-  /** 1-based first page of this PDF text-layer window (default 1). Does not apply to native OCR. */
+  /** Return the requested PPTX slide alone, preserving the numbering of slides without text. */
+  slidePreview?: boolean;
+  /** 1-based first page of this PDF text-layer window or slide preview (default 1). Does not apply to native OCR. */
   startPage?: number;
   timeoutMs?: number;
   textFormat?: "text" | "markdown";
@@ -199,15 +206,16 @@ export function isSkippedFolder(name: string, walk: MaterialWalk = "material"): 
  * programs, fonts, the office formats without a reader). Everything else, a stranger suffix or none at all, is read for what it holds;
  * the reader says why a file it takes turns out not to be text (`decodeMaterialText`), so nothing readable disappears unseen.
  *
- * The onboarding page embeds this function, isSkippedFolder and materialFileRules. The Host checks the selection with
- * the same rules. The desktop shell embeds the format catalog when walking a granted folder.
+ * The onboarding page and the Host both check the selection with this function. The desktop shell embeds the format catalog when
+ * walking a granted folder. A secret by its name is anything on the platform's credential list (`isCredentialPath`, C-03) and the further
+ * names below, which only this intake holds back.
  */
 export function contextFileSkip(path: string): "ignored" | "secret" | "unreadable" | null {
   const parts = path.split("/"), name = (parts.at(-1) ?? "").toLowerCase(), envTpl = /^\.env\.(example|sample|template)$/u.test(name);
   if (parts.slice(0, -1).some(part => isSkippedFolder(part))) return "ignored";
   const hiddenKept = materialFileRules.hiddenFilesKept;
   // R8 C-02/C-03: veto credential and private-key names before any file bytes enter onboarding.
-  if ((!envTpl && /^\.env(\..+)?$/u.test(name)) || /\.(pem|key|p12|pfx|keystore|jks|tfvars)$/u.test(name) || /\.tfstate(\..+)?$/u.test(name)
+  if (isCredentialPath(path) || (!envTpl && /^\.env(\..+)?$/u.test(name)) || /\.(pem|key|p12|pfx|keystore|jks|tfvars)$/u.test(name) || /\.tfstate(\..+)?$/u.test(name)
     || /^(id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|(credentials|service[-_]account|client_secret).*\.json|auth\.json|\.(npmrc|netrc|pypirc|pgpass)|secrets?\..+)$/u.test(name)) return "secret";
   if (!envTpl && name.startsWith(".") && !hiddenKept.some(kept => name === kept || name.startsWith(kept + "."))) return "ignored";
   const ext = /\.([a-z0-9]+)$/u.exec(name)?.[1] ?? "";
@@ -216,7 +224,6 @@ export function contextFileSkip(path: string): "ignored" | "secret" | "unreadabl
 
 /**
  * Which rule name (`node_modules`, `.git`, `.DS_Store`, ...) caused `contextFileSkip` to return `"ignored"`.
- * Self-contained for the same reason as `contextFileSkip`: the onboarding page runs it as its source text.
  */
 export function contextSkipRuleName(path: string): string {
   const parts = String(path || "").split("/");
@@ -231,8 +238,7 @@ export function contextSkipRuleName(path: string): string {
  * Whether a file at the top of a folder marks it as the root of code: a build or package file (ONB-44). Only a folder the person
  * chose themself (`custom`) and whose own top holds one is offered at adoption to a plugin that declares it takes a code folder
  * (batch12-design §7), and only when the person ticks it; Downloads, Documents and Desktop are never offered, however much code
- * they hold. Self-contained for the same
- * reason as `contextFileSkip`: the onboarding page runs it as its source text.
+ * they hold.
  */
 export function codeRootFile(path: string): boolean {
   const roots = ["package.json", "cargo.toml", "go.mod", "pyproject.toml", "setup.py", "requirements.txt", "pom.xml", "build.gradle",

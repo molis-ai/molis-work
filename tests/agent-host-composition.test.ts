@@ -701,11 +701,11 @@ test("S-surface-round only a plugin's own conversation gets the side panel, and 
   assert.equal(given!(), true);
 });
 
-test("S-surface-round a round is started by the person's own action or a job of the plugin's, and by nobody for a scheduled request, an Agent's call or a start outside both", () => {
+test("S-surface-round a round is started by the person's own action or a job of the plugin's, and by nobody for an Agent's call or a start outside both", () => {
   const by = (audience: "user" | "agent") => ({ definition: roundBrief, caller: { actor_id: "a", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [] } });
-  assert.deepEqual([startedBy(by("user"), false), startedBy(by("user"), true), startedBy(by("agent"), false), startedBy(undefined, false)], ["person", undefined, undefined, undefined]);
+  assert.deepEqual([startedBy(by("user")), startedBy(by("agent")), startedBy(undefined)], ["person", undefined, undefined]);
   // The name says nothing: a plugin may keep a job called `continue` itself. Whether the platform has the session go on is asked where that is known.
-  assert.deepEqual([startedBy({ job: "continue" }, false), startedBy({ job: "due" }, false)], ["job", "job"]);
+  assert.deepEqual([startedBy({ job: "continue" }), startedBy({ job: "due" })], ["job", "job"]);
 });
 
 test("S-15 C-08 C-09 a round that may act is shown a send out and a deletion, and runs one only with the person's approval of that call, still good when it is sent", { timeout: 120_000 }, async t => {

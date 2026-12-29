@@ -11,9 +11,10 @@ import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-c
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { clipLabel } from "../action-schema.js";
-import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfTextMaterial } from "../contract.js";
+import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfSlide, type ShelfTextMaterial } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
+import { mimeFor } from "../item-names.js";
 import { partialReason } from "../material-use.js";
 import { itemWords, readerName } from "../readable.js";
 
@@ -91,25 +92,35 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof ty
 });
 
 const entries = defineSearchEntriesAction("shelf.search.entries",
-  [{ kind: "shelf_item", title: "Shelf materials", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+  [{ kind: "shelf_item", title: "Shelf material", title_text: { key: "shelf.search.item-kind" }, surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
 export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries",
-  [{ kind: "shelf_clip", title: "Clipboard", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
+  [{ kind: "shelf_clip", title: "Clipboard", title_text: { key: "shelf.search.clipboard" }, surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
 const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "Shelf material", ["shelf:read"], "home");
 export const shelfSubjectAction = withActionText({ ...reader, action: { ...reader.action, ...sharedRead } }, "subject-read");
 
+const documentInput = { ...SUBJECT_CONTEXT_INPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_INPUT_SCHEMA.properties,
+  slide: { type: "integer", minimum: 1, description: "One slide to preview in the personal Shelf view, starting at 1." },
+} } as const;
+type DocumentPage = ActionSubjectContext & { slide?: ShelfSlide };
+const documentOutput = { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA.properties,
+  slide: { type: "object", required: ["number", "total"], properties: {
+    number: { type: "integer" }, total: { type: "integer" },
+    preview: { type: "object", required: ["mime", "base64"], properties: { mime: { enum: ["image/jpeg", "image/png"] }, base64: { type: "string" } } },
+  } },
+} };
 // Reuse the page schemas without registering a second default subject reader for shelf_item.
-export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof SUBJECT_CONTEXT_INPUT_SCHEMA>, ActionSubjectContext>("shelf.documents.read", "query", {
+export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof documentInput>, DocumentPage>("shelf.documents.read", "query", {
   ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
   title: "Read Shelf document text", description: "Extract text from a PDF, Office file or other document saved on the Shelf, with optional paging.",
-  input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
+  input_schema: documentInput, output_schema: documentOutput,
 }), "documents-read");
 
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
 type OpenShelfFile = import("../service.js").ShelfService["openFile"];
-type DocumentRead = { openFile: OpenShelfFile; extract?: MaterialExtractor; signal?: AbortSignal };
+type DocumentRead = { openFile: OpenShelfFile; extract?: MaterialExtractor; signal?: AbortSignal; slide?: number };
 
 function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   if (kind === "markdown") return "text/markdown";
@@ -117,10 +128,12 @@ function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   return undefined;
 }
 
-const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
-  ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
+function shelfMedia(item: ShelfItemRecord) {
+  const mime = textCopyMedia(item.kind) ?? mimeFor(item.kind, item.name, item.mime);
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mime) ? mime : "application/octet-stream";
+}
 
-async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, documents?: DocumentRead): Promise<{ text: string; truncated?: boolean }> {
+async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, documents?: DocumentRead): Promise<{ text: string; truncated?: boolean; slide?: ShelfSlide }> {
   const plain = textCopyMedia(item.kind) !== undefined;
   const format = materialFormatOf(item.name);
   const image = item.kind === "image" || shelfMedia(item).startsWith("image/") || (!plain && format?.extractor === "image");
@@ -149,9 +162,16 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   const { extract, signal } = documents;
   signal?.throwIfAborted();
   try {
-    const extracted = await extract({ file_name: readerName(item), blob: copy.blob }, { signal, limits: { maxBytes: copy.blob.info.size } });
+    const slide = format?.office === "pptx" ? documents.slide : undefined;
+    const extracted = await extract({ file_name: readerName(item), blob: copy.blob }, {
+      signal, limits: { maxBytes: copy.blob.info.size }, ...(slide && { slidePreview: true, startPage: slide }),
+    });
     signal?.throwIfAborted();
     const { text, coverage } = extracted;
+    if (slide && extracted.extractor === "pptx-slide") {
+      const preview = extracted.pages[0]?.preview;
+      return { text, truncated: coverage.truncated, slide: { number: slide, total: coverage.total_pages, ...(preview && { preview }) } };
+    }
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || (coverage.status === "partial" && partialReason(extracted) !== undefined);
     return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "Unable to read text: no extractable text found in this file.", truncated };
   } catch (error) {
@@ -171,14 +191,14 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   }
 }
 
-async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile, documents?: DocumentRead): Promise<ActionSubjectContext> {
+async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile, documents?: DocumentRead): Promise<DocumentPage> {
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
   assertSensitiveReadable(item, caller);
-  const { text, truncated = false } = item.sensitive ? { text: "" } : await subjectText(item, readFile, documents);
+  const { text, truncated = false, slide } = item.sensitive ? { text: "" } : await subjectText(item, readFile, documents);
   const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
-  return subjectContextPage({
+  const result = subjectContextPage({
     subject: { kind: "shelf_item", id },
     revision: searchRevisionOf([item.status, item.name, content]),
     title: item.name,
@@ -186,6 +206,7 @@ async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectCont
     truncated,
     open: { surface: SHELF_PLUGIN_ID, id },
   }, request, caller);
+  return slide ? { ...result, slide } : result;
 }
 
 function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
@@ -247,7 +268,9 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, openFile: OpenShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
   return [
     bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
-    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { openFile, extract, signal: caller.signal })),
+    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, {
+      openFile, extract, signal: caller.signal, slide: isDirectShelfHuman(caller) ? input.slide : undefined,
+    })),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),

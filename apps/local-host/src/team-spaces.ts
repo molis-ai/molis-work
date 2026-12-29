@@ -1,6 +1,6 @@
 import fs, { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import path, { basename, dirname, join, resolve } from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER, TEAM_POLICY_DENIED, type StorageSpace, type TeamCatalogAbilities, type TeamRevocationCode, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { TenantView } from "@molis-ai/molis-work-contracts/services/account";
 import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
@@ -13,14 +13,14 @@ import {
   type PartitionLibrary, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "./assistant/assistant-store.js";
+import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "@molis-ai/molis-work-service-assistant";
 import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
-import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { homeBinding, insertedText } from "@molis-ai/molis-work-host-base";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { ACCOUNT_SPACES_DIRECTORY, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import { heldDraftTexts, insertedText, pendingPublications, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
+import { heldDraftTexts, pendingPublications, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
 
 export type { TeamDraft };
 
@@ -220,7 +220,7 @@ export function prepareAccountReplicaHome(home: string, directory: string): void
   for (const name of [group, ...ids]) {
     current = path.join(current, name!);
     try { fs.mkdirSync(current, { mode: 0o700 }); }
-    catch (error) { if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error; }
+    catch (error) { if (errorCode(error) !== "EEXIST") throw error; }
     if (!fs.lstatSync(current).isDirectory() || fs.realpathSync(current) !== current) throw new Error("SPACE_DIRECTORY_UNSAFE");
   }
 }

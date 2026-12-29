@@ -175,7 +175,7 @@ test("an SDK information request shares its draft with the original thread in bo
   assert.equal(child, 2);
 });
 
-test("the Character chosen in the composer supplies a known fact while the person keeps chatting", { timeout: 120_000 }, async t => {
+test("the Character the project works as by default supplies a known fact while the person keeps chatting", { timeout: 120_000 }, async t => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
   requiredHeadlessTestBrowser();
   const ask = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
@@ -215,18 +215,14 @@ test("the Character chosen in the composer supplies a known fact while the perso
     const member = (() => {
       try {
         const role = records.service.create({ title: "采购研究员", instructions: "核实报价和交货条件。", host_tools: null });
-        return records.service.roles.addMember(browser.projectId!, role.character_id).current;
+        const { current } = records.service.roles.addMember(browser.projectId!, role.character_id);
+        records.service.roles.setDefault(browser.projectId!, { layer: "project", selection: { kind: "project", member_id: current.member_id } });
+        return current;
       } finally { records.close(); }
     })();
     await browser.setViewport(1440, 960);
     await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, browser.sessionId));
     await browser.waitFor("document.querySelector('[data-assistant-composer] [data-composer-add]')?.checkVisibility()", 20_000);
-    await browser.click("[data-assistant-composer] [data-composer-add]");
-    await browser.click("[data-assistant-composer] [data-composer-control=to]");
-    const role = "[...document.querySelectorAll('[data-assistant-send-to] [role=menuitemradio]')].find(row => row.textContent.includes('采购研究员'))";
-    await browser.waitFor(role + "?.checkVisibility()", 15_000);
-    await browser.evaluate(role + ".click()");
-    await browser.waitFor("document.querySelector('[data-composer-receiver]')?.textContent.includes('采购研究员')");
     await putInput(browser, "请核对华东两家供应商的报价和配送范围");
     const send = "[data-assistant-composer] [data-composer-send]", thread = "document.querySelector('[data-assistant-thread]')";
     await browser.click(send);

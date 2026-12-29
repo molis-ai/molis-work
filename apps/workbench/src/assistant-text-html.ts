@@ -1,9 +1,8 @@
-import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { readReviewWords, type AgentReviewRemember } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView, type AssistantReviewDisplay, type AssistantReviewField, type FormattedReviewField } from "@molis-ai/molis-work-contracts/services/assistant";
+import { readReviewWords, type AgentReviewRemember, refusedAsUnreadable, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { citationHtml, citationOf, escapeHtml, textArgs, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
-import { refusedAsUnreadable, renderFullChange, renderOpens } from "./agent-review-diff.js";
+import { renderFullChange, renderOpens } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -274,7 +273,7 @@ const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#1
 /** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
 
-type FieldParts = { readonly copy: (words: AssistantReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
+type FieldParts = { readonly copy: (words: AgentReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
 const fieldParts = (ports: AssistantTextPorts, read: UiSayTool["text"]): FieldParts => ({ ports,
   copy: words => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join(""),
   say: key => fixedWord({ owner: "workbench", key }, ports.say(key)) });
@@ -326,7 +325,7 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   // 「每步先问我」 (PWA-156): nothing is held but the step itself, so it asks to go on, not to run something.
   if (review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.step-asks")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
-    + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}</div>${hint("workbench.agent-review.step-continue-hint")}`;
+    + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}${approve.available && keep.includes("conversation") ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="conversation">${say("workbench.agent-review.step-no-more")}</button>` : ""}</div>${hint(keep.includes("conversation") ? "workbench.agent-review.step-choose-hint" : "workbench.agent-review.step-continue-hint")}`;
   const { hand_over: handing } = review, [kind, kindIcon] = handing ? HAND_OVER_KIND : REVIEW_KIND[review.kind];
   const fields = display?.fields ?? reviewFields(review);
   let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("common.run-state.needs-decision")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;

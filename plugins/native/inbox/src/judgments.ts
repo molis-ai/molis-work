@@ -61,8 +61,8 @@ export function saveInboxJudgmentSlot(sql: InboxSql, { rule, enabled }: Pick<Inb
 const INBOX_NEXT_MODEL_TITLE = "Inbox next steps";
 export const inboxNextUse: JudgmentUse = {
   use_id: INBOX_NEXT_USE_ID, title_text: { key: "inbox.next.title" }, title: INBOX_NEXT_MODEL_TITLE,
-  description: "Recommend next steps from the item content and save suggestions for the person to choose. Suggestions are never executed automatically.",
-  trigger: "When an item enters Inbox or the person asks to re-evaluate", subject_kinds: ["inbox_entry"],
+  description: "Recommend next steps from the item content and save suggestions for the person to choose. Suggestions are never executed automatically.", description_text: { key: "inbox.next.description" },
+  trigger: "When an item enters Inbox or the person asks to re-evaluate", trigger_text: { key: "inbox.next.trigger" }, subject_kinds: ["inbox_entry"],
   options: [
     { key: INBOX_COMPOSE_OPTION_ID, title: "Compose a draft", title_text: { key: "inbox.judgment.option.compose" } },
     { key: INBOX_VERIFY_OPTION_ID, title: "Verify first", title_text: { key: "inbox.ui.verify-first" } },

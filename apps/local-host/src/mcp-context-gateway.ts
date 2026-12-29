@@ -9,7 +9,7 @@ import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost, RuntimePr
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { gatewayActionErrorResponse, readWorkbenchText, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
 import { currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorFromResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { recordedCallIdField } from "./native-plugin-http.js";
@@ -37,7 +37,7 @@ const optionalText = (value: unknown): value is string | null | undefined => val
 const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.length <= 4096 && Boolean(value.trim());
 
 export function closedRecord(value: unknown, fields: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !fields.includes(key))) throw invalidEnvelope();
+  if (!isRecord(value) || Object.keys(value).some(key => !fields.includes(key))) throw invalidEnvelope();
   return value as Record<string, unknown>;
 }
 
@@ -285,7 +285,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   }
   const tool = closedRecord(body.tool, ["name", "arguments"]);
   if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "Only existing Runtime connection tools are accepted here", { text_key: "common.error.invalid" });
-  if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object", { text_key: "common.error.invalid" });
+  if (!isRecord(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object", { text_key: "common.error.invalid" });
   assertMcpStartInput("runtime", tool.name, tool.arguments as Record<string, unknown>);
   const { client_id: clientId, runtime_session_id: sessionId } = runtimeConnectionIdentity(requiredHost(), protocol);
   const callerIn = (projectId: string | null): ActionCallContext => ({

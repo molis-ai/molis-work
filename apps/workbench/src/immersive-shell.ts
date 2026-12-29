@@ -230,7 +230,7 @@ export interface BottomBarNavigation {
 export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; sideViews?: SideViews; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
   const personalSpace = nav?.projectId === "personal";
-  const projectPanel = nav?.projectId && !personalSpace ? ' data-project-panel="matters"' : " data-project-panel";
+  const projectPanel = nav?.projectId ? ' data-project-panel="matters"' : " data-project-panel";
   const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
   const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
   const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [
@@ -244,7 +244,7 @@ export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: 
     `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
   const find = uiText("workbench.plugin-panel.find");
   const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, projectPanel)}${
-    personalSpace ? "" : panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
+    panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
       renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";

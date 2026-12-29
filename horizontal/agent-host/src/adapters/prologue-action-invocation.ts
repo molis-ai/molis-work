@@ -1,4 +1,4 @@
-import { actionRefOf } from "./prologue-common.js";
+import { actionReferenceOf, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -43,7 +43,7 @@ export const asksEachTime = (view: ActionView): boolean => isIrreversible(view.a
 /** One exact identity as the round saw it offered: capability and provider together. */
 export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
 
-export const offeredKey = (view: ActionView) => identityKey(actionRefOf(view));
+export const offeredKey = (view: ActionView) => identityKey(actionReferenceOf(view));
 
 /** This tool has exactly one target, fixed by the plugin that started the read-only round. */
 export const ROUND_REPORT_TOOL = "report-round";
@@ -349,7 +349,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   const dispatchWrite: ActionToolExecution["dispatchWrite"] = (name, send) => dispatch(name, send, { own: true });
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
-    const reference = actionRefOf(view);
+    const reference = actionReferenceOf(view);
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
@@ -388,7 +388,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     signal.throwIfAborted();
     return value;
   } catch (error) {
-    const code = (error as { code?: unknown })?.code;
+    const code = errorCode(error);
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
     }
@@ -416,7 +416,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
 
 /** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
 export async function currentAction(client: AgentActionClient, view: ActionView, feedback: GatewayFeedback): Promise<ActionView> {
-  const current = await exactBoundActionView(client, actionRefOf(view));
+  const current = await exactBoundActionView(client, actionReferenceOf(view));
   if (!current || !current.action.audiences.includes("agent")) throw toolFeedback(new ActionError("actions.missing", feedback("gone"), { text_key: "common.error.not-found" }));
   if (!current.availability.available) throw unavailableAction(current, current.availability);
   if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw toolFeedback(new ActionError("actions.definition_changed", feedback("changed"), { text_key: "common.error.conflict" }));
@@ -489,7 +489,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         return text;
       }
       const { id, pointer } = address(text);
-      const reference = actionRefOf(view);
+      const reference = actionReferenceOf(view);
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
       if (reads.some(read => read !== null)) {
         if (!tool?.callId || !tool.assertReadCurrent) throw new Error(feedback("catalogAuthority"));
@@ -576,11 +576,11 @@ export function withPinnedKnowledgeRevision(
   pinned: ReadonlyMap<string, string> | undefined,
   feedback: GatewayFeedback = feedbackFor(),
 ): unknown {
-  if (!pinned?.size || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  if (!pinned?.size || !isRecord(input)) return input;
   const record = input as Record<string, unknown>;
   if (reference.capability_id === materialsActions.read.capability_id) {
     const rawRef = record.ref;
-    if (!rawRef || typeof rawRef !== "object" || Array.isArray(rawRef)) return input;
+    if (!isRecord(rawRef)) return input;
     const refRec = rawRef as { subject?: unknown; pin?: unknown };
     const sub = refRec.subject as { kind?: unknown; id?: unknown } | undefined;
     if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return input;
@@ -600,7 +600,7 @@ export function withPinnedKnowledgeRevision(
   let expected: string | undefined;
   if (typeof rawSubject === "string") {
     expected = pinned.get(`ref:${rawSubject.trim().toLowerCase()}`);
-  } else if (rawSubject && typeof rawSubject === "object" && !Array.isArray(rawSubject)) {
+  } else if (isRecord(rawSubject)) {
     const candidate = rawSubject as { kind?: unknown; id?: unknown };
     if (typeof candidate.kind === "string" && typeof candidate.id === "string") {
       expected = pinned.get(`subject:${candidate.kind}\u0000${candidate.id}`);
@@ -621,7 +621,7 @@ export function assertPinnedMaterialResult(
   feedback: GatewayFeedback = feedbackFor(),
 ): void {
   if (!pinned?.size || reference.capability_id !== materialsActions.read.capability_id) return;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  if (!isRecord(input)) return;
   const sub = ((input as { ref?: { subject?: { kind?: unknown; id?: unknown } } }).ref?.subject);
   if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return;
   const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
@@ -647,7 +647,7 @@ export function resolveSkillHandleInput(
   input: unknown,
   handles: ReadonlyMap<string, SkillSelection> | undefined,
 ): unknown {
-  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !isRecord(input)) return input;
   const record = input as Record<string, unknown>;
   const resolveOne = (value: unknown): unknown => {
     if (typeof value !== "string") return value;

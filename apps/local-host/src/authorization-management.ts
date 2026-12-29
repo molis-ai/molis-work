@@ -8,7 +8,7 @@ import {
   requireSynchronous,
   type ActionCallContext,
   type ActionExecutionContext,
-  type ExactActionReference,
+  type ExactActionReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, mcpActionReference, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -31,15 +31,13 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workDelegationKey, type AgentHost, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
 import { keptScopes, resolveAssistantDelegationChoices } from "./assistant/assistant-delegation-actions.js";
-import { whenThere } from "./assistant/assistant-errors.js";
-import type { AssistantStore, StoredWork } from "./assistant/assistant-store.js";
-import { assistantWorkPermission } from "./assistant/assistant-work-permissions.js";
+import { whenThere, type AssistantStore, type StoredWork, assistantWorkPermission } from "@molis-ai/molis-work-service-assistant";
 import { consentsChanged } from "./entry-user-action.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { homeConsentLedger } from "./home-plugin-store.js";
@@ -60,7 +58,7 @@ const missing = () => new ActionError("actions.missing", "Grant not found", { te
 const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
 const controlFor = (caller: ActionExecutionContext) => ({
   beforeEffect: caller.beforeEffect,
-  assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); },
+  assertCurrent: () => { assertCallerCurrent(caller); },
 });
 
 function parsedArray(id: string): unknown[] {
@@ -218,7 +216,7 @@ export async function readWorkAuthorization(store: WorkDelegationStore, host: Ho
     if (change.expected !== current.expected || !current.changes.includes(change.kind)) throw new ActionError("actions.conflict", "Work or permissions changed", { text_key: "workbench.authorization.error.work-changed", details: { current } });
     const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
     const control = { beforeEffect: caller.beforeEffect, assertCurrent: () => {
-      caller.signal?.throwIfAborted(); caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       if (work) {
         assistant.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
         const latest = assistantWorkPermission(assistant.get(actor, work.work_id))?.subject;
@@ -487,7 +485,7 @@ function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantR
 function actionTitle(ports: AuthorizationManagementPorts, target: ExactActionReference, projectId: string | null, audience: "user" | "workflow" = "user"): string {
   const ref = projectId ? ports.projects.get(projectId) : undefined;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === target.capability_id && view.provider.provider_id === target.provider_id);
+  const live = ports.host.inspectActionMetadata(caller, ref).find(view => isExactAction(view, target));
   if (live) return audience === "workflow" ? resolveActionLibraryWords([live], { host: ports.host, homeDirectory: ports.home }).titles.get(live) ?? live.action.title : live.action.title;
   const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === target.provider_id);
   const manifest = installed?.manifest;

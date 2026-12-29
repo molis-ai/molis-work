@@ -73,9 +73,9 @@ function validateBodyNodes(nodes: readonly unknown[]): void {
  */
 function withoutNestedIdentity(blocks: readonly unknown[]): readonly unknown[] {
   const clear = (node: unknown): unknown => {
-    if (!node || typeof node !== "object" || Array.isArray(node)) return node;
+    if (!isRecord(node)) return node;
     const { attrs, content } = node as { attrs?: unknown; content?: unknown };
-    const held = attrs && typeof attrs === "object" && !Array.isArray(attrs) ? attrs as Record<string, unknown> : undefined;
+    const held = isRecord(attrs) ? attrs : undefined;
     const marked = held !== undefined && ((held.id ?? null) !== null || (held.copy_of ?? null) !== null);
     const children = Array.isArray(content) ? content : undefined;
     const cleared = children && clearChildren(children);
@@ -88,7 +88,7 @@ function withoutNestedIdentity(blocks: readonly unknown[]): readonly unknown[] {
     return cleared.some((child, index) => child !== children[index]) ? cleared : children;
   };
   const kept = blocks.map(block => {
-    if (!block || typeof block !== "object" || Array.isArray(block)) return block;
+    if (!isRecord(block)) return block;
     const { content } = block as { content?: unknown };
     if (!Array.isArray(content)) return block;
     const cleared = clearChildren(content);

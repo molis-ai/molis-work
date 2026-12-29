@@ -28,7 +28,7 @@ import {
   type PluginConnectorPort,
   createSourceAccountClient,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime, sameActionReference, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sameActionReference, sha256Json, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -793,17 +793,17 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
 }
 
 function validParams(input: unknown): input is ReadyParams {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  if (!isRecord(input)) return false;
   const value = input as Record<string, unknown>, text = (entry: unknown): entry is string => typeof entry === "string" && entry.length > 0 && entry.length <= 300;
   if (Object.keys(value).length !== 3 || typeof value.connection_id !== "string" || !/^[a-z0-9-]{1,100}$/.test(value.connection_id)) return false;
   const account = value.expected_account;
   if (account !== null) {
-    if (!account || typeof account !== "object" || Array.isArray(account)) return false;
+    if (!isRecord(account)) return false;
     const fields = account as Record<string, unknown>;
     if (!text(fields.login) || Object.keys(fields).some(key => !["login", "account_id"].includes(key)) || fields.account_id !== undefined && !text(fields.account_id)) return false;
   }
   return Array.isArray(value.required_actions) && value.required_actions.length > 0 && value.required_actions.length <= 32 && value.required_actions.every(entry => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    if (!isRecord(entry)) return false;
     const ref = entry as Record<string, unknown>;
     return Object.keys(ref).length === 2 && text(ref.capability_id) && text(ref.provider_id);
   });

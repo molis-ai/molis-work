@@ -1,3 +1,4 @@
+import { readBoundedBody } from "@molis-ai/molis-work-plugin-sdk";
 import { request, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -146,23 +147,5 @@ async function readBoundedResponse(response: Response, limit: number): Promise<s
     await response.body?.cancel();
     throw new SourceError("content_too_large");
   }
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > limit) {
-        await reader.cancel();
-        throw new SourceError("content_too_large");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.from(await readBoundedBody(response, limit, () => new SourceError("content_too_large"))).toString("utf8");
 }

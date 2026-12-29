@@ -12,14 +12,13 @@ const which = { ...repo, number: { type: "integer", minimum: 1 } } as const;
 const graphql = (query: string, parameters: readonly string[]) => ({ service_id: "github", methods: ["oauth", "token"], post: { path: "/graphql", parameters, graphql: query } }) as const;
 
 type Json = Readonly<Record<string, unknown>>;
-const isObject = (value: unknown): value is Json => isRecord(value);
 /** A nested value of an answer, or undefined. GitHub leaves out what the account may not read, so every step may be missing. */
-const at = (value: unknown, ...path: readonly string[]): unknown => path.reduce<unknown>((now, key) => isObject(now) ? now[key] : undefined, value);
-const rows = (value: unknown, ...path: readonly string[]): readonly Json[] => { const found = at(value, ...path, "nodes"); return Array.isArray(found) ? found.filter(isObject) : []; };
+const at = (value: unknown, ...path: readonly string[]): unknown => path.reduce<unknown>((now, key) => isRecord(now) ? now[key] : undefined, value);
+const rows = (value: unknown, ...path: readonly string[]): readonly Json[] => { const found = at(value, ...path, "nodes"); return Array.isArray(found) ? found.filter(isRecord) : []; };
 // An absent list or a null node cannot tell the sender that a previous attempt did not arrive.
 function hasRows(value: unknown, ...path: readonly string[]): boolean {
   const nodes = at(value, ...path, "nodes");
-  return Array.isArray(nodes) && nodes.every(isObject);
+  return Array.isArray(nodes) && nodes.every(isRecord);
 }
 const said = (value: unknown, ...path: readonly string[]): string | null => { const found = at(value, ...path); return typeof found === "string" && found !== "" ? found : null; };
 const number = (value: unknown, ...path: readonly string[]): number => { const found = at(value, ...path); return typeof found === "number" ? found : 0; };
@@ -28,7 +27,7 @@ const lower = (value: unknown, ...path: readonly string[]): string => (said(valu
 
 /** GraphQL answers 200 with `errors` beside whatever could be read, or alone when nothing was. */
 const answer = objectSchema({ data: nullableSchema(objectSchema({})), errors: arraySchema(objectSchema({})) }, []);
-const problems = (reply: unknown): readonly Json[] => { const found = at(reply, "errors"); return Array.isArray(found) ? found.filter(isObject) : []; };
+const problems = (reply: unknown): readonly Json[] => { const found = at(reply, "errors"); return Array.isArray(found) ? found.filter(isRecord) : []; };
 const refusal = (reply: unknown): "not_found" | "forbidden" | "rate_limited" | "upstream" => {
   const kinds = problems(reply).map(problem => said(problem, "type"));
   return kinds.includes("RATE_LIMITED") ? "rate_limited" : kinds.includes("NOT_FOUND") ? "not_found" : kinds.some(kind => kind === "FORBIDDEN" || kind === "INSUFFICIENT_SCOPES") ? "forbidden" : "upstream";
@@ -55,7 +54,7 @@ function counted(contexts: unknown) {
   const counts = { total: 0, passed: 0, failed: 0, running: 0, skipped: 0 };
   for (const kind of ["checkRunCountsByState", "statusContextCountsByState"]) {
     const found = at(contexts, kind);
-    for (const row of Array.isArray(found) ? found.filter(isObject) : []) {
+    for (const row of Array.isArray(found) ? found.filter(isRecord) : []) {
       const many = number(row, "count");
       counts.total += many;
       counts[checkState(lower(row, "state"))] += many;
@@ -70,8 +69,8 @@ const summarized = (pull: Json, contexts: unknown, hidden: boolean) => ({
   updated_at: said(pull, "updatedAt") ?? "", merged_at: said(pull, "mergedAt"), author: said(pull, "author", "login"), mine: yes(pull, "viewerDidAuthor"),
   head: said(pull, "headRefName") ?? "", head_sha: said(pull, "headRefOid") ?? "", base: said(pull, "baseRefName") ?? "", from_fork: yes(pull, "isCrossRepository"),
   mergeable: lower(pull, "mergeable"), merge_state: lower(pull, "mergeStateStatus"), review: said(pull, "reviewDecision")?.toLowerCase() ?? "none",
-  review_requested: isObject(at(pull, "viewerLatestReviewRequest")), reviewed_sha: said(pull, "viewerLatestReview", "commit", "oid"),
-  open_threads: rows(pull, "reviewThreads").filter(thread => !yes(thread, "isResolved")).length, checks: isObject(contexts) ? counted(contexts) : null, checks_unreadable: hidden,
+  review_requested: isRecord(at(pull, "viewerLatestReviewRequest")), reviewed_sha: said(pull, "viewerLatestReview", "commit", "oid"),
+  open_threads: rows(pull, "reviewThreads").filter(thread => !yes(thread, "isResolved")).length, checks: isRecord(contexts) ? counted(contexts) : null, checks_unreadable: hidden,
 });
 
 const LIST = `query PullList($owner:String!,$repository:String!){viewer{login} repository(owner:$owner,name:$repository){
@@ -87,7 +86,7 @@ export const pullList = serviceAction("github.pull.list", {
 }, async (variables, { request, refuse }) => {
   const { data } = await request("/graphql", { parameters: variables, response: answer });
   const repository = at(data, "data", "repository"), viewer = said(data, "data", "viewer", "login");
-  if (!isObject(repository) || !viewer || !hasRows(repository, "open") || !hasRows(repository, "merged")) return refuse(refusal(data));
+  if (!isRecord(repository) || !viewer || !hasRows(repository, "open") || !hasRows(repository, "merged")) return refuse(refusal(data));
   const hidden = unreadable(data, "statusCheckRollup");
   const each = (name: string) => rows(repository, name).map(pull => summarized(pull, at(rows(pull, "commits")[0], "commit", "statusCheckRollup", "contexts"), hidden));
   const open = each("open"), open_total = number(repository, "open", "totalCount");
@@ -154,7 +153,7 @@ export const pullRead = serviceAction("github.pull.read", {
 }, async (variables, { request, refuse }) => {
   const { data } = await request("/graphql", { parameters: variables, response: answer });
   const pull = at(data, "data", "repository", "pullRequest"), viewer = said(data, "data", "viewer", "login");
-  if (!isObject(pull) || !viewer) return refuse(refusal(data));
+  if (!isRecord(pull) || !viewer) return refuse(refusal(data));
   if (pull.number !== variables.number) return refuse("upstream");
   const head_sha = said(pull, "headRefOid"), contexts = at(rows(pull, "head")[0], "commit", "statusCheckRollup", "contexts"), commits = rows(pull, "commits");
   const answered = rows(pull, "latestReviews").flatMap(review => { const name = said(review, "author", "login"); return name ? [{ name, state: lower(review, "state"), current: said(review, "commit", "oid") === head_sha }] : []; });
@@ -166,7 +165,7 @@ export const pullRead = serviceAction("github.pull.read", {
     reviewers: [...asked, ...answered.filter(one => !asked.some(row => row.name === one.name))],
     commits_total: number(pull, "commits", "totalCount"),
     commits: commits.map(row => ({ sha: said(row, "commit", "oid") ?? "?", title: said(row, "commit", "messageHeadline") ?? "", at: said(row, "commit", "committedDate") ?? "?",
-      signature: !isObject(at(row, "commit", "signature")) ? "none" as const : yes(row, "commit", "signature", "isValid") ? "verified" as const : "unverified" as const })),
+      signature: !isRecord(at(row, "commit", "signature")) ? "none" as const : yes(row, "commit", "signature", "isValid") ? "verified" as const : "unverified" as const })),
     check_rows: checkRows(contexts), checks_total: number(contexts, "totalCount"), deployments: deployed(commits) };
 });
 
@@ -263,7 +262,7 @@ export const checkRead = serviceAction("github.check.read", {
 }, async ({ id }, { request, refuse }) => {
   const { data } = await request("/graphql", { parameters: { id }, response: answer });
   const check = at(data, "data", "node"), name = said(check, "name");
-  if (!isObject(check) || !name) return refuse(problems(data).length ? refusal(data) : "not_found");
+  if (!isRecord(check) || !name) return refuse(problems(data).length ? refusal(data) : "not_found");
   if (check.id !== id) return refuse("upstream");
   return { id, name, state: checkState(lower(check, "status") === "completed" ? lower(check, "conclusion") : "running"), title: said(check, "title"), summary: said(check, "summary"), text: said(check, "text"),
     url: said(check, "detailsUrl"), failed_steps: rows(check, "steps").filter(step => checkState(lower(step, "conclusion")) === "failed").flatMap(step => said(step, "name") ?? []),

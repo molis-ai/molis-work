@@ -7,7 +7,7 @@ import {
   isPluginConnectionRecordKey, matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest,
   type PluginConnectionResponse, type PluginConnectionsClient, type MatchedPluginConnectionSlot,
 } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
+import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance, effectWithin, joinedSignal } from "./action-scope.js";
 
 const errors = defineErrorCodes("plugin", {
   connections_call_required: "forbidden", connections_permission_undeclared: "forbidden", connections_action_not_concurrent: "forbidden",
@@ -109,9 +109,9 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
       if (pluginInvocationReadOnly(scope) && checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("Read-only calls can send only GET or HEAD requests", { key: "common.error.forbidden" });
       const own = ownSignal(request?.signal, authorityOf(scope));
       try {
-        const signal = AbortSignal.any([scope.signal, own.signal].filter(item => item !== undefined));
+        const signal = joinedSignal(scope.signal, own.signal);
         const current = currentFor(scope, signal);
-        const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+        const beforeEffect = effectWithin(scope, current);
         await beforeEffect();
         const response = await port.request(target, { ...checked, signal, beforeEffect, current });
         await beforeEffect();

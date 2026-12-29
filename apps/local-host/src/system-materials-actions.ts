@@ -1,3 +1,4 @@
+import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, t
   type ActionSubject, type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ARTIFACT_SUBJECT_KIND, PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_SUBJECT_KIND, PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi, isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { knowledgeErrors } from "@molis-ai/molis-work-service-knowledge";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
@@ -73,7 +74,7 @@ const POSITION_KEY = "reading-position";
 const LAST_FOLDER_KEY = "last-workspace";
 const POSITION_MAX = 16_384;
 const producer = { plugin_id: MATERIALS_PROVIDER_ID };
-const SNAPSHOT_TYPES = new Set([`${FILE_SNAPSHOT_TYPE}@${FILE_SNAPSHOT_SCHEMA_VERSION}`, `${FILE_TEXT_SELECTION_TYPE}@${FILE_TEXT_SELECTION_SCHEMA_VERSION}`]);
+const SNAPSHOT_TYPES = new Set([portTypeKey(FILE_SNAPSHOT_TYPE, FILE_SNAPSHOT_SCHEMA_VERSION), portTypeKey(FILE_TEXT_SELECTION_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION)]);
 
 const shown = (folder: ProjectDirectory): MaterialsWorkspace => ({ workspace_id: folder.workspace_id, name: folder.display_name, handle: folder.workspace_id });
 const positionKey = (actorId: string) => `${POSITION_KEY}:${actorId}`;
@@ -231,8 +232,8 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
  * held is read back by the person acting directly and by no one else, as the file itself is (C-03, `workspacePathAuthorizer`).
  */
 export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & PermissionCaller, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
-  if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
-  const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
+  if (!record || !isUsableVersion(record)) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
+  const file = SNAPSHOT_TYPES.has(portTypeKey(record.artifact_type_id, record.schema_version));
   if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || !file)) {
     throw new ActionError("actions.subject_incompatible", "Not a platform material snapshot", { text_key: "common.error.invalid" });
   }

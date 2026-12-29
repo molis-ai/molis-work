@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { MATERIAL_PASTED_FIELD_HEADER, PAGE_PRESS_HEADER, PLUGIN_PAGE_PRESS_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { escapeHtml as escape, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -344,10 +345,10 @@ function trackTeamInputs(scope: FrameScope) {
           if (typeof parsed === "string") {
             const base = matchString(parsed);
             if (base !== undefined) { typedBase = base; typedJson = true; }
-          } else if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          } else if (isRecord(parsed)) {
             const form = parsed as { fields?: unknown; original?: unknown };
-            if (form.fields && typeof form.fields === "object" && !Array.isArray(form.fields)
-              && form.original && typeof form.original === "object" && !Array.isArray(form.original)) {
+            if (isRecord(form.fields)
+              && isRecord(form.original)) {
               const fields = form.fields as Record<string, unknown>;
               const original = form.original as Record<string, unknown>;
               const used = new Set<TeamInputField>();

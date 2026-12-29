@@ -6,12 +6,12 @@ import { SETTINGS_DOCUMENT_STYLES, SKILL_PACK_STYLES } from "@molis-ai/molis-wor
  * `SETTINGS_DOCUMENT_STYLES`. Pages not yet rewritten in those rows keep their grouped cards (`.settings-section`) until they are.
  */
 const PROJECT_SETTINGS_PAGE_BODY = `
-  body.settings-page:is(.project-preferences-page, .settings-stage) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); background: var(--page); }
+  body.settings-page:is(.project-preferences-page, .settings-stage) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); background: var(--page); }
   .project-preferences-chrome { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); color: var(--muted); background: var(--paper); font-size: 12px; }
   .project-preferences-chrome > a { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); border-radius: 8px; }
   .project-preferences-chrome > a:hover { color: var(--ink); background: var(--nav-hover); }
   .project-preferences-chrome svg { width: 16px; height: 16px; }
-  html[data-native-desktop="true"] .project-preferences-chrome { padding-left: var(--desktop-window-safe-inline-start, 88px); }
+  html[data-native-desktop="true"] .project-preferences-chrome { height: var(--window-titlebar-height); padding-left: var(--desktop-window-safe-inline-start, 88px); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
   :is(body.project-preferences-page, .settings-stage) .settings-shell { grid-template-columns: 228px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   :is(body.project-preferences-page, .settings-stage) .settings-navigation.settings-navigation--codex { padding: 16px 12px; }
   .settings-project-identity { display: grid; gap: 4px; padding: 16px 12px 24px; min-width: 0; }

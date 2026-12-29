@@ -105,7 +105,7 @@ export function normalizeSubjectKinds(value: unknown): string[] {
 
 export function normalizeActionMap(value: JudgmentRuleActionMap, useId: string | null, kind: JudgmentRulePrimitive, criteria: JudgmentRuleCriteria): JudgmentRuleActionMap {
   if (useId !== AGENT_MCP_DESTINATION_ID) return {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw functionsErrors.invalid("Invalid recommendation map", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw functionsErrors.invalid("Invalid recommendation map", { key: "common.error.invalid" });
   const keys = new Set(functionOutputKeys({ primitive: kind, criteria }));
   const result: Record<string, JudgmentRuleActionMap[string]> = {};
   for (const [key, reference] of Object.entries(value)) {
@@ -159,7 +159,7 @@ export function normalizeCriteria(kind: JudgmentRulePrimitive, value: JudgmentRu
 }
 
 function normalizeChoice(value: JudgmentRuleCriteria, requireDescriptions: boolean): ChoiceCriterion[] {
-  if (!Array.isArray(value) || value.some((item) => !item || typeof item !== "object" || Array.isArray(item) || !("key" in item))) {
+  if (!Array.isArray(value) || value.some((item) => !isRecord(item) || !("key" in item))) {
     throw functionsErrors.invalid("Choice options must be an array", { key: "common.error.invalid" });
   }
   const seen = new Set<string>();
@@ -380,7 +380,7 @@ function parseOptionMap(raw: string | null | undefined): JudgmentRuleOptionMap {
   if (!raw) return {};
   try {
     const value = JSON.parse(raw) as unknown;
-    return isRecord(value) && !Array.isArray(value) ? normalizeOptionMap(value) : {};
+    return isRecord(value) ? normalizeOptionMap(value) : {};
   } catch {
     return {};
   }

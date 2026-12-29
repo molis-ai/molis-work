@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetUuid, BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -133,7 +134,7 @@ export function bindProjectArtifacts(db: object, view: PluginManifestView): () =
 
 export function projectArtifactDeclaration(db: PluginRuntimeDatabase, version: ArtifactVersionRecord) {
   const id = version.producer_plugin_id;
-  const sameType = (type: { artifact_type_id: string; schema_version: number }) => type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version;
+  const sameType = (type: { artifact_type_id: string; schema_version: number }) => sameArtifactType(type, version);
   const host = HOST_ARTIFACT_PRODUCERS.find(row => row.plugin_id === id);
   if (host) {
     const source = { ...host, artifacts: { produces: host.produces.filter(sameType), consumes: [] } };
@@ -164,7 +165,7 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
   return (producer: { plugin_id: string }, type: { artifact_type_id: string; schema_version: number }, kind: "artifact" | "process_item"): string | null => {
     const store = kind === "artifact" ? "artifacts" : "process items";
     const system = systemOutputSource(producer.plugin_id);
-    if (system) return kind === "process_item" && system.process_items.some(item => item.artifact_type_id === type.artifact_type_id && item.schema_version === type.schema_version)
+    if (system) return kind === "process_item" && system.process_items.some(item => sameArtifactType(item, type))
       ? null : `${producer.plugin_id} does not declare ${store} of type ${type.artifact_type_id}@${type.schema_version}`;
     const views = [...projectViews.get(db) ?? []];
     let installed: PluginManifest | undefined, known = false;
@@ -190,7 +191,7 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
       : known ? `${producer.plugin_id} is disabled or uninstalled and cannot write ${store}` : `${producer.plugin_id} is not installed in this project and cannot write ${store}`;
     const field = kind === "artifact" ? "artifacts.produces" : "process_items.produces";
     const list = kind === "artifact" ? source.artifacts.produces : source.process_items?.produces ?? [];
-    return list.some(item => item.artifact_type_id === type.artifact_type_id && item.schema_version === type.schema_version) ? null
+    return list.some(item => sameArtifactType(item, type)) ? null
       : `${producer.plugin_id} does not declare in ${field} ${type.artifact_type_id}@${type.schema_version} and cannot write ${store}`;
   };
 }

@@ -1,5 +1,5 @@
 import { existsSync, lstatSync } from "node:fs";
-import { type ActionCallContext, ActionError, type ActionProviderRegistration, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionProviderRegistration, bindActionHandler, defineErrorCodes, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman, isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, type PluginArtifactClient, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -256,8 +256,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     handlers: [
       bindActionHandler(pluginDataActions.sections, (input, caller) => {
         assertPersonCaller(caller);
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         resolveRequestedProjectId(caller, input.project_id);
         const manifests = exportablePluginDeclarations(ports.homeDirectory);
         const selected = input.plugin_id
@@ -274,8 +273,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
       bindActionHandler(pluginDataActions.export, async (input, caller) => {
         assertPersonCaller(caller);
         const assertCurrent = () => {
-          caller.signal?.throwIfAborted();
-          requireSynchronous(caller.assert_authority_current?.());
+          assertCallerCurrent(caller);
         };
         assertCurrent();
         const projectId = resolveRequestedProjectId(caller, input.project_id);

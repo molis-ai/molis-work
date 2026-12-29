@@ -1,4 +1,4 @@
-import { bindDiffFolds, codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindDiffFolds, codeOf, isAbort, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { folderId, GITHUB_SLOT, pullId } from "../changes.js";
 import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../schemas.js";
 import { elsewhere, inFolder, inItem, request, type GitPage } from "./page.js";
@@ -151,7 +151,7 @@ function reveal(page: GitPage, name: string): void {
   if (!element) return;
   const box = element.getBoundingClientRect(), frame = page.home.getBoundingClientRect(), head = 8, room = frame.height - 48 - head;
   const by = box.height > room || box.top < frame.top + head ? box.top - frame.top - head : box.bottom > frame.bottom - 48 ? box.bottom - frame.bottom + 48 : 0;
-  if (by) page.home.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  if (by) page.home.scrollBy({ top: by, behavior: isCraftStill() ? "instant" : "smooth" });
 }
 
 // --- Reading ---

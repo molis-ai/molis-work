@@ -275,7 +275,7 @@ function scanJsonValue(contents: string, start: number, allowComments: boolean):
 export function parseJsonObject(contents: string, label: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(contents) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    if (!isRecord(parsed)) throw new Error("not an object");
     return parsed as Record<string, unknown>;
   } catch {
     throw installerErrors["installer.config_invalid"](`Invalid ${label} configuration object`, { key: "workbench.installer.error.tool-config-invalid", args: { tool: label } });
@@ -320,7 +320,7 @@ function stripJsonc(contents: string): string {
 }
 
 export function objectOrEmpty(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return isRecord(value) ? value : {};
 }
 
 export function canonicalJson(value: unknown): string {

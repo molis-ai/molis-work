@@ -1,5 +1,5 @@
 import type { IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { parseRetryAfter, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction, catalogFallback } from "../../fallback-text.js";
 import { gmailLocales } from "../../locale-files.js";
@@ -72,7 +72,7 @@ export function gmailScopeMatchesLabels(scope: GmailScope, labelIds: readonly st
 
 /** Interpret Gmail cursor identity and the read-only source-sync authorization shown to users. */
 export function gmailAccountPresentation(cursor: unknown, accountLabel: string | null, scope: unknown) {
-  if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
+  if (!isRecord(cursor)) return null;
   const record = cursor as Record<string, unknown>;
   if (record.mode !== "live" || record.provider !== undefined && record.provider !== "gmail") return null;
   const accountEmail = typeof record.account_email === "string" && record.account_email.trim()

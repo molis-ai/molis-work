@@ -1,6 +1,6 @@
 import type { HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, isExternalRuntimeClient, permissionScopeKey,
   type PermissionCaller, type PermissionScope, type UnifiedPermissionService,
@@ -281,8 +281,7 @@ export const personalAccessSettingsActions = {
     },
   }, async (entry, input, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent();
     };
     check();

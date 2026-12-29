@@ -399,7 +399,7 @@ export function createShelfPart(): PluginDefinition {
                   method: request.method as "GET" | "POST",
                   pathname: request.pathname,
                   query: new URLSearchParams(request.query),
-                  body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {},
+                  body: isRecord(request.body) ? request.body : {},
                 },
               });
             },

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { pollingSource, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { githubSays } from "./notification-words.js";
 
 const errors = defineErrorCodes("research", { unpublished: "unavailable", hash_mismatch: "invalid", invalid_package: "invalid" });
@@ -109,7 +109,7 @@ function verify(text: string, expected: unknown, label: string): void {
   }
 }
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw errors.invalid_package("Expected a research library object", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw errors.invalid_package("Expected a research library object", { key: "common.error.invalid" });
   return value as Record<string, unknown>;
 }
 function objects(value: unknown): Record<string, unknown>[] { return Array.isArray(value) ? value.map(object) : []; }

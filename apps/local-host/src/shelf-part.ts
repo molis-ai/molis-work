@@ -1,4 +1,4 @@
-import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient, type ActionRegistryPort, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginDefinition, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
@@ -167,7 +167,7 @@ export class ShelfPart {
       const authorize = (permission: string) => {
         assertActive();
         try { context.requireGrant(permission); } catch (error) {
-          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Shelf grant revoked", { text_key: "workbench.mcp-access.access-revoked" }) : error;
+          throw errorCode(error) === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Shelf grant revoked", { text_key: "workbench.mcp-access.access-revoked" }) : error;
         }
       };
       const authorized = { ...context, requireGrant: authorize };

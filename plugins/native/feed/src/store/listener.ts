@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { throwIfCallRefused } from "../out-rules.js";
@@ -483,5 +484,3 @@ async function acceptListenerDelivery(
     throw listenerErrors.delivery_failed("No signal receipt for the raw event", { key: "feed.run.existing-kept-retry-later" });
   }
 }
-
-const isThenable = (value: unknown): boolean => typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function";

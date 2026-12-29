@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { bindTitleDirectoryHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape, withResultItems, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -237,7 +237,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       let current: LingguangSpark;
       try { current = store.get(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "lingguang.not_found") throw lingguangErrors.not_found("Spark not found", { key: "lingguang.error.gone" });
+        if (errorCode(error) === "lingguang.not_found") throw lingguangErrors.not_found("Spark not found", { key: "lingguang.error.gone" });
         throw error;
       }
       if (current.status === "discarded") throw lingguangErrors.not_found("The spark was discarded", { key: "lingguang.error.gone" });

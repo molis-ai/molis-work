@@ -101,9 +101,13 @@ export class ActionError extends Error {
   }
 }
 
+/** Whether a value is a promise or anything else with a `then` method, whichever realm or library made it. */
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return typeof (value as { readonly then?: unknown } | null | undefined)?.then === "function";
+}
+
 export function requireSynchronous<T>(value: T, message = "This operation requires an asynchronous call"): Exclude<T, PromiseLike<unknown>> {
-  if (value && (typeof value === "object" || typeof value === "function") && "then" in value
-    && typeof value.then === "function") {
+  if (isThenable(value)) {
     // Observe an already running promise's rejection. Promise.resolve would start a
     // lazy thenable even though the operation has been refused. The native method
     // checks the promise's internal slots without invoking the caller's then.

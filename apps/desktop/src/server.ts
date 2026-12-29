@@ -1,3 +1,4 @@
+import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
@@ -112,7 +113,7 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
           owner = JSON.parse(await readFile(ownerFile, "utf8"));
           if (!identity.hasMember(owner.id)) throw Error("owner record does not match server database");
         } catch (error) {
-          if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) throw error;
+          if (errorCode(error) !== "ENOENT") throw error;
           owner = identity.createMember(values.name ?? "Owner");
           await writeFile(ownerFile, JSON.stringify(owner), { mode: 0o600, flag: "wx" });
         }

@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantSendInput, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { describeManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
@@ -114,7 +114,7 @@ async function handleSendFailure(
   // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
   // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
   const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-    && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found", "CONTEXT_BUDGET_EXCEEDED"].includes(String((error as { code?: unknown }).code));
+    && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found", "CONTEXT_BUDGET_EXCEEDED"].includes(String(errorCode(error)));
   const uncertain = handed && !stagingRefused;
   if (!uncertain) deps.store.requests.releaseRequest(deps.actorId, input.request_id);
   // Begun before anything here is waited for: this Send lets go of the work's input then, and nothing could tell any more whether it is still the latest.

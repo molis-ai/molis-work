@@ -10,7 +10,7 @@ import { characterErrors, stableRefOf, characterIdOf, characterRefKey, CHARACTER
   type CharacterTemplateAdoptionResult, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
   type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
 
 /** A project member's own way of working, while it does not follow the original's. */
@@ -523,7 +523,7 @@ export function normalizeMemberSections(values: Partial<SectionValue>): Partial<
 
 /** The request's own content, so a replay with other content under the same id is told apart. Key order does not matter. */
 function requestDigest(value: unknown): string {
-  return createHash("sha256").update(canonicalJsonText(value) ?? "").digest("hex");
+  return sha256CanonicalJson(value, "omit");
 }
 
 const pluginRoleMissing = () => characterErrors.not_found("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });

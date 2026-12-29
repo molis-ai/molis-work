@@ -3,9 +3,8 @@ import { createActionDefinition, objectSchema, withResultItems, type ActionShape
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
-  ACTION_REFERENCE_SCHEMA, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionMetadata,
-  type ActionProviderRegistration, type ActionSchema, type ExactActionReference, type InferActionInput, type JudgmentUseReference,
+  ACTION_REFERENCE_SCHEMA, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionMetadata,
+  type ActionProviderRegistration, type ActionSchema, type ExactActionReference, type InferActionInput, type JudgmentUseReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, RULE_FUNCTION_PREFIX, SCORE_LEVEL_SCHEMA, ruleFunctionKey,
@@ -243,7 +242,7 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
       const unchanged = stillChecked(checked && { ...next, ...pinned(checked) });
       return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, (stored, saved) => {
         // Inside the write, after everything that waits (C-09): this call is still current, and so is the permission it was let in on.
-        caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
+        assertCallerCurrent(caller);
         assertMayEdit();
         unchanged(stored, saved);
         if (checked && (service.breaksStandIn(saved) || (checked.use && (stored.use_owner !== current.use_owner || stored.use_id !== current.use_id)))) {

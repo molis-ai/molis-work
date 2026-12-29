@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { isImportedDocumentVersion, type ArtifactConsumerType, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { intakeMaterial, isArtifactLinkSubjectsAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactFileDeclaration, PluginConsumableVersion, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -116,7 +117,7 @@ export function artifactContinuers(version: ArtifactConsumerType, sources: reado
   const continuers: ArtifactContinuer[] = [];
   for (const source of sources) for (const action of source.actions) {
     const material = intakeMaterial(action.action.intake, "artifact");
-    if (!material?.artifact_types.some(type => type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version)) continue;
+    if (!material?.artifact_types.some(type => sameArtifactType(type, version))) continue;
     continuers.push({ plugin_id: source.plugin_id, plugin_title: source.name, action, ...(material.file ? { file: material.file } : {}) });
     break;
   }
@@ -236,7 +237,7 @@ export function hostArtifactWords(version: ArtifactDisplayIdentity): ArtifactDis
 function pluginWords(source: RunningPluginText | null, version: ArtifactDisplayIdentity): ArtifactDisplayWords | undefined {
   if (!source) return undefined;
   const { manifest, reader } = source;
-  const type = manifest.artifacts.produces.find(row => row.artifact_type_id === version.artifact_type_id && row.schema_version === version.schema_version);
+  const type = manifest.artifacts.produces.find(row => sameArtifactType(row, version));
   if (!type?.title) return undefined;
   const ref = tryOwnedTextRef(type.title_text, pluginTextOwner(manifest));
   const resolve = reader ? directoryWordResolver(reader) : undefined;

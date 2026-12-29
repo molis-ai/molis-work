@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
@@ -239,7 +240,7 @@ type NeedRequest = { operation: string; target: UiConnectionNeedTarget; connecti
 type Resolved = { install_id: string; plugin_id: string; manifest: PluginManifest; slot: MatchedPluginConnectionSlot; record_key?: string };
 
 function needTarget(value: unknown): UiConnectionNeedTarget {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid("Invalid connection target");
+  if (!isRecord(value)) throw invalid("Invalid connection target");
   const target = value as Record<string, unknown>, keys = Object.keys(target);
   if (target.kind === "slot" && keys.every(key => ["kind", "slot_id", "record_key"].includes(key)) && typeof target.slot_id === "string" && SLOT_ID.test(target.slot_id)
     && (target.record_key === undefined || isPluginConnectionRecordKey(target.record_key)))
@@ -248,8 +249,8 @@ function needTarget(value: unknown): UiConnectionNeedTarget {
 }
 
 function needRequest(body: unknown): NeedRequest {
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw invalid("Invalid connection card request");
-  const value = body as Record<string, unknown>, shape = typeof value.operation === "string" && Object.hasOwn(OPERATIONS, value.operation) ? OPERATIONS[value.operation] : undefined;
+  if (!isRecord(body)) throw invalid("Invalid connection card request");
+  const value = body, shape = typeof value.operation === "string" && Object.hasOwn(OPERATIONS, value.operation) ? OPERATIONS[value.operation] : undefined;
   if (!shape || Object.keys(value).some(key => !["operation", "target", ...shape.required, ...shape.optional].includes(key))
     || shape.required.some(key => value[key] === undefined)) throw invalid("Invalid connection card fields");
   if (value.connection_id !== undefined && (typeof value.connection_id !== "string" || !CONNECTION_ID.test(value.connection_id))) throw invalid("Invalid connection ID");

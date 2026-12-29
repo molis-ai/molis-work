@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -338,7 +339,7 @@ async function filesToCommit(context: GitReadContext, workspaceId: string, asked
     files.push({ path: name, before_text: one.before_exists ? one.before : null, after_text: one.after_exists ? one.after : null, before_mode: one.before_mode, after_mode: one.after_mode });
   }
   if (unfit.length) throw gitRefusal("A file cannot be committed as text shown on the card", { key: "git.error.commit-files.unfit", args: { files: listArg(unfit) } });
-  return files.sort((one, other) => one.path < other.path ? -1 : 1);
+  return files.sort((one, other) => compareCodeUnits(one.path, other.path));
 }
 
 async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { action: "commit-push" }>): Promise<PreparedGitOperation> {

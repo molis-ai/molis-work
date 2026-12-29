@@ -4,7 +4,7 @@ import { ActionError, actionReasonForModel, actionSchemaForModel, actionViewFor,
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentActionClient, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { pageByKey, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { feedbackFor, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { accountPostQuery, actionClientFailure, actionReads, capabilityInput, gatewayInput, identityKey, mayRunDirect, modelActionFailure, offeredKey, parseCapability, runActionTool, takesSkillHandle, toolFeedback, UnknownSkillHandle, type ActionToolExecution, type CapabilityArgs, type RoundReadResults } from "./prologue-action-invocation.js";
@@ -182,7 +182,7 @@ export function fitsContract(client: AgentActionClient, view: ActionView, input:
  * only send the round back to reshaping an input that already fits it.
  */
 export async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView, fits: () => Promise<boolean>): Promise<unknown> {
-  const code = (error as { code?: string })?.code;
+  const code = errorCode(error);
   if (code !== "actions.input_invalid") return error;
   if (error instanceof UnknownSkillHandle) return toolFeedback(new ActionError(error.code, feedback("skillHandle"), { text_key: "common.error.invalid" }));
   if (error instanceof ActionError && await fits()) return error;

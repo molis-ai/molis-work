@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { rm, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { DeleteProjectInput, ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionRoot, type ProjectRecycleInput } from "@molis-ai/molis-work-module-projects";
 import { forgetProjectDiscussion } from "@molis-ai/molis-work-module-local-collab";
@@ -112,7 +112,7 @@ export async function admitProjectSync<T>(withCatalog: LocalWebCatalogRunner, po
   return withCatalog({ homeDirectory: home }, async catalog => {
     const observe = () => {
       try { return catalog.recycle.inspect(projectId); }
-      catch (error) { if (error && typeof error === "object" && "code" in error && error.code === "catalog.recycle_missing") return null; throw error; }
+      catch (error) { if (errorCode(error) === "catalog.recycle_missing") return null; throw error; }
     };
     check();
     const observed = observe();
@@ -204,8 +204,8 @@ type DeclaredOwner = ProjectDeletedOwner & { order?: number };
 async function removeIfEmpty(directory: string): Promise<boolean> {
   try { await rmdir(directory); return true; }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
-    if ((error as NodeJS.ErrnoException).code === "ENOTEMPTY" || (error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    if (errorCode(error) === "ENOENT") return true;
+    if (errorCode(error) === "ENOTEMPTY" || errorCode(error) === "EEXIST") return false;
     throw error;
   }
 }

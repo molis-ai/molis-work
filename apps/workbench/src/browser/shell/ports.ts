@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { CATEGORY_COLOR_IDS, type CategoryColor } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -596,7 +597,7 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   const readItemLayouts = (): Record<string, SavedItemLayout> => {
     try {
       const parsed = JSON.parse(localStorage.getItem(itemsStorageKey) || "{}");
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
     } catch {
       return {};
     }
@@ -625,7 +626,7 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   let openRecords: Record<string, string> = {};
   try {
     const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
-    if (saved && typeof saved === "object" && !Array.isArray(saved))
+    if (isRecord(saved))
       openRecords = Object.fromEntries(
         Object.entries(saved as Record<string, string>).filter(([, id]) => typeof id === "string" && id),
       );

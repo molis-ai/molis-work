@@ -1,7 +1,7 @@
 import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type TrustedReviewOffer, withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { createPartitionStores, type PartitionStores, actionReferenceOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, type PartitionStores, actionReferenceOf, sha256Json, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
 import { readGitSummary } from "./operations.js";
 import type { PullMessage, PullSend, SendAsk } from "./schemas.js";
@@ -79,7 +79,7 @@ const surelyNotSent = (error: unknown): boolean => {
   return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.cancelled", "actions.execution_failed"].includes(code) && recovery !== "check_result";
 };
 const PROBLEMS: Readonly<Record<string, NonNullable<PullSend["problem"]>>> = { "service.invalid": "refused", "service.not_found": "refused", "service.forbidden": "signed-out", "service.reauth_required": "signed-out", "service.scope_required": "signed-out", "service.account_unavailable": "signed-out", "service.rate_limited": "busy" };
-const problemOf = (error: unknown) => PROBLEMS[String((error as { code?: unknown }).code)] ?? "not-sent";
+const problemOf = (error: unknown) => PROBLEMS[String(errorCode(error))] ?? "not-sent";
 
 export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
   const stores = (): PartitionStores<SendStore> => createPartitionStores(platform.services.database!, db => new SendStore(db), { label: "a send to GitHub" });
@@ -192,7 +192,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       if (row.state !== "waiting") throw gitRefusal("Nothing waits to be sent here", { key: "git.error.sends.gone" }, gitErrors.changed);
       const view = await directory().discoverOne({ capability_id: row.action });
       if (!view) throw gitRefusal("The GitHub plugin does not send now", { key: "git.error.sends.unavailable" }, gitErrors.changed);
-      const edited = draft?.input, input = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Fields : row.input, version = String(row.version);
+      const edited = draft?.input, input = isRecord(edited) ? edited as Fields : row.input, version = String(row.version);
       return {
         request: { summary: view.action.title, requirements: [], approver: { kind: "person" }, expires_at: null, choices: [{ id: "send", label: { key: "git.cap.pulls-send.title" }, availability: { available: true }, accepts: [], returns: [] }] },
         target: { subject: { kind: "git_send", id: row.id }, version }, round_id: version,

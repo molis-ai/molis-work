@@ -25,7 +25,7 @@ import {
   type ObservationSubject,
   type ObservationSubjectResolutionStatus,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { observationErrors } from "./queries.js";
 import type { ObservationWriter } from "./writer.js";
 
@@ -226,7 +226,7 @@ function recordConditions(raw: ObservationFactInput["conditions"], platformVersi
   let redacted: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(redactSecrets(JSON.stringify(stripped)));
-    redacted = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+    redacted = isRecord(parsed)
       ? parsed as Record<string, unknown>
       : redactConditionsValue(stripped) as Record<string, unknown>;
   } catch {

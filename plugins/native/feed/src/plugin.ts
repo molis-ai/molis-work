@@ -1,6 +1,6 @@
 import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { createFeedPresentationHandlers, feedPublicationHandlers } from "./platform-actions.js";
 import { promptBodies } from "./native-markdown.js";
@@ -268,7 +268,7 @@ export function createFeedPlugin(): PluginDefinition {
       // The source catalog is not answered here: the vocabulary is read only inside Feed's own action or job (S-97); the page has the shell's.
       const handlers = createFeedRouteHandlers({ actions: { invoke: (definition, input) => person.invoke(definition, input, request.execution) } });
       return handlers[route_id]!({ params: request.params, request: { method: request.method, pathname: request.pathname,
-        query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
+        query: new URLSearchParams(request.query), body: isRecord(request.body) ? request.body : {} } });
     } }));
     return {
       syncProjections: liveFeedProjections({

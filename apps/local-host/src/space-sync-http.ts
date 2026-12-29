@@ -1,6 +1,6 @@
-import { actionErrorBody, redactSecrets, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
+import { actionErrorBody, redactSecrets, syncFailureCode, isRecord } from '@molis-ai/molis-work-plugin-sdk';
 import { SYNC_PROVIDER_ID, syncReadActions } from '@molis-ai/molis-work-contracts/modules/sync-replication';
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration, assertCallerCurrent } from '@molis-ai/molis-work-contracts/platform/actions';
 import { isDirectPerson } from '@molis-ai/molis-work-contracts/platform/permissions';
 import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-catalog-sync.js';
 import { withConflictPartition } from './sync-owner-connections.js';
@@ -95,7 +95,7 @@ function readSyncConflict(service: SyncReadService, namespace: string, key: stri
 /** Shared quota breakdown read used by both `GET /api/sync/quota` and `sync.quota.read`. */
 async function readSyncQuota(service: SyncReadService): Promise<Record<string, unknown>> {
   const breakdown = await service.quotaBreakdown();
-  return breakdown && typeof breakdown === "object" && !Array.isArray(breakdown)
+  return isRecord(breakdown)
     ? breakdown as Record<string, unknown>
     : { breakdown };
 }
@@ -149,8 +149,7 @@ export function syncStatusActionsProvider(source?: string | (() => SyncReadSourc
     read: (service: SyncReadService, current: SyncReadSource) => Promise<Record<string, unknown>> | Record<string, unknown>,
   ): Promise<Record<string, unknown>> => {
     const check = (current: SyncReadSource) => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       current.assertCurrent?.();
     };
     const current = resolveSource();

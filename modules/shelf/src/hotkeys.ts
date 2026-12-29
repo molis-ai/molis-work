@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { shelfErrors, type ShelfFailure } from "./errors.js";
 import type {
   ShelfHotKeyChord,
@@ -145,7 +146,7 @@ export function chordLabel(chord: ShelfHotKeyChord): string {
 }
 
 export function parseChord(raw: unknown): ShelfHotKeyChord | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!isRecord(raw)) return null;
   const record = raw as Record<string, unknown>;
   if (!Number.isInteger(record.key_code) || !Number.isInteger(record.carbon_modifiers)) return null;
   const key_code = record.key_code as number;
@@ -167,7 +168,7 @@ export function normalizeChord(raw: unknown, fallback: ShelfHotKeyChord): ShelfH
 }
 
 export function normalizeHotKeys(raw: unknown): ShelfHotKeys {
-  const record = raw && typeof raw === "object" && !Array.isArray(raw)
+  const record = isRecord(raw)
     ? raw as Record<string, unknown>
     : {};
   return {
@@ -178,7 +179,7 @@ export function normalizeHotKeys(raw: unknown): ShelfHotKeys {
 }
 
 export function parseHotkeysPatch(raw: unknown): { ok: Partial<ShelfHotKeys> } | { error: ShelfFailure } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return { error: shelfErrors.invalid("Invalid hotkey map", { key: "common.error.invalid" }) };
   }
   const record = raw as Record<string, unknown>;

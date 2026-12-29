@@ -175,6 +175,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     attrsByPart.set(node, map);
     node.setAttribute = (name?: string, value?: string) => { map.set(String(name), String(value ?? "")); };
     node.getAttribute = (name?: string) => map.get(String(name)) ?? null;
+    node.hasAttribute = (name?: string) => map.has(String(name));
     node.removeAttribute = (name?: string) => { map.delete(String(name)); };
     return node;
   };

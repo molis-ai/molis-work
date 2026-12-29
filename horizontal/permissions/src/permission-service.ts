@@ -187,11 +187,11 @@ function parseRecordJson(raw: string | null): Record<string, unknown> | undefine
 
 function revokedDelegationCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
   const record = parseRecordJson(raw), state = record?.state;
-  if (!record || !state || typeof state !== "object" || Array.isArray(state)) return undefined;
+  if (!record || !isRecord(state)) return undefined;
   const s = state as Record<string, unknown>;
   if (typeof s.storage_version !== "number" || !Array.isArray(s.selections)) return record;
   return { ...record, state: { ...s, submission_id: randomUUID(), storage_version: s.storage_version + 1,
-    selections: s.selections.map(item => item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).revoked_at === null
+    selections: s.selections.map(item => isRecord(item) && (item as Record<string, unknown>).revoked_at === null
       ? { ...(item as Record<string, unknown>), revoked_at: at } : item) } };
 }
 

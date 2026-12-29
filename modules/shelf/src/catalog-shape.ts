@@ -183,8 +183,8 @@ export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (va
       if (physical === null) { observed = { physical, logical: null, data: null }; return null; }
       let raw: unknown;
       try { raw = JSON.parse(physical); } catch { throw shelfErrors.invalid_file("Shelf catalog is not valid JSON", { key: "common.error.invalid" }); }
-      if (!raw || typeof raw !== "object" || Array.isArray(raw) || !("replication" in raw)
-        || !raw.replication || typeof raw.replication !== "object" || Array.isArray(raw.replication)
+      if (!isRecord(raw) || !("replication" in raw)
+        || !isRecord(raw.replication)
         || Object.hasOwn(raw.replication, "data")) throw shelfErrors.invalid_file("Invalid replication format for the Shelf catalog", { key: "common.error.invalid" });
       const { replication, ...data } = raw;
       const validated = validate(data);
@@ -197,7 +197,7 @@ export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (va
       observed = undefined;
       if (!prior || prior.logical !== expected) throw shelfErrors.conflict("Shelf catalog read precondition changed", { key: "shelf.error.catalog-changed" });
       const value: unknown = JSON.parse(next);
-      if (!value || typeof value !== "object" || Array.isArray(value) || !("data" in value)) throw shelfErrors.invalid_file("Invalid Shelf conditional document", { key: "common.error.invalid" });
+      if (!isRecord(value) || !("data" in value)) throw shelfErrors.invalid_file("Invalid Shelf conditional document", { key: "common.error.invalid" });
       const { data, ...replication } = value;
       const nextData = validate(data), encoded = JSON.stringify({ ...nextData, replication });
       return storage.compareAndSetChecked ? storage.compareAndSetChecked(prior.physical, encoded, () => verify?.(nextData, prior.data)) : storage.compareAndSet(prior.physical, encoded);

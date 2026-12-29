@@ -1,5 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonValue as canonicalize, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { proposalIssueText } from "./governance/mappers.js";
 import { randomUUID } from "node:crypto";
 import type {
@@ -69,13 +69,13 @@ export class GoalTreeProposalNormalizer {
     affected_objects?: ProposalAffectedObject[];
     supersedes_item_id?: string | null;
   } {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    if (!isRecord(raw)) {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`Unsupported kind for proposal item ${itemIndex + 1}`, { key: "goals.error.proposal-item-kind", args: { number: itemIndex + 1 } });
     }
     if (raw.kind !== "goal" && raw.kind !== "relation") {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`Unsupported kind for proposal item ${itemIndex + 1}`, { key: "goals.error.proposal-item-kind", args: { number: itemIndex + 1 } });
     }
-    if (!raw.payload || typeof raw.payload !== "object" || Array.isArray(raw.payload)) {
+    if (!isRecord(raw.payload)) {
       throw treeErrors["goals.goal_tree_proposal.item_payload_invalid"](`Missing structured payload for item ${itemIndex + 1}`, { key: "common.error.invalid" });
     }
     const envelope = this.writeItemEnvelope(raw, itemIndex);
@@ -175,7 +175,7 @@ export class GoalTreeProposalNormalizer {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location} requirements must be an array`, { key: "common.error.invalid" });
     }
     result.requirements = payload.requirements.map((row, requirementIndex) => {
-      if (!row || typeof row !== "object" || Array.isArray(row)) {
+      if (!isRecord(row)) {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location} requirement must be an object`, { key: "common.error.invalid" });
       }
       if (typeof row.statement !== "string" || !row.statement.trim()) {

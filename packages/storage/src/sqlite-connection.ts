@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { lstatSync } from "node:fs";
 import { basename, isAbsolute, relative } from "node:path";
 import { backup as backupDatabase, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
@@ -470,7 +471,7 @@ class ProjectStatement<Args extends unknown[], Row> implements SqliteStatement<A
 
 /** Observe a real promise's late rejection without starting a lazy thenable after rollback. */
 export function isAsyncDatabaseResult(result: unknown): boolean {
-  if (!isPromise(result)) return typeof (result as { then?: unknown } | null)?.then === "function";
+  if (!isPromise(result)) return isThenable(result);
   void Promise.prototype.then.call(result, undefined, () => undefined);
   return true;
 }

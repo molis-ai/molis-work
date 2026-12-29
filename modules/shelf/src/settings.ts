@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { DEFAULT_SHORTCUT_KINDS } from "./contract.js";
 import { shelfErrors, type ShelfFailure } from "./errors.js";
 import type {
@@ -89,7 +90,7 @@ function normalizePanelKeys(raw: unknown): ShelfPanelKeys {
 }
 
 function parsePanelKeysPatch(raw: unknown): { ok: Partial<ShelfPanelKeys> } | { error: ShelfFailure } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: shelfErrors.invalid("Invalid panel key map", { key: "common.error.invalid" }) };
+  if (!isRecord(raw)) return { error: shelfErrors.invalid("Invalid panel key map", { key: "common.error.invalid" }) };
   const record = raw as Record<string, unknown>;
   const patch: Record<string, ShelfPanelKeyChord> = {};
   for (const slot of SHELF_PANEL_KEY_SLOTS) {
@@ -125,7 +126,7 @@ export function defaultShelfDeviceSettings(): ShelfDeviceSettings {
 }
 
 export function normalizeShelfSettings(raw: unknown): ShelfDeviceSettings {
-  const record = raw && typeof raw === "object" && !Array.isArray(raw)
+  const record = isRecord(raw)
     ? raw as Record<string, unknown>
     : {};
   const shortcuts = normalizeShortcuts(record.shortcuts);
@@ -158,7 +159,7 @@ export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSet
 }
 
 export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch } | { error: ShelfFailure } {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (!isRecord(body)) {
     return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "shelf.error.settings-empty" }) };
   }
   const record = body as Record<string, unknown>;

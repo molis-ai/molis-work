@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { homeFrameFrom, sideFrameFrom } from "./pane-messages.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { objectsOf } from "../home/objects.js";
@@ -645,7 +646,7 @@ function bindNavigationClicks(page: EventsPage) {
         const deepLinkScrollTarget = docs.revealDeepLinkTarget(targetElement);
         requestAnimationFrame(() =>
           deepLinkScrollTarget.scrollIntoView({
-            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            behavior: isCraftStill() ? "auto" : "smooth",
             block: "start",
           }),
         );

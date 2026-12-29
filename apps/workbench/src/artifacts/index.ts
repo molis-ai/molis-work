@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { OwnedTextRef, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, icon, renderArtifactReference, renderArtifactSourceLink, renderHelpButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { artifactSubjectId, isImportedDocumentVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -148,10 +149,10 @@ function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>,
   // The payload is the version's body: inline, or read from the 成果库's store for the one version shown (batch 111-3b).
   if (!isImportedDocumentVersion(artifact) || artifact.availability !== "available") return "";
   const payload = artifact.payload;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return "";
+  if (!isRecord(payload) || typeof payload.content !== "string") return "";
   // Every imported version can be taken back as a file; a raster image also shows here (A3, full previews in A4).
   const file = `${routePrefix}/api${artifactVersionPath(artifact)}/file`;
-  const original = payload.original_file && typeof payload.original_file === "object" && !Array.isArray(payload.original_file) ? payload.original_file : null;
+  const original = isRecord(payload.original_file) ? payload.original_file : null;
   const originalName = typeof original?.filename === "string" && original.filename.trim() ? original.filename.trim() : artifact.title;
   const mime = typeof original?.mime === "string" ? original.mime : "";
   const image = !languagePreview && /^image\/(?:png|jpeg|gif|webp|avif)$/u.test(mime) ? `<button type="button" class="file-preview-picture" data-mw-picture><img class="file-preview-image" src="${p.escape(file)}" alt="${p.escape(artifact.title)}"></button>` : "";

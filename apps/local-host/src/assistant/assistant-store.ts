@@ -1,7 +1,7 @@
 import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageCursor, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sqliteTableExists, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
 import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
 import path from "node:path";
@@ -809,7 +809,7 @@ export function createQuestionDrafts(store: Pick<AssistantStore, "get" | "update
   return {
     read,
     save(workId: string, pendingId: string, values: unknown): void {
-      if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
+      if (!/^[\w:.-]{1,200}$/.test(pendingId) || !isRecord(values)) {
         throw assistantErrors.invalid("Invalid question draft.", { key: "common.conversation.draft-unsaved" });
       }
       const work = store.get(actorId, workId);

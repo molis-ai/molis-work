@@ -16,7 +16,7 @@ import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
 import { reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
-import { isReviewDocumentReadable, isReviewWords, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { isReviewDocumentReadable, isReviewWords, reviewTextChange, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -119,7 +119,7 @@ export function roundDiagnostics(
 
 /** The title a change's output gives the object it made or changed: beside the id its action declares (`at`), else `{ id, title }` at the top or one level down. */
 export function titleIn(output: unknown, id: string, at?: string): string | null {
-  const titled = (value: unknown) => { const title = value && typeof value === "object" && !Array.isArray(value) ? (value as { title?: unknown }).title : undefined; return typeof title === "string" && title.trim() ? title.trim() : null; };
+  const titled = (value: unknown) => { const title = isRecord(value) ? (value as { title?: unknown }).title : undefined; return typeof title === "string" && title.trim() ? title.trim() : null; };
   const named = (value: unknown) => value && typeof value === "object" && (value as { id?: unknown }).id === id ? titled(value) : null;
   const beside = at?.includes(".") ? titled(actionDotPathValue(output, at.slice(0, at.lastIndexOf(".")))) : null;
   if (beside) return beside;
@@ -182,7 +182,7 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (!item.output || item.output_truncated) return { state: "unknown" };
   let result: unknown;
   try { result = JSON.parse(item.output); } catch { return { state: "unknown" }; }
-  if (!result || typeof result !== "object" || Array.isArray(result)) return { state: "unknown" };
+  if (!isRecord(result)) return { state: "unknown" };
   if (item.name === "forget-memory") {
     if ("forgotten" in result && result.forgotten === true) return {};
     if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-disabled") };

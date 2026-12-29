@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
@@ -64,10 +65,10 @@ export function mcpInputContract(declared: Record<string, unknown> | undefined):
 
 function mcpActionInputSchema(schema: ActionSchema): ActionSchema {
   const properties = schema.properties;
-  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return schema;
+  if (!isRecord(properties)) return schema;
   const headers = new Set<string>();
   const parameters = Object.entries(properties).map(([name, value]) => {
-    if (!value || typeof value !== "object" || Array.isArray(value) || !("x-mcp-header" in value)) return [name, value];
+    if (!isRecord(value) || !("x-mcp-header" in value)) return [name, value];
     const header = value["x-mcp-header"];
     if (
       typeof header !== "string" ||

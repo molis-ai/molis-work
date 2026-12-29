@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 
-function bootstrap(native: boolean, initialFullscreen = false) {
+function bootstrap(native: boolean, initialFullscreen = false, windowSession = new Map<string, string>()) {
   let fullscreen = initialFullscreen;
   let resized: () => Promise<void> = async () => {};
   const dataset: Record<string, string> = {};
@@ -17,6 +17,10 @@ function bootstrap(native: boolean, initialFullscreen = false) {
   const context = {
     URL,
     Response,
+    sessionStorage: {
+      getItem: (key: string) => windowSession.get(key) ?? null,
+      setItem: (key: string, value: string) => windowSession.set(key, value),
+    },
     console: { warn: (...args: unknown[]) => warnings.push(args) },
     document: {
       querySelector: (selector: string) => selector === "header[data-tauri-drag-region]"
@@ -75,6 +79,17 @@ test("page zoom changes the titlebar measurement without shrinking the window bu
     await page.resize(false);
     assert.equal(inset() * zoom, 88);
     assert.equal(page.measureTitlebar!()[1], zoom, "resizing keeps the current zoom");
+  }
+});
+
+test("the first layout after navigation keeps the window inset before the native load callback", () => {
+  const session = new Map<string, string>();
+  let page = bootstrap(true, false, session);
+  for (const zoom of [1.25, 0.75, 1]) {
+    page.measureTitlebar!(zoom);
+    page = bootstrap(true, false, session);
+    const inset = Number.parseFloat(page.properties.get("--desktop-window-safe-inline-start")!);
+    assert.equal(inset * zoom, 88);
   }
 });
 

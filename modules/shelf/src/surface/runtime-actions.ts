@@ -1,4 +1,4 @@
-import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -108,13 +108,11 @@ export function shelfRuntimeActionHandlers(
   };
   const read = async (ref: ArtifactReference, projectId: string | null | undefined, caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => {
     const control = controlOf(caller);
-    control.signal?.throwIfAborted();
-    control.assert_authority_current?.();
+    assertCallerCurrent(control);
     const record = await refused(() => readableVersion(ref));
     // The producer can change its copy policy while the action directory or the document is being read.
     const current = () => {
-      control.signal?.throwIfAborted();
-      control.assert_authority_current?.();
+      assertCallerCurrent(control);
       const latest = readableVersion({ version_uuid: record.version_uuid });
       if (latest.producer_plugin_id !== record.producer_plugin_id || latest.content_digest !== record.content_digest)
         throw shelfErrors.conflict("Artifact changed during preview", { key: "shelf.error.artifact-changed" });

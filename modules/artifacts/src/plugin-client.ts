@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { PERSON_ONLY_ITEM, type ArtifactsApplicationApi, type ArtifactVersionRecord, type ProcessItemRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionRegistryPort, type ActionSchema, type InferActionInput, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -85,7 +86,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     assertInput(pluginArtifactContracts[operation].input, value);
   }
   const declares = (list: PluginManifest["artifacts"]["produces"] | undefined, value: Pick<PluginArtifactActionInput<"record">, "artifact_type_id" | "schema_version">) =>
-    (list ?? []).some(type => type.artifact_type_id === value.artifact_type_id && type.schema_version === value.schema_version);
+    (list ?? []).some(type => sameArtifactType(type, value));
   const ownProcess = (value: ProcessItemRecord | null) => {
     if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("Process item owner or producer mismatch", { key: "common.error.forbidden" });
     return value;

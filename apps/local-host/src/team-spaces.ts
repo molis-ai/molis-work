@@ -1,6 +1,6 @@
 import fs, { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import path, { basename, dirname, join, resolve } from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER, TEAM_POLICY_DENIED, type StorageSpace, type TeamCatalogAbilities, type TeamRevocationCode, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { TenantView } from "@molis-ai/molis-work-contracts/services/account";
 import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
@@ -221,7 +221,7 @@ export function prepareAccountReplicaHome(home: string, directory: string): void
   for (const name of [group, ...ids]) {
     current = path.join(current, name!);
     try { fs.mkdirSync(current, { mode: 0o700 }); }
-    catch (error) { if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error; }
+    catch (error) { if (errorCode(error) !== "EEXIST") throw error; }
     if (!fs.lstatSync(current).isDirectory() || fs.realpathSync(current) !== current) throw new Error("SPACE_DIRECTORY_UNSAFE");
   }
 }

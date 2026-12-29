@@ -13,7 +13,7 @@ import {
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { parseJson, redactSecrets, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, redactSecrets, sha256Json, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthPointerTokens } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import {
   LOCAL_SEARCH_PATH_SYNTAX,
@@ -62,7 +62,7 @@ function valueAt(value: unknown, pointer: string): unknown {
   for (const token of oauthPointerTokens(pointer)) {
     if (Array.isArray(value) && /^\d+$/u.test(token)) value = value[Number(token)];
     else if (Array.isArray(value) && token === "length") value = value.length;
-    else if (value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, token)) value = (value as Record<string, unknown>)[token];
+    else if (isRecord(value) && Object.hasOwn(value, token)) value = (value as Record<string, unknown>)[token];
     else return undefined;
   }
   return value;
@@ -344,7 +344,7 @@ export async function cliConnectionApi(home: string, id: string, service: string
   return { token: call.spec.binary, fetchImpl };
 }
 
-function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+function record(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 
 /** Identity output stays in the Host. Only the public label and a fingerprint leave this call. */
 export async function readCliIdentity(call: CliCall, signal?: AbortSignal, beforeRead?: () => void | Promise<void>,

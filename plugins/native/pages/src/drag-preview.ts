@@ -1,5 +1,5 @@
 import type { Node } from "prosemirror-model";
-import { motionCurve } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { motionCurve, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closeHistory } from "prosemirror-history";
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
@@ -151,7 +151,7 @@ export class DragPreview {
   }
 
   private animate(rows: Map<number, HTMLElement>, before: Frame, duration: number, landing = false): void {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (isCraftStill()) return;
     const after = measure(rows);
     const shifts = new Map<HTMLElement, { x: number; y: number }>();
     for (const [key, el] of rows) {

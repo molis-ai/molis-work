@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -227,8 +227,7 @@ export const projectSettingsActions = {
     effect: "read",
     input_schema: { type: "object", properties: {} },
   }, async (entry, _input, caller) => {
-    caller.signal?.throwIfAborted();
-    caller.assert_authority_current?.();
+    assertCallerCurrent(caller);
     entry.assertCurrent?.();
     const withCatalog = requireCatalog(entry);
     return { projects: await withCatalog({ homeDirectory: entry.homeDirectory }, catalog => catalog.listProjects().map(settingsProject)) };
@@ -246,8 +245,7 @@ export const projectSettingsActions = {
     },
   }, async (entry, { display_name }, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent?.();
     };
     check();
@@ -271,8 +269,7 @@ export const projectSettingsActions = {
     },
   }, async (entry, { project_id, display_name, expected_display_name }, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent?.();
     };
     check();
@@ -296,8 +293,7 @@ export const projectSettingsActions = {
     },
   }, async (entry, { project_id, recycled, operation_id }, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent?.();
     };
     check();
@@ -317,8 +313,7 @@ export const projectSettingsActions = {
       required: ["project_id"],
     },
   }, async (entry, { project_id }, caller) => {
-    caller.signal?.throwIfAborted();
-    caller.assert_authority_current?.();
+    assertCallerCurrent(caller);
     entry.assertCurrent?.();
     return deleteScopeCore(entry.homeDirectory, requireCatalog(entry), project_id);
   }),
@@ -340,8 +335,7 @@ export const projectSettingsActions = {
     },
   }, async (entry, input, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent?.();
     };
     check();
@@ -356,8 +350,7 @@ export const projectSettingsActions = {
     effect: "read",
     input_schema: { type: "object", properties: {} },
   }, (entry, _input, caller) => {
-    caller.signal?.throwIfAborted();
-    caller.assert_authority_current?.();
+    assertCallerCurrent(caller);
     entry.assertCurrent?.();
     const pinned = readNavigationPins(entry.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, entry.homeDirectory)));
     return { pinned };
@@ -375,8 +368,7 @@ export const projectSettingsActions = {
     },
   }, async (entry, { pinned }, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent?.();
     };
     check();

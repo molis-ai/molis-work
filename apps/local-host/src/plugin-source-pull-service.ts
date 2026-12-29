@@ -1,5 +1,5 @@
 import { configuredSources } from "./configured-sources.js";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION,
@@ -44,8 +44,7 @@ const evidenceKeyMissing = () => sourcePullErrors.evidence_key_missing("Source p
 
 function isEvidenceKeyUnavailable(error: unknown): boolean {
   if (error instanceof ActionError && error.code === EVIDENCE_KEY_UNAVAILABLE_CODE) return true;
-  return typeof error === "object" && error !== null && "code" in error
-    && (error as { code?: unknown }).code === EVIDENCE_KEY_UNAVAILABLE_CODE;
+  return errorCode(error) === EVIDENCE_KEY_UNAVAILABLE_CODE;
 }
 
 // Resolving a source without an account must not open the Home's secret store.

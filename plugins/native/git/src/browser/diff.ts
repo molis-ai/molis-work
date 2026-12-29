@@ -1,4 +1,4 @@
-import { bindDiffFolds, codeOf, composing, isAbort, readStoredText, revealDiffFold, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindDiffFolds, codeOf, composing, isAbort, readStoredText, revealDiffFold, setContentHtml, writeStoredText, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderDiff, unifiedPatch, type DiffMode, type DiffView, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -281,7 +281,7 @@ function goTo(page: GitPage, place: number, smooth: boolean): void {
   if (!target || typeof page.body.scrollTo !== "function") return;
   const top = target.offsetTop - 72, seen = page.body.scrollTop;
   if (smooth && target.offsetTop >= seen && target.offsetTop + target.offsetHeight <= seen + page.body.clientHeight) return;
-  page.body.scrollTo({ top, behavior: smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
+  page.body.scrollTo({ top, behavior: smooth && !isCraftStill() ? "smooth" : "instant" });
 }
 
 const openPlaces = (page: GitPage): number[] => {

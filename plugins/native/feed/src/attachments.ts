@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, assertCallerCurrent, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage, sha256Json
+  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage, sha256Json, errorCode
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -305,7 +305,7 @@ export class FeedAttachments {
       done.then(ended, ended);
     } catch (error) {
       // The person does not let Feed use the account by itself: files are fetched when they are opened, each by the person's own press.
-      if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
+      if (errorCode(error) !== "plugin.grant_denied") throw error;
     }
   }
 

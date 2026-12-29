@@ -1,10 +1,10 @@
-import { lstat, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path, { dirname, join } from "node:path";
 import type { WebPartitionStorageUse, WebPluginStorageUse, WebStorageUse } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText, lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { listCatalogProjectsForUninstall, partitionRoot, projectOutputDirectoryPath } from "@molis-ai/molis-work-module-projects";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSET_BLOBS_DIRECTORY, ASSET_STAGING_DIRECTORY, LocalCatalogMetadata, LocalSqliteStorage, openAssetBlobStore, OWNER_FILES_DIRECTORY, ownerFilesBase, readProductEnv } from "@molis-ai/molis-work-storage";
@@ -173,10 +173,7 @@ const LIBRARY_FILES = ["", "-wal", "-shm", "-journal"] as const;
 async function isThere(home: string, targetPath: string, kind: "folder" | "file"): Promise<boolean> {
   if (targetPath === home) return true;
   if (!await isThere(home, dirname(targetPath), "folder")) return false;
-  const info = await lstat(targetPath).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
+  const info = await lstatOrNull(targetPath);
   if (info && !(kind === "folder" ? info.isDirectory() : info.isFile())) throw new Error(`Not a ${kind}`);
   return info !== null;
 }

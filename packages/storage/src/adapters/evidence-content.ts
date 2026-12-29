@@ -7,7 +7,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { snapshotFileStat } from "../snapshot-files.js";
 import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../sqlite-owner-boundary.js";
 import { createFileSecretStore, readSealedSecretSnapshotEntry, type SecretStore } from "./file-secret-store.js";
@@ -142,7 +142,7 @@ export function createEvidenceContentStore(options: {
       fs.unlinkSync(target);
       removed = true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
     }
     try {
       fs.rmdirSync(path.dirname(target));
@@ -280,7 +280,7 @@ function hasBlobFile(root: string): boolean {
     try {
       entries = fs.readdirSync(directory, { withFileTypes: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if (errorCode(error) === "ENOENT") continue;
       throw error;
     }
     for (const entry of entries) {

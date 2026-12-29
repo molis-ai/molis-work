@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { lstatSync } from "node:fs";
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
@@ -121,7 +122,7 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
         if (!installations.length) throw pluginArtifactErrors.plugin_denied("Missing artifact installation identity", { key: "common.error.forbidden" });
         for (const installation of installations) assertIssuedArtifactReader(installation, projectId!);
         if (installations.some(({ declaration: { manifest } }) => !(artifact ? manifest.artifacts.consumes : manifest.process_items?.consumes)
-          ?.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
+          ?.some(type => sameArtifactType(type, record)))) {
           throw pluginArtifactErrors.plugin_denied("Undeclared artifact type or version", { key: "common.error.forbidden" });
         }
       }

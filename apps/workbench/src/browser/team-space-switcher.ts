@@ -279,7 +279,7 @@ export function teamMemoryPanel(teamId: string, name: string, readOnly: boolean,
     for (const row of page.pending) {
       const item = document.createElement("li"), text = document.createElement("p"), state = document.createElement("small");
       text.textContent = row.text;
-      state.textContent = t("workbench.team-memory.pending");
+      state.textContent = t(readOnly ? "workbench.team-memory.pending-read-only" : "workbench.team-memory.pending", { name });
       item.append(text, state);
       if (!readOnly) item.append(button("workbench.team-memory.retry", () => write("retry", { clientId: row.clientId })));
       fragment.append(item);

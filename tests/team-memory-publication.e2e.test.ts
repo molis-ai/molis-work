@@ -103,29 +103,33 @@ test("Memory panel reload checks the original publication after a lost response 
       await page.command("Page.navigate",{url:"http://127.0.0.1:"+address.port+"/"});
       await page.wait(readOnly ? "!!document.querySelector('details li')" : "!!document.querySelector('details>button:not([hidden])')");
     };
+    const retry=`document.querySelector('li:first-child button')?.textContent === ${JSON.stringify(packs.get("zh")!["workbench.team-memory.retry"])}`;
     const publish=async()=>{
       await page.fill("details>textarea","只发布一次");
       await page.click("details>button");
+      await page.wait("document.querySelector('dialog[open] h2')?.textContent.includes('测试团队')");
       await page.wait("document.querySelector('dialog[open]')?.innerText.includes('只发布一次')");
       await page.wait("document.querySelector('dialog[open]')?.innerText.includes('随时收回')");
       await page.click("dialog button[type=submit]");
     };
     await open();
     await publish();
-    await page.wait("document.body.innerText.includes('核对发布结果')");
+    await page.wait(retry);
+    assert.equal(await page.evaluate("document.querySelector('li small')?.textContent.includes('测试团队')"),true);
     await page.command("Page.navigate",{url:"about:blank"});
     await page.wait("location.href==='about:blank'");
     releaseHeldHomeSqlite(home);
     await open();
-    await page.wait("document.body.innerText.includes('核对发布结果')");
+    await page.wait(retry);
+    assert.equal(await page.evaluate("document.querySelector('li small')?.textContent.includes('测试团队')"),true);
     assert.equal(sent.length,1);
     await page.click("li:first-child button");
-    await page.wait("!document.body.innerText.includes('核对发布结果') && document.querySelectorAll('li').length===1");
+    await page.wait(`!(${retry}) && document.querySelectorAll('li').length===1`);
     assert.equal(sent.length,2);
     assert.equal(sent[0],sent[1]);
     assert.equal(entries.size,1);
     await publish();
-    await page.wait("document.querySelectorAll('li').length===2 && !document.body.innerText.includes('核对发布结果')");
+    await page.wait(`document.querySelectorAll('li').length===2 && !(${retry})`);
     assert.notEqual(sent[1],sent[2]);
     assert.deepEqual([...entries.values()],["只发布一次","只发布一次"]);
 

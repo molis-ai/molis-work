@@ -428,7 +428,7 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-scroll{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px}
 /* The line yields room to the editor so its controls stay in sight when the menu opens upward. */
 .ml-path,.ml-index{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
-.ml-load-state{padding:10px 14px;max-height:50%;overflow:auto;font-size:14px;color:var(--muted)}
+.ml-load-state{padding:10px 14px;max-height:50%;overflow:auto;font-size:13px;color:var(--muted)}
 .ml-index{padding:6px 5px 8px}.ml-index .ml-search-wrap{margin:4px 0 8px}
 .ml-foot{flex:none;display:flex;align-items:center;gap:5px;margin:0 8px;padding:8px 0 10px;border-top:1px solid var(--line)}
 .ml-foot [data-ml-create-box]{min-width:0;margin-inline-start:auto}

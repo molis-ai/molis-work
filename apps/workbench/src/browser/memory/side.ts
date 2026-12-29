@@ -138,7 +138,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
     ${over ? "" : `${heading(say("workbench.memory-page.where"))}<div data-memory-places></div>${whoHtml(board, row.character)}`}
     ${heading(say("workbench.memory-page.on-cards"))}<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
     ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
-    ${heading(say("workbench.memory-page.how-long"))}${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always")}
+    ${heading(say("workbench.memory-page.how-long"))}${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always", savingExpiry.has(id))}
     ${at.dating ? `<label class="memory-date">${e(say("workbench.memory-page.until-which"))}<input class="mw-input" type="date" data-memory-date min="${formatLocalDate()}" value="${row.expires_at ? formatLocalDate(new Date(row.expires_at)) : ""}"></label>` : ""}
     ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => historyRow(one, row)).join("")}</ul>` : ""}
     <div class="memory-actions memory-last">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}${!over && ownProject(row) ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost" }) : ""}</div>`;
@@ -202,12 +202,32 @@ function renderSideBody(at: Shown, kept: (field: string) => Unsaved | undefined)
   }
 }
 
-/** Until when it is kept. One past its day is given a new one first, and is in use again: that is what choosing says. */
-async function keepMemoryUntil(row: MemoryBoardRow, expires_at: string | null): Promise<void> {
+/** A single choice may need several writes. It remains in progress even when a different memory is opened. */
+const savingExpiry = new Set<string>();
+async function keepMemoryUntil(ctx: SideContext, row: MemoryBoardRow, expires_at: string | null): Promise<void> {
+  const id = row.memory_id;
+  if (savingExpiry.has(id)) return;
   const steps = !isOver(row) ? [{ action: "update", expires_at }] : [{ action: "renew", expires_at: expires_at ?? new Date(Date.now() + 86_400_000).toISOString() },
     ...(expires_at ? [] : [{ action: "update", expires_at }]), ...(row.state === "disabled" ? [{ action: "enable" }] : [])];
-  store.patch(row.memory_id, { expires_at });
-  for (const [at, step] of steps.entries()) if (!await change({ memory_id: row.memory_id, ...step }, at === steps.length - 1 ? say("workbench.memory-page.saved") : undefined)) return;
+  savingExpiry.add(id);
+  try {
+    ctx.paint();
+    for (const [at, step] of steps.entries()) {
+      try {
+        await applyChange({ memory_id: id, ...step }, at === steps.length - 1 ? say("workbench.memory-page.saved") : undefined);
+      } catch (error) {
+        const key = step.action === "enable" ? "workbench.memory-page.expiry-enable-unconfirmed"
+          : at ? "workbench.memory-page.expiry-clear-unconfirmed" : "workbench.memory-page.expiry-unconfirmed";
+        window.molisToast?.(say(key, { why: molisWorkRequest.text(error) }), { tone: "error" });
+        void store.load();
+        return;
+      }
+    }
+  } finally {
+    savingExpiry.delete(id);
+    const one = ctx.target();
+    if (one?.view === "one" && one.id === id) ctx.settled(ctx.paint);
+  }
 }
 
 interface SideContext {
@@ -248,9 +268,9 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
     place: () => { const shown = getShown(); if (shown) { shown.placing = !shown.placing; paint(); } },
     "put-on": card => { const one = target(); if (one?.view !== "one") return; getShown()!.placing = false; void changeCards({ action: "file", id: card, memory_ids: [one.id] }); },
     "take-off": card => { const one = target(); if (one?.view === "one") void changeCards({ action: "unfile", id: card, memory_ids: [one.id] }, say("workbench.memory-page.took-off"), { action: "file", id: card, memory_ids: [one.id] }); },
-    "keep-for": mode => { const one = target(), shown = getShown(), row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !shown) return;
+    "keep-for": mode => { const one = target(), shown = getShown(), row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !shown || savingExpiry.has(row.memory_id)) return;
       if (mode === "until") { shown.dating = true; paint(); root.querySelector<HTMLElement>("[data-memory-date]")?.focus(); return; }
-      shown.dating = false; if (row.expires_at) void keepMemoryUntil(row, null); else paint(); },
+      shown.dating = false; if (row.expires_at) void keepMemoryUntil(ctx, row, null); else paint(); },
     "to-guidance": () => { const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined, project = row && ownProject(row);
       // The words travel under a one-time reference, never in the address; it names the memory as it is now, whatever was just changed here.
       if (project) void read<{ item: MemoryItem }>("/items/" + encodeURIComponent(row.memory_id)).then(({ item }) => molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose: "project-guidance", text: JSON.stringify([row.memory_id, item.version]) } }))
@@ -297,7 +317,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
     // Redrawn, the box loses the keyboard, which is not the person leaving it.
     delete field.dataset.typed;
     if (shown) shown.dating = false;
-    void keepMemoryUntil(row, new Date(field.value + "T23:59:59").toISOString());
+    void keepMemoryUntil(ctx, row, new Date(field.value + "T23:59:59").toISOString());
   };
   // Typed, a date is every date on the way to it: it counts once the person leaves the box or presses Enter.
   root.addEventListener("keydown", event => { const field = event.target as HTMLInputElement; if (!field.matches("[data-memory-date]")) return;

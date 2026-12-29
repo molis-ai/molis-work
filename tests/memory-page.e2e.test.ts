@@ -504,11 +504,27 @@ test("past its day a memory is offered nothing but another day", { timeout: 120_
   assert.equal(await f.page.evaluate(`!!${f.at('[data-memory-page] [data-memory-act="put-back"]')}`), false);
   await f.page.click(f.row(over.memory_id) + " .memory-row__open"); await f.until(f.at(f.beside("forget", over.memory_id))!);
   assert.deepEqual(await f.page.evaluate(`["[data-memory-edit]", '[data-memory-act="place"][data-memory-arg="everywhere"]', '[data-memory-act="erase"]', '[data-memory-act="put-back"]', '[data-memory-act="keep-for"]'].map(one => !!document.querySelector("[data-side-memory] " + one))`), [false, false, false, false, true]);
+  // Hold only the first response. The person can still use the rest of the block.
+  await f.page.evaluate(`(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const result = await send(...args);
+      if (!window.finishRenewal && new URL(args[0]?.url ?? args[0], location.href).pathname === "/api/memory/change")
+        await new Promise(resolve => { window.finishRenewal = resolve; });
+      return result;
+    };
+  })()`);
   await f.page.click(f.beside("keep-for", "always"));
+  await f.until("!!window.finishRenewal");
+  try {
+    for (const mode of ["always", "until"]) assert.equal(await f.page.evaluate(`${f.at(f.beside("keep-for", mode))}.disabled`), true);
+    assert.equal(await f.page.evaluate(`${f.at(f.beside("forget", over.memory_id))}.disabled`), false);
+  } finally { await f.page.evaluate("window.finishRenewal()"); }
   // Past its day it is first given another one, then none: what counts is where that ends.
   let now = (await f.stored())[0]!;
   for (const end = Date.now() + 15_000; Date.now() < end && !(now.state === "active" && now.expires_at === null); now = (await f.stored())[0]!) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual([now.state, now.expires_at], ["active", null]);
+  await f.until(`${f.at(f.beside("keep-for", "always"))}?.disabled === false`);
 });
 
 test("only the correction being confirmed shows the latest original again, from the page and from the side", { timeout: 120_000 }, async t => {

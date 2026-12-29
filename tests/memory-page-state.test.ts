@@ -211,7 +211,7 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.equal(store.undoBatches().size, 0);
 });
 
-async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[] } }) => Promise<unknown>, locale: "zh" | "en" | "ja" = "zh") {
+async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[]; action: string; expires_at: string | null } }) => Promise<unknown>, locale: "zh" | "en" | "ja" = "zh") {
   const document = Object.assign(new EventTarget(), { documentElement: { lang: "en" } });
   const events = new Map<string, (event: unknown) => void>(), notices: string[] = [];
   const root = {
@@ -406,6 +406,87 @@ for (const locale of ["zh", "en", "ja"] as const) test("memory history distingui
   for (const body of writes) assert.partialDeepStrictEqual(body, { action: "restore", memory_id: "m", version: 2 });
   assert.equal(notices.at(-1), words("workbench.memory-page.went-back"));
   assert.ok(root.innerHTML.includes(item.text) && !root.innerHTML.includes("latest"));
+});
+
+for (const laterEdit of [false, true]) test("a restore receipt survives a failed list read without replacing a later edit: " + laterEdit, async () => {
+  const gate = Promise.withResolvers<void>(), writes: string[] = [];
+  const expires_at = "2099-04-28T12:00:00Z";
+  let offline = false, item = { ...memoryRow("before"), evidence: [], version: 2, expires_at: expires_at as string | null };
+  const { root, page, press, edit } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") {
+      if (offline) throw new Error("read failed");
+      return { ...boardOf(""), rows: [item] };
+    }
+    if (path === "/api/memory/items/m") return { item };
+    if (path === "/api/memory/items/m/history") return { revisions: [{ version: 1, text: "restored", at: "2025-01-03", expires_at: null, snapshot_available: true }] };
+    assert.equal(path, "/api/memory/change");
+    const { action, text } = init!.body;
+    writes.push(action);
+    offline = true;
+    const memory = item = { ...item, version: item.version + 1, text: action === "restore" ? "restored" : text, expires_at: null };
+    if (action === "restore") await gate.promise;
+    return { memory, change: { undoable: false } };
+  });
+  press("go-back", "1");
+  if (laterEdit) { edit("before", "written later"); await setImmediate(); }
+  gate.resolve(); await setImmediate();
+  for (const view of [root, page]) {
+    assert.ok(view.innerHTML.includes(laterEdit ? "written later" : "restored"));
+    assert.ok(!view.innerHTML.includes(formatDate(expires_at, "month-day", "zh")));
+    assert.ok(view.innerHTML.includes(t.text("workbench.memory-page.read-again")));
+  }
+  offline = false; press("reload"); await setImmediate();
+  assert.deepEqual(writes, laterEdit ? ["restore", "update"] : ["restore"]);
+});
+
+for (const [stop, locale] of [["first", "zh"], ["renew", "en"], ["clear", "ja"], ["enable", "zh"], ["done", "ja"]] as const)
+test("an expiration change shows only completed steps through a switch and a failed read: " + stop, async () => {
+  const words = pageText(locale), gate = Promise.withResolvers<void>(), calls: string[] = [];
+  const other = { ...memoryRow("other record"), memory_id: "other", evidence: [] };
+  let item = { ...memoryRow("chosen"), evidence: [], expires_at: (stop === "first" ? "2099-06-30T12:00:00Z" : "2025-01-01T12:00:00Z") as string | null,
+    state: stop === "first" ? "active" : "disabled" };
+  let offline = false, fail = true;
+  const { root, press, show, notices } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") {
+      if (offline) throw new Error("read failed");
+      return { ...boardOf(""), rows: [item, other] };
+    }
+    if (path === "/api/memory/items/m") return { item };
+    if (path === "/api/memory/items/other") return { item: other };
+    if (path === "/api/memory/items/m/history") return { revisions: [] };
+    assert.equal(path, "/api/memory/change");
+    const { action, expires_at } = init!.body;
+    calls.push(action);
+    await gate.promise;
+    offline = true;
+    if (fail && (stop === "first" || (stop === "clear" ? "update" : stop) === action)) throw new Error("offline");
+    item = { ...item, version: item.version + 1, ...(action === "enable" ? { state: "active" } : { expires_at }) };
+    return { memory: item, change: { undoable: false } };
+  }, locale);
+  const always = () => press("keep-for", "always");
+  const dateShown = () => !!item.expires_at && root.innerHTML.includes(formatDate(item.expires_at, "month-day", locale));
+  always(); await setImmediate();
+  assert.ok(dateShown());
+  show({ view: "one", id: other.memory_id }); await setImmediate();
+  press("keep-for", "until"); assert.ok(root.innerHTML.includes("data-memory-date"));
+  show({ view: "one", id: "m" }); await setImmediate();
+  always(); await setImmediate();
+  assert.equal(calls.length, 1);
+  gate.resolve(); await setImmediate();
+  assert.deepEqual(calls, stop === "first" ? ["update"] : stop === "renew" ? ["renew"] : stop === "clear" ? ["renew", "update"] : ["renew", "update", "enable"]);
+  const failure = stop === "clear" ? "workbench.memory-page.expiry-clear-unconfirmed" : stop === "enable" ? "workbench.memory-page.expiry-enable-unconfirmed" : "workbench.memory-page.expiry-unconfirmed";
+  assert.deepEqual(notices, [stop === "done" ? words("workbench.memory-page.saved") : words(failure, { why: "offline" })]);
+  assert.ok(item.expires_at ? dateShown() : !root.innerHTML.includes(formatDate("2025-01-01T12:00:00Z", "month-day", locale)));
+  assert.equal(root.innerHTML.includes(words("workbench.memory-page.put-back")), stop === "enable" || stop === "clear");
+  const count = calls.length;
+  offline = false; press("reload"); await setImmediate();
+  assert.equal(calls.length, count);
+  if (stop === "first") {
+    fail = false; always(); await setImmediate();
+    assert.deepEqual(calls, ["update", "update"]);
+    assert.equal(item.expires_at, null);
+    assert.equal(notices.at(-1), words("workbench.memory-page.saved"));
+  }
 });
 
 test("memory history retries preserve a draft and picked words, then stay with the original visit", async () => {

@@ -14,8 +14,8 @@ export const refreshNotice = () => store.board && store.failure
 export const glyphAct = (label: string, glyph: NonNullable<MwButtonOptions["icon"]>, name: string, arg = "", options: Partial<MwButtonOptions> = {}) =>
   act(label, name, arg, { variant: "ghost", icon: glyph, iconOnly: true, ...options });
 /** One choice out of a few, side by side. */
-export const segments = (label: string, name: string, options: ReadonlyArray<readonly [value: string, label: string]>, value: string) =>
-  `<div class="mw-toggle-group memory-segments" role="group" aria-label="${e(label)}">${options.map(([one, words]) => renderToggle({ label: words, pressed: one === value, attrs: { "data-memory-act": name, "data-memory-arg": one } })).join("")}</div>`;
+export const segments = (label: string, name: string, options: ReadonlyArray<readonly [value: string, label: string]>, value: string, disabled = false) =>
+  `<div class="mw-toggle-group memory-segments" role="group" aria-label="${e(label)}">${options.map(([one, words]) => renderToggle({ label: words, pressed: one === value, attrs: { "data-memory-act": name, "data-memory-arg": one, disabled } })).join("")}</div>`;
 export { icon };
 
 export const shortDay = (iso: string) => globalThis.format.date(new Date(iso).toISOString(), "month-day");

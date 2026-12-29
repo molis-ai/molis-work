@@ -139,18 +139,15 @@ export function openPlacementDialog(
 }
 
 // A place that went away while the dialog was open leaves the choices, so it cannot be picked again; the error still shows.
-export async function dropGoneSpace(c: PlacementCtx, name: string, error: unknown): Promise<never> {
+export async function dropGoneSpace(c: PlacementCtx, dialog: HTMLDialogElement | undefined, name: string, error: unknown): Promise<never> {
   c.clearSpaces();
+  if (!dialog?.open) throw error;
   try {
     const now = new Set((await c.spaces()).map((space) => space.project_id));
-    const inputs = [
-      ...document.querySelectorAll<HTMLInputElement>('dialog.placement-dialog input[name="' + name + '"]'),
-    ];
-    inputs.forEach((input) => {
+    // A retry needs the person's choice. The first remaining place might be a different project.
+    if (dialog.open) dialog.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]').forEach((input) => {
       if (!now.has(input.value)) input.closest<HTMLElement>(".placement-choice")?.remove();
     });
-    const left = inputs.filter((input) => input.isConnected);
-    if (left.length && !left.some((input) => input.checked)) left[0].checked = true;
   } catch {
     /* Preserve original error even if stale-option cleanup fails. */
   }

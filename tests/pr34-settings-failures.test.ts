@@ -632,6 +632,109 @@ const { mountWorkItemContents } = await import("../apps/workbench/src/browser/wo
 const { createPositionViews } = await import("../apps/workbench/src/browser/project-position.js");
 const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/project-position.js");
 
+const placementSpaces = ["one", "two", "three"].map(project_id => ({ project_id, kind: "project", title: project_id }));
+const placementObject = { project_id: "home", kind: "page", id: "meeting" };
+
+function mockPlacementForm(t: import("node:test").TestContext) {
+  resetEnv();
+  const original = globalThis.FormData;
+  t.after(() => { globalThis.FormData = original; });
+  Object.assign(globalThis, { FormData: class {
+    constructor(private form: FakeElement) {}
+    get(name: string) {
+      return this.form.querySelectorAll('input[name="' + name + '"]').find(input => input.checked)?.value ?? null;
+    }
+  } });
+  const form = () => doc.querySelector("dialog form")!;
+  const options = () => form().querySelectorAll("input");
+  const select = (value: string) => {
+    const input = options().find(input => input.value === value);
+    assert.ok(input, "the requested option is still available");
+    for (const other of options().filter(other => other.name === input.name)) other.checked = other === input;
+    input.dispatchEvent(new FakeEvent("change"));
+  };
+  const submit = async () => { form().dispatchEvent(new FakeEvent("submit")); await flush(); };
+  return { form, options, select, submit };
+}
+
+async function openPlacementProject(t: import("node:test").TestContext, action: "use-in-project" | "move" | "copy") {
+  const controls = mockPlacementForm(t);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "MutationObserver", previous);
+    else Reflect.deleteProperty(globalThis, "MutationObserver");
+    for (const button of doc.querySelectorAll(".placement-toast-close")) button.dispatchEvent(new FakeEvent("pointerenter"));
+  });
+  Object.assign(globalThis, { MutationObserver: class { observe() {} } });
+  const { createPlacement } = await import("../apps/workbench/src/browser/shell/placement.js");
+  const refreshed = Promise.withResolvers<unknown>();
+  let lists = 0;
+  const calls: { path: string; object: unknown; destination: string }[] = [];
+  requestHandler = async (path, init) => {
+    if (path === "/api/placement/describe") return {
+      state: "ok", title: "Meeting #2 | 原文 🔵", object: placementObject, associations: [],
+    };
+    if (path === "/api/placement/spaces") return ++lists === 2 ? refreshed.promise : { spaces: placementSpaces };
+    const body = init?.body as { object: unknown; project_id: string; to_project_id: string };
+    calls.push({ path, object: body.object, destination: body.project_id ?? body.to_project_id });
+    throw makeError("The project has closed");
+  };
+  createPlacement({ translate: sdkUi.t, route: (path: string) => path } as never);
+  const open = async () => {
+    window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: { action, object: placementObject } }));
+    await flush();
+    assert.ok(controls.form());
+  };
+  await open();
+  return { ...controls, calls, refreshed, open };
+}
+
+for (const action of ["use-in-project", "move", "copy"] as const) {
+  test(`UXP-13 placement ${action}: a closed dialog's late project list cannot redirect another write`, async t => {
+    const { open, calls, refreshed, select, submit, options } = await openPlacementProject(t, action);
+    select("three");
+    await submit();
+    doc.querySelector("dialog")!.close();
+    await open();
+    select("two");
+    refreshed.resolve({ spaces: placementSpaces.slice(0, 1) });
+    await flush();
+    assert.deepEqual(options().filter(input => input.checked).map(input => input.value), ["two"]);
+    await submit();
+    assert.deepEqual(calls, ["three", "two"].map(destination => ({
+      path: "/api/placement/" + (action === "use-in-project" ? "link" : action), object: placementObject, destination,
+    })));
+  });
+}
+
+test("UXP-13 placement keeps the newest project list for the next dialog", async t => {
+  const { open, refreshed, submit, options } = await openPlacementProject(t, "copy");
+  await submit();
+  doc.querySelector("dialog")!.close();
+  await open();
+  doc.querySelector("dialog")!.close();
+  refreshed.resolve({ spaces: placementSpaces.slice(0, 1) });
+  await flush();
+  await open();
+  assert.deepEqual(options().map(input => input.value), ["one", "two", "three"]);
+});
+
+test("UXP-13 placement removes an unavailable destination and waits for a fresh choice", async t => {
+  const { calls, refreshed, select, submit, options, form } = await openPlacementProject(t, "move");
+  select("two");
+  await submit();
+  refreshed.resolve({ spaces: placementSpaces.filter(space => space.project_id !== "two") });
+  await flush();
+  assert.deepEqual(options().map(input => input.value), ["one", "three"]);
+  assert.ok(!options().some(input => input.checked));
+  assert.ok(form().querySelector('[role="alert"]')!.textContent.includes("The project has closed"));
+  await submit();
+  assert.equal(calls.length, 1);
+  select("three");
+  await submit();
+  assert.deepEqual(calls.map(call => call.destination), ["two", "three"]);
+});
+
 const SAMPLE_WORK = {
   work_id: "w-1",
   revision: 1,

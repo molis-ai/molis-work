@@ -419,7 +419,7 @@
     "feed.ui.unread": "Unread",
     "feed.ui.untitled-message": "Untitled message",
     "feed.ui.view-feed": "View in Feed",
-    "feed.ui.view-goal": "View goal",
+    "feed.ui.view-goal": "Open goal (create one if archived or deleted)",
     "feed.ui.view-retained-full-content": "View saved text",
     "feed.ui.view-source": "View source",
     "feed.ui.web-search-follows-settings": "Each pull uses the web search provider selected in Settings › External connections.",

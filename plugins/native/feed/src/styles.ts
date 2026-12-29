@@ -150,6 +150,7 @@ ${F} .feed-stage-item-detail .feed-destination-strip > span svg { width: 14px; h
 ${F} .feed-stage-item-detail .feed-destination-strip > strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); }
 ${F} .feed-stage-item-detail .feed-destination-strip > small { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; color: var(--muted); }
 ${F} .feed-stage-item-detail .feed-reader-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; border: 0; }
+${F} .feed-stage-item-detail .feed-reader-actions > [data-feed-action="promote"] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 ${F} .feed-stage-item-detail .feed-reader-status { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
 ${F} .feed-stage-detail:has(> [data-feed-item-slot][hidden]) { flex: none; }
 ${F} .feed-stage-workspace > .feed-reader-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 32px; text-align: center; }

@@ -389,7 +389,7 @@
     "feed.ui.unread": "未読",
     "feed.ui.untitled-message": "無題のメッセージ",
     "feed.ui.view-feed": "Feed で表示",
-    "feed.ui.view-goal": "目標を表示",
+    "feed.ui.view-goal": "目標を開く（アーカイブ・削除済みなら新規作成）",
     "feed.ui.view-retained-full-content": "保存した本文を表示",
     "feed.ui.view-source": "ソースを表示",
     "feed.ui.web-search-follows-settings": "取得には毎回「設定 › 外部接続」で選んだウェブ検索を使います。",

@@ -359,7 +359,7 @@
     "feed.ui.unread": "未读",
     "feed.ui.untitled-message": "未命名消息",
     "feed.ui.view-feed": "在订阅中查看",
-    "feed.ui.view-goal": "查看目标",
+    "feed.ui.view-goal": "打开目标（已归档或删除时新建）",
     "feed.ui.view-retained-full-content": "查看保存的正文",
     "feed.ui.view-source": "查看来源",
     "feed.ui.web-search-follows-settings": "每次拉取都用「设置 › 外部连接」中选定的网页搜索服务。",

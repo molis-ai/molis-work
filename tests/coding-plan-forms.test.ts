@@ -9,7 +9,7 @@ class Node extends EventTarget {
   constructor(readonly tag: string) { super(); }
   children: Node[] = [];
   parent?: Node;
-  disabled = false; textContent = ""; value = ""; className = ""; type = ""; title = "";
+  open = false; disabled = false; textContent = ""; value = ""; className = ""; type = ""; title = "";
   dataset = {}; style = { setProperty() {} };
   append(...nodes: Node[]) { this.children.push(...nodes); for (const node of nodes) node.parent = this; }
   replaceChildren(...nodes: Node[]) { this.children = []; this.append(...nodes); }
@@ -24,6 +24,8 @@ class Node extends EventTarget {
   querySelector(selector: string) { return this.querySelectorAll(selector)[0]; }
   setAttribute() {}
   focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatchEvent(new Event("close")); }
   click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
   typeIn(value: string) { assert.ok(!this.disabled); this.value = value; this.dispatchEvent(new Event("input")); }
 }
@@ -32,7 +34,9 @@ function page(locale: string) {
   let card: Node | undefined, current = "session";
   const messages: unknown[] = [];
   const document = { documentElement: {}, querySelector: () => card, createElement: (tag: string) => new Node(tag) };
-  const ctx = createContext({ document, window: {}, CSS: { escape: (s: string) => s } });
+  const store = new Map<string, string>();
+  const sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+  const ctx = createContext({ document, window: {}, sessionStorage, location: { pathname: "/coding" }, CSS: { escape: (s: string) => s } });
   const packs = ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale));
   runInContext(pageTextScriptForPacks(locale, packs), ctx);
   const words = pageTextForPacks(locale, packs);
@@ -113,4 +117,71 @@ test("Coding B5: a failed change keeps the current words, an old session's statu
   left.reply.resolve({ told: true });
   await setImmediate();
   assert.deepEqual(left.messages, []);
+});
+
+const steps = codingModule("steps");
+
+async function report(locale = "zh", unknown = false) {
+  const { ctx, ports, words, run, entry } = page(locale);
+  run.phase = "completed";
+  const node = { ...entry.board.nodes[0]!, state: "succeeded", unknown_outcome: unknown };
+  const board = { ...entry.board, nodes: [node] };
+  const slots = new Map<string, Node>();
+  const q = (selector: string) => {
+    if (!slots.has(selector)) slots.set(selector, new Node(selector));
+    return slots.get(selector)!;
+  };
+  const slot = (name: string) => q("[data-coding-step-" + name + "]");
+  const posts: object[] = [];
+  const verdict = { status: "needs-work", notes: "Earlier reason", revision: 1, taskboard_id: board.taskboard_id, board_version: board.version };
+  const client = runInContext(steps, ctx).stepReports({ ...ports, q, refresh: async () => {},
+    api: async (path: string, method: string, body: { action: string; notes: string }) => {
+      if (method === "POST") {
+        assert.equal(path, "/sessions/session/runs/run/steps/step-1");
+        posts.push(structuredClone(body));
+        verdict.status = body.action;
+        verdict.notes = body.notes;
+        return { verdict };
+      }
+      assert.equal(path, "/sessions/session");
+      return { runs: [run], round_plans: [{ ...entry, board, verdicts: { "step-1": { ...verdict } } }] };
+    } });
+  const open = () => client.open("session", "run", "step-1");
+  const reload = async () => { slot("refresh").click(); await setImmediate(); };
+  await open();
+  return { slot, posts, verdict, open, reload, words, node };
+}
+
+for (const action of ["accept", "reject"]) test("Coding B6: clearing an earlier reason survives rereading and reopening before " + action, async () => {
+  const { slot, open, reload, posts } = await report();
+  const notes = slot("notes");
+  assert.equal(notes.value, "Earlier reason");
+  notes.typeIn("");
+  await reload();
+  assert.equal(notes.value, "");
+  slot("close").click();
+  await open();
+  assert.equal(notes.value, "");
+  slot(action).click();
+  await setImmediate();
+  assert.deepEqual(posts, [{ action: action === "accept" ? "accepted" : "needs-work", notes: "", taskboard_id: "board", board_version: 4 }]);
+});
+
+test("Coding B6: an untouched field follows the saved reason, an unsent draft stays put", async () => {
+  const { slot, reload, open, verdict, posts } = await report();
+  verdict.notes = "The updated reason";
+  await reload();
+  const notes = slot("notes");
+  assert.equal(notes.value, verdict.notes);
+  notes.typeIn("A newer thought");
+  verdict.notes = "A later reply";
+  await reload();
+  assert.equal(notes.value, "A newer thought");
+  slot("reject").click();
+  await setImmediate();
+  slot("close").click();
+  verdict.notes = "Reviewed in another window";
+  await open();
+  assert.equal(notes.value, verdict.notes);
+  assert.deepEqual(posts, [{ action: "needs-work", notes: "A newer thought", taskboard_id: "board", board_version: 4 }]);
 });

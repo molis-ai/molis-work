@@ -31,7 +31,9 @@ export function stepReports(ports: StepPorts): StepReports {
   };
   const stateText = (state: string) => stateKeys[state] ? uiText.text(stateKeys[state]!) : uiText.text("coding.step.state.unknown");
   const key = () => "molis-coding-step-notes:" + location.pathname + ":" + owner + ":" + runId + ":" + stepId;
-  const remember = () => { writeStoredText(key(), notes.value, "session"); };
+  // An explicitly cleared draft is still an edit. Only an untouched field follows the saved verdict.
+  let edited = false;
+  const remember = () => { if (edited) writeStoredText(key(), notes.value, "session"); };
   const update = () => {
     const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && isTerminalOrReconcilingAgentPhase(run.phase);
     const available = Boolean(ended && node?.reports.length && !entry?.board_error && !data?.recovery_required && !data?.checkpoint_busy);
@@ -63,7 +65,7 @@ export function stepReports(ports: StepPorts): StepReports {
       detail.append(el("p", verdict.status === "accepted" ? uiText.text("coding.step.accepted") : uiText.text("coding.step.needs-work")), el("p", verdict.notes));
       if (verdict.taskboard_id !== board.taskboard_id || verdict.board_version !== board.version) detail.append(el("p", uiText.text("coding.step.stale-verdict")));
     } else detail.append(el("p", uiText.text("coding.step.no-verdict")));
-    if (!notes.value && verdict?.notes) notes.value = verdict.notes;
+    if (!edited) notes.value = verdict?.notes ?? "";
   };
   const read = async () => {
     const at = ticket, id = owner;
@@ -106,6 +108,7 @@ export function stepReports(ports: StepPorts): StepReports {
         action, notes: notes.value, taskboard_id: board.taskboard_id, board_version: board.version,
       });
       if (at !== ticket) return;
+      edited = false;
       writeStoredText(key(), null, "session");
       await read();
       if (!entry || at !== ticket) return;
@@ -132,7 +135,7 @@ export function stepReports(ports: StepPorts): StepReports {
       status({ error });
     }
   };
-  lifetime.listen(notes, "input", remember);
+  lifetime.listen(notes, "input", () => { edited = true; remember(); });
   lifetime.listen(accept, "click", () => void save("accepted"));
   lifetime.listen(reject, "click", () => void save("needs-work"));
   lifetime.listen(reload, "click", () => void read());
@@ -147,7 +150,9 @@ export function stepReports(ports: StepPorts): StepReports {
       owner = id; runId = run; stepId = step;
       data = null; entry = null; node = null; verdict = null;
       detail.replaceChildren();
-      notes.value = readStoredText(key(), "session") || "";
+      const draft = readStoredText(key(), "session");
+      edited = draft !== null;
+      notes.value = draft ?? "";
       dialog.showModal();
       await read();
     },

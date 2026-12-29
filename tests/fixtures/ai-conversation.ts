@@ -53,7 +53,7 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
       const next = await part.script.shift()?.(all) ?? "Not in the script.";
       return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
     }
-    if (compactionPath(request)) { summaries.push(request); return cogniaModelResponse("THE_SNAPSHOT"); }
+    if (compactionPath(request)) { summaries.push(request); return cogniaModelResponse(`THE_SNAPSHOT_${summaries.length}.`); }
     // Sorting a long document into the knowledge is one too: it holds that tool alone.
     if (request.tools?.length === 1 || !JSON.stringify(request.tools ?? []).includes('"name":"read-round-text"')) return cogniaModelResponse(JSON.stringify({ positions: [...JSON.stringify(request.messages).matchAll(/position\W+(\d+)/g)].map(([, position]) => Number(position)) }));
     requests.push(request);

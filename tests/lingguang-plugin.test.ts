@@ -180,6 +180,31 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
   try { assert.deepEqual(reopened.list(), kept.items); assert.deepEqual(other.list(), [], "another partition's library has none of them"); } finally { reopened.close(); other.close(); }
 });
 
+test("Lingguang merge undo preserves a later rename and later lines through the Host", async t => {
+  const f = await serveLingguang(t);
+  const { spark } = await f.http<{ spark: LingguangSpark }>("", { title: "Original", body: "First\nSecond\n" });
+  const write = (patch: object) => f.http<{ spark: LingguangSpark; previous: LingguangSpark }>("/" + spark.id, patch);
+  await write({ title: "Their title", body: "First\nSecond\nTheir line\n" });
+  const mine = "My line\nSecond\n";
+  const { previous, spark: merged } = await write({ title: "My title", body: mine, read: { body: spark.body } });
+  assert.equal(previous.title, "Their title");
+  assert.equal(merged.body, "My line\nSecond\nTheir line\n");
+  const later = "Later title\n  後で付けた名前";
+  await write({ title: later, body: merged.body + "Later line\n" });
+  const undo = { title: previous.title, undo_title_from: merged.title, body: mine, read: { body: merged.body } };
+  const { spark: result } = await write(undo);
+  assert.equal(result.title, later);
+  assert.equal(result.body, "My line\nSecond\nLater line\n");
+  assert.equal((await write(undo)).spark.title, later);
+  await f.host.closeProject(f.project.reference);
+  const reopened = (await f.http<{ spark: LingguangSpark }>("/" + spark.id)).spark;
+  assert.deepEqual([reopened.title, reopened.body], [later, "My line\nSecond\nLater line\n"]);
+  const newer = await write({ title: "New title" });
+  await write({ body: "Only the body changed\n" });
+  const restored = await write({ title: later, undo_title_from: newer.spark.title });
+  assert.deepEqual([restored.spark.title, restored.spark.body], [later, "Only the body changed\n"]);
+});
+
 test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存真实回复", async t => {
   const f = await serveLingguang(t, { completeText: async () => "可以先记录明天窗边光线的变化。" });
   const { spark } = await f.http<{ spark: LingguangSpark }>("", { title: "种子", body: "从这一句往下聊" });

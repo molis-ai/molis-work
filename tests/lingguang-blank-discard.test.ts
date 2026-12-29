@@ -107,7 +107,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
-      // The Host's guard, the same as lingguang.update's: a spark that is no longer the copy the caller read is not discarded.
+      // The Host does not discard a spark that is no longer the copy the caller read.
       const ids = body.ids as string[], expected = body.expected_updated_at as Record<string, string> | undefined;
       calls.at(-1)!.stored_updated_at = Object.fromEntries(ids.map(id => [id, store.get(id)!.updated_at]));
       if (expected && ids.some(id => store.get(id)!.updated_at !== expected[id])) return json({ error: "这条灵光已在别处修改", code: "lingguang.conflict" }, 409);
@@ -125,7 +125,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       const refused = options.update?.(); if (refused) return refused;
       clock += 1;
       const read = body.read as { body: string } | undefined, written = String(body.body ?? current.body);
-      const next = { ...current, title: String(body.title ?? current.title).trim(), body: read ? mergeWritten({ base: read.body, mine: written, theirs: current.body }) : written,
+      const title = body.undo_title_from !== undefined && body.undo_title_from !== current.title ? current.title : String(body.title ?? current.title).trim();
+      const next = { ...current, title, body: read ? mergeWritten({ base: read.body, mine: written, theirs: current.body }) : written,
         updated_at: `2026-10-09T00:00:${String(clock).padStart(2, "0")}.000Z` };
       store.set(id, next);
       return json({ spark: next, previous: current });
@@ -776,7 +777,7 @@ test("when the workbench folds the page, a spark with words, one that was alread
   } finally { refused.restore(); }
 });
 
-// lingguang.discard carries the updated_at of the copy that decided, the same guard lingguang.update has: words another caller
+// lingguang.discard carries the updated_at of the copy that decided. Words another caller
 // (the Assistant, another window, MCP) wrote after that copy was read keep the spark, on every way of leaving.
 const ELSEWHERE = "2026-10-09T01:00:00.000Z";
 const writtenElsewhere = (store: Map<string, Spark>) => store.set("S1", { ...store.get("S1")!, body: "助理刚替你记了一句", updated_at: ELSEWHERE });
@@ -1138,6 +1139,94 @@ for (const leave of [false, true]) {
     } finally { page.restore(); }
   });
 }
+
+for (const view of ["editor", "list", "reopen", "talk"]) {
+  test("Lingguang merge undo keeps a later title and body in the " + view, async () => {
+    const page = await mounted([spark("A", "Original", "one\ntwo\n")]);
+    try {
+      await page.openRow("A");
+      await page.write({ title: "My title", body: "one mine\ntwo\n" });
+      page.store.set("A", { ...page.store.get("A")!, title: "Other title", body: "one\ntwo\nother\n" });
+      await page.saveNow();
+      if (view === "list" || view === "reopen") await page.fire(click("[data-lingguang-back]"));
+      if (view === "reopen") await page.openRow("A");
+      if (view === "talk") await page.fire(click(BRAINSTORM));
+      const kept = page.store.get("A")!, later = "Titre\n  in another tab";
+      page.store.set("A", { ...kept, title: later, body: kept.body + "later\n", updated_at: "2026-10-10T00:00:00.000Z" });
+      page.toasts[0]!.undo!();
+      await page.elapse();
+      await page.saveNow();
+      assert.equal(page.store.get("A")?.title, later);
+      assert.equal(page.store.get("A")?.body, "one mine\ntwo\nlater\n");
+      if (view === "list") await page.openRow("A");
+      if (view === "talk") {
+        assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
+        await page.fire(click("[data-lingguang-text]"));
+      }
+      assert.equal(page.part("[data-lingguang-title]").value, later);
+      assert.equal(page.part("[data-lingguang-body]").value, "one mine\ntwo\nlater\n");
+    } finally { page.restore(); }
+  });
+}
+
+test("Lingguang merge undo protects a later rename on retry and allows the next manual edit", async () => {
+  let fail = false;
+  const page = await mounted([spark("A", "Original")], { update: () => fail ? json({ error: "Save failed" }, 503) : null });
+  try {
+    await page.openRow("A");
+    await page.write({ title: "Mine" });
+    page.store.set("A", { ...page.store.get("A")!, title: "Theirs" });
+    await page.saveNow();
+    fail = true;
+    page.toasts[0]!.undo!();
+    await page.saveNow();
+    assert.equal(page.context()?.unsaved, true);
+    assert.equal(page.part("[data-lingguang-title]").value, "Theirs");
+    page.store.set("A", { ...page.store.get("A")!, title: "In the meantime" });
+    fail = false;
+    await page.saveNow();
+    assert.equal(page.store.get("A")?.title, "In the meantime");
+    assert.equal(page.part("[data-lingguang-title]").value, "In the meantime");
+    await page.write({ title: "New manual title" });
+    await page.saveNow();
+    assert.equal(page.store.get("A")?.title, "New manual title");
+  } finally { page.restore(); }
+});
+
+test("Lingguang merge undo of an empty title does not erase a later rename on the next body edit", async () => {
+  const page = await mounted([spark("A", "Original")]);
+  try {
+    await page.openRow("A");
+    const title = page.part("[data-lingguang-title]");
+    Object.assign(title, { selectionStart: 0, selectionEnd: 0, setSelectionRange() {} });
+    Object.assign(globalThis.document, { activeElement: title });
+    await page.write({ title: "Mine" });
+    page.store.set("A", { ...page.store.get("A")!, title: "" });
+    await page.saveNow();
+    page.store.set("A", { ...page.store.get("A")!, title: "Later" });
+    page.toasts[0]!.undo!();
+    await page.saveNow();
+    assert.equal(title.value, "Later");
+    await page.write({ body: "A line" });
+    await page.saveNow();
+    assert.equal(page.store.get("A")?.title, "Later");
+  } finally { page.restore(); }
+});
+
+test("Lingguang merge undo fits the frame toast and restores the entire long title", async () => {
+  const page = await mounted([spark("A", "Original")]);
+  try {
+    const long = "Original words\n  " + "🌙".repeat(2_000) + " end";
+    await page.openRow("A");
+    await page.write({ title: "Mine" });
+    page.store.set("A", { ...page.store.get("A")!, title: long });
+    await page.saveNow();
+    assert.ok(page.toasts[0]!.message.length <= 4_000);
+    page.toasts[0]!.undo!();
+    await page.saveNow();
+    assert.equal(page.store.get("A")?.title, long);
+  } finally { page.restore(); }
+});
 
 test("D6 words typed while a save is out are merged by the next one, and a title renamed elsewhere stands when the person did not touch it", async () => {
   const page = await mounted([spark("S1", "Idea", "one\n")]);

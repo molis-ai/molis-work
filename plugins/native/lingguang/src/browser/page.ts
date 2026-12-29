@@ -69,7 +69,12 @@ export interface Elements {
  * The open spark: the copy the Host last gave for it (what a discard is judged against), and the words the fields stand on, which is
  * what the next save says it started from (`stored` is the title the Host held then: an emptied one is stored as the first line).
  */
-export interface EditorBase { record: Spark; read: { title: string; body: string; stored: string } }
+export interface EditorBase {
+  record: Spark;
+  read: { title: string; body: string; stored: string };
+  /** The title can be retried as an undo until the person types a different one. */
+  undoTitle?: { from: string; title: string; shown: string };
+}
 
 export interface LingguangState {
   records: SparkSummary[];

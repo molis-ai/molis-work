@@ -113,6 +113,8 @@ export interface LingguangCreateInput {
 export interface LingguangUpdateInput {
   id: string;
   title?: string;
+  /** A merge undo removes this particular title. A later title stays. */
+  undo_title_from?: string;
   body?: string;
   /** The text the writer started from: what was saved since is merged in instead of overwritten (D6). */
   read?: { readonly body: string };
@@ -228,7 +230,9 @@ export class LingguangStore {
       const current = this.get(id);
       if (current.status !== "inbox") throw lingguangErrors.invalid("A discarded spark cannot be edited", { key: "lingguang.error.discarded-edit" });
       const body = patch.body === undefined ? current.body : patch.read ? mergeWritten({ base: patch.read.body, mine: patch.body, theirs: current.body }) : patch.body;
-      const title = patch.title !== undefined ? normalizeTitle(patch.title, body) : current.title;
+      const renamed = patch.undo_title_from !== undefined && patch.undo_title_from !== current.title;
+      const title = patch.title !== undefined && !renamed ? normalizeTitle(patch.title, body) : current.title;
+      if (patch.undo_title_from !== undefined && title === current.title && body === current.body) return current;
       const next: LingguangSpark = { ...current, title, body, updated_at: nextTimestamp(current.updated_at) };
       this.db.run("UPDATE sparks SET title = ?, body = ?, updated_at = ? WHERE id = ?", [next.title, next.body, next.updated_at, id]);
       return next;

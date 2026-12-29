@@ -293,6 +293,68 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal(gone.status, 200, JSON.stringify(gone.body));
 });
 
+test("TDF-08 confirmed links and reminder dismissals stay confirmed if their view cannot refresh", async t => {
+  const { request, project } = await serveHomeRuntime(t);
+  const here = await project("Todo", [builtinPluginUuid("todo")]);
+  const base = `/projects/${here.project_id}/api/plugins/${todoManifest.plugin_uuid}`;
+  const post = async (path: string, body: Record<string, unknown>) => {
+    const response = await request(base + path, { method: "POST", body });
+    const result = await response.json();
+    if (!response.ok) throw result;
+    return result as { item: { id: string; title: string; remind_at: string | null } };
+  };
+  const { item } = await post("/items", { title: "Call", remind_at: "2026-01-02T03:00:00Z" });
+  const other = (await post("/items", { title: "Invoice" })).item;
+  const read = async () => (await request(base + "/items/" + item.id)).json() as Promise<{
+    item: { links: { link_id: string; subject: { id: string } }[]; reminder_acknowledged_at: string | null };
+    history: { items: { change_id: string }[] };
+  }>;
+  const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/commands.ts"], bundle: true,
+    platform: "browser", format: "iife", globalName: "commands", write: false }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+  const { runCommand } = runInNewContext(script + "\ncommands", { t: { text: word } });
+  const writes: string[] = [], messages: { text: string; undo?: { change_id: string } | null }[] = [], errors: unknown[] = [];
+  const refreshFailure = new Error("read failed");
+  let fail = true;
+  const refresh = async () => { if (fail) throw refreshFailure; };
+  const write = (path: string, body: Record<string, unknown>) => { writes.push(path); return post(path, body); };
+  const page = {
+    host: { scope: { alive: true } }, state: { selected: item, linkPool: [other], linkRelation: "related", reminders: [{ item }] },
+    flush: async () => {}, closePop() {}, openDetail: refresh, loadList: refresh, loadReminders: refresh, load: refresh,
+    post: (row: typeof item, tail: string, body: Record<string, unknown>) => write("/items/" + row.id + tail, body),
+    request: (method: string, path: string, body: Record<string, unknown>) => { assert.equal(method, "POST"); return write(path, body); },
+    showNote: (text: string, options: { undo?: { change_id: string } | null }) => messages.push({ text, undo: options?.undo }),
+    showFailure: (error: unknown) => errors.push(error), detailFailure: (error: unknown) => errors.push(error),
+  };
+  const click = (attr: string, dataset: object) => runCommand(page, { dataset, matches: (s: string) => s === attr, closest: () => null });
+  const link = () => click("[data-todo-link-pick]", { todoLinkPick: other.id });
+  const unlink = (id: string) => click("[data-todo-unlink]", { todoUnlink: id });
+  const acknowledge = () => click("[data-todo-reminder-ack]", { todoReminderAck: item.id });
+  await link();
+  const linked = await read();
+  assert.deepEqual(linked.item.links.map(one => one.subject.id), [other.id]);
+  await unlink(linked.item.links[0]!.link_id);
+  const unlinked = await read();
+  assert.deepEqual(unlinked.item.links, []);
+  await acknowledge();
+  assert.ok((await read()).item.reminder_acknowledged_at);
+  assert.deepEqual(writes, ["link", "link", "acknowledge"].map(action => "/items/" + item.id + "/" + action));
+  assert.deepEqual(errors, []);
+  const said = (key: string) => word("todo.note.batch-refresh-failed", { result: word(key, { title: item.title }) });
+  assert.deepEqual(messages.map(note => note.text), [said("todo.note.linked"), said("todo.note.unlinked"), said("todo.note.remind-ack")]);
+  assert.deepEqual(messages.map(note => note.undo?.change_id), [linked.history.items[0]!.change_id, unlinked.history.items[0]!.change_id, undefined]);
+  await post("/revert", { ...messages[1]!.undo });
+  assert.deepEqual((await read()).item.links, linked.item.links);
+  await post("/items/" + item.id, { remind_at: "2026-01-03T03:00:00Z" });
+  await acknowledge();
+  assert.equal((errors[0] as { code: string }).code, "todo.conflict");
+  assert.equal((await read()).item.reminder_acknowledged_at, null);
+  fail = false;
+  await unlink(linked.item.links[0]!.link_id);
+  assert.deepEqual((await read()).item.links, []);
+  assert.deepEqual([messages.length, errors.length], [3, 1], "successful refresh stays quiet");
+});
+
 test("118-3 a to-do's row on the project home and on the personal home shows it and leads to it, and an empty Todo puts nothing there", { timeout: 60_000 }, async t => {
   const { request, project, personal } = await serveHomeRuntime(t), today = localDate();
   const spaces = [await project("待办首页", [builtinPluginUuid("todo")]), await personal([builtinPluginUuid("todo")])];

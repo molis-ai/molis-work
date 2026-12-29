@@ -127,13 +127,18 @@ export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.chan
 /** The write is already confirmed. A read failure can change its message, never its result or its undo target. */
 export async function showAfterChange(page: TodoPage, result: string, options: {
   ids?: readonly string[]; removed?: readonly string[]; undo?: UndoTarget | null;
+  /** For actions whose normal result is visible in place, notify only if that view did not refresh. */
+  refreshQuietly?: () => Promise<unknown>;
 } = {}): Promise<void> {
   const { state, host } = page;
   if (!host.scope.alive) return;
   const note = Symbol(), selected = state.selected?.id, ticket = state.detailTicket;
   state.pendingNote = note;
   let failed = false;
-  try { await page.load(); } catch { failed = true; }
+  try {
+    if (options.refreshQuietly) { await options.refreshQuietly(); return; }
+    await page.load();
+  } catch { failed = true; }
   if (!host.scope.alive) return;
   if (selected && state.selected?.id === selected && state.detailTicket === ticket) {
     try {

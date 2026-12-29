@@ -107,8 +107,14 @@ const reminderControls: Command = async (page, button) => {
   if (!reminder) return false;
   const item = reminder.item;
   if (data.todoReminderAck) {
-    await page.request("POST", `/items/${encodeURIComponent(item.id)}/acknowledge`, { remind_at: item.remind_at })
-      .finally(() => Promise.all([page.loadReminders(), page.loadList()]));
+    const refresh = () => Promise.all([page.loadReminders(), page.loadList()]);
+    try { await page.request("POST", `/items/${encodeURIComponent(item.id)}/acknowledge`, { remind_at: item.remind_at }); }
+    catch (error) {
+      // A reminder can have moved since it was shown. Reread it without masking the original refusal.
+      await refresh().catch(() => undefined);
+      throw error;
+    }
+    await showAfterChange(page, uiText.text("todo.note.remind-ack", { title: item.title }), { refreshQuietly: refresh });
     return true;
   }
   if (data.todoReminderDone) { await page.setStatus(item.id, "done"); return true; }
@@ -160,14 +166,18 @@ const editorControls: Command = async (page, button) => {
     await showAfterChange(page, result, { ids: [current.id], removed: payload.removed_ids });
     return true;
   }
-  if (button.matches("[data-todo-link-pick]")) {
-    const target = data.todoLinkPick ?? "", other = state.linkPool.find(entry => entry.id === target);
-    page.closePop();
-    await page.post(current, "/link", { add: { kind: "todo", subject: { kind: "todo_item", id: target }, title: other ? other.title : target, relation: state.linkRelation } });
-    await page.openDetail(current.id);
+  if (data.todoLinkPick || data.todoUnlink) {
+    const ticket = state.detailTicket, target = data.todoLinkPick;
+    if (target) page.closePop();
+    const payload = await page.post(current, "/link", target ? {
+      add: { kind: "todo", subject: { kind: "todo_item", id: target }, title: state.linkPool.find(entry => entry.id === target)?.title ?? target, relation: state.linkRelation },
+    } : { remove_link_id: data.todoUnlink });
+    const result = uiText.text(target ? "todo.note.linked" : "todo.note.unlinked", { title: current.title });
+    await showAfterChange(page, result, { undo: undoOf(payload), refreshQuietly: async () => {
+      if (state.selected?.id === current.id && state.detailTicket === ticket) await page.openDetail(current.id, true);
+    } });
     return true;
   }
-  if (button.matches("[data-todo-unlink]")) { await page.post(current, "/link", { remove_link_id: data.todoUnlink }); await page.openDetail(current.id); return true; }
   if (button.matches("[data-todo-archive]")) {
     closeMenu(button);
     const payload = await page.post<ItemPayload>(current, "/archive", { archived: !current.archived_at });

@@ -14,7 +14,7 @@ export interface LookedAbout { readonly session: MemorySessionTarget }
 export type MountLooked = (place: HTMLElement, about: LookedAbout, signal: AbortSignal, opened?: () => void) => void;
 
 const button = (label: string, act: string, pressed?: boolean, quiet = false) =>
-  renderButton({ label, size: "sm", variant: quiet ? "ghost" : "secondary", attrs: { "data-memory-looked-act": act, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) } });
+  renderButton({ label, size: "sm", variant: quiet ? "ghost" : "secondary", ...(pressed ? { icon: "check" as const } : {}), attrs: { "data-memory-looked-act": act, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) } });
 
 export const mountLooked: MountLooked = (place, { session }, within, opened) => {
   // Goes with its place: an answer drawn anew, or a conversation left, takes it along.

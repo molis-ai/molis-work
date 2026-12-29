@@ -1,5 +1,10 @@
 import type { MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 
+declare global {
+  /** Draws which memories an answer was given in the place given, once the memory program is here (`loader.ts`, `looked.ts`). */
+  var molisLookedMemories: import("./looked.js").MountLooked | undefined;
+}
+
 /** What the memory block on the right shows, asked for from anywhere in the workbench. */
 export type SideTarget = { view: "one"; id: string } | { view: "card"; id: string } | { view: "category"; id: string } | { view: "tidied" }
   /** What one conversation did with memories: a work of the Assistant's, or a plugin's own conversation. */

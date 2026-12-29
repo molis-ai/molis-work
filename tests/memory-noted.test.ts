@@ -86,7 +86,7 @@ test("taken back, the same line brings it back until its minute is over; an answ
 test("a work a plugin carries is told what was kept in the plugin's conversation too, once each, the latest first", async () => {
   const asked: object[] = [], own = change("a", undefined, { at: "2026-12-29T08:00:01.000Z" }), there = change("b", undefined, { at: "2026-12-29T08:00:03.000Z" });
   const memory = { changes: async (_caller: unknown, filter: { work_id?: string; session_id?: string }) => { asked.push(filter); return filter.session_id ? [there, own] : [own]; }, list: async () => ({ items: [{ memory_id: "a", spaces: ["river"] }] }) };
-  const bridge = new AssistantMemoryBridge({} as never, { memory: () => memory } as never, "person", new Map(), {} as never);
+  const bridge = new AssistantMemoryBridge({} as never, { memory: () => memory } as never, "person", new Map(), new Set(), {} as never);
   const work = { work_id: "w1", created_at: "2026-12-29T07:00:00.000Z", scope: "river", session_id: "s1", executor: { kind: "plugin", runtime_session_id: "theirs" } };
   const { changes } = await bridge.memoryTrail(work as never, [], new Map());
   assert.deepEqual(changes.map(one => [one.memory_id, one.now]), [["b", null], ["a", ["river"]]]);

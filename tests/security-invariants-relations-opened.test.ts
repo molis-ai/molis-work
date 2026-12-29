@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
+import { decideRelation, findRelations, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
+import { relationsRig } from "./fixtures/relations-rig.js";
+
+/*
+ * What the person had open says how they work (122-3 ⑦, user 2026-12-29: read to find what they use together, and told to nobody but them). Whoever
+ * else asks how the work items are related gets the other relations as always, and nothing by which to tell that this one is there.
+ */
+const past = (count: number, minute: number): string[] => Array.from({ length: count }, (_, index) => { const day = new Date(); day.setDate(day.getDate() - (count - index) * 3); day.setHours(9, minute, 0, 0); return day.toISOString(); });
+async function opened(t: TestContext) {
+  const f = await relationsRig(t), show = await f.matter("准备周六放映"), rent = await f.matter("联系设备租赁");
+  f.notes.state.opens = true;
+  await f.put(f.note("plan", "场地平面图"), show); await f.put(f.note("list", "设备清单"), rent);
+  await f.looked("plan", past(3, 0)); await f.looked("list", past(3, 20));
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  /** Everybody who is not the person, asking for themself. */
+  const others: Record<string, ActionCallContext> = { "their Assistant": f.agent(), "a workflow": { ...f.person, audience: "workflow", principal: { kind: "system" } } as ActionCallContext, "an outside tool": { ...f.person, audience: "mcp", principal: { kind: "mcp_client", client_id: "c" } } as ActionCallContext,
+    "the person, for a model": { ...f.person, for_model: true } as ActionCallContext, "someone else": { ...f.person, actor_id: "someone-else" } };
+  return { ...f, show, rent, since, others };
+}
+
+test("S-observation-records 15: what the person had open is read by nobody but them, in their own project, and by nothing once they turn it off", { timeout: 90_000 }, async t => {
+  const f = await opened(t);
+  assert.deepEqual((await f.layer.objectViews(f.person, f.since)).map(({ id }) => id).sort(), ["list", "list", "list", "plan", "plan", "plan"]);
+  const plugins = { "a plugin": { ...f.person, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "p" } }, "a call a plugin handed on": { ...f.person, delegated_by: "p" }, "a call whose answer a plugin is given": { ...f.person, answers_plugins: ["p"] }, "a call made inside a plugin's": { ...f.person, enclosing_plugins: ["p"] } } as unknown as Record<string, ActionCallContext>;
+  for (const [who, caller] of Object.entries({ ...f.others, ...plugins })) await assert.rejects(f.layer.objectViews(caller, f.since), { code: "observation.forbidden" }, who);
+  assert.deepEqual(await f.layer.objectViews({ ...f.person, project_id: f.project("B").project_id }, f.since), [], "of another project it says nothing");
+  await f.client.invoke(f.person, observationActions.settingsSet, { uses: { assistant: false } } as never);
+  assert.deepEqual(await f.layer.objectViews(f.person, f.since), []);
+  const { relations, missing } = await f.find();
+  assert.deepEqual([relations, missing], [[], [{ code: "off" }]]);
+});
+
+test("S-observation-records 15: that the person opens two things together is told to them alone, and nobody else can answer it or take their answer back", { timeout: 90_000 }, async t => {
+  const f = await opened(t), items = { homeDirectory: f.home, declarations: async () => [] }, asked: string[] = [], real = relationPorts({ observation: f.host.observation!, agents: async () => undefined, manifests: async () => [f.notes.definition.manifest] });
+  const ports = { ...real, views: (caller: ActionCallContext, since: string) => { asked.push(caller.audience); return real.views(caller, since); } }, running = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => {} }) as ActionExecutionContext;
+  const find = (caller: ActionCallContext) => findRelations(running(caller), f.client, items, ports, {}), { relations: [mine] } = await find(f.person), { relation_id } = mine!;
+  assert.equal(mine!.kind, "together");
+  asked.length = 0;
+  for (const [who, caller] of Object.entries(f.others).filter(([who]) => who !== "someone else")) {
+    const { relations, missing } = await find(caller);
+    assert.deepEqual([relations, missing], [[], []], who);
+    assert.deepEqual((await findRelations(running(caller), f.client, items, ports, { also: [relation_id] })).also, [], `${who}, by its id`);
+    await assert.rejects(decideRelation(running(caller), f.client, items, ports, { relation_id, choice: "join", into: f.show }), { code: "mainline.relation_changed" }, who);
+  }
+  assert.deepEqual(asked, [], "what they had open is not even read for it");
+  await f.decide({ relation_id, choice: "join", into: f.show });
+  for (const [who, caller] of Object.entries(f.others).filter(([who]) => who !== "someone else")) await assert.rejects(undoRelation(running(caller), items, { relation_id }), { code: "mainline.relation_changed", message: "The relation no longer stands as it was shown" }, who);
+  await f.undo(relation_id);
+  assert.equal((await find(f.person)).relations[0]?.relation_id, relation_id);
+  // The Host's own directory, as an Assistant's round calls it.
+  assert.deepEqual((await f.client.invoke(f.agent(), relationActions.find, {})).relations, []);
+});

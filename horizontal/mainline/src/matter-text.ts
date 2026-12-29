@@ -1,6 +1,6 @@
 import { ActionError, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { ObjectTouches, RelationProject } from "@molis-ai/molis-work-contracts/services/relations";
+import type { ObjectTouches, ObjectView, RelationProject } from "@molis-ai/molis-work-contracts/services/relations";
 import { actionErrorKind, errorCode, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
 import { readLinks, type StoredLink } from "./links.js";
@@ -20,6 +20,8 @@ export interface RelationPorts {
    * woken for it.
    */
   conversations(caller: ActionCallContext, sessions: readonly string[]): Promise<{ readonly found: ReadonlyMap<string, readonly RelationPlaces[]>; readonly kinds: ReadonlySet<string> }>;
+  /** What the person had before them since then, for themself alone: whoever else asks is refused. */
+  views(caller: ActionCallContext, since: string): Promise<readonly ObjectView[]>;
   /** Which of these conversations still have something under way. */
   underWay(caller: ActionCallContext, sessions: readonly string[]): Promise<ReadonlySet<string>>;
   /** Conversations of the project that are queued behind another one. */
@@ -78,7 +80,7 @@ export function namesFor(caller: ActionExecutionContext, client: ActionClient, {
     return context;
   };
   const of = async (subject: ActionSubject): Promise<string | undefined> => (await contextOf(subject, "header"))?.title;
-  return { of, /** Whether it is in the matter. */ holds: (item: string, subject: ActionSubject) => things.get(item)?.some(one => keyOf(one) === keyOf(subject)) ?? false, whole: (subject: ActionSubject) => contextOf(subject, "full"),
+  return { of, header: (subject: ActionSubject) => contextOf(subject, "header"), /** Whether it is in the matter. */ holds: (item: string, subject: ActionSubject) => things.get(item)?.some(one => keyOf(one) === keyOf(subject)) ?? false, whole: (subject: ActionSubject) => contextOf(subject, "full"),
     /** The sentence and the thing it is in, where that still says it. */
     saying: async (part: SaidPart): Promise<Quoted & { thing: ActionSubjectContext } | undefined> => {
       const thing = await contextOf(part.subject, "full"), said = thing && readPassage(thing.content, part.passage);

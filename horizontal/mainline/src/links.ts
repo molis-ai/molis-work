@@ -17,7 +17,10 @@ interface LinkScope { readonly db: DatabaseSync; readonly actorId: string; reado
 export interface LinkRow { relation_id: string; item_a: string; item_b: string; first_item: string | null; relation: string; decided_at: string }
 export interface StoredLink { readonly relation_id: string; readonly first: string | null; readonly relation: BareRelation }
 
-/** The records it would be found from again are gone by then. What an assistant read is found again for as long as it is kept: its answer stays with it. */
+/**
+ * The records it would be found from again are gone by then. What an assistant read is found again for as long as it is kept: its answer stays with it.
+ * That two things need not be in one matter is said of the two for good.
+ */
 const DISMISSED_KEPT_MS = 90 * 24 * 3_600_000;
 const COLUMNS = "relation_id, item_a, item_b, first_item, relation, decided_at";
 
@@ -51,7 +54,7 @@ export function writeLink(scope: LinkScope, relation_id: string, relation: BareR
     if (first !== null && circular(scope, relation_id, relation, first)) {
       throw mainlineErrors.relation_circular("The order would make a matter wait for itself", { key: "workbench.mainline.error.relation-circular" });
     }
-    scope.db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NULL AND decided_at < ?
+    scope.db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NULL AND decided_at < ? AND json_extract(relation, '$.code') <> 'opened_together'
       AND NOT EXISTS (SELECT 1 FROM mainline_suggestions said WHERE said.owner_actor_id = mainline_links.owner_actor_id AND said.project_id = mainline_links.project_id AND said.relation_id = mainline_links.relation_id)`)
       .run(scope.actorId, scope.projectId, new Date(Date.parse(now) - DISMISSED_KEPT_MS).toISOString());
     insert(scope, { relation_id, item_a: relation.a, item_b: relation.b, first_item: first, relation: JSON.stringify(relation), decided_at: now });

@@ -1,4 +1,5 @@
-import { ActionError, type ActionClient, type ActionExecutionContext, answersModel, pluginBehind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionClient, type ActionExecutionContext, answersModel, pluginBehind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { Relation, RelationDecideRequest, RelationDecideResult, RelationMatter, RelationPart, RelationProject, RelationsMissing } from "@molis-ai/molis-work-contracts/services/relations";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
@@ -24,11 +25,13 @@ async function readIn<T>(own: ActionExecutionContext, place: Place, read: () => 
 }
 type PlaceOf = (part: SaidPart) => Place | undefined;
 
-/** Whether they are told at all: to the person, never to a model. Their Assistant reads in other projects only when the person has it check them. */
-const toldTo = (caller: ActionExecutionContext): boolean => caller.principal?.kind === "human" && caller.audience === "user" && !answersModel(caller) && !pluginBehind(caller);
+/** Whether the caller is told what is for the person alone, never for a model: what was found with another project, and what they open together. */
+export const toldTo = (caller: ActionCallContext): boolean => isDirectLocalPerson(caller) && !answersModel(caller) && !pluginBehind(caller) && !caller.answers_plugins?.length;
 /** Whoever is not told of one does nothing to it by its id, and is not told that there is one either. */
 export const assertTold = (caller: ActionExecutionContext, ports: MainlineItemPorts, relation_id: string): void => {
-  if (!toldTo(caller) && mattersOf(caller, ports).across.some(one => one.relation_id === relation_id)) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+  if (toldTo(caller)) return;
+  const { across, links } = mattersOf(caller, ports);
+  if (across.some(one => one.relation_id === relation_id) || links.some(link => link.relation_id === relation_id && link.relation.code === "opened_together")) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
 };
 export const projectsOf = ({ parts }: Pick<Suggestion, "parts">): string[] => parts.flatMap(({ project }) => project === undefined ? [] : [project]);
 

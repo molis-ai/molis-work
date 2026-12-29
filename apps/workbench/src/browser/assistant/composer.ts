@@ -232,6 +232,17 @@ export function createComposer(options: Options) {
     const kept = draftHere ? await draftHere.read(session.signal).catch(() => null) : "";
     return edited || input.value ? input.value : kept;
   };
+  /** The first task offered after setup belongs only to this assistant box. An edit, even clearing it, wins. */
+  const offer = async (text: string): Promise<boolean> => {
+    const mounted = composer, project = session.project?.id, work = session.curId;
+    if (!mounted || !draftHere || session.signal.aborted) return false;
+    const written = await unsent();
+    if (session.signal.aborted || mounted !== composer || session.project?.id !== project || session.curId !== work) return false;
+    if (written === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
+    else if (!edited && !input.value && !written.trim()) starters.setWords(text);
+    input.focus();
+    return written !== null;
+  };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => {
     let mount = editorState.mountedEditor;
@@ -267,5 +278,5 @@ export function createComposer(options: Options) {
       } };
     },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
-    getDraft: () => draftHere, unsent, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
+    getDraft: () => draftHere, unsent, offer, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
 }

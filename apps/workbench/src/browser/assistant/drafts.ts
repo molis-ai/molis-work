@@ -206,27 +206,34 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
     writing.then(written, () => { queued = false; if (pending === writing) pending = undefined; });
     return writing;
   };
-  const draft: Draft = {
-    async read() {
-      if (handedOver && !draft.sending) await handedOver;
-      if (draft.sending) return draft.left ?? "";
-      // A refused send stays with this window's attachments across conversation switches, and words that could not be saved are only here.
-      if (!unchanged && !unsaved) {
-        const reading = draft.reading = {};
-        const now = await list.read(), others = await windows.others();
-        // Another one when the person wrote here meanwhile, or came back again.
-        if (draft.reading === reading) {
-          delete draft.reading;
-          saved = shown(now, others);
-          // Not waited for: from here on what the person writes comes after these words, not instead of them.
-          if (saved && mine(saved)) versions.add(saved.id);
-          else if (saved && !others.has(saved.from)) takeOver(saved).catch(() => undefined);
-          typed = saved?.base === undefined ? undefined : { value: saved.text, base: saved.base };
-          looked = true;
-        }
+  let restoring: Promise<string> | undefined;
+  const restore = async () => {
+    if (handedOver && !draft.sending) await handedOver;
+    if (draft.sending) return draft.left ?? "";
+    // A refused send stays with this window's attachments across conversation switches, and words that could not be saved are only here.
+    if (!unchanged && !unsaved) {
+      const reading = draft.reading = {};
+      const now = await list.read(), others = await windows.others();
+      // Another one when the person wrote here meanwhile, or came back again.
+      if (draft.reading === reading) {
+        delete draft.reading;
+        saved = shown(now, others);
+        // Not waited for: from here on what the person writes comes after these words, not instead of them.
+        if (saved && mine(saved)) versions.add(saved.id);
+        else if (saved && !others.has(saved.from)) takeOver(saved).catch(() => undefined);
+        typed = saved?.base === undefined ? undefined : { value: saved.text, base: saved.base };
+        looked = true;
       }
-      draft.savedEdit = saved?.id;
-      return saved?.text ?? "";
+    }
+    draft.savedEdit = saved?.id;
+    return saved?.text ?? "";
+  };
+  const draft: Draft = {
+    read() {
+      // Mount and the first suggested message must see the same words. An edit or a new mount ends that read.
+      if (restoring && draft.reading && !draft.sending) return restoring;
+      const reading = restoring = restore().finally(() => { if (restoring === reading) restoring = undefined; });
+      return reading;
     },
     async write(text) {
       if (evidence && pending && saved?.text === text) return pending;
@@ -522,7 +529,9 @@ export function createDrafts(options: Options) {
   /** Before the box turns to another receiver, or its new conversation gets a name. */
   const noteLeft = () => {
     const draft = getDraft();
-    if (draft && (input.value || !draft.reading)) draft.left = input.value;
+    if (!draft) return;
+    if (input.value || !draft.reading) draft.left = input.value;
+    delete draft.reading;
   };
   /** The box has handed over this new conversation's message; call the result once its answer is known. */
   const sending = (draft: Draft) => {

@@ -13,9 +13,10 @@ export type RelationKind = (typeof RELATION_KINDS)[number];
 
 /**
  * What the platform saw. `waits`: b's conversation is queued behind a's; `both_change`: both are changing the same thing; `basis_changed`: what
- * b was made from changed in a afterwards; `both_use`: both hold or use the same thing.
+ * b was made from changed in a afterwards; `both_use`: both hold or use the same thing. `read` it did not see: an assistant read both and says why
+ * in its own words, with what is written in each.
  */
-export const RELATION_REASONS = ["waits", "both_change", "basis_changed", "both_use"] as const;
+export const RELATION_REASONS = ["waits", "both_change", "basis_changed", "both_use", "read"] as const;
 export type RelationReasonCode = (typeof RELATION_REASONS)[number];
 
 export interface RelationMatter { item_id: string; title: string }
@@ -25,6 +26,9 @@ export interface RelationMatter { item_id: string; title: string }
  */
 export interface RelationEvidence { who: "person" | "conversation" | "matter"; item_id: string; did: "changed" | "used" | "holds" | "waits"; at?: string; by?: ActionSubject & { title: string } }
 
+/** What stands in one of the two, word for word: `quote` is a sentence of the thing, `mark` the few words in it to hold against the other's. */
+export interface RelationPart { item_id: string; subject: ActionSubject & { title: string }; quote: string; mark: string; open?: { surface: string; id: string } }
+
 export interface Relation {
   /** The same for as long as what it rests on is the same: put away, it does not come back; once that changes it is another one. */
   relation_id: string;
@@ -33,9 +37,11 @@ export interface Relation {
   a: RelationMatter;
   b: RelationMatter;
   /** The thing it is about; a wait is about none, and an order the person made may stand without: the thing is gone, or cannot be read. */
-  reason: { code: RelationReasonCode; subject?: ActionSubject & { title: string } };
+  reason: { code: RelationReasonCode; subject?: ActionSubject & { title: string }; words?: string };
   evidence: RelationEvidence[];
-  found_by: "platform";
+  /** With `read`, while it is open: what is written in `a` and in `b`. Told only as long as both still say so. */
+  read?: { at: string; parts: [RelationPart, RelationPart] };
+  found_by: "platform" | "assistant";
   /** `fact`: it stands already and nobody is asked; `open`: for the person to settle; `linked`: they put one after the other. */
   state: "fact" | "open" | "linked";
   /** A linked order whose first matter is done: it is the other one's turn. */
@@ -73,22 +79,47 @@ export interface RelationDecideRequest {
 export interface RelationDecideResult { relation_id: string; state: "linked" | "dismissed" }
 export interface RelationUndoRequest { relation_id: string }
 
+/** What an assistant may say of two matters: the kinds that ask something of the person, but for `together`, which is found from habit. */
+export const SUGGESTED_KINDS = ["order", "contention", "affected"] as const satisfies readonly RelationKind[];
+/** Why, in a phrase: a row shows its beginning, the two at the front show all of it. */
+export const RELATION_WORDS_CHARS = 160;
+/** `subject`: a thing in that matter. */
+export type RelationSuggestPart = Pick<RelationPart, "item_id" | "quote" | "mark"> & { subject: ActionSubject };
+/** `order`: `a` goes first. `words`: why, in a phrase that fits at the end of a row. */
+export interface RelationSuggestRequest { kind: (typeof SUGGESTED_KINDS)[number]; words: string; a: RelationSuggestPart; b: RelationSuggestPart }
+/** `settled`: the person has answered it before, and both still say the same; they are not asked again. */
+export interface RelationSuggestResult { relation_id: string; state: "open" | "settled" }
+export type RelationWithdrawRequest = RelationUndoRequest;
+
+/** The stage of a check that is not a matter being read (then it is that one's `item_id`). */
+export const RELATIONS_COMPARING = "compare";
+/**
+ * `checked`: how many matters were read. `compared`: whether two of them had something in them to compare; else no model was asked. `found`: how many
+ * relations this check found are told now. `unread`: the matters something of which could not be read just now, or is not given to a model; without a name where that could not be read either.
+ */
+export interface RelationsCheckResult { checked: number; compared: boolean; found: number; unread: { item_id: string; title?: string }[] }
+
 const id = { type: "string", minLength: 1, maxLength: 200 } as const, at = { type: "string", minLength: 1, maxLength: 64 } as const;
 const matter = { type: "object", properties: { item_id: id, title: { type: "string" } }, required: ["item_id", "title"] } as const;
 const named = { ...ACTION_SUBJECT_SCHEMA, properties: { ...ACTION_SUBJECT_SCHEMA.properties, title: { type: "string" } }, required: ["kind", "id", "title"] } as const;
 const RELATION_SCHEMA = { type: "object", properties: { relation_id: id, kind: { enum: RELATION_KINDS }, a: matter, b: matter,
-  reason: { type: "object", properties: { code: { enum: RELATION_REASONS }, subject: named }, required: ["code"] },
+  reason: { type: "object", properties: { code: { enum: RELATION_REASONS }, subject: named, words: { type: "string" } }, required: ["code"] },
+  read: { type: "object", properties: { at, parts: { type: "array", minItems: 2, maxItems: 2, items: { type: "object", properties: { item_id: id, subject: named, quote: { type: "string" }, mark: { type: "string" }, open: { type: "object", properties: { surface: id, id: { type: "string" } }, required: ["surface", "id"] } }, required: ["item_id", "subject", "quote", "mark"] } } }, required: ["at", "parts"] },
   evidence: { type: "array", items: { type: "object", properties: { who: { enum: ["person", "conversation", "matter"] }, item_id: id, did: { enum: ["changed", "used", "holds", "waits"] }, at, by: named }, required: ["who", "item_id", "did"] } },
-  found_by: { const: "platform" }, state: { enum: ["fact", "open", "linked"] }, first_done: { const: true } },
+  found_by: { enum: ["platform", "assistant"] }, state: { enum: ["fact", "open", "linked"] }, first_done: { const: true } },
   required: ["relation_id", "kind", "a", "b", "reason", "evidence", "found_by", "state"] } as const;
+
+const SUGGEST_PART = { type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA,
+  quote: { type: "string", minLength: 1, maxLength: 600, description: "One sentence of that thing, copied word for word." }, mark: { type: "string", minLength: 1, maxLength: 80, description: "The few words inside quote that matter, copied word for word." } }, required: ["item_id", "subject", "quote", "mark"] } as const;
 
 /** No plugin is offered any of them: what the person is working on is told to a plugin only through `context.*` (S-plugin-context). */
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [], plugin: false as const };
+const byId = inputSchemaFor<RelationUndoRequest>()({ type: "object", properties: { relation_id: id }, required: ["relation_id"] } as const), justId = { type: "object", properties: { relation_id: id }, required: ["relation_id"] } as const;
 const settles = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 
 export const relationActions = {
   find: { capability_id: "relations.find", operation: "query", action: { ...metadata,
-    title: "Find how work items are related", description: "Find which open work items wait for each other, change the same thing, rest on something that changed since, or use the same thing, with the evidence. Give item_id or subject to ask about one. missing names records that could not be looked at: then no result does not mean unrelated.",
+    title: "Find how work items are related", description: "Find which open work items wait for each other, change the same thing, rest on something that changed since, or use the same thing, with the evidence, and what an assistant suggested from reading them (reason read). Give item_id or subject to ask about one. missing names records that could not be looked at: then no result does not mean unrelated.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     result_items: { list: "relations", id: "relation_id" },
     input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA } } as const),
@@ -101,6 +132,17 @@ export const relationActions = {
     undo: { capability_id: "relations.undo", input: { relation_id: "relation_id" } } } } as ActionDefinition<RelationDecideRequest, RelationDecideResult>,
   undo: { capability_id: "relations.undo", operation: "command", action: { ...settles,
     title: "Take back a relation answer", description: "Take back what was settled with relations.decide: the order no longer holds, or the relation is shown again while it still stands.",
-    input_schema: inputSchemaFor<RelationUndoRequest>()({ type: "object", properties: { relation_id: id }, required: ["relation_id"] } as const),
-    output_schema: { type: "object", properties: { relation_id: id }, required: ["relation_id"] } } } as ActionDefinition<RelationUndoRequest, RelationUndoRequest>,
+    input_schema: byId, output_schema: justId } } as ActionDefinition<RelationUndoRequest, RelationUndoRequest>,
+  suggest: { capability_id: "relations.suggest", operation: "command", action: { ...settles, audiences: ["agent" as const],
+    title: "Suggest how two work items are related", description: "Tell the person that two of their open work items bear on each other, when you read it in what is in them and nothing else shows it: one has to wait for something the other settles (order, a goes first), both need the same thing at the same time (contention), or what they say does not agree (affected). words is why, in a short phrase in the person's language. For each, name a thing that is in that work item and copy the sentence. It is shown to them once and goes away by itself when either sentence changes. state settled means they answered it before.",
+    input_schema: inputSchemaFor<RelationSuggestRequest>()({ type: "object", properties: { kind: { enum: SUGGESTED_KINDS }, words: { type: "string", minLength: 1, maxLength: RELATION_WORDS_CHARS }, a: SUGGEST_PART, b: SUGGEST_PART }, required: ["kind", "words", "a", "b"] } as const),
+    output_schema: { type: "object", properties: { relation_id: id, state: { enum: ["open", "settled"] } }, required: ["relation_id", "state"] },
+    undo: { capability_id: "relations.withdraw", input: { relation_id: "relation_id" } } } } as ActionDefinition<RelationSuggestRequest, RelationSuggestResult>,
+  withdraw: { capability_id: "relations.withdraw", operation: "command", action: { ...settles,
+    title: "Take back a suggested relation", description: "Take back what was suggested with relations.suggest. An order the person made from it stays.",
+    input_schema: byId, output_schema: justId } } as ActionDefinition<RelationWithdrawRequest, RelationWithdrawRequest>,
+  check: { capability_id: "relations.check", operation: "command", action: { ...settles, audiences: ["user" as const], execution: { cost: "metered" as const }, permissions: [MAINLINE_ARRANGE_PERMISSION, "model:invoke"],
+    title: "Check how work items are related", description: "Have the assistant read what is in the open work items and suggest how they bear on each other. Uses the text model once. Runs only when the person asks for it.",
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} } as const),
+    output_schema: { type: "object", properties: { checked: { type: "integer" }, compared: { type: "boolean" }, found: { type: "integer" }, unread: { type: "array", items: { ...matter, required: ["item_id"] } } }, required: ["checked", "compared", "found", "unread"] } } } as ActionDefinition<Record<string, never>, RelationsCheckResult>,
 };

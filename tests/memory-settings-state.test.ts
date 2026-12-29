@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { browserModule, cachedPanel } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const t = { text: pageText("zh") };
@@ -55,14 +55,29 @@ async function settings(request: Request, dataset: Record<string, string> = {}, 
     format: { list: { text: (values: string[]) => values.join(", ") } },
     molisWorkRequest: Object.assign(request, { show(node: Control, error: Error) { node.textContent = error.message; } }),
   }) as typeof import("../apps/workbench/src/browser/settings/memory/entry.js");
-  mount(root as unknown as HTMLElement);
+  const panel = cachedPanel(root);
+  mount(root as unknown as HTMLElement, panel.retain);
   await setImmediate();
   const change = (target: Control) => handlers.get("change")!({ target });
   const click = (name: string) => handlers.get("click")!({ target: at(name) });
   const file = (name: string, text: Promise<string>) => { at("import").files = [{ name, text: () => text }]; change(at("import")); };
   const choose = (memoryArg = "personal") => at("import-to").children[1]!.handlers.get("click")!({ target: { closest: () => ({ dataset: { memoryArg }, hasAttribute: () => false }) }, stopPropagation() {} });
-  return { at, auto, click, change, document, notices, file, choose };
+  return { at, auto, click, change, document, notices, file, choose, panel };
 }
+
+test("memory settings catch up once on return and only listen until the panel closes", async () => {
+  let reads = 0;
+  const f = await settings(async () => snapshot(++reads % 2 === 1));
+  const notify = () => f.document.dispatchEvent(new CustomEvent("molis-work:memory-changed"));
+  f.panel.hide(); notify(); notify();
+  assert.equal(reads, 1);
+  f.panel.show(); await setImmediate();
+  assert.equal(f.auto.checked, false);
+  notify(); await setImmediate();
+  assert.equal(f.auto.checked, true);
+  f.panel.close(); notify();
+  assert.equal(reads, 3);
+});
 
 test("a saved memory preference remains visible after an unreadable list and retry reads only", async () => {
   let writes = 0, reads = 0;

@@ -149,6 +149,10 @@
 
 保留现有提交来源、题目快照、权限和去重规则。重试相同未确认的答卷继续用原请求编号。用 `node scripts/run-tests.mjs tests/form-fillpage-answer-length.test.ts` 让已构建页面提交到隔离的问卷存储，延迟回执并模拟丢失，分别核对原文、三语反馈、提交次数和持久化内容。
 
+### 设置切页和返回
+
+工作台会保留已打开的设置页。暂时切到「常规」时，记忆设置、项目资料有变化，等本人回来再更新。保留正在填写的内容，连续通知只需读一次。设置页真正关闭时释放监听。授权列表、历史和详情的首次读取也要能完成，保留已到的回执，返回后不能一直显示加载中。已有表单和权限范围不变。用 `tests/memory-settings-state.test.ts`、`tests/knowledge-detail-undo.test.ts` 和 `tests/settings-modules.e2e.test.ts` 验证切页、返回、再次通知和关闭。
+
 ### 跨空间设置的重试
 
 跨空间设置保存后若没有收到结果，重新读取当前范围。首次重读也失败时，点击重试仍只读取。成功后保留核对提示并通知授权页、项目事项刷新一次。初次打开页面遇到读取失败时重试不发变更通知。用 `tests/pr34-settings-failures.test.ts` 与 `tests/cross-space-selection.e2e.test.ts` 对照真实保存和读回，不改变授权选项、默认范围或权限判断。

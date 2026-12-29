@@ -1,6 +1,7 @@
 import type { SettingLayer, SettingSource } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { MemoryExportPackage, MemoryImportResult, MemoryPrefs, MemoryPrefsChange, MemoryReaderCards, MemoryReadersView } from "@molis-ai/molis-work-contracts/services/memory";
 import { escapeHtml, localDate, renderButton, renderSettingRow, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { SettingsEmbed } from "../elements.js";
 import { samePlaces } from "../../memory/words.js";
 import { spacesPicker } from "../../memory/places.js";
 
@@ -15,7 +16,7 @@ const SWITCHES: Record<string, { on(prefs: MemoryPrefs): boolean; set(on: boolea
   auto_merge: { on: prefs => prefs.auto_merge, set: on => ({ auto_merge: on }) },
 };
 
-export function mount(root: HTMLElement): void {
+export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void {
   const project = root.dataset.project || "", scope: SettingLayer = root.dataset.memoryScope === "project" ? "project" : "personal";
   const projects = (JSON.parse(root.dataset.memoryProjects ?? "[]") as { project_id: string; display_name: string }[])
     .filter(one => scope !== "project" || one.project_id === project);
@@ -161,7 +162,12 @@ export function mount(root: HTMLElement): void {
   }
 
   const listening = new AbortController(), { signal } = listening;
-  const again = () => { if (!root.isConnected) { listening.abort(); return; } if (busy || root.contains(document.activeElement)) { late = true; return; } void load(); };
+  const again = () => {
+    if (!root.isConnected && !retain) { listening.abort(); return; }
+    if (!root.isConnected || busy || root.contains(document.activeElement)) { late = true; return; }
+    void load();
+  };
+  retain?.({ onShow() { if (late) again(); }, dispose() { listening.abort(); } });
   document.addEventListener("molis-work:memory-changed", again, { signal });
   root.addEventListener("focusout", () => { if (late) queueMicrotask(again); }, { signal });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") again(); }, { signal });

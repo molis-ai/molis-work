@@ -35,9 +35,9 @@ globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
     hash = root.dataset.settingsHash || "";
   globalThis.molisWorkBindPromptSettings?.(root, { search });
   globalThis.molisWorkBindAssistantSettings?.(root);
-  globalThis.molisWorkBindAuthorizationSettings?.(root);
+  globalThis.molisWorkBindAuthorizationSettings?.(root, page?.retain);
   globalThis.molisWorkBindLocalDirectorySettings?.(root, { search });
-  globalThis.molisWorkBindMemorySettings?.(root);
+  globalThis.molisWorkBindMemorySettings?.(root, page?.retain);
   globalThis.molisWorkBindAgentDiagnostics?.(root);
   globalThis.molisWorkBindStorageSettings?.(root);
   globalThis.molisWorkBindUpdateSettings?.(root);

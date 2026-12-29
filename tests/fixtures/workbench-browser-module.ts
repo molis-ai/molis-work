@@ -2,6 +2,19 @@ import { buildSync, transformSync } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { runInNewContext, type Context } from "node:vm";
 
+import type { PanelLifetime } from "../../apps/workbench/src/browser/settings/elements.js";
+
+/** A cached settings section leaves the document between visits. */
+export function cachedPanel(root: { isConnected: boolean }) {
+  let page: PanelLifetime | undefined;
+  return {
+    retain(lifetime: PanelLifetime) { page = lifetime; },
+    hide() { root.isConnected = false; },
+    show() { root.isConnected = true; page?.onShow?.(); },
+    close() { page?.dispose(); },
+  };
+}
+
 const bundles = new Map<string, string>();
 
 /** Evaluate browser exports with the test document, including imports and module-local state. */

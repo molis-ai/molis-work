@@ -3,6 +3,7 @@ import {
   knowledgeAdoption, type KnowledgeCardRecord, type KnowledgeCardsResponse, type KnowledgeEditableField, type KnowledgeEditRequest,
   type KnowledgeOrganizeResponse, type KnowledgeQuota, type KnowledgeReadReceipt, type KnowledgeReceiptsResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
+import type { SettingsEmbed } from "../settings/elements.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import { button, el, keywordFields, request } from "./picker.js";
 
@@ -383,7 +384,7 @@ function renderCardRow(
  * Binds one 项目资料 page (a standalone settings page, or the same page placed into the settings cover). Everything is drawn
  * with textContent: nothing a card or a piece says is ever parsed as markup.
  */
-export function bindKnowledgeSettings(root: HTMLElement): void {
+export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed["retain"]): void {
   if (root.dataset.knowledgeBound === "1") return;
   root.dataset.knowledgeBound = "1";
   const uiText = globalThis.t;
@@ -428,18 +429,22 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
   }
   const writing = () => { const detail = list.querySelector?.("[data-knowledge-detail]"); return !!detail && (detail.contains(document.activeElement) || detail.hasAttribute("data-knowledge-dirty")); };
   const refreshIfIdle = () => {
-    if (!root.isConnected) { stopEvents(); return; }
-    if (document.hidden || submitting || (open && writing())) { stale = true; return; }
+    if (!root.isConnected && !retain) { stopEvents(); return; }
+    if (!root.isConnected || document.hidden || submitting || (open && writing())) { stale = true; return; }
     void reload().catch(fail);
   };
   const stream = subscribeShellEvents({
     frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && (frame.topic === "sync" || frame.topic === "connections")) || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
     status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
   });
-  const onVisible = () => { if (!root.isConnected) { stopEvents(); return; } if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle(); };
+  const onVisible = () => {
+    if (!root.isConnected && !retain) { stopEvents(); return; }
+    if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle();
+  };
   const stopEvents = () => { stream.close(); document.removeEventListener("visibilitychange", onVisible); };
   document.addEventListener("visibilitychange", onVisible);
-  window.addEventListener("pagehide", stopEvents, { once: true });
+  if (retain) retain({ onShow() { if (stale) refreshIfIdle(); }, dispose: stopEvents });
+  else window.addEventListener("pagehide", stopEvents, { once: true });
 
   async function loadThrough(target: number) {
     while (cards.length < Math.min(local() ? total : target, total)) {

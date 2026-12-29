@@ -10,7 +10,7 @@ import type { KnowledgeCardRecord, KnowledgeEditRequest } from "@molis-ai/molis-
 import { person } from "./fixtures/reference-owners.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
-import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { browserModule, cachedPanel } from "./fixtures/workbench-browser-module.js";
 
 class DetailElement {
   readonly tagName: string;
@@ -158,7 +158,7 @@ async function openCard(request: (path: string, init: { body?: KnowledgeEditRequ
     return nodes.get(selector)!;
   };
   const root = { isConnected: true, dataset: { project: "one" }, querySelector: at, querySelectorAll: () => [] };
-  const stream = { readers: new Set(), rendered: new Set(), start() {}, stop() {} };
+  const stream = { readers: new Set<{ frame(event: { kind: "reset" }): void }>(), rendered: new Set(), start() {}, stop() {} };
   let undo: (() => Promise<void>) | undefined;
   const window = Object.assign(new EventTarget(), {
     molisShellStreams: { get: () => stream },
@@ -173,15 +173,35 @@ async function openCard(request: (path: string, init: { body?: KnowledgeEditRequ
     window, document, HTMLElement: DetailElement, t: { text }, format: { number: String, date: String },
     molisWorkRequest: Object.assign(request, { show(node: DetailElement, e: Error) { node.textContent = message(e); }, text: message }),
   }) as typeof import("../apps/workbench/src/browser/knowledge/settings-page.js");
-  bindKnowledgeSettings(root as unknown as HTMLElement);
+  const panel = cachedPanel(root);
+  const invalidate = () => stream.readers.forEach(reader => reader.frame({ kind: "reset" }));
+  bindKnowledgeSettings(root as unknown as HTMLElement, panel.retain);
   await settle();
   const title = () => list.find(n => n.className === "knowledge-title");
   const field = () => list.find(n => n.dataset.knowledgeField === "title")!;
   const type = (value: string) => { field().value = value; field().dispatch("input"); };
   const refresh = () => at("[data-knowledge-refresh]").dispatch("click");
   title()!.dispatch("click");
-  return { at, state, list, title, field, type, refresh, undo: async () => { assert.ok(undo); await undo(); } };
+  return { at, state, list, title, field, type, refresh, invalidate, panel, undo: async () => { assert.ok(undo); await undo(); } };
 }
+
+test("project materials resume after a hidden update and stop receiving updates on disposal", async () => {
+  let reads = 0;
+  const ui = await openCard(async path => {
+    const recent = { receipts: [], total: 0 };
+    if (path.includes("/receipts?")) return recent;
+    const card = { project_id: "one", subject: { kind: "page", id: "a" }, title: String(++reads), brief: "", keywords: [], outline: [], state: "ready", edited: [] };
+    return { cards: [card], total: 1, recent, quota: { limit_pieces: null, limit_chars: null, used_pieces: 0, used_chars: 0 } };
+  });
+  ui.panel.hide(); ui.invalidate(); ui.invalidate();
+  assert.equal(reads, 1);
+  ui.panel.show(); await settle();
+  assert.equal(ui.title()!.textContent, "2");
+  ui.invalidate(); await settle();
+  assert.equal(ui.title()!.textContent, "3");
+  ui.panel.close(); ui.invalidate();
+  assert.equal(reads, 3);
+});
 
 for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {
   test("a list started before a card save cannot replace the confirmed title or later draft: " + outcome, async () => {

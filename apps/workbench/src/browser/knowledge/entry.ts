@@ -1,6 +1,7 @@
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { bindKnowledgeImport, bindKnowledgePicker, takePicked } from "./picker.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
+import type { SettingsEmbed } from "../settings/elements.js";
 import { bindKnowledgeSettings } from "./settings-page.js";
 
 const uiText = globalThis.t;
@@ -25,9 +26,9 @@ document.addEventListener("molis-work:knowledge-picked", event => {
       return item.ref.subject.kind === "workspace_file" || item.ref.pin.mode !== "current" || item.ref.range ? { title, ref: item.ref } : { title, subject: item.ref.subject };
     }) } }));
 });
-const bindAll = (container: ParentNode) => {
-  if (container instanceof HTMLElement && container.matches("[data-knowledge-settings]")) bindKnowledgeSettings(container);
-  else container.querySelectorAll<HTMLElement>("[data-knowledge-settings]").forEach(bindKnowledgeSettings);
+const bindAll = (container: ParentNode, retain?: SettingsEmbed["retain"]) => {
+  if (container instanceof HTMLElement && container.matches("[data-knowledge-settings]")) bindKnowledgeSettings(container, retain);
+  else container.querySelectorAll<HTMLElement>("[data-knowledge-settings]").forEach(root => bindKnowledgeSettings(root, retain));
 };
 const start = () => {
   bindAll(document);
@@ -35,8 +36,8 @@ const start = () => {
   if (side) bindKnowledgeImport(side);
 };
 document.addEventListener("molis-work:settings-embed", event => {
-  const root = (event as CustomEvent<{ root?: ParentNode }>).detail?.root;
-  if (root) bindAll(root);
+  const detail = (event as CustomEvent<SettingsEmbed>).detail;
+  if (detail?.root) bindAll(detail.root, detail.retain);
 });
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

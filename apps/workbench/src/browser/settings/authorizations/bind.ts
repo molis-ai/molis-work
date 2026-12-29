@@ -8,7 +8,7 @@ import type {
   ProjectApprovalRulePage,
   ProjectApprovalRule,
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { findPage, type SettingsContainer } from "../elements.js";
+import { findPage, type SettingsContainer, type SettingsEmbed } from "../elements.js";
 import {
   button,
   commandTierView,
@@ -46,14 +46,14 @@ interface Reviews {
 }
 
 declare global {
-  var molisWorkBindAuthorizationSettings: (container?: SettingsContainer) => void;
+  var molisWorkBindAuthorizationSettings: typeof bindAuthorizationSettings;
 }
 
 const attr = (name: string) => "[data-authorization-" + name + "]";
-export function bindAuthorizationSettings(container: SettingsContainer = document) {
+export function bindAuthorizationSettings(container: SettingsContainer = document, retain?: SettingsEmbed["retain"]) {
   const root = findPage(container, attr("settings"));
   if (!root || root.dataset.bound) return;
-  mount(root);
+  mount(root, retain);
 }
 
 const OWNER_WORD = {
@@ -93,6 +93,7 @@ const authRequest = <T = AuthorizationDetail>(params: URLSearchParams, suffix = 
 
 type AuthRow = ReturnType<typeof buildUnifiedRows>[number];
 interface AuthCtx {
+  current(): boolean;
   root: HTMLElement;
   list: HTMLElement;
   detail: HTMLElement;
@@ -400,7 +401,7 @@ async function loadReviewHistory(ctx: AuthCtx, take?: number) {
     const params = ctx.query();
     if (take) params.set("take", String(take));
     const history = await authRequest<Reviews>(params, "/reviews");
-    if (rgen !== ctx.reviewsGeneration || !ctx.root.isConnected) return;
+    if (rgen !== ctx.reviewsGeneration || !ctx.current()) return;
     ctx.reviewsBody.replaceChildren();
     if (!Array.isArray(history?.rows) || history.rows.some(row => typeof row?.phase !== "string" || !row.phase.trim())) {
       warn(ui("workbench.authorization.review-unavailable"));
@@ -427,7 +428,7 @@ async function loadReviewHistory(ctx: AuthCtx, take?: number) {
       ctx.reviewsBody.append(button(ui("workbench.authorization.review-omitted", { count: more }), () => void loadReviewHistory(ctx, history.rows.length + more)));
     }
   } catch (failure) {
-    if (rgen !== ctx.reviewsGeneration || !ctx.root.isConnected) return;
+    if (rgen !== ctx.reviewsGeneration || !ctx.current()) return;
     ctx.reviewsBody.replaceChildren();
     const err = el("p", "settings-form-error", "", { role: "alert" }); problem(err, failure); ctx.reviewsBody.append(err, retry());
   } finally { if (rgen === ctx.reviewsGeneration) authBusy(ctx.reviewsBody, false); }
@@ -454,7 +455,7 @@ async function loadAuthData(ctx: AuthCtx) {
       ctx.commandTier.read(pid),
       ctx.pluginContext.read(),
     ]);
-    if (next !== ctx.generation || !ctx.root.isConnected) return;
+    if (next !== ctx.generation || !ctx.current()) return;
     ctx.authFailed = ctx.dirFailed = ctx.ownersFailed = ctx.allOwnersFailed = false;
     ctx.rulesErrorReason = null;
     if (authRes.status === "fulfilled") {
@@ -479,7 +480,8 @@ async function loadAuthData(ctx: AuthCtx) {
   } finally { if (next === ctx.generation) authBusy(ctx.list, false); }
 }
 
-function mount(root: HTMLElement) {
+function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
+  const events = new AbortController();
   root.dataset.bound = "true";
   const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(attr(name))!;
   const ui = globalThis.t.text;
@@ -493,7 +495,8 @@ function mount(root: HTMLElement) {
     reviewsDisclosure: part<HTMLDetailsElement>("reviews-disclosure"), reviewsBody: part("reviews-body"),
     commandTier: commandTierView(part, (p, change) => authRequest<CommandTierState>(new URLSearchParams({ project: p }), "/command-tier", change ? { method: "POST", body: change } : undefined)),
     pluginContext: pluginContextView(part),
-    narrow: undefined as unknown as ReturnType<typeof narrowView>,
+    current: () => retain ? !events.signal.aborted : root.isConnected,
+    get narrow() { return narrow; },
     grants: [], dirGrants: [], policy: null, authFailed: false, dirFailed: false, ownersFailed: false, allOwnersFailed: false,
     rulesErrorReason: null, generation: 0, detailGeneration: 0, reviewsGeneration: 0, saving: false, reviewsLoaded: false,
     activeProjectId: () => (isProjectValue(project.value) ? project.value : null),
@@ -534,10 +537,11 @@ function mount(root: HTMLElement) {
       params.set("owner", selected.owner); params.set("id", selected.id);
       try {
         const current = await authRequest(params);
-        if (next !== ctx.detailGeneration || !root.isConnected) return;
-        ctx.narrow.paintNarrowDetail(current); ctx.detail.focus({ preventScroll: true });
+        if (next !== ctx.detailGeneration || !ctx.current()) return;
+        ctx.narrow.paintNarrowDetail(current);
+        if (root.isConnected) ctx.detail.focus({ preventScroll: true });
       } catch (failure) {
-        if (next === ctx.detailGeneration && root.isConnected) { ctx.detail.replaceChildren(el("p", "settings-form-error", "", { role: "alert" })); problem(ctx.detail.firstChild as HTMLElement, failure); }
+        if (next === ctx.detailGeneration && ctx.current()) { ctx.detail.replaceChildren(el("p", "settings-form-error", "", { role: "alert" })); problem(ctx.detail.firstChild as HTMLElement, failure); }
       } finally { if (next === ctx.detailGeneration) authBusy(ctx.detail, false); }
     },
     async submitRule(body) {
@@ -554,7 +558,7 @@ function mount(root: HTMLElement) {
     loadReviews: (take) => loadReviewHistory(ctx, take),
     load: () => loadAuthData(ctx),
   };
-  ctx.narrow = narrowView(ctx.detail, async (current, keep) => {
+  const narrow = narrowView(ctx.detail, async (current, keep) => {
     if (ctx.saving) return;
     ctx.saving = true;
     try {
@@ -586,7 +590,15 @@ function mount(root: HTMLElement) {
   ctx.originFilter.addEventListener("change", () => paintAuthList(ctx));
   ctx.search.addEventListener("input", () => paintAuthList(ctx));
   part("reload").addEventListener("click", () => void ctx.load());
-  window.addEventListener("molis:authorization-changed", () => { if (root.isConnected && !ctx.saving) void ctx.load(); });
+  let pending = false;
+  const refresh = () => {
+    if (ctx.saving) return;
+    if (!ctx.current()) { events.abort(); return; }
+    pending = !root.isConnected;
+    if (!pending) void ctx.load();
+  };
+  window.addEventListener("molis:authorization-changed", refresh, { signal: events.signal });
+  retain?.({ onShow() { if (pending) refresh(); }, dispose() { events.abort(); } });
   syncScopeUi(ctx);
   void ctx.load();
 }

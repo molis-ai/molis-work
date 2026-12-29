@@ -219,6 +219,21 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       return count;
     })()`);
     assert.equal(loads, 1);
+    // Leave the section while the initial list is loading. Reuse the same panel on return.
+    await page.evaluate(`(() => {
+      const original = document.querySelector("[data-authorization-settings]");
+      const root = original.cloneNode(true);
+      delete root.dataset.bound;
+      root.querySelector("[data-authorization-summary]").replaceChildren();
+      original.replaceWith(root);
+      molisWorkBindAuthorizationSettings(root, panel => window.authPanel = panel);
+      window.authRoot = root;
+      window.placeholder = document.createComment("another section");
+      root.replaceWith(placeholder);
+    })()`);
+    await page.wait(`!authRoot.querySelector("[data-authorization-list]").hasAttribute("aria-busy")`);
+    await page.evaluate("placeholder.replaceWith(authRoot); authPanel.onShow?.()");
+    assert.ok(await page.evaluate('document.querySelector("[data-authorization-summary] b")?.textContent'));
   } finally {
     await browser.close();
   }

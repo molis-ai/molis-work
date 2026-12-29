@@ -57,28 +57,46 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
   const { primitives: p } = model;
   return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="${uiText("shelf.directory.name")}" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
     <div class="shelf-admissions" data-shelf-admissions aria-live="polite"></div>
-    <div class="plugin-stage-list" data-shelf="directory">
+    <div class="plugin-stage-list" data-shelf="directory" aria-label="${uiText("shelf.rows.working-copies")}">
       <header class="shelf-side-head shelf-stage-chrome">
         <label class="shelf-search shelf-stage-search">${SHELF_GLYPH.search}<input type="search" data-shelf-search placeholder="${uiText("shelf.ui.search-materials")}" aria-label="${uiText("shelf.ui.search-materials")}" autocomplete="off"></label>
-        <button type="button" class="shelf-side-op shelf-side-op--add" data-shelf-pick aria-label="${uiText("shelf.ui.add-files")}" title="${uiText("shelf.ui.add-files")}">${SHELF_GLYPH.plus}<b>${uiText("shelf.ui.add-files")}</b></button>
+        <button type="button" class="shelf-side-op" data-shelf-pick aria-label="${uiText("shelf.ui.add-files")}" title="${uiText("shelf.ui.add-files")}">${SHELF_GLYPH.plus}</button>
         <button type="button" class="shelf-side-op" data-shelf-side-more aria-label="${uiText("shelf.ui.more")}" title="${uiText("shelf.ui.more")}" aria-haspopup="menu">${SHELF_GLYPH.more}</button>
         <div class="mw-popover shelf-side-menu" data-shelf-side-menu role="menu" hidden>
           <button type="button" class="shelf-more-item" role="menuitem" data-shelf-receive-open>${uiText("shelf.ui.receive-project-results")}</button>
-          <button type="button" class="shelf-more-item" role="menuitem" data-shelf-paste-clip>${uiText("shelf.ui.paste-current-clipboard")}</button>
-          <button type="button" class="shelf-more-item" role="menuitem" data-shelf-multi aria-pressed="false">${uiText("shelf.rows.select-multiple-files")}</button>
+          <button type="button" class="shelf-more-item" title="${uiText("shelf.ui.v-pastes-current")}" role="menuitem" data-shelf-paste-clip>${uiText("shelf.ui.paste-current-clipboard")}</button>
+          <button type="button" class="shelf-more-item" role="menuitem" data-shelf-note>${uiText("shelf.ui.write-note")}</button>
         </div>
         <input data-shelf-file hidden type="file" multiple>
-        <ul class="mw-popover shelf-find" data-shelf-find hidden></ul>
       </header>
+      <div class="shelf-tabs" role="group" aria-label="${uiText("shelf.directory.name")}">
+        <button type="button" data-shelf-tab="materials" aria-pressed="true">${uiText("shelf.preview.material")}</button>
+        <button type="button" data-shelf-tab="results" aria-pressed="false">${uiText("shelf.preview.result")}</button>
+        <button type="button" data-shelf-tab="clipboard" aria-pressed="false">${uiText("shelf.preview.clipboard")}</button>
+        <button type="button" data-shelf-multi aria-pressed="false">${uiText("shelf.rows.select-multiple-files")}</button>
+      </div>
       <div data-shelf-read-error role="alert" hidden></div>
       <div class="shelf-side-scroll">
-      ${stageFold(uiText.text("shelf.preview.material"), "materials", model.materials.length, `<ul class="shelf-tree" data-shelf-list="materials" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.preview.material")}">${model.materials.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyMaterials(uiText("shelf.ui.drop-files-here-or-press"))}</ul>`)}
-      ${stageFold(uiText.text("shelf.ui.results"), "results", model.results.length, `<ul class="shelf-tree" data-shelf-list="results" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.results")}">${model.results.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.no-results-yet"))}</ul>`)}
-      ${stageFold(uiText.text("shelf.ui.clipboard-history"), "clipboard", model.clipboard.length, `<p class="shelf-clip-hint" data-shelf-clip-hint ${model.clipboard.length ? "" : "hidden"}>${uiText("shelf.ui.click-to-select-double-make")}</p><ul class="shelf-tree" data-shelf-list="clipboard" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.clipboard-history")}">${model.clipboard.map((clip) => renderClip(clip, clip.clip_id === model.current_clip_id, clip.clip_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.clipboard-is-empty"))}</ul><button class="shelf-clip-more" type="button" data-shelf-clip-more hidden>${uiText("shelf.rows.show-all")}</button>`)}
+      <section data-shelf-stage-group="materials"><ul class="shelf-tree" data-shelf-list="materials" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.preview.material")}">${model.materials.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyMaterials(uiText("shelf.ui.drop-files-here-or-press"))}</ul></section>
+      <section data-shelf-stage-group="results" hidden><ul class="shelf-tree" data-shelf-list="results" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.results")}">${model.results.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.no-results-yet"))}</ul></section>
+      <section data-shelf-stage-group="clipboard" hidden><p class="shelf-clip-hint" data-shelf-clip-hint ${model.clipboard.length ? "" : "hidden"}>${uiText("shelf.ui.click-to-select-double-make")}</p><ul class="shelf-tree" data-shelf-list="clipboard" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.clipboard-history")}">${model.clipboard.map((clip) => renderClip(clip, clip.clip_id === model.current_clip_id, clip.clip_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.clipboard-is-empty"))}</ul><button class="shelf-clip-more" type="button" data-shelf-clip-more hidden>${uiText("shelf.rows.show-all")}</button></section>
+      ${workspace()}
       </div>
-      <footer class="shelf-side-foot"><span data-shelf-foot-left>${uiText("shelf.rows.working-copies")}</span><span data-shelf-foot-right>${uiText("shelf.ui.v-pastes-current")}</span><button type="button" class="shelf-paper" data-shelf-put="assistant" hidden>${uiText("shelf.put.assistant")}</button></footer>
+      <footer class="shelf-side-foot" hidden><span data-shelf-foot-left></span>
+        <button type="button" class="shelf-act" data-shelf-copy-batch>${uiText("shelf.rows.copy")}</button>
+        <button type="button" class="shelf-act" data-shelf-put="assistant" title="${uiText("shelf.put.assistant")}" aria-label="${uiText("shelf.put.assistant")}">${SHELF_GLYPH.talk}</button>
+        <button type="button" class="shelf-primary" data-shelf-put="batch">${uiText("shelf.put.where")}</button>
+        <button type="button" class="shelf-primary" data-shelf-join-batch>${uiText("shelf.bar.add-to-materials")}</button>
+      </footer>
       ${renderDropOverlay()}
     </div>
+    <dialog class="mw-dialog mw-dialog--form" data-shelf-note-dialog aria-label="${uiText("shelf.ui.write-note")}">
+      <form class="mw-form mw-dialog__shell" data-shelf-note-form>
+        <header class="mw-form__header"><h2>${uiText("shelf.ui.write-note")}</h2></header>
+        <div class="mw-form__body"><textarea required rows="5" class="mw-input" aria-label="${uiText("shelf.ui.write-note")}"></textarea><p role="alert" hidden></p></div>
+        <footer class="mw-form__footer">${renderButton({ label: uiText.text("shelf.composer.cancel"), variant: "ghost", attrs: { "data-shelf-note-close": "" } })}${renderButton({ label: uiText.text("shelf.bar.add-to-materials"), type: "submit" })}</footer>
+      </form>
+    </dialog>
     <dialog class="mw-dialog mw-dialog--form" data-shelf-result-dialog aria-label="${uiText("shelf.ui.receive-project-results")}">
       <form class="mw-form mw-dialog__shell" data-shelf-result-form>
         <header class="mw-form__header"><h2>${uiText("shelf.ui.receive-project-results")}</h2>${renderButton({ label: uiText.text("shelf.ui.close"), variant: "ghost", attrs: { "data-shelf-result-close": "" } })}</header>
@@ -93,21 +111,21 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <footer class="mw-form__footer">${renderButton({ label: uiText.text("shelf.ui.reload"), variant: "secondary", attrs: { "data-shelf-material-refresh": "" } })}${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), type: "submit", attrs: { "data-shelf-material-save": "", disabled: true } })}</footer>
       </form>
     </dialog>
-    <div class="plugin-stage-workspace" data-shelf-stage-workspace hidden>
+    ${renderDropOverlay()}
+  </section>`;
+}
+
+/** The same workspace stays mounted between the rows before and after the open one. */
+function workspace(): string {
+  return `<div class="plugin-stage-workspace" data-shelf-stage-workspace hidden>
       <header class="plugin-stage-detail-bar shelf-chrome" data-shelf-chrome hidden>
-        <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-right")}</button>
+        <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-up")}</button>
         <span class="shelf-chrome-title" data-shelf-chrome-title></span>
         <span class="shelf-chrome-tag" data-shelf-chrome-tag></span>
-        <button type="button" class="shelf-paper" data-shelf-edit hidden>${uiText("shelf.preview.edit-copy")}</button>
       </header>
       <div class="shelf-stage" data-shelf-stage>
-      <div class="shelf-tools">
-        <button type="button" class="shelf-paper" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</button>
-        <button type="button" class="shelf-paper" data-shelf-open-file hidden>${uiText("shelf.preview.open-copy")}</button>
-        <button type="button" class="shelf-paper" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</button>
-        <button type="button" class="shelf-paper" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</button>
-      </div>
       <div class="shelf-preview" data-shelf-preview></div>
+      <button type="button" class="shelf-act shelf-enlarge" data-shelf-enlarge title="${uiText("shelf.ui.enlarge")}" aria-label="${uiText("shelf.ui.enlarge")}">${icon("maximize")}</button>
       <div class="shelf-drawer" data-shelf-drawer>
         <p class="shelf-confirm-head">
           <span class="shelf-confirm-title" data-shelf-confirm-title>${uiText("shelf.confirm.extract-pdf-text")}</span>
@@ -137,22 +155,35 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       </div>
       <div class="shelf-bar-wrap">
         <p class="shelf-bar-hint" data-shelf-bar-hint hidden></p>
-        <div class="shelf-bar" data-shelf-bar></div>
+        <div class="shelf-tools">
+          <div class="shelf-pager" data-shelf-pager hidden>
+            <button type="button" class="shelf-act" data-shelf-prev aria-label="${uiText("shelf.ui.previous-slide")}">${icon("chevron-left")}</button>
+            <span data-shelf-page role="status"></span>
+            <button type="button" class="shelf-act" data-shelf-next aria-label="${uiText("shelf.ui.next-slide")}">${icon("chevron-right")}</button>
+          </div>
+          <button type="button" class="shelf-act" data-shelf-compare aria-label="${uiText("shelf.ui.compare-original")}" title="${uiText("shelf.ui.compare-original")}" aria-pressed="false">${SHELF_GLYPH.compare}</button>
+          <button type="button" class="shelf-act" data-shelf-open-file hidden aria-label="${uiText("shelf.preview.open-copy")}" title="${uiText("shelf.preview.open-copy")}">${icon("external")}</button>
+          <button type="button" class="shelf-act" data-shelf-copy-file hidden>${SHELF_GLYPH.copy}</button>
+          <button type="button" class="shelf-act" data-shelf-edit hidden>${icon("edit")}</button>
+          <div class="shelf-bar" data-shelf-bar></div>
+        </div>
         <div class="mw-popover shelf-more-menu" id="shelf-file-actions" data-shelf-more-menu popover="auto" role="group" aria-label="${uiText("shelf.ui.more")}">
           <button type="button" class="shelf-more-item" data-shelf-put="" hidden>${uiText("shelf.put.where")}</button>
           <button type="button" class="shelf-more-item" data-shelf-project-material hidden title="${uiText("shelf.ui.save-an-unchanging-copy-to")}">${uiText("shelf.ui.save-to-project-knowledge")}</button>
           <a class="shelf-more-item" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
           <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
           <a class="shelf-more-item" href="/settings/models" data-shelf-choose-model hidden title="${uiText("shelf.bar.actions-need-model")}">${uiText("shelf.bar.choose-model")}</a>
+          <button type="button" class="shelf-more-item" data-shelf-file-action="copy" hidden>${uiText("shelf.rows.copy")}</button>
+          <div data-shelf-extra></div>
           <button type="button" class="shelf-more-item" data-shelf-arrange></button>
           <a class="shelf-more-item" href="/settings/system.shelf">${uiText("shelf.bar.edit-recipes")}</a>
+          <button type="button" class="shelf-more-item" data-shelf-file-action="hide" hidden>${uiText("shelf.rows.hide-from-list-keep-the")}</button>
+          <button type="button" class="shelf-more-item" data-shelf-file-action="delete" hidden></button>
         </div>
       </div>
       ${renderDropOverlay()}
       </div>
-    </div>
-    ${renderDropOverlay()}
-  </section>`;
+    </div>`;
 }
 
 function renderDropOverlay(): string {

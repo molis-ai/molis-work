@@ -570,6 +570,8 @@ function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
         ctx.rulesSection.hidden = ctx.ruleStatus.hidden = ctx.emptyEl.hidden = ctx.detail.hidden = true;
         ctx.list.replaceChildren(); ctx.summaryEl.replaceChildren(); ctx.detail.replaceChildren();
         ++ctx.detailGeneration;
+        ++ctx.reviewsGeneration;
+        ctx.reviewsBody.replaceChildren();
       }
       return loadAuthData(ctx);
     },

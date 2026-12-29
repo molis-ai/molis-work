@@ -54,7 +54,7 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
   const evidence = { source, description: input.description, page: input.page?.title ?? null,
     screenshots: { count: input.images?.length ?? 0, attached: attached.length > 0 } };
   const { materials, text_materials } = planPromptMaterials(evidence, "Issue report", AGENT_TEXT_MATERIAL_CHARS);
-  const result = await model.complete({ prompt_id: "issues.name", data: "", materials, ...(id ? { names: { kind: "issue", id } } : {}) }, {
+  const result = await model.complete({ prompt_id: "issues.name", data: "", materials, names: id ? { kind: "issue", id } : undefined }, {
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
     ...(attached.length ? { images: attached } : {}), ...(signal ? { signal } : {}),
   });

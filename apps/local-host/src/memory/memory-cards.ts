@@ -164,7 +164,7 @@ export function readReaderCards(home: string, permissions: Pick<UnifiedPermissio
     const there = categories.map(one => ({ name: one.name, cards: one.cards.filter(card => !only || only.has(card.card_id)) }));
     const shut = (card: MemoryCategory["cards"][number]) => accessOf(permissions, card, key) === "deny";
     return { reader, name, opens: there.filter(one => one.cards.some(card => !shut(card))).map(one => one.name), closed: there.flatMap(one => one.cards.filter(shut).map(card => card.card_id)),
-      ...(only ? { only: there.flatMap(one => one.cards.map(card => card.name)) } : {}) };
+      ...(only ? { only: there.flatMap(one => one.cards.filter(card => !shut(card)).map(card => card.name)) } : {}) };
   });
 }
 

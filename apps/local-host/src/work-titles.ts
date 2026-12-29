@@ -4,7 +4,7 @@ import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-age
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "./agent-definitions/system-prompts.js";
-import { askHabits } from "./memory/memory-habits.js";
+import { goingByHabits } from "./memory/memory-habits.js";
 import type { AssistantWorkTitler } from "@molis-ai/molis-work-service-assistant";
 
 /** The one structured answer the `assistant.work-title` instruction asks for (CODE-QUALITY §8 R3): the title as its own field. */
@@ -20,12 +20,13 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
   return async (request, { locale, signal, actorId, projectId, workId }) => {
     const generate = generation();
     if (!generate) return null;
-    const prompt = materialPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale, workId === undefined ? undefined : { kind: "assistant_work", id: workId });
-    await askHabits(homeDirectory, prompt, { project_id: projectId ?? null });
-    signal.throwIfAborted();
-    const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
-      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA },
-      origin: hostTextOrigin({ ...(actorId ? { actor_id: actorId } : {}), ...(projectId !== undefined ? { project_id: projectId } : {}) }) }));
+    const result = await goingByHabits(homeDirectory, { project_id: projectId ?? null }, async settle => {
+      const prompt = materialPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale, workId === undefined ? undefined : { kind: "assistant_work", id: workId });
+      await settle(prompt);
+      return generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
+        structured: { name: "work_title", schema: WORK_TITLE_SCHEMA },
+        origin: hostTextOrigin({ ...(actorId ? { actor_id: actorId } : {}), ...(projectId !== undefined ? { project_id: projectId } : {}) }) }));
+    }, signal);
     result.validateResult();
     signal.throwIfAborted();
     const answer = result.structured as { title?: unknown } | undefined;

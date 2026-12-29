@@ -88,7 +88,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
       "memory:read": entry("book", "blue", "workbench.permission-words.read-saved-memories"),
       // Categories of the person's memories its AI asks to read (Manifest `memory.reads`), not a Manifest permission: closed again card by card.
       "memory:cards": entry("book", "amber", "workbench.permission-words.read-memory-cards"),
-      // One card a prompt of its goes by (Manifest `prompts[].memory_cards`): the platform puts it in that call, and the plugin never reads it.
+      // One card a prompt of its goes by (Manifest `prompts[].memory_cards`): what is on it goes into that call of its, and may show in the answer.
       "memory:goes-by": entry("book", "blue", "workbench.permission-words.go-by-memory-card"),
       "judgments:use": entry("sparkles", "plain", "workbench.permission-words.use-judgment-rules"),
       "projects:exist": entry("folder", "plain", "workbench.permission-words.see-project-info"),

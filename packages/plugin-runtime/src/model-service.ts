@@ -180,7 +180,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       let data: MaterialText;
       try { data = promptCallData(input); }
       catch { throw pluginModelErrors.model_request_invalid("Model data is not JSON serializable", { key: "common.error.invalid" }); }
-      const call: PromptCall = { prompt_id: input.prompt_id, data: data.text, ...(input.names ? { names: input.names } : {}) };
+      const call: PromptCall = input.names ? { prompt_id: input.prompt_id, data: data.text, names: input.names } : { prompt_id: input.prompt_id, data: data.text };
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const { signal, validateCall, guarded, hold } = protections(scope, request.signal), onText = request.onText;

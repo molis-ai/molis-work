@@ -1,4 +1,4 @@
-import { askHabits } from "./memory/memory-habits.js";
+import { goingByHabits } from "./memory/memory-habits.js";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,13 +106,10 @@ function classifyPluginModelFailure(error: unknown, receipts: readonly HostTextR
 
 function completePluginModelCall(
   home: PluginPlatformHome,
-  owner: string,
   prompt: PromptCall,
+  sent: PreparedPrompt,
   dispatch: PluginModelDispatch,
-  declared: () => readonly PromptDefinition[],
-  methods?: () => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
 ) {
-  const sent = resolved(home.directory, owner, prompt, dispatch, declared(), methods?.());
   // Track errors thrown by the plugin's own `onText` callback so they are never vouched as Host refusals or read as provider reasons.
   let callbackFailure: { cause: unknown } | undefined;
   const callOnText = (delta: string) => {
@@ -123,8 +120,6 @@ function completePluginModelCall(
     const team = teamPluginModelHome(home.directory);
     const injected = team ? undefined : home.completeText();
     if (injected === null) throw platformRefusal(textModelRequired());
-    await askHabits(home.directory, sent, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null });
-    dispatch.signal.throwIfAborted();
     const text = sent.user;
     // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
     const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
@@ -260,7 +255,11 @@ export function createPluginModelPort(
         return state.available && label ? { ...state, runtime_label: label, ...(vision === undefined ? {} : { vision }) } : state;
       });
     },
-    complete: (owner, prompt, dispatch) => completePluginModelCall(home, owner, prompt, dispatch, declared, methods),
+    complete: (owner, prompt, dispatch) => goingByHabits(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, call: dispatch.origin }, async settle => {
+      const sent = resolved(home.directory, owner, prompt, dispatch, declared(), methods?.());
+      await settle(sent);
+      return completePluginModelCall(home, prompt, sent, dispatch);
+    }, dispatch.signal),
   };
 }
 

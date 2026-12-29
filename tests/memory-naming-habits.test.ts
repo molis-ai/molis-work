@@ -8,7 +8,7 @@ import type { MemoryCardReader, MemoryReaderCards, MemoryWriteResult } from "@mo
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { HABITS_FIELD, MEMORY_HABITS } from "@molis-ai/molis-work-service-prompts";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
-import { askHabits } from "../apps/local-host/dist/memory/memory-habits.js";
+import { goingByHabits } from "../apps/local-host/dist/memory/memory-habits.js";
 import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -40,7 +40,8 @@ const readersOf = (web: { get<T>(path: string): Promise<T> }, card: string) =>
 
 test("an issue is named by the one card its prompt declares, until the person closes it to Issues", { timeout: 60_000 }, async t => {
   const asked: { data: string; system: string }[] = [];
-  const f = await serveHomeRuntime(t, { completeText: async (data, options) => { asked.push({ data, system: String(options?.system ?? "") }); return JSON.stringify({ status: "named", title: "保存没有反应", type: "bug" }); } });
+  let before = async () => {};
+  const f = await serveHomeRuntime(t, { completeText: async (data, options) => { await before(); await options?.beforeDispatch?.(); asked.push({ data, system: String(options?.system ?? "") }); return JSON.stringify({ status: "named", title: "保存没有反应", type: "bug" }); } });
   const space = await f.personal([ISSUES]);
   const post = async <T>(path: string, body: unknown) => {
     const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body });
@@ -76,9 +77,14 @@ test("an issue is named by the one card its prompt declares, until the person cl
   await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: ISSUES, opens: false });
   const shut = await name();
   assert.deepEqual([habitsIn(shut.data), shut.system.includes(MEMORY_HABITS.body), (await issues(NAMING))!.opens], [undefined, false, false], "closed, the next name is found as before");
-  assert.deepEqual(await listed(), [[], [NAMING], ["命名习惯"]]);
+  assert.deepEqual(await listed(), [[], [NAMING], []]);
   await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: ISSUES, opens: true });
   assert.deepEqual(habitsIn((await name()).data), ["标题先写页面名"]);
+  // Closed as the call is on its way: it goes out without.
+  const sent = asked.length;
+  before = async () => { before = async () => {}; await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: ISSUES, opens: false }); };
+  assert.deepEqual([habitsIn((await name()).data), asked.length], [undefined, sent + 1]);
+  await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: ISSUES, opens: true });
   await f.web.post("/api/memory/readers", { scope: "personal", reader: ISSUES, allowed: false });
   assert.equal(habitsIn((await name()).data), undefined, "nor when it may use no memories at all");
 });
@@ -100,9 +106,10 @@ test("the Assistant's and Coding's conversations are named by it too, and one th
   assert.deepEqual(habitsIn(await untilSetup(async () => titles(isCodingSessionTitle)[0], "the session's title")), ["对话名写成动词开头"]);
 
   /** What a prompt that goes by the card is given, for what it says it names. */
-  const given = async (names: PromptNamed, project_id: string | null = project, plugin_id = CODING) => {
+  const given = async (names: PromptNamed, project_id: string | null = project, runtime_session_id?: string) => {
     let lines: readonly string[] | undefined;
-    await askHabits(f.home, { goes_by: { cards: [DECLARED], names }, withHabits: (found: readonly string[]) => { lines = found; } } as unknown as PreparedPrompt, { plugin_id, project_id });
+    await goingByHabits(f.home, { plugin_id: CODING, project_id, ...(runtime_session_id ? { call: { audience: "agent", principal: { kind: "assistant" }, runtime_session_id } } : {}) },
+      settle => settle({ goes_by: { cards: [DECLARED], names }, withHabits: (found: readonly string[]) => { lines = found; } } as unknown as PreparedPrompt));
     return lines;
   };
   const here = { kind: "coding_session", id: session_id };
@@ -113,6 +120,8 @@ test("the Assistant's and Coding's conversations are named by it too, and one th
   assert.deepEqual(await given(here), ["对话名写成动词开头"], "incognito alone keeps nothing, and still reads");
   assert.equal((await f.call(project, `/api/memory/sessions/coding/${CODING}/${session_id}/conversation`, { incognito: true, no_earlier: true })).status, 200);
   assert.deepEqual(await given(here), []);
+  const { session_id: asking } = started.body.run.ref;
+  assert.deepEqual([await given({ kind: "note", id: "n-1" }, project, asking), await given({ kind: "note", id: "n-1" })], [[], ["对话名写成动词开头"]], "what its AI has named from there goes by its choice as well");
 });
 
 test("a package the platform never saw only declares it, and its install says so before anything is agreed", { timeout: 90_000 }, async t => {

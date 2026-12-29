@@ -1014,9 +1014,9 @@ and say in the call what is being named, also one that is not saved yet, under t
 await services.model.complete({ prompt_id: "sheet-name", data: "", materials, names: { kind: "sheet", id } });
 ```
 
-- The platform puts the person's preferences and conventions on that card into the call, as fenced data after yours with a fixed clause on how to use them. You are not told what they are, or whether there were any; the name has to be good without them.
-- Without `names` nothing is given: the thing may be a conversation the person wants nothing from before in. When the `kind` is one your session-binding action covers, the platform asks that action which conversation it is, and gives nothing when it cannot tell.
-- Nothing is given either in a team's space, where the person closed the card or memories to your plugin, or when the memories cannot be read. The call goes on.
+- The platform puts the person's preferences and conventions on that card into the call, as fenced data after yours with a fixed clause on how to use them. They are not handed to your code, but they are in a request whose answer you get: ask for a name and nothing about them. The name has to be good without them.
+- Without `names` nothing is given: the thing may be a conversation the person wants nothing from before in. When the `kind` is one your session-binding action covers, the platform asks that action which conversation it is, and gives nothing when it cannot tell. So give the kind your action declares. When another AI has you name something, what the person chose for that conversation holds too.
+- Nothing is given either in a team's space, to a call an outside tool made, where the person closed the card or memories to your plugin, or when the memories cannot be read within a moment. The call goes on. Should they take one back before the request leaves, it is made without any.
 - The install sheet and the card's own list of readers show your reason. A plugin without an AI is on the list of the cards it declares and of no other.
 
 ## Skills for Agents (`methods`)

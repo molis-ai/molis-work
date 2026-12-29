@@ -123,8 +123,15 @@ export interface PreparedPrompt extends ResolvedPrompt {
   withInternal(prompt: OwnedPrompt, params?: PromptParams): string;
   /** The cards of the person's memory this call goes by and what it names. Absent when it declares none, or does not say what it names: then nothing is asked. */
   readonly goes_by?: { readonly cards: readonly MemoryCardRead[]; readonly names: PromptNamed };
-  /** Put what those cards hold into this call: how to use it as a fixed clause, the words as fenced data (S-13). `system` and `user` are read again after it. */
-  withHabits(lines: readonly string[]): void;
+  /**
+   * Put what those cards hold into this call: how to use it as a fixed clause, the words as fenced data (S-13). `system` and `user` are read again after
+   * it. `stand` is asked again right before each request: false once the person took one of those words back, and then the call is not sent.
+   */
+  withHabits(lines: readonly string[], stand?: () => boolean): void;
+  /** Asked right before a request: whether what `withHabits` put in may still be sent. */
+  habitsStand(): boolean;
+  /** A request was held back because it no longer might. */
+  readonly habits_gone: boolean;
   /** False while `goes_by` names cards and nobody has asked for them: such a call is not sent. */
   readonly settled: boolean;
   /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
@@ -419,9 +426,11 @@ export class PromptRegister {
     };
     const goes_by = own.prompt.memory_cards?.length && request.names ? { cards: own.prompt.memory_cards, names: request.names } : undefined;
     let settled = !goes_by;
-    const withHabits = (lines: readonly string[]) => {
+    let stands = () => true, habits_gone = false;
+    const withHabits = (lines: readonly string[], stand = stands) => {
       settled = true;
       if (!lines.length) return;
+      stands = stand;
       withInternal(MEMORY_HABITS);
       notice ??= selectInternal(MATERIALS_NOTICE);
       const joined = joinMaterialText({ text: data, material_notice_offsets: offsets }, ...(data ? ["\n\n"] : []), fencedMaterialText({ [HABITS_FIELD]: lines }));
@@ -439,7 +448,7 @@ export class PromptRegister {
       firstDispatch ??= call_id ?? randomUUID();
       uses.sent(use => { if (held) held.push(use); else record(use); });
     };
-    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, get settled() { return settled; }, use: own.text.use, holdForRecipient, recordUse };
+    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, habitsStand: () => { const still = stands(); habits_gone ||= !still; return still; }, get habits_gone() { return habits_gone; }, get settled() { return settled; }, use: own.text.use, holdForRecipient, recordUse };
   }
 
   recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -13,6 +14,7 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-service-models/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { homeSqlitePath, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 /**
  * First-time model setup, through the production routes: the templates the settings page offers, and the one connectivity
@@ -339,6 +341,32 @@ test("连不上、没填模型 ID、没要求检查：各自的结果", async ()
       assert.equal(standIn.requests.length, 0);
     });
   } finally { await standIn.close(); }
+});
+
+test("a model key is not left available for another site when its address cannot be saved", async () => {
+  await withHost(async ({ root, save, connections, providers }) => {
+    const home = path.join(root, "home"), url = "http://127.0.0.1:9/v1";
+    const request = form(url, [{ model_id: "m", enabled: true }], { api_key: goodKey, check_connection: false });
+    const keys = () => withConnectorConnections(home, store => store.list("model-api"));
+    const before = keys(), initial = (await providers()).providers;
+    const entries = () => runWithMolisWorkHome(home, readSecretsFileMeta).entryCount;
+    const count = entries();
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
+    try {
+      db.exec("CREATE TRIGGER refuse_pin BEFORE INSERT ON connector_connection_targets BEGIN SELECT RAISE(ABORT,'fixture refuses pin'); END");
+      const failed = await save("pin-test", request);
+      assert.equal(failed.status, 500);
+      assert.equal(failed.text.includes(goodKey), false);
+      assert.deepEqual((await providers()).providers, initial);
+      assert.deepEqual(keys(), before);
+      assert.equal(entries(), count);
+      db.exec("DROP TRIGGER refuse_pin");
+      assert.equal((await save("pin-test", request)).status, 200);
+      const saved = await connections();
+      assert.equal(saved.length, 1);
+      assert.equal(withConnectorConnections(home, store => store.targetOrigin(saved[0]!.connection_id)), new URL(url).origin);
+    } finally { db.close(); }
+  });
 });
 
 test("没有连接的供应商不能借检查把旧密钥发到新地址：改了地址就要重新填 API Key，没有任何请求发出", async () => {

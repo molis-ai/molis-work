@@ -321,8 +321,7 @@ export function commitModelProvider(catalog: ModelCatalog, home: string | undefi
   const keyless = (input.auth_mode ?? catalog.models.get(providerId)?.auth_mode) === "none";
   const credentialRef = home && !keyless ? withConnectorConnections(home, store => {
     if (apiKey) {
-      const created = store.createToken({ serviceId: "model-api", displayName: input.display_name.trim() || uiText.text("workbench.model-provider-setup.default-name"), token: apiKey });
-      store.assertTarget(created.connection_id, "model-api", input.base_url);
+      const created = store.createToken({ serviceId: "model-api", displayName: input.display_name.trim() || uiText.text("workbench.model-provider-setup.default-name"), token: apiKey }, input.base_url);
       return created.credential_ref ?? undefined;
     }
     const current = catalog.models.get(providerId)?.credential_ref;

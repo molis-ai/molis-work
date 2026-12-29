@@ -615,7 +615,7 @@ export const INTERACTION_TEXTURE_STYLES = `
     color: var(--status-tone, var(--ink-soft));
   }
 
-  /* One segmented control everywhere: a recessed track with a raised chip on the current choice. */
+  /* Value pickers use a recessed track. View switches share the hit targets and use text. */
   body :is(.settings-segmented, .locale-switch, .mw-toggle-group) {
     display: inline-flex;
     gap: 4px;

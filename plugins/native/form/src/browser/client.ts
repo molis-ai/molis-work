@@ -337,7 +337,7 @@ function mountFormWorkbench(root: HTMLElement): void {
           <span data-form-editor-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
-        <div class="mw-toggle-group form-tabs mw-stage-tabs" data-slot="toggle-group" role="tablist" aria-label="${uiText("form.tab.label")}">
+        <div class="mw-toggle-group form-tabs mw-stage-tabs" data-slot="toggle-group" data-view-switch role="tablist" aria-label="${uiText("form.tab.label")}">
           <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-form-tab="editor">${uiText("form.tab.edit")}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="preview" title="${uiText("form.try.hint")}">${uiText("form.try.label")}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="results">${uiText("form.tab.result")}</button>

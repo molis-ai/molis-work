@@ -250,8 +250,12 @@ function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?
       }
       const openMenu = q<HTMLDetailsElement>("[data-feed-entry-detail]:not([hidden]) :is([data-feed-more], [data-feed-receipt])[open]")
         ?? host.root.querySelector<HTMLDetailsElement>("details[open]:not([hidden] *)");
-      if (openMenu) { openMenu.open = false; openMenu.querySelector("summary")?.focus(); event.preventDefault(); }
-      else if (!event.defaultPrevented && !sourcesDialog?.hasAttribute("aria-busy")) {
+      if (openMenu) {
+        openMenu.open = false;
+        // More stays in view above the article. Centering its trigger would scroll the text on Escape.
+        openMenu.querySelector("summary")?.focus({ preventScroll: openMenu.hasAttribute("data-feed-more") });
+        event.preventDefault();
+      } else if (!event.defaultPrevented && !sourcesDialog?.hasAttribute("aria-busy")) {
         const back = q<HTMLButtonElement>("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]");
         if (back) { event.preventDefault(); back.click(); }
       }

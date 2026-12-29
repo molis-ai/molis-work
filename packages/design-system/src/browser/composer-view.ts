@@ -1,6 +1,6 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { icon, renderButton, renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderButton, renderCommandChip, renderCommandPrompt, renderComposer, renderInteractionNextSteps, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderComposerFolderChip, renderComposerNotice, renderComposerRestore, renderComposerStrip } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
 import { readLocaleText } from "../micro-rules.js";
@@ -253,8 +253,21 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   requirement(c);
   strip(c);
   chip(c);
+  suggested(c);
   c.box.querySelector(".mw-composer__restore")?.remove();
   if (c.restored) (c.box.querySelector(".mw-composer__files") ?? c.box).insertAdjacentHTML(c.box.querySelector(".mw-composer__files") ? "afterend" : "afterbegin", renderComposerRestore(c.labels, c.restored, c.fill));
+}
+
+/** What the person could say, in the box's first line until they write something themselves: the same keys as the Assistant's next steps. */
+function suggested(c: Composer) {
+  const said = !c.held && !c.phase && !c.running && !c.dictating && !c.field.value && !c.items.length && !c.restored ? c.options.suggestions?.().slice(0, 3) ?? [] : [];
+  const was = c.box.querySelector<HTMLElement>(":scope > .mw-composer__next"), key = JSON.stringify(said);
+  if (!said.length) { was?.remove(); return; }
+  if (was?.dataset.said === key) return;
+  const row = document.createElement("div");
+  row.className = "mw-composer__next"; row.dataset.said = key;
+  row.innerHTML = renderInteractionNextSteps(said.map((words, index) => ({ id: String(index), label: words, source: words, primary: false })), undefined, { max: said.length });
+  if (was) was.replaceWith(row); else c.box.prepend(row);
 }
 
 /** What a page lets the person set for the next words stands beside who they go to, in sight, instead of behind 更多. The focus stays on the one just pressed. */

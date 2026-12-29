@@ -6,24 +6,8 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
-import {
-  backIn,
-  boardNode,
-  boardRef,
-  codeOf,
-  isStepWait,
-  JOB,
-  onParts,
-  onSubtasks,
-  OVER,
-  personQueued,
-  settledOf,
-  subagentReturn,
-  waiterOf,
-  type Node,
-  type RoundsTogether,
-  type StepWait,
-} from "./prologue-work-waits.js";
+import { JOB, type Node } from "./prologue-board-nodes.js";
+import { backIn, boardNode, boardRef, codeOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
 
 /** The Host's wait that ends a followed job's step: the latest one the step was followed by. */
 const jobWait = (runtime: Runtime, graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);

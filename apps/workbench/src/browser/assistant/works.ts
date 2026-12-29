@@ -4,7 +4,6 @@ import { historyShortcut } from "../browser-utils.js";
 import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/reviews.js";
 import type { FilesTarget } from "../side-tools/files/sources.js";
-import type { createChoosers } from "./choosers.js";
 import { workLink, type createHead, type createInfo } from "./head.js";
 import { el, isMacPlatform, keyed, moveFocusByArrow, placer, readCursorPages, setText, workApiPath } from "./stage.js";
 import type { createLayout } from "./strip.js";
@@ -88,14 +87,14 @@ export function createWorks({
 }
 
 interface WorkItemOptions {
-  readText: ReadText; compose: HTMLElement; choices: ReturnType<typeof createChoosers>;
+  readText: ReadText; compose: HTMLElement;
   targeting: Selection; store: Store; scoped: (name: string) => string;
   showWork: (id: string | null, about?: string | null) => Promise<void>;
   session: Session; editorState: Editor; heading: ReturnType<typeof createHead>; input: HTMLTextAreaElement;
 }
 
 export function createWorkItem({
-  readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input,
+  readText, compose, targeting, store, scoped, showWork, session, editorState, heading, input,
 }: WorkItemOptions) {
   const pill = document.createElement("span");
   pill.className = "work-item-pill"; pill.dataset.workItemPill = ""; pill.dataset.composerContext = ""; pill.hidden = true;
@@ -133,7 +132,7 @@ export function createWorkItem({
   const rememberItemEditor = () => {
     if (!session.currentWorkItem || !editorState.mountedEditor) return;
     store.set(scoped("item-editor"), JSON.stringify({ mount: editorState.mountedEditor, start: input.selectionStart, end: input.selectionEnd,
-      direction: input.selectionDirection, top: input.scrollTop, recipient: !editorState.boundPage && !session.curId && targeting.talkDraft ? targeting.nextChar : undefined }));
+      direction: input.selectionDirection, top: input.scrollTop }));
   };
   const rememberFocusedEditor = () => { if (document.activeElement === input) rememberItemEditor(); };
   const onWorkItemChanged = (event: Event) => {
@@ -143,7 +142,7 @@ export function createWorkItem({
     if (changed) rememberItemEditor();
     session.currentWorkItem = next;
     if (changed) {
-      targeting.nextChar = savedItemEditor()?.recipient; targeting.talkDraft = choices.roleKey(targeting.nextChar?.ref);
+      targeting.nextChar = undefined;
       editorState.itemScopeDismissed = false;
       const remembered = store.get(scoped("current"));
       void showWork(remembered && session.works.some((work) => work.work_id === remembered) ? remembered : null);

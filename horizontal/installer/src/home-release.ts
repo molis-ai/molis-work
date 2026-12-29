@@ -19,7 +19,7 @@ import {
   type ReleaseManifest,
   type RuntimeDependencyPackage,
 } from "./home-contract.js";
-import { copyReleaseEntries, isReleaseName, releaseAssetPaths, runtimeDependencyReleaseEntries } from "./home-source.js";
+import { copyReleaseEntries, isReleaseName, makeTerminalHelpersExecutable, releaseAssetPaths, runtimeDependencyReleaseEntries } from "./home-source.js";
 
 export async function createRelease(stagingDirectory: string, source: InspectedSource, version: string): Promise<void> {
   await fs.mkdir(stagingDirectory, { recursive: false });
@@ -47,6 +47,7 @@ export async function createRelease(stagingDirectory: string, source: InspectedS
     await assertContainedDependencyLinks(dependency.directory, { onlyEntries: entries });
     await fs.mkdir(path.dirname(target), { recursive: true });
     await copyReleaseEntries(dependency.directory, target, entries);
+    if (dependency.name === "node-pty") await makeTerminalHelpersExecutable(target);
     for (const nested of dependency.nests ?? []) {
       await copyRuntimeDependency(nested, path.join(target, "node_modules", ...nested.name.split("/")));
     }

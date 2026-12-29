@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { requireSynchronous, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -13,10 +13,9 @@ import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf,
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import type { AssistantDispatch, AssistantDispatchLinks } from "./assistant-dispatch.js";
 import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./assistant-errors.js";
-import type { ExecutorSessions } from "./assistant-executor.js";
 import { carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence, type MethodHandoff } from "./assistant-external-sessions.js";
 import { asHanded } from "./assistant-hosted.js";
-import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, type SendIntent } from "./assistant-inputs.js";
+import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, relaysWords, type SendIntent } from "./assistant-inputs.js";
 import { assertSendCurrent, assertStoredCharacter, conversationOf, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
@@ -87,37 +86,6 @@ async function actionTools(authority: AgentStartAuthority): Promise<ReturnType<t
   return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover()) : { offered: [], unavailable: [] };
 }
 
-export async function buildHandoverBrief(store: Pick<AssistantStore, "rounds">, link: Pick<AssistantDispatchLinks, "assistantPart" | "workObjects">, work: StoredWork, author: StoredRound["written_by"]): Promise<MaterialText> {
-  const part = work.session_id ? await link.assistantPart(work).catch(() => null) : null;
-  // Only the original task or event facts cross the handover. Display captions belong to the reader.
-  const history = store.rounds(work.work_id).filter(round => round.executor !== "plugin").map(round => {
-    const written = round.written_by ?? "person", event = round.opening;
-    switch (event?.kind) {
-      case "page": return { author: written, ...event.event };
-      case "report": return { author: written, kind: event.kind, tasks: event.tasks.map(({ title, outcome }) => ({ title, outcome })) };
-      case "handback": return { author: written, kind: event.kind, results: event.results, pending: event.pending };
-      case "scheduled": return { author: written, kind: event.kind, text: round.text };
-      case "folder-answer": case "parked-answer": case "reask": case "subtask-update": return { author: written, kind: event.kind };
-      default: return { author: written, text: round.text };
-    }
-  });
-  const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
-  // Never re-read an unscoped id after checking ownership. It may have moved between the two calls.
-  const documents = new Map<AssistantWorkObject, ActionSubjectContext>();
-  const objects = (await link.workObjects(work, documents)).filter(object => object.relation !== "session" && object.state !== "moved");
-  const readable = objects.filter(object => object.state === "current" || object.state === "changed")
-    .sort((a, b) => Number(b.relation === "result") - Number(a.relation === "result"))
-    .filter((object, index, all) => all.findIndex(other => other.subject.kind === object.subject.kind && other.subject.id === object.subject.id) === index);
-  const contents = readable.flatMap(object => {
-    const read = documents.get(object);
-    return read?.content?.trim() ? [{ title: object.title, relation: object.relation, revision: read.revision,
-      content: read.content, truncated: read.truncated }] : [];
-  });
-  return fencedMaterialText({ source: "work-handover", current_author: author ?? "person", work: work.title, history, last_reply: reply,
-    objects: objects.map(({ subject, title, relation, state, current_revision }) => ({ subject, title, relation, state, current_revision })),
-    contents }, "WORK_" + randomUUID());
-}
-
 export type DispatchResultFn = (work: StoredWork, outcome: AssistantSendResult["outcome"], runId: string, current?: () => boolean, draftCurrent?: () => boolean, quiet?: boolean) => Promise<AssistantSendResult>;
 
 export interface DispatchBaseDeps {
@@ -129,12 +97,9 @@ export interface DispatchBaseDeps {
 }
 
 export async function dispatchToExecutor(deps: DispatchBaseDeps & {
-  sessions: ExecutorSessions;
   startingRuns: Set<{ work: string; session: string; previous?: string }>;
   executorOf: AssistantDispatch["executorOf"];
-  link: Pick<AssistantDispatchLinks, "openedIn">;
-  handoverBrief: (work: StoredWork, author: StoredRound["written_by"]) => Promise<MaterialText>;
-}, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
+}, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
   if (intent?.report_only) throw assistantErrors.unsupported("Plugin executor cannot run a report-only round", { key: "common.error.invalid" });
   if (materials.some(item => item.kind === "image")) throw assistantErrors.unsupported("Executor does not accept images", { key: "workbench.assistant.error.executor-images" });
   if (carriesPrivateSessionInput(materials, context)) throw assistantErrors.unsupported("Executor cannot receive turn-only external context", { key: "workbench.assistant.error.executor-private" });
@@ -152,19 +117,19 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   // A part goes there with the person's words beside the brief, told apart: the brief is the Assistant's.
   const handed = intent?.event?.source === "delegation" && intent.event.person_said?.length ? { source: intent.event.source, person_said: intent.event.person_said } : undefined;
   const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume ?? handed, roles: intent?.roles });
-  // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
-  const relayed = intent?.byHost && intent.id && (!intent.event || page) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
+  // Words a page wrote for the person, or theirs passed on, with nothing else for this executor to be given once: its round shows them as written.
+  const relayed = intent?.byHost && intent.id && (!intent.event || relaysWords(intent)) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
-  const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
-  const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
+  const own_words = intent?.byHost && !resume && text.trim() ? text : undefined;
+  const executor = await deps.executorOf(work, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
-    ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, answers_plugins: work.opened_by ? [work.opened_by] : undefined,
-    opened: conversationId => deps.link.openedIn(work.work_id, conversationId), tells: work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS,
+    pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, answers_plugins: work.opened_by ? [work.opened_by] : undefined,
+    tells: tellsOf(!intent?.byHost),
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
-  if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-  if (!work.executor.session_id) work = await deps.sessions.ensure(deps.store, deps.actorId, work.work_id, executor, mode, assertBeforeStart);
-  const sessionId = (work.executor as { session_id: string }).session_id;
+  // It has had its session since it was handed out (`handedThere`).
+  const sessionId = work.executor.kind === "plugin" && work.executor.session_id;
+  if (!sessionId) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
   const read = await executor.read(sessionId, 2);
   assertSendCurrent(stillCurrent);
   if (read.recovery) throw assistantErrors.needs_check("Executor session needs reconciliation", { key: "workbench.assistant.error.executor-check" }, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
@@ -189,8 +154,6 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
     assertCurrent();
     return deps.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
   }
-  const handover = work.pending_handover;
-  const material = handover ? { material_id: "work-handover", title: work.title, ...await deps.handoverBrief(work, writtenBy) } : undefined;
   const task = openingTask();
   assertCurrent();
   intent?.handed?.();
@@ -198,16 +161,16 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   deps.startingRuns.add(call);
   let runId: string;
   try {
-    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material).catch(async error => {
+    runId = await executor.start(sessionId, task, skills, intent?.resume_answer).catch(async error => {
       if (intent?.unsent && await executor.read(sessionId, 1).then(now => now.runs.at(-1)?.ref.run_id === latest?.ref.run_id, () => false)) intent.unsent();
       throw error;
     });
     handoff?.accepted(runId);
     assertCurrent();
-    if (handover || work.continuation_hold) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined, continuation_hold: undefined }, false);
+    if (work.continuation_hold) work = deps.store.update(deps.actorId, work.work_id, null, { continuation_hold: undefined }, false);
     // What came from an external session is that session's: the round keeps that it was there, not what it said.
     const kept = stripExternalSessionPersistence(materials, context);
-    deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials: kept.materials, context: kept.context, started_at: deps.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
+    deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials: kept.materials, context: kept.context, started_at: deps.now().toISOString(), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
   } finally {
     deps.startingRuns.delete(call);
   }
@@ -221,6 +184,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   link: AssistantDispatchLinks;
   openSession: (host: AgentHost, work: StoredWork, authority: AgentStartAuthority, role: string, stillHeld: (current: StoredWork) => boolean) => Promise<StoredWork>;
   setAskEachStep: (workId: string, on: unknown) => Promise<void>;
+  setDoneWhen: (workId: string, doneWhen: unknown) => Promise<void>;
   inFolder: (work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]) => SendIntent | undefined;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy: StoredRound["written_by"] | undefined, stillCurrent: (() => boolean) | undefined, beforeStart: (() => Promise<void>) | undefined, assertBeforeStart: (() => void) | undefined, intent: SendIntent | undefined, replyLocale: ReturnType<NonNullable<AssistantServicePorts["lastLocale"]>> | undefined, handoff: MethodHandoff): Promise<AssistantSendResult> {
   const { store, ports, actorId, link } = deps;
@@ -287,7 +251,9 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     assertStartCurrent();
     base = await roundAuthority(); authority = startAuthority();
   }
-  if (store.get(actorId, work.work_id).ask_each_step) await deps.setAskEachStep(work.work_id, true);
+  const { ask_each_step, done_when } = store.get(actorId, work.work_id);
+  if (ask_each_step) await deps.setAskEachStep(work.work_id, true);
+  if (done_when) await deps.setDoneWhen(work.work_id, done_when);
   const quiet = store.get(actorId, work.work_id).remembering;
   if (quiet) link.keepRemembering(work.work_id, quiet);
   assertSendCurrent(stillCurrent);
@@ -308,7 +274,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
         const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
         assertCurrent();
         intent?.handed?.();
-        const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent);
+        const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent).catch(error => { if (controlRefused(error)) intent?.unsent?.(); throw error; });
         handoff.accepted(latest.ref.run_id); return receipt;
       },
       beforeSteer: () => { if (materials.some(item => item.kind === "image")) throw assistantErrors.state("Images require a new turn", { key: isTerminalAgentPhase(latest.phase) ? "workbench.assistant.error.image-resend" : "workbench.assistant.error.image-next" }); } }, { ...intent, original_input });

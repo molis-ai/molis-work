@@ -87,7 +87,7 @@ export const createFollower = (input: { read(id: string, signal: AbortSignal): P
   };
 };
 
-interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "handedOver"> {
+interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "ended"> {
   api: Api;
   adoptView(workId: string, view: View): boolean;
   get(): AssistantWork | null;
@@ -119,7 +119,7 @@ export function followWork(reader: WorkReader) {
   const stream = (work: AssistantWork) => {
     if (personal?.id !== work.work_id) {
       stop();
-      personal = followPersonalWork(work, { ...reader, handedOver: () => { void readOnce(work.work_id); } });
+      personal = followPersonalWork(work, { ...reader, ended: () => { void readOnce(work.work_id); } });
     }
     return personal.first;
   };

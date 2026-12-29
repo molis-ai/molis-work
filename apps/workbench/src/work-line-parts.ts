@@ -1,6 +1,6 @@
 import { renderFullChange } from "./agent-review-diff.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml, icon, renderButton, renderReturnBar, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderReturnBar, renderMenu, renderMenuItem, renderStateRing, renderTextarea, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const LIST_WORD = { now: "workbench.work-line.list-now", next: "workbench.work-line.list-next", done: "workbench.work-line.list-done" } as const;
@@ -499,14 +499,19 @@ export function renderPlaceCard(card: { readonly waiting: number; readonly count
     + `${card.tasks ? `<div class="work-card-tasks"><small>${uiText("workbench.work-line.handed-from-here")}</small>${card.tasks}</div>` : ""}</section>`;
 }
 
+/** 完成条件, the one line of 信息 the person may write (decision 129): what counts as done in this conversation. The page fills it; hidden where a conversation keeps none. */
+export function renderDoneWhenCard(): string {
+  return `<section class="info-done-when" data-info-done-when hidden><label for="info-done-when-words">${uiText("workbench.assistant-done-when.title")}</label>${renderTextarea({ id: "info-done-when-words", rows: 2, placeholder: uiText.text("workbench.assistant-done-when.hint"), attrs: { "data-fit": "" } })}</section>`;
+}
+
 /**
- * 上下文, the last card of 信息 (§4「底栏第十三版」第 5 条): who the words go to, how it works, what the next words carry and
- * where the work is kept — four quiet rows the page fills from what the input is set to. They are read here and chosen at the
- * input (给谁, ＋); a row with nothing to say is left out.
+ * 上下文, the last card of 信息 (§4「底栏第十三版」第 5 条): whose part it is, whose instructions the Assistant follows here, how it works, what
+ * the next words carry and where the work is kept. The page fills them from what the input is set to; only the role is turned off or on here
+ * (decision 129), and a row with nothing to say is left out.
  */
 export function renderContextCard(): string {
   const row = (id: keyof typeof CONTEXT_WORD) => `<div class="info-context-row" data-context-row="${id}" hidden><dt>${uiText(CONTEXT_WORD[id])}</dt><dd data-context-value></dd></div>`;
-  return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}${row("way")}${row("carry")}${row("place")}</dl></section>`;
+  return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}<div class="info-context-row" data-context-role hidden><dt>${uiText("workbench.assistant-island.role")}</dt><dd></dd></div>${row("way")}${row("carry")}${row("place")}</dl></section>`;
 }
 
 /**

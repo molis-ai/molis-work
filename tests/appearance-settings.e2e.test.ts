@@ -18,7 +18,7 @@ const pageSkin = "document.documentElement.dataset.uiSkin";
 const shown = "JSON.parse(document.getElementById('ui-environment')?.dataset.selection ?? 'null')?.skin.id";
 const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
 const folio = "folio@1";
-const standard = "pure-studio@1";
+const standard = "garden-pottery@1";
 
 /** The Home's stored appearance row, read beside the running Host (113 ⑩: one row in home.db, last write wins). */
 function storedAppearance(home: string): { selection_json: string; updated_at: string } | undefined {
@@ -35,6 +35,40 @@ function luminance(color: string): number {
     return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
   }, 0);
 }
+
+test("the personal plugin enable prompt follows the workbench theme and skin while it stays open", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  const scheme = (value: string) => b.command("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" }],
+  }, b.sessionId);
+  await b.setViewport(1440, 940);
+  await scheme("light");
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?settings=appearance` }, b.sessionId));
+  await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length`);
+  await pressSideTool(b, `plugin:${builtinPluginUuid("issues")}/capture`);
+  const panel = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})?.contentDocument`;
+  await b.waitFor(`${panel}?.querySelector('[data-side-enable-confirm]')?.checkVisibility()`);
+  const bg = `getComputedStyle(${panel}.body).backgroundColor`;
+  await b.waitFor(`${bg} === 'rgb(247, 241, 231)'`);
+  const initial = await b.evaluate(`${panel}.defaultView.performance.timeOrigin`);
+  await scheme("dark");
+  await b.waitFor(`${bg} === 'rgb(25, 26, 29)'`);
+  await b.click(candidate);
+  await b.waitFor(`${panel}.documentElement.dataset.uiSkin === ${JSON.stringify(folio)}`);
+  assert.equal(await b.evaluate(`${panel}.defaultView.performance.timeOrigin`), initial);
+  assert.equal(await b.evaluate(`!!${panel}.querySelector('[data-side-enable-confirm]')`), true);
+
+  // If a panel disappears after the tab opened, the read-only page still opens in the chosen skin.
+  await b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/side/nothing/side` }, b.sessionId);
+  await b.waitFor("location.pathname.endsWith('/side/nothing/side') && document.querySelector('p[role=status]')?.checkVisibility()");
+  assert.equal(await b.evaluate(pageSkin), folio);
+  const color = "getComputedStyle(document.body).backgroundColor";
+  const night = await b.evaluate<string>(color);
+  await scheme("light");
+  await b.waitFor(`${color} !== ${JSON.stringify(night)}`);
+  assert.ok(luminance(await b.evaluate<string>(color)) > luminance(night));
+});
 
 test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a look to use at once, the toast undoes it, and the Issues frame follows without reloading", { timeout: 140_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
@@ -53,6 +87,17 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await pressSideTool(b, `plugin:${builtinPluginUuid("issues")}/capture`);
   await issue.composerFocused();
   const originalFrame = await issue.frame.frameId();
+  // A raw textarea in an opaque side view otherwise retains the browser's fixed grey placeholder.
+  for (const theme of ["dark", "light"]) {
+    await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+    await issue.until(`d.documentElement.dataset.resolvedTheme === '${theme}'`);
+    const colors = await issue.ask<[string, string]>(`[
+      getComputedStyle($('[data-issue-composer] textarea'), '::placeholder').color,
+      getComputedStyle($('[data-issue-composer]')).backgroundColor
+    ]`);
+    const text = luminance(colors[0]), ground = luminance(colors[1]);
+    assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
+  }
   await issue.type("保留这段 Issue 草稿");
   assert.equal(await issue.ask("$('[data-issue-composer] [name=description]').value"), "保留这段 Issue 草稿");
   assert.equal(await b.evaluate(pageSkin), standard);
@@ -93,7 +138,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
 
   // The toast's undo is the same direct write of what was in use before.
   await b.click("[data-toast-action]");
-  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
+  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'garden-pottery'`);
   await issue.until(`d.documentElement.dataset.uiSkin === '${standard}'`);
   await b.waitFor(`${toast}.querySelector('span')?.textContent === '已撤销' && !${toast}.querySelector('[data-toast-action]')`);
   assert.equal(await issue.frame.frameId(), originalFrame);
@@ -102,7 +147,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.click(candidate);
   await b.waitFor(`${pageSkin} === '${folio}'`);
   await b.evaluate("molisWorkRestoreAppearance()");
-  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
+  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'garden-pottery'`);
   await issue.until(`d.documentElement.dataset.uiSkin === '${standard}'`);
 
   // A second, independently authorized document writes; the settings page hears the Home and follows.
@@ -158,7 +203,7 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
   await b.waitFor("document.querySelector('[data-appearance-notice]').hidden === false");
   assert.equal(await b.evaluate("document.querySelector('[data-appearance-message]').textContent"), "外观未保存，可以再试一次。");
   assert.equal(await b.evaluate(pageSkin), standard, "the page keeps what the Home holds");
-  assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "pure-studio");
+  assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "garden-pottery");
 });
 
 test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in place", { timeout: 90_000 }, async t => {
@@ -252,7 +297,7 @@ test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in pla
   retrying = false;
 
   await b.evaluate("molisWorkRestoreAppearance()");
-  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
+  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'garden-pottery'`);
   assert.equal(await b.evaluate("document.documentElement.lang"), "en");
 });
 
@@ -305,12 +350,12 @@ test("FSS-28 an old document preparation cannot repaint a newer Home selection",
   const readsBefore = await b.evaluate<number>("appearanceReads.length");
   await apply({ kind: "restore" });
   // The page has read the restored baseline while the Folio face is still held.
-  await b.waitFor(`appearanceReads.length > ${readsBefore} && appearanceReads.at(-1) === 'pure-studio'`);
+  await b.waitFor(`appearanceReads.length > ${readsBefore} && appearanceReads.at(-1) === 'garden-pottery'`);
   await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   release.resolve();
   await b.evaluate("document.fonts.load('400 1em \"Nunito Variable\"', 'Aa').then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
   assert.equal(await b.evaluate(pageSkin), standard);
-  assert.equal(await b.evaluate(shown), "pure-studio");
+  assert.equal(await b.evaluate(shown), "garden-pottery");
 });
 
 test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three widths in three languages and both themes", { timeout: 150_000 }, async t => {
@@ -328,8 +373,8 @@ test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three
     assert.equal(await b.evaluate(`${proof}.getClientRects().length > 0`), true, "the specimen is in the page at every width");
     assert.equal(await b.evaluate(`${canvas}.checkVisibility()`), false, "the sample form starts out of sight");
     const tops: number[] = await b.evaluate<number[]>(`[...document.querySelectorAll('[data-look-card] button')].map(button => Math.round(button.getBoundingClientRect().top))`);
-    assert.equal(tops.length, 4);
-    assert.equal(new Set(tops).size, width === 390 ? 2 : 1, `skin rows at ${width}px in ${language}`);
+    assert.equal(tops.length, 5);
+    assert.equal(new Set(tops).size, width === 390 ? 3 : 1, `skin rows at ${width}px in ${language}`);
     assert.equal(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await capture.shot(`settings-${width}-${language}-${theme}`);
 
@@ -387,8 +432,8 @@ test("FSS-20 FSS-35 after switching language the look in use is named in that la
   await b.click(".appearance-document [data-appearance-restore]");
   await b.waitFor(`${pageSkin} === '${standard}' && document.documentElement.dataset.uiMono === 'system-sans@1'`);
   const restored = JSON.parse(storedAppearance(b.homeDirectory)!.selection_json);
-  assert.deepEqual([restored.skin.id, restored.font.policy, restored.mono], ["pure-studio", "follow-skin", null]);
-  assert.equal(await b.evaluate(title), "In use: Pure Studio · System Sans");
+  assert.deepEqual([restored.skin.id, restored.font.policy, restored.mono], ["garden-pottery", "follow-skin", null]);
+  assert.equal(await b.evaluate(title), "In use: Garden & Pottery · System Sans");
 });
 
 test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", { timeout: 50_000 }, async t => {

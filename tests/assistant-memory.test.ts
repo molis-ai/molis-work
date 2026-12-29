@@ -837,7 +837,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and in a
     const hostRound = parentTools.length, person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
     const door = (await memory.write(person, { text: DOOR })).memory!;
     hostScript.push(() => reply({ name: "erase-from-memory", input: { memory_id: door.memory_id, passage: "5521-7730" } }), said => { refusals.push(said); return reply(undefined, "没有抹。"); });
-    await service.dispatcher.dispatch(store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "（按定时安排）再整理一下抄送规则", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true });
+    await service.dispatcher.dispatch(store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "（按定时安排）再整理一下抄送规则", [], null, "host", undefined, undefined, undefined, { byHost: true });
     await until(() => refusals.length, "the host-started round");
     assert.deepEqual(parentTools[hostRound], parentTools[0], "the same tools in a round the Host started");
     assert.deepEqual([parentTools[hostRound]!.includes("erase-from-memory"), (await memory.list(person)).items.map(item => item.text)], [true, [DOOR]], "called there, it erases nothing");

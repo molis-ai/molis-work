@@ -343,7 +343,8 @@ function renderRoundHeader(
   if (update) { node.setAttribute("aria-label", round.text); node.setAttribute("aria-description", when(round.started_at)); }
   else if (view && view.rounds.indexOf(round) > 0) { const stamp = keyed(node, "data-entry", "time", () => el("p", "assistant-round-time")); setText(stamp, when(round.started_at)); put(stamp); }
   if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
-  else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
+  // The Assistant answers for its own conversation whichever role it follows; a part is that role's.
+  else if (round.character && getWork()?.delegated_by) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
   let carried: HTMLElement | null = null, sourcesChanged = false;
   // The default folder goes without saying, except where the conversation was in another one before.
   const chosen = round.folder?.default && !round.folder.before ? undefined : round.folder;
@@ -529,7 +530,14 @@ export function createConversation(options: Options) {
     // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again.
     const asks = review.delegated_from?.work_id;
     if (!mounted) {
-      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
+      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
+        const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
+        // The same switch as in 信息: undoing it turns it on again.
+        if (more.remember === "conversation" && next.ask_each_step === false) window.molisToast?.(globalThis.t.text("workbench.assistant-review.step-no-more-now"), { undo: async () => {
+          try { const back = await api<View>(works + "/ask-each-step", "POST", { on: true }); if (!asks) adoptView(work.work_id, back); } catch (error) { showWorkError(work.work_id, error); }
+        } });
+        return next;
+      }, refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };
@@ -632,7 +640,7 @@ export function createConversation(options: Options) {
         const more = [...node.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.dataset.entry === "fold:" + entry.key);
         if (more) put(more);
       }
-      receipts.line(thread, node, put, turn, round, work.executor.kind);
+      receipts.line(thread, node, put, turn, round);
       if (kind === "user" && turn.steer) putTerminal(turn.steer.key);
       if (kind === "assistant") {
         const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {

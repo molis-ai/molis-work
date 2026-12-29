@@ -122,7 +122,7 @@ async function deliverSteer(input: AgentInputSend, ended: boolean, steer: (input
   const one = { ...(input.original ? { original: { ...input.original } } : {}), text: input.text, ...(input.source === "host" ? { source: "app" as const } : {}), ...(input.key ? { key: input.key } : {}), ...(input.about ? { about: input.about } : {}) };
   if (input.require_running && input.mode === "after-run") throw agentErrors.control_failed("A running-only input cannot be queued for a later run", { key: "common.error.internal" });
   const keep = async (): Promise<AgentSteerReceipt> => {
-    if (input.require_running) throw agentErrors.control_failed("The selected run ended before the follow-up", { key: "workbench.agent-host.error.subtask-ended" });
+    if (input.require_running) throw agentErrors.message_closed("The selected run ended before the follow-up", { key: "workbench.agent-host.error.subtask-ended" });
     if (!queue) throw ended
       ? agentErrors.capability_unavailable("The round ended without a follow-up queue", { key: "workbench.agent-host.error.input-ended" })
       : agentErrors.capability_unavailable("No follow-up queue is available", { key: "workbench.agent-host.error.input-no-queue" });

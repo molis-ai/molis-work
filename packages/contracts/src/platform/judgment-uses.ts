@@ -8,11 +8,13 @@ import type { TextRef } from "./ui.js";
  */
 export interface JudgmentUse {
   readonly use_id: string;
-  /** For a person writing a rule: the name, the moment it is asked, and what the answer does. */
+  /** The name, the moment it is asked, and what the answer does: in English, for models. A person reads each `*_text` from the owner's dictionary. */
   readonly title: string;
   readonly title_text?: TextRef;
   readonly trigger: string;
+  readonly trigger_text?: TextRef;
   readonly description: string;
+  readonly description_text?: TextRef;
   /** The object kinds judged here; empty when they come from the options. */
   readonly subject_kinds: readonly string[];
   /** Everything a rule may answer here. Left out with `option_source`. */

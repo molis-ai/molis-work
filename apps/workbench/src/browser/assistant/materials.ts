@@ -3,7 +3,6 @@ import type {
   AssistantRelatedWork, AssistantSurfaceContext, AssistantWork,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
@@ -162,7 +161,6 @@ function createContextStrip(input: { signal: AbortSignal; settled(draw: () => vo
 
 interface Options {
   getWork: () => AssistantWork | null; isLive: (state: string) => boolean;
-  choices: ReturnType<typeof createChoosers>;
   externalMentions: () => { id: string; title: string }[];
   addFiles: (files: File[]) => void; pickFile: () => void;
   conversation: ReturnType<typeof createConversation>;
@@ -269,7 +267,7 @@ function collectStripItems(params: {
 
 export function createMaterials(options: Options) {
   const {
-    getWork, isLive, choices, externalMentions, addFiles, pickFile, conversation, stripPending, api, blocks, kit,
+    getWork, isLive, externalMentions, addFiles, pickFile, conversation, stripPending, api, blocks, kit,
     usageBox, panel, openRelated, input, heading, island, readText, session, settled, tray,
   } = options;
   let contextStrip: ReturnType<typeof createContextStrip> | null = null, lastSurface: HTMLElement | null = null;
@@ -323,7 +321,6 @@ export function createMaterials(options: Options) {
   };
   const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, signal: session.signal, joined: tray.joined, open: () => Boolean(panel && !panel.hidden),
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), repaint: () => paintMats() });
-  const executorSession = (id: string) => { const offer = id === "assistant" ? null : choices.executorOffer(id), ctx = pageCtx(); return choices.selectedPartition() === session.project?.id && offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
   const pageObject = () => {
     const ctx = pageCtx();
     if (!ctx || !ctx.object || tray.removed.has("object")) return null;
@@ -418,5 +415,5 @@ export function createMaterials(options: Options) {
     paintMats();
   };
   const changeMaterialProject = () => { tray.materialRevision++; tray.sel = null; lastSurface = null; tray.background = null; contextStrip?.resetPage(); forgetRelated(); loadKinds(); };
-  return { hasPicks: trayBinder.hasPicks, pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, standsOpen, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible: isNodeVisible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft: trayBinder.bindDraft };
+  return { hasPicks: trayBinder.hasPicks, pickable, surroundings, sideContext, usagePane, pageCtx, standsOpen, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible: isNodeVisible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft: trayBinder.bindDraft };
 }

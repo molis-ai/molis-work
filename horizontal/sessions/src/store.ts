@@ -371,6 +371,11 @@ export interface AllowedListSource {
   matchesTool: boolean;
 }
 
+/** SQLite lower() only folds ASCII. Both session databases compare the Unicode lowercase of the text and the query. */
+export function registerSessionLower(db: DatabaseSync): void {
+  db.function("session_lower", { deterministic: true }, value => (typeof value === "string" ? value.toLowerCase() : null));
+}
+
 export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapshot, options: {
   sources: AllowedListSource[]; linkedDirectories: string[]; project: string | null; person: boolean;
   view: ExternalSessionListInput["view"]; entries: readonly string[]; needle: string;
@@ -433,8 +438,7 @@ export class SessionsStore {
       try { return realpathSync(this.normHomeDirectory); } catch { return this.normHomeDirectory; }
     })();
     this.db = openHomeBlockDatabase(homeDirectory, EXTERNAL_SESSIONS_HOME_TABLES);
-    // SQLite lower() only folds ASCII; session search uses JavaScript Unicode lowercase.
-    this.db.function("session_lower", { deterministic: true }, value => (typeof value === "string" ? value.toLowerCase() : null));
+    registerSessionLower(this.db);
     this.decisions = new SessionsDecisionStore(this.db, permissions);
   }
 

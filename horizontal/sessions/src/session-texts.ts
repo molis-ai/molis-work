@@ -19,7 +19,7 @@ import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
 import { buildSearchEntry, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
-import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
+import { registerSessionLower, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 /** How long one search may spend reading sessions it has not read yet. The rest is counted, and the next search goes on from there. */
 const READ_BUDGET_MS = 4_000;
@@ -27,6 +27,24 @@ const READ_BUDGET_MS = 4_000;
 const TEXTS_MAX_BYTES = 1024 * 1024 * 1024;
 /** The characters shown on each side of what was found: enough for a line of the results. */
 const EXCERPT_CHARS = 80;
+
+/** A lowercase letter can take more space than the original (İ → i̇). Count back to the original only on such a hit. */
+function excerpt(text: string, needle: string): string {
+  const lower = text.toLowerCase(), match = lower.indexOf(needle);
+  let at = match, end = match + needle.length;
+  if (lower.length !== text.length) {
+    let offset = 0, folded = 0;
+    for (const character of text) {
+      if (folded <= match) at = offset;
+      offset += character.length;
+      folded += character.toLowerCase().length;
+      if (folded >= end) { end = offset; break; }
+    }
+  }
+  const start = Math.max(0, at - EXCERPT_CHARS);
+  const rest = cutTail(text, text.length - start), shown = cutHead(rest, EXCERPT_CHARS * 2 + end - at);
+  return `${start ? "…" : ""}${shown}${shown.length < rest.length ? "…" : ""}`;
+}
 
 type List = (input: ExternalSessionListInput, caller: SessionsCaller) => Promise<ExternalSessionListOutput>;
 type Checked = Awaited<ReturnType<typeof precheckHistoryRead>>;
@@ -72,7 +90,7 @@ export class SessionTexts {
   }
 
   private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
-    const query = input.query.trim(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
+    const needle = input.query.trim().toLowerCase(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
     let unread = 0, cursor: string | null = null;
     // The list decides what this caller may see; each session is asked for again when its text is read.
@@ -86,7 +104,7 @@ export class SessionTexts {
           // One source that cannot be read now leaves its sessions out, not the others.
           try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); unread++; continue; }
         }
-        const found = this.find(row.session_key, query);
+        const found = this.find(row.session_key, needle);
         if (found) hits.push({ session_key: row.session_key, title: row.title, tool: row.tool, last_activity_at: row.last_activity_at, ...found });
       }
       cursor = page.next_cursor;
@@ -137,6 +155,7 @@ export class SessionTexts {
   private library(): DatabaseSync {
     if (!this.db?.isOpen) {
       this.db = new DatabaseSync("");
+      registerSessionLower(this.db);
       this.db.exec(`CREATE TABLE texts (session_key TEXT PRIMARY KEY, source TEXT NOT NULL, stamp TEXT NOT NULL);
         CREATE TABLE lines (session_key TEXT NOT NULL, ordinal INTEGER NOT NULL, position TEXT NOT NULL, role TEXT NOT NULL, at TEXT, text TEXT NOT NULL, PRIMARY KEY (session_key, ordinal)) WITHOUT ROWID;`);
     }
@@ -169,11 +188,9 @@ export class SessionTexts {
   }
 
   /** The newest line that says it, as written; letters match in either case. */
-  private find(sessionKey: string, query: string): Pick<ExternalSessionTextHit, "position" | "role" | "at" | "excerpt"> | null {
-    const line = this.library().prepare("SELECT position, role, at, text FROM lines WHERE session_key = ? AND instr(lower(text), lower(?)) > 0 ORDER BY ordinal DESC LIMIT 1").get(sessionKey, query) as unknown as Line | undefined;
+  private find(sessionKey: string, needle: string): Pick<ExternalSessionTextHit, "position" | "role" | "at" | "excerpt"> | null {
+    const line = this.library().prepare("SELECT position, role, at, text FROM lines WHERE session_key = ? AND instr(session_lower(text), ?) > 0 ORDER BY ordinal DESC LIMIT 1").get(sessionKey, needle) as unknown as Line | undefined;
     if (!line) return null;
-    const at = Math.max(0, line.text.toLowerCase().indexOf(query.toLowerCase())), start = Math.max(0, at - EXCERPT_CHARS);
-    const rest = cutTail(line.text, line.text.length - start), shown = cutHead(rest, EXCERPT_CHARS * 2 + query.length);
-    return { position: line.position, role: line.role, at: line.at, excerpt: `${start ? "…" : ""}${shown}${shown.length < rest.length ? "…" : ""}` };
+    return { position: line.position, role: line.role, at: line.at, excerpt: excerpt(line.text, needle) };
   }
 }

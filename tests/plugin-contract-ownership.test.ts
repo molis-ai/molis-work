@@ -213,13 +213,13 @@ test("RAC-1752: an integration's adapter and the platform's source response are 
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
     type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
     type Draft = { kind: string; occurred_at: string | null; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
-    import type { SourceResponse } from "@molis-ai/molis-work-contracts/services/connector-host";
+    import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
     type Response = { readonly status: number; readonly body: string; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly content_type?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
     export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
     export const bound: Exact<Awaited<ReturnType<PluginSource>>["signal_adapter"], RawEventAdapter> = true;
-    export const response: Exact<SourceResponse, Response> = true;
+    export const response: Exact<Awaited<ReturnType<NonNullable<ConnectorCallControl["request"]>>>, Response> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
   const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingSource>[0]["manifest"];

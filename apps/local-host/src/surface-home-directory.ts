@@ -7,7 +7,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SurfaceGroup, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeViewOffer, SurfaceGroup, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
@@ -43,6 +43,8 @@ export interface HomeDirectoryEntry {
   readonly installation: SurfaceInstallationRef;
   readonly plugin: SurfacePlugin & { readonly home: SurfaceHomePlugin };
   readonly route?: Route;
+  /** What the plugin draws itself for the home (`slot: "home"`), while it runs: listing it starts nothing. */
+  readonly homeViews: readonly HomeViewOffer[];
   readonly display: PresentationFormValues["ownerDisplay"];
 }
 
@@ -155,13 +157,14 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
       : { plugin_id: id, name: stage ? pluginDisplayName(stage.manifest, null) : t.text("workbench.immersive-shell.plugin"), ui: { views: [] } });
     if (exact) worded.set(record.manifest_digest, directory);
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
-    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable }];
+    const homeViews = active ? directory.ui.views.flatMap(view => view.slot === "home" ? [{ plugin_id: id, view_id: view.view_id, title: view.title, height: view.home_height ?? "medium" as const }] : []) : [];
+    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable, homeViews }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
-  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => {
+  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable, homeViews }) => {
     const rawIcon = entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon ?? entry.ui.icon;
     return {
-      record, installation, route,
+      record, installation, route, homeViews,
       display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: typeof rawIcon === "string" ? PLUGIN_ICON_NAMES.find(icon => icon === rawIcon) : undefined },
       plugin: {
         plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,

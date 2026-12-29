@@ -2,7 +2,7 @@ import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { BindRuntimeWorkContextInput as PrivateBindRuntimeWorkContextInput, CreateAndBindRuntimeContextInput as PrivateCreateAndBindRuntimeContextInput, MolisWorkProjectBindingScope as PrivateMolisWorkProjectBindingScope, MolisWorkProjectConnection as PrivateMolisWorkProjectConnection, MolisWorkProjectSuggestion as PrivateMolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution as PrivateMolisWorkRuntimeContextResolution, MolisWorkRuntimeContextSuggestionRejectionResult as PrivateMolisWorkRuntimeContextSuggestionRejectionResult, MolisWorkRuntimeContextUnbindResult as PrivateMolisWorkRuntimeContextUnbindResult, NormalizedRuntimeWorkContext as PrivateNormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext as PrivateNormalizedRuntimeWorkspaceContext, RejectRuntimeContextSuggestionInput as PrivateRejectRuntimeContextSuggestionInput, RuntimeContextBindingEventRecord, RuntimeContextBindingPage, RuntimeContextBindingRecord, RuntimeWorkContext as PrivateRuntimeWorkContext, RuntimeWorkspaceContext as PrivateRuntimeWorkspaceContext, UnbindRuntimeWorkContextInput as PrivateUnbindRuntimeWorkContextInput } from "@molis-ai/molis-work-contracts/modules/private-work-context";
-import { directoryReadOnly, projectDirectoryErrors, type AddProjectPluginInput, type AddWorkspaceProjectInput, type ChangeDirectoriesInput, type DeleteProjectInput, type ProjectDeletionRecord, type ProjectDeletionResult, type ProjectDirectories, type ProjectPluginId, type ProjectPluginMembership, type ProjectRecord, type ProjectSelection, type ProjectWorkspaceDirectoryRecord, type ProjectWorkspaceMembership, type ProjectWorkspaceRef, type RemoveProjectPluginInput, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, projectDirectoryErrors, type ProjectPluginInput, type AddWorkspaceProjectInput, type ChangeDirectoriesInput, type DeleteProjectInput, type ProjectDeletionRecord, type ProjectDeletionResult, type ProjectDirectories, type ProjectPluginId, type ProjectPluginMembership, type ProjectRecord, type ProjectSelection, type ProjectWorkspaceDirectoryRecord, type ProjectWorkspaceMembership, type ProjectWorkspaceRef, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -420,8 +420,8 @@ export class MolisWorkProjectCatalog {
     return changed;
   }
 
-  addProjectPlugin(input: AddProjectPluginInput): ProjectPluginId[] { return bumpAnd(this, () => this.projects.commands.addProjectPlugin(input)); }
-  removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership { return bumpAnd(this, () => this.projects.commands.removeProjectPlugin(input)); }
+  addProjectPlugin(input: ProjectPluginInput): ProjectPluginId[] { return bumpAnd(this, () => this.projects.commands.addProjectPlugin(input)); }
+  removeProjectPlugin(input: ProjectPluginInput): ProjectPluginMembership { return bumpAnd(this, () => this.projects.commands.removeProjectPlugin(input)); }
   bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     return notifyAfter(this.homeDirectory, this.runtimeContexts.commands.bindRuntimeContext(input, authorizeProject));
   }

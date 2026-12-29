@@ -7751,7 +7751,7 @@
     "workbench.home.layout.text-removed": "原来的第 {position} 个区块已移除。你可以把修改另存为新的文本块。",
     "workbench.home.layout.text-changed": "第 {position} 个区块的内容已变化。你可以把这里的修改另存为新的文本块。",
     "workbench.home.layout.save-new": "另存为新文本块",
-    "workbench.home.layout.discard": "放弃对该文本块的修改",
+    "workbench.home.layout.discard": "放弃对该区块的修改",
     "workbench.home.layout.abandon": "放弃本地修改，读取最新布局",
     "workbench.home.layout.check-change": "首页布局也在别处改过，无法自动合并。请先保留需要的内容，再放弃本地修改。",
     "workbench.home.layout.saved": "首页布局已保存",

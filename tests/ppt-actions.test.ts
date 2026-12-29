@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import type { UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -1431,4 +1432,67 @@ test("PPT sends the space kept at the end of a deck or slide title once, not aga
   await type("[data-ppt-description]", "说明");
   const { title, edited, slides, description } = posts.at(-1)!;
   assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
+});
+
+test("PPT outline document retry reads fresh pages and keeps the exact source and pasted text", async t => {
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const deck = { id: "deck", project_id: "p", title: "Brief", description: "", version: 1, slides,
+    color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+    updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const docFor = (provider: string, title: string) => ({ id: "note", title, provider_title: provider, updated_at: null,
+    page_source: { provider_id: provider, capability_id: "notes.read" } });
+  let refresh!: (event: RefreshEvent) => Promise<void>, retry: (() => void) | undefined;
+  const reads: (string | null)[] = [], writes: string[] = [];
+  const request = async (url: string, init?: { method?: string }) => {
+    const { pathname, searchParams } = new URL(url, "http://local");
+    if (init?.method !== "GET") writes.push(pathname);
+    if (pathname === "/ppt/deck") return { presentation: deck };
+    if (pathname !== "/ppt/outline-pages") return { items: [deck], next_cursor: null, ai_available: true };
+    const cursor = searchParams.get("cursor");
+    reads.push(cursor);
+    if (reads.length === 2) throw Object.assign(new Error("Offline"), { recovery: "retry" });
+    if (reads.length > 2 && !cursor) return { items: [docFor("B", "Another")], next_cursor: "next", unavailable_reason: null };
+    return { items: [docFor("A", cursor ? "Updated" : "First")], next_cursor: null, unavailable_reason: null };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v }, setTimeout, clearTimeout,
+    molisWorkRequest: Object.assign(request, { show(target, failure, fallback, steps) {
+      FAILURE_VIEW.show(target, failure, fallback);
+      retry = steps?.retry;
+    } } satisfies Pick<UiFailureView, "show">),
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
+    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+    onRefresh: (listener: typeof refresh) => { refresh = listener; return () => {}; },
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+  });
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const field = (selector: string) => docRoot.querySelector(selector)!;
+  const click = async (selector: string) => { field(selector).dispatchEvent(new Event("click", { bubbles: true })); await settle(); };
+  await settle();
+  await click('[data-ppt-id="deck"]');
+  await click("[data-ppt-outline-open]");
+  const pasted = "A  line\nB";
+  field("[data-ppt-outline-text]").value = pasted;
+  await click('[data-ppt-outline-source="page"]');
+  const select = field("[data-ppt-outline-page]"), note = field("[data-ppt-outline-page-note]");
+  const initial = select.children[0]!.value;
+  select.value = initial;
+  await refresh({ trigger: "manual", signal: stop.signal });
+  assert.equal(note.hidden, false);
+  assert.ok(retry);
+  retry();
+  await settle();
+  assert.deepEqual(reads, [null, null, null, "next"]);
+  assert.equal(note.hidden, true);
+  assert.equal(select.value, initial);
+  assert.equal(select.children[1]!.value, initial);
+  assert.ok(select.children[1]!.textContent.includes("Updated"));
+  assert.equal(field("[data-ppt-outline-text]").value, pasted);
+  assert.deepEqual(writes, []);
 });

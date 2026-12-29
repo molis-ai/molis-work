@@ -134,6 +134,8 @@ async function paintOutlineSource(ctx: OutlineContext, signal = ctx.page.host.sc
     }
   } catch (error) {
     if (signal.aborted || read !== ctx.sourceRead || !box.open || isAbort(error)) return;
+    // Keep the choice on screen, but a retry must read past the last successful list.
+    if (select) delete select.dataset.loaded;
     if (pageNote) {
       pageNote.hidden = false;
       pageNote.classList.add("is-error");

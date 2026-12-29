@@ -16877,7 +16877,7 @@
     "workbench.settings-memory.import": "Import",
     "workbench.settings-memory.import-hint": "Choose an exported memory file. Duplicates aren’t added again, but importing can update their source or finish pausing them after an interrupted import.",
     "workbench.settings-memory.import-choose": "Choose file",
-    "workbench.settings-memory.import-where": "Where should “{file}” go? Selecting All spaces or Personal Space starts the import immediately. Unfiled duplicates may be added to cards listed in the file. This can affect which AI tools can read them.",
+    "workbench.settings-memory.import-where": "Where should “{file}” go? Selecting All spaces or Personal Space starts the import immediately. Matching memories with no card will be added to any available cards listed for them in the file. This can change which AI tools can read them.",
     "workbench.settings-memory.import-here": "Import into these projects",
     "workbench.settings-memory.import-not": "Cancel",
     "workbench.settings-memory.not-a-package": "This isn’t an exported memory file. Nothing was imported.",

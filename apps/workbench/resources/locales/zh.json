@@ -15573,7 +15573,7 @@
     "workbench.settings-memory.import": "导入",
     "workbench.settings-memory.import-hint": "选择导出的记忆文件。重复记忆不另存，但可能更新来源或完成上次中断的停用操作。",
     "workbench.settings-memory.import-choose": "选择文件",
-    "workbench.settings-memory.import-where": "将「{file}」导入哪里？选择「所有空间」或「个人空间」会立即导入。未归类的重复记忆可能放入文件中的卡片，影响哪些 AI 能读取。",
+    "workbench.settings-memory.import-where": "将「{file}」导入哪里？选择「所有空间」或「个人空间」会立即导入。已有的相同记忆如果还没归类，会放入文件中可用的卡片。这可能改变哪些 AI 能读取它。",
     "workbench.settings-memory.import-here": "导入到这些项目",
     "workbench.settings-memory.import-not": "取消导入",
     "workbench.settings-memory.not-a-package": "这不是有效的记忆导出文件，未导入任何内容。",

@@ -15438,7 +15438,7 @@
     "workbench.settings-memory.import": "インポート",
     "workbench.settings-memory.import-hint": "エクスポートしたメモリファイルを選びます。重複するメモリは追加しませんが、出典を更新したり、前回中断した無効化を完了したりすることがあります。",
     "workbench.settings-memory.import-choose": "ファイルを選択",
-    "workbench.settings-memory.import-where": "「{file}」のインポート先を選んでください。「すべてのスペース」か「個人スペース」を選ぶとすぐに始まります。未分類の重複メモリがファイル内のカードに入ると、読み取れる AI が変わることがあります。",
+    "workbench.settings-memory.import-where": "「{file}」のインポート先を選んでください。「すべてのスペース」か「個人スペース」を選ぶとすぐに始まります。同じメモリがすでにあり、どのカードにも入っていない場合は、ファイルで指定された利用可能なカードに入ります。読み取れる AI が変わることがあります。",
     "workbench.settings-memory.import-here": "これらのプロジェクトにインポート",
     "workbench.settings-memory.import-not": "キャンセル",
     "workbench.settings-memory.not-a-package": "有効なメモリのエクスポートファイルではないため、インポートしませんでした。",

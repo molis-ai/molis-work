@@ -33,6 +33,25 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   return { ...f, service, brought, opens, linked, originals, extraction, change, keep, on, given };
 }
 
+test("MR-29 importing a duplicate restores its available cards only when it has no current card", async t => {
+  const f = await home(t);
+  const original = await f.keep("从东门进", ["personal"], VENUE);
+  const pack = await f.service.exportPackage(person(), ["personal"]);
+  const ids = [original.memory_id];
+  await f.change({ action: "unfile", id: VENUE, memory_ids: ids });
+  assert.deepEqual(await f.on("unfiled"), [original.text]);
+  for (const card of [VENUE, KIT]) {
+    if (card === KIT) {
+      await f.change({ action: "file", id: KIT, memory_ids: ids });
+      await f.change({ action: "unfile", id: VENUE, memory_ids: ids });
+    }
+    assert.deepEqual(await f.service.importPackage(person(), ["personal"], pack), { written: 0, skipped: 1, refused: 0 });
+    const { items } = await f.service.list(person(), { spaces: ["personal"] });
+    assert.deepEqual(items.map(item => [item.memory_id, item.text, item.version, item.cards]),
+      [[original.memory_id, original.text, original.version, [card]]]);
+  }
+});
+
 test("a memory is on several cards and stays one; on none it is unfiled, and taking a card away never takes a memory", { timeout: 60_000 }, async t => {
   const f = await home(t);
   assert.deepEqual(f.service.cards(person()).map(one => [one.name, one.from?.name, one.cards.map(card => card.name)]), [["放映", "放映", ["场地", "设备"]]]);

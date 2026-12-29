@@ -628,7 +628,7 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   }
   .mw-composer__more { display: none; }
   .mw-composer .mw-compose__anchor { position: static; }
-  .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px); left: auto; width: min(340px, 100%); }
+  .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px + var(--mw-composer-menu-lift, 0px)); left: auto; width: min(340px, 100%); }
   .mw-composer__start .mw-compose__menu { right: auto; left: 0; }
   .mw-composer .mw-compose__menu .mw-menu { width: 100%; min-width: 0; max-height: min(440px, 60vh, var(--mw-composer-menu-room, 60vh)); overflow-y: auto; animation-name: craft-rise-from-bar; }
   /* A refusal still explains itself: only the disabled name and icon are faint, never the reason beneath. */

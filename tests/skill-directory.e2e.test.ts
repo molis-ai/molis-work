@@ -317,6 +317,11 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
     await page.command("Input.insertText", { text: "Iris" });
     const row = `[...document.querySelectorAll('[data-composer-mention]')].find(el => el.textContent.includes(${JSON.stringify(name)}))`;
     await page.wait(`(${row})?.checkVisibility()`);
+    assert.ok(await page.evaluate(`(() => {
+      const attached = document.querySelector('${chip}');
+      const menu = (${row}).closest('[data-compose-menu]');
+      return !attached || menu.getBoundingClientRect().bottom <= attached.getBoundingClientRect().top;
+    })()`), "the next mention menu leaves attached skills visible");
     const index = await page.evaluate<string>(`(${row}).dataset.composerMention`);
     await page.click(`[data-composer-mention="${index}"]`);
     assert.ok(await page.evaluate(`document.activeElement.matches('${field}') && document.activeElement.value === ${JSON.stringify(draft)}`));

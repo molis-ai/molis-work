@@ -13,7 +13,7 @@ import {
   documentExtensions, materialFormatOf,
   type MaterialDocumentBatch, type MaterialDocumentOptions, type MaterialDocumentReader,
   type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor,
-  type MaterialBytes, type MaterialFormat, type MaterialLimits, type MaterialSource, type MaterialUpload,
+  type MaterialBytes, type MaterialFormat, type MaterialLimits, type MaterialPage, type MaterialSource, type MaterialUpload,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -382,8 +382,17 @@ function extractPdf(source: MaterialBytes, options: MaterialExtractionOptions, l
 
 /** `plain`: the words alone, for a conversation to read (`material-office-worker.ts`); a page shows the Markdown. */
 async function extractOffice(source: MaterialBytes | { path: string }, type: string, options: MaterialExtractionOptions, limits: MaterialLimits, plain = options.textFormat === "text"): Promise<MaterialExtraction> {
-  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { ...("path" in source ? { path: source.path } : { bytes: new Uint8Array(source.bytes) }), type, plain }, options, "Document");
+  const slide = options.slidePreview && type === "pptx" ? checkedStartPage(options) : undefined;
+  const read = await runMaterialWorker<{ text: string; total?: number; preview?: MaterialPage["preview"] }>("material-office-worker.js",
+    { ...("path" in source ? { path: source.path } : { bytes: new Uint8Array(source.bytes) }), type, plain, slide }, options, "Document");
   const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
+  if (slide && read.total) {
+    return {
+      text, extractor: "pptx-slide", pages: [{ number: slide, text, method: "pptx-slide", confidence: null, ...(read.preview && { preview: read.preview }) }],
+      coverage: { status: truncated ? "partial" : "sufficient", truncated, processed_pages: 1, total_pages: read.total,
+        issues: truncated ? [readWorkbenchText("workbench.material.issue.text-limit")] : [] },
+    };
+  }
   return {
     text, extractor: "office-markdown", pages: [{ number: 1, text, method: "office-markdown", confidence: null }],
     coverage: {

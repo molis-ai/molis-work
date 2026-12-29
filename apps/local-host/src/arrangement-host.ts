@@ -7,9 +7,7 @@ import { arrangementErrors, type ArrangementMaterial, type ArrangementPlugin, ty
 import { appearanceLocale } from "@molis-ai/molis-work-host-base";
 import { arrangementProvider, type ArrangementRecord, type SceneSnapshot } from "@molis-ai/molis-work-service-blueprints";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
-import { ASSISTANT_WORK_KIND } from "./assistant/assistant-service-shared.js";
-import { assistantRoleCatalog } from "./assistant/assistant-service-shared.js";
-import type { PersonActions } from "./assistant/assistant-executor.js";
+import { ASSISTANT_WORK_KIND, assistantRoleCatalog, type PersonActions } from "@molis-ai/molis-work-service-assistant";
 import { adoptedReferences } from "./context-onboarding-adopt.js";
 import { readStagedText, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";

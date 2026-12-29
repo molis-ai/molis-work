@@ -15,9 +15,7 @@ import {
   type DispatchTakers,
 } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
-import { HOSTED_STATE, hostedPlaceOf, type HostedPlace } from "./assistant/assistant-hosted.js";
-import { stateOf, stopWords } from "./assistant/assistant-present.js";
-import { cameThere, endRounds, wroteInParts, type RoundsKeeper } from "./assistant/handed-conversation.js";
+import { HOSTED_STATE, hostedPlaceOf, type HostedPlace, stateOf, stopWords, cameThere, endRounds, wroteInParts, type RoundsKeeper } from "@molis-ai/molis-work-service-assistant";
 import { mayWork } from "./may-run-agents.js";
 import { tellPart } from "./notifications/person-notices.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";

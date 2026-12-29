@@ -198,7 +198,7 @@ const BUNDLES: readonly BundleSpec[] = [
     owner: "shelf",
     dir: "modules/shelf",
     script: SHELF_CLIENT_FACTORY_SCRIPT,
-    marks: ["data-assistant-context", "molis:surface-put", "data-shelf-act-rule", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
+    marks: ["data-assistant-context", "molis:surface-put", "data-shelf-more-menu", "data-shelf-pager", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -471,6 +471,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   const body = new StubElement("[data-companion-content]");
   const note = new StubElement("[data-companion-status]");
   const root = new StubElement("[data-companion]", {
+    "[data-companion-list]": new StubElement("[data-companion-list]"),
     "[data-companion-refresh]": reload, "[data-companion-content]": body, "[data-companion-status]": note, "[data-diff-sources]": new StubElement("[data-diff-sources]"),
   });
   const listeners = new Map<string, (event: unknown) => void>();

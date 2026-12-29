@@ -1,4 +1,4 @@
-import { deliverAssistantInput } from "../apps/local-host/dist/assistant/assistant-inputs.js";
+import { deliverAssistantInput } from "../horizontal/assistant/dist/assistant-inputs.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement

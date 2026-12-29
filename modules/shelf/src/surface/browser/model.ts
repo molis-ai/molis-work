@@ -67,7 +67,12 @@ export interface ShelfFailure extends Error { readonly code: string; readonly st
 export interface Reading { render(item: { name?: string; kind?: string }, text: string): string; markdown(text: string): string }
 export interface SnapshotAnswer { snapshot: Snapshot; item?: Item; clip?: Clip }
 
+export type ShelfTab = "materials" | "results" | "clipboard";
 export interface ShelfPage {
+  tab: ShelfTab;
+  returnTo?: ShelfTab;
+  listTop?: number;
+  readonly slideNumbers: Map<string, number>;
   readonly host: ShelfHost;
   readonly lifetime: ShelfLifetime;
   readonly directory: HTMLElement;
@@ -103,7 +108,7 @@ export interface ShelfPage {
   editBase?: { id: string; hash: string; text: string };
   textCache: Map<string, string>;
   /** The documents shown on this page, drawn: a document's copy never changes, so a refresh does not read it again. */
-  readonly documents: Map<string, string>;
+  readonly documents: Map<string, import("./slides.js").DocumentView>;
   /** Ends the document reads of the preview that is going away. */
   documentReads: AbortController;
   textVersion: number;
@@ -218,8 +223,8 @@ const recipeSvg = (id: string, tone?: string): string => icon(RECIPE_ICON[id] ||
 function actButton(label: string, id: string, enabled: boolean, title?: string, tone?: string, userLabel = false): string {
   const words = escText(label);
   return '<button type="button" class="shelf-act" data-shelf-act="' + escapeAttr(id) + '"'
-    + (enabled ? "" : ' disabled aria-disabled="true"') + (title ? ' title="' + escapeAttr(title) + '"' : "") + ">" + recipeSvg(id, tone)
-    + (userLabel ? '<span translate="no">' + words + "</span>" : words) + "</button>";
+    + (enabled ? "" : ' disabled aria-disabled="true"') + ' aria-label="' + escapeAttr(label) + '" title="' + escapeAttr(title || label) + '">' + recipeSvg(id, tone)
+    + (userLabel ? '<span translate="no">' + words + "</span>" : "<span>" + words + "</span>") + "</button>";
 }
 
 function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, title: string, tone: string, slot: string, userLabel: boolean): string {
@@ -284,6 +289,12 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
   if (choose) choose.hidden = !material || !agentMissing(page);
   const hint = page.bench.querySelector<HTMLElement>("[data-shelf-bar-hint]");
   if (!hint) return;
+  // A search or a row shortcut can report a result while the file toolbar is folded.
+  if (page.stageWorkspace?.hidden && !page.selected && !page.selClip && page.stickyHint) {
+    page.directory.querySelector(".shelf-side-scroll")?.before(hint);
+  } else if (hint.parentElement === page.directory) {
+    page.stage.querySelector(".shelf-bar-wrap")?.prepend(hint);
+  }
   if (page.stickyHint) {
     hint.hidden = false;
     if (typeof page.stickyHint === "string") hint.textContent = page.stickyHint;
@@ -311,10 +322,20 @@ function barActions(page: ShelfPage, kind: BarKind): string[] {
   return actionOrder(page).map((slot) => actionChip(page, slot, picked, hidden)).filter(Boolean);
 }
 
+export function syncShelfLayout(page: ShelfPage): void {
+  page.directory.classList.toggle("is-detail", page.bench.classList.contains("is-reading") ||
+    page.editing || page.compare || stageBusy(page) || (!page.selected && !page.selClip && page.bench.dataset.expanded === "true"));
+}
+
 export function renderBar(page: ShelfPage, kind: BarKind): void {
   if (!page.lifetime.alive) return;
+  syncShelfLayout(page);
   page.lastBarKind = kind;
   paintHint(page, kind);
+  const actions = barActions(page, kind);
+  const extra = page.bench.querySelector<HTMLElement>("[data-shelf-extra]")!;
+  extra.innerHTML = page.arranging ? "" : actions.splice(1).join("");
+  page.bar.classList.toggle("is-arranging", page.arranging);
   page.bar.innerHTML = kind === "empty" ? actButton(uiText.text("shelf.bar.new"), "pick", true)
-    : '<div class="shelf-bar-scroll">' + barActions(page, kind).join("") + '</div><span class="shelf-act-rule" data-shelf-act-rule aria-hidden="true"></span>' + moreButton(page);
+    : '<div class="shelf-bar-scroll">' + actions.join("") + '</div>' + moreButton(page);
 }

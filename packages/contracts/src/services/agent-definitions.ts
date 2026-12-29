@@ -1,4 +1,4 @@
-import type { PromptDefinition } from "../platform/model-prompts.js";
+import type { PromptDefinition, PromptUse } from "../platform/model-prompts.js";
 import type { AgentRoleDeclaration, AgentRoleExecution } from "../platform/plugin-agent.js";
 
 /** Stable identity shared by every installation of the same Skill. */
@@ -103,3 +103,43 @@ export interface AgentDefinitionsDiagnostics {
     issues: Array<{ level: "warning" | "info"; text: string }>;
   }>;
 }
+
+/**
+ * A role one installation of a running Plugin offers, named by the Plugin's id (its `plugin_uuid`) and the role's id. The installation
+ * stays inside the Host: it only tells which project or Home install row the role belongs to.
+ */
+export interface OfferedRoleView {
+  install_id: string;
+  owner_id: string;
+  source: AgentDefinitionSource;
+  role_id: string;
+  name: string;
+  purpose: string;
+  /** The tools it declares; absent where it says nothing of them. */
+  host_tools?: string[];
+  /** False for the remembered declaration of an installation that does not run now (`offeredRoles` with `stopped`). */
+  offered: boolean;
+}
+
+/** An offered role's material as one read gives it: its own prompt, in the person's version when they edited it. */
+export interface RoleMaterial {
+  plugin_id: string;
+  role_id: string;
+  prompt_id: string;
+  effective: "default" | "user";
+  user_revision: number | null;
+  body: string;
+  /** What it declares beside its words (`AgentRoleRegistration.brings`). */
+  brings: NonNullable<AgentRoleRegistration["brings"]>;
+  /** The selected edition, to attribute only when its body is actually dispatched. */
+  use: PromptUse;
+}
+
+/**
+ * An offered role in one scope: its installation is one of the project's or the Home's running install rows. `assertCurrent` holds
+ * while that row still runs the same Plugin.
+ */
+export interface ScopedRole { role: OfferedRoleView; project_id: string | null; assertCurrent(): void }
+
+/** The title a role's Plugin shows with it. */
+export const pluginTitleOf = (role: OfferedRoleView): string => role.source.kind === "plugin" ? role.source.title : role.owner_id;

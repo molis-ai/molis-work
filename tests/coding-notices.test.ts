@@ -12,7 +12,8 @@ import { countsOnBadge, type PersonNotifications } from "@molis-ai/molis-work-co
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { roundHanded } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
-import { withPersonNotices, type PersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { type PersonNotices } from "@molis-ai/molis-work-service-notifications";
 import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { newsHere } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { board, conversation, look, type Step } from "./fixtures/ai-conversation.js";

@@ -1,52 +1,43 @@
+import { loginTerminals } from "../terminal-launch.js";
+import { workAccounts } from "../agent-definitions/skill-catalog.js";
+import { computerRecordFileSource } from "../computer/computer-record-source.js";
+import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { newsWaits } from "./assistant-notices.js";
+import { newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, type HoldFolder, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
-import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./assistant-service.js";
-import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
+import { hostWorkTitler } from "../work-titles.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
-import { assistantRunningRegistration } from "./assistant-running.js";
-import { assistantSearchRegistration } from "./assistant-search.js";
-import { asHanded, hostedPlace, hostedPlaceOf, type HoldFolder } from "./assistant-hosted.js";
-import { assistantScheduledRegistration } from "./assistant-scheduled.js";
-import { pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
 import { projectPluginRoles, scopedRoles } from "../plugin-local-tools-service.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
-import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions } from "./assistant-line-actions.js";
-import { assistantWorkLineRegistration, readPersonPath } from "./assistant-work-line.js";
 import { putOffWaiting } from "../notifications/http.js";
 import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { platformChanged } from "../platform-sync-catalog.js";
-import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-relations.js";
+import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-work-tellings.js";
 import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";
-import { AssistantThreads } from "./assistant-threads.js";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantPageCardInput, type AssistantSendInput, assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { WebLocale } from "../web-locale.js";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { lastUsedLocale, rememberUiLocale, resolveConfiguredHome, runBackgroundWorkIn } from "../product-home.js";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
-import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
+import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext, LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { currentProjectPluginState } from "../project-plugin-state.js";
-import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions as projectDirectoryContract } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -54,31 +45,20 @@ import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract, type Mate
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { liveSessions } from "../sessions-actions.js";
 import type { SessionsService } from "@molis-ai/molis-work-service-sessions";
-import { type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID } from "./assistant-external-sessions.js";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type BoundActionClient, type EffectClass, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services/memory";
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
-import { assistantCandidate } from "./assistant-memory-bridge.js";
-import { assistantRoundActions, mayBeGiven } from "./assistant-round-actions.js";
 import { registerWorkAuthority } from "../agent-continuation-starts.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
-import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { personNotifications } from "../notifications/person-notices.js";
-import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import { onAndDeclares } from "../may-run-agents.js";
-import { WORKSPACE_READ_PERMISSION } from "../plugin-callers.js";
-import type { AssistantPersonDecision } from "./assistant-executor.js";
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workTakers } from "../work-takers.js";
 import { installedPluginDeclaration } from "../effective-plugin-manifests.js";
 import { pluginDisplayName } from "../ui-text-provider.js";
-import { workPartition } from "./assistant-service-shared.js";
-import type { AssistantStore } from "./assistant-store.js";
 import { pluginRolesOff } from "../character-runs.js";
-import { AssistantTerminals } from "./assistant-terminal.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
 import { assertMemories, memoryHostFor, openedMemories } from "../memory/memory-host.js";
@@ -86,8 +66,6 @@ import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
-import { assistantSetupMaterial } from "./assistant-round-materials.js";
-import { assistantTurnContext } from "./assistant-turn-context.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
@@ -114,7 +92,7 @@ export interface AssistantHttpPorts {
  * the record says, and using it moves the record (FSS-71). A request with no page language leaves the round to the record. It is read
  * here at the entry and carried down as a parameter, so nothing below looks at the request again.
  */
-function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { reply_locale?: WebLocale } {
+function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { reply_locale?: UiLanguageTag } {
   const reply_locale = pageLocale();
   if (!reply_locale) return {};
   rememberUiLocale(ports.homeDirectory, reply_locale);
@@ -204,7 +182,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     }, 50);
   };
   let threads: AssistantThreads;
-  const terminals = new AssistantTerminals(ports.homeDirectory, store, WEB_ACTOR);
+  const terminals = new AssistantTerminals(loginTerminals(ports.homeDirectory), store, WEB_ACTOR), accounts = workAccounts(ports.homeDirectory);
   const holdNamed = (project: string, id: string) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
   const chosenFolder = (project: string, id: string) => ports.localHost.assistantFolders(project, id)[0]?.access ? holdNamed(project, id) : undefined;
   const defaultFolder: HoldFolder = (project, givenTo) => {
@@ -248,7 +226,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
-      assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
+      assistantWorkConnections(accounts, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
       (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted())),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
@@ -282,7 +260,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async (project, view) => (await skillReader(project, [])).invoke(skillCatalogActions.list, { ...(view ? { view } : {}), applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
-      readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
+      readSkills: (work, refs, categories) => readWorkSkills(accounts, store, work, categories, async () =>
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
@@ -300,7 +278,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
     stepWords: async work => capabilityStepReader({ host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref) }),
     scopeActions: async (work, decision, signal) => personClient(work.project_ref, decision, work.work_id, signal), readMaterial: personMaterialReader(ports.localHost),
-    prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
+    prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(accounts, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
     // The words around the place are the object's own: one the person keeps from AI is not told of at all.
     // Whoever reads it here does so for the person's own handoff, which the owner checks once more with the read scope as it is now.
@@ -323,7 +301,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       return ports.localHost.search.knowledgeCatalog(projectId, views, words, { caller, client: ports.localHost.actionClient(reference) });
     },
   };
-  const service: AssistantService = new AssistantService(store, servicePorts, WEB_ACTOR), surroundings = assistantSurroundings(store, servicePorts, WEB_ACTOR);
+  const service: AssistantService = new HostAssistantService(store, servicePorts, WEB_ACTOR), surroundings = assistantSurroundings(store, servicePorts, WEB_ACTOR);
   threads = new AssistantThreads(store, service, {
     actorId: WEB_ACTOR, host: async () => { await ports.agentReady();return ports.agentHost; },
     project: id => ports.projectReference(id),
@@ -362,9 +340,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
     runningActions = assistantRunningRegistration(() => service.followUps);
-  try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions],
-      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers] }); }
+  // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
+  // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
+  const records = computerRecordFileSource(ports.homeDirectory);
+  try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service,
+    { definitions: [...records.definitions, ...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions],
+      handlers: [...records.handlers, ...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }
@@ -436,7 +417,7 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
 }
 
 /** What the panel's route hands its writes for one request (B9): the Assistant's ports with the page's project, and the page's language. */
-interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: WebLocale }; readonly page: ReturnType<typeof pluginPageRequest>; readonly received?: string }
+interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: UiLanguageTag }; readonly page: ReturnType<typeof pluginPageRequest>; readonly received?: string }
 
 /** How much of a document just brought the page is given to show. */
 const ATTACHMENT_PREVIEW_CHARS = 20_000;
@@ -474,7 +455,7 @@ const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext)
 
 const panel = <const S extends ActionSchema, Output>(name: string, effect: EffectClass, title: string, input_schema: S,
   handle: (entry: AssistantPageEntry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>, metered = false, draft?: true) =>
-  door.define({ capability_id: `assistant.panel.${name}`, title, description: `助理面板：${title}。`, scope: "home", effect, input_schema, ...(metered ? { metered } : {}), ...(draft ? { draft } : {}) },
+  door.define({ capability_id: `assistant.panel.${name}`, title, description: `${title} from the Assistant panel.`, scope: "home", effect, input_schema, ...(metered ? { metered } : {}), ...(draft ? { draft } : {}) },
     async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, of(entry).store, name, input, output); return output; });
 
 const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
@@ -485,7 +466,7 @@ const folderAccess = (entry: AssistantPageEntry) => entry.page ? {} : {
 
 /** The Assistant panel's writes (CALL-CHAINS §10.1.1): each the same call of its owner the route made before, now an action only this panel's door reaches. */
 export const assistantPanelActions = {
-  send: panel("send", "local_write", "发送一条输入", ofPanel, async (entry, { body }, caller) => {
+  send: panel("send", "local_write", "Send a message", ofPanel, async (entry, { body }, caller) => {
     checkSendRequest(body);
     const control = assistantPermissionCaller(caller, entry.page);
     const session_handoff = body.session_handoff === undefined ? undefined : await handedOver(entry, body, caller);
@@ -504,7 +485,7 @@ export const assistantPanelActions = {
         input_id: body.request_id as string, text: body.text as string, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
       } } : {}) }, undefined, () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
-  subtaskCommand: panel("works.subtask.command", "local_write", "操作指定子任务", ofSdkSubtask, async (entry, input, caller) => {
+  subtaskCommand: panel("works.subtask.command", "local_write", "Control one sub-task", ofSdkSubtask, async (entry, input, caller) => {
     const command = input.body as AgentSubagentCommand;
     const original = command.kind === "send" || command.kind === "continue" ? {
       input_id: command.request_id, text: command.text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
@@ -523,20 +504,20 @@ export const assistantPanelActions = {
     const asked = await source.read(input.work_id, input.parent_run_id, input.child_id).then(value => value.conversation.questions.find(question => question.pending_id === command.pending_id)?.questions).catch(() => undefined);
     return { ...result, details: { errors: questionErrors(result.problems, readText, asked) } };
   }, true),
-  subtaskReview: panel("works.subtask.review", "local_write", "决定指定子任务的原审批", ofSdkReview, async (entry, input, caller) => ({
+  subtaskReview: panel("works.subtask.review", "local_write", "Decide the original approval of one sub-task", ofSdkReview, async (entry, input, caller) => ({
     receipt: await of(entry).service.sdkSubtasks.review(input.work_id, input.parent_run_id, input.child_id,
       { ...pageBody<Omit<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSdkSubtaskReview, "review_id">>(input.body), review_id: input.item }, {
         beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertCurrent: () => { assistantPermissionCaller(caller, entry.page).assertCurrent(); },
       }),
   })),
-  cards: panel("cards", "local_write", "放下页面准备的操作卡", ofPanel, async (entry, { body }, caller) => {
+  cards: panel("cards", "local_write", "Place an action card a page prepared", ofPanel, async (entry, { body }, caller) => {
     checkPageScope(body.scope);
     const partition = await pagePartition(entry);
     await caller.beforeEffect();
     caller.assert_authority_current?.();
     return of(entry).service.offers.offerFromPage(pageBody<AssistantPageCardInput>(body), { project_ref: partition });
   }),
-  attachments: panel("attachments", "local_write", "读出带来的文档", ofPanel,
+  attachments: panel("attachments", "local_write", "Read an attached document", ofPanel,
     async (entry, { body }, caller) => {
       // Read first, kept only if the page and the person's grant are still current (the platform's attachment write runs `beforeEffect` last).
       const control = assistantPermissionCaller(caller, entry.page);
@@ -545,9 +526,9 @@ export const assistantPanelActions = {
       // The page shows how a document begins; a Send names it, and its text is read again from where it is kept.
       return { material: material.file_attachment && material.text ? { ...material, text: cutHead(material.text, ATTACHMENT_PREVIEW_CHARS) } : material };
     }),
-  followupRemove: panel("followups.remove", "local_write", "移除一项跟进", ofPanel,
+  followupRemove: panel("followups.remove", "local_write", "Remove a follow-up", ofPanel,
     async (entry, { body }) => ({ removed: await of(entry).service.followUps.remove(String(body.followup_id ?? "")) })),
-  control: panel("works.control", "local_write", "暂停、继续、停止或撤回", ofWork,
+  control: panel("works.control", "local_write", "Pause, resume, stop or withdraw", ofWork,
     async (entry, input, caller) => {
       const service = of(entry).service, control = assistantPermissionCaller(caller, entry.page);
       if (input.body.kind === "check-stop" && typeof input.body.request_id === "string") {
@@ -555,7 +536,7 @@ export const assistantPanelActions = {
       }
       return service.control(input.work_id, pageBody<AssistantControl>(input.body), control);
     }),
-  draft: panel("works.draft", "local_write", "保存输入草稿", ofWork,
+  draft: panel("works.draft", "local_write", "Save the draft", ofWork,
     (entry, input) => {
       const { draft, expected_draft_revision, base, held } = pageBody<{ draft: string; expected_draft_revision?: number; base?: string; held?: Parameters<AssistantService["changeHeldDrafts"]>[1] }>(input.body);
       const { service } = of(entry);
@@ -564,13 +545,13 @@ export const assistantPanelActions = {
       const work = service.saveDraft(input.work_id, draft, expected_draft_revision, base, () => { saved = true; });
       return { work, saved };
     }, false, true),
-  rename: panel("works.rename", "local_write", "改工作名", ofWork,
+  rename: panel("works.rename", "local_write", "Rename a conversation", ofWork,
     async (entry, input) => ({ work: await of(entry).service.rename(input.work_id, String(input.body.title ?? "")) })),
-  takeBack: panel("works.take_back", "local_write", "收回委托的子任务", ofWork,
+  takeBack: panel("works.take_back", "local_write", "Take back a delegated sub-task", ofWork,
     (entry, input, caller) => of(entry).service.takeBack(input.work_id, pageBody<AssistantTakeBack>(input.body), assistantPermissionCaller(caller, entry.page))),
-  undo: panel("works.undo", "local_write", "撤销一项已做的操作", ofItem,
+  undo: panel("works.undo", "local_write", "Undo a completed action", ofItem,
     async (entry, input, caller) => of(entry).service.outcomes.undo(input.work_id, input.item, cardDecision(entry, caller))),
-  terminal: panel("works.terminal", "local_write", "打开、结束本人的终端，或设定助理能不能看", ofWork, async (entry, input, caller) => {
+  terminal: panel("works.terminal", "local_write", "Open or end the person's terminal, or set whether the Assistant may see it", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can use the person's terminal", { key: "common.error.forbidden" });
     const { service, terminals } = of(entry), { kind, on, stop } = input.body, control = assistantPermissionCaller(caller);
     if (kind === "open") await terminals.open(input.work_id, control);
@@ -579,31 +560,31 @@ export const assistantPanelActions = {
     else throw assistantErrors.invalid("Unknown terminal command", { key: "common.error.invalid" });
     return service.read(input.work_id);
   }),
-  askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
+  askEachStep: panel("works.ask_each_step", "local_write", "Set whether to ask before each step", ofWork,
     async (entry, input) => { await of(entry).service.dispatcher.setAskEachStep(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
-  doneWhen: panel("works.done-when", "local_write", "写下完成条件", ofWork,
+  doneWhen: panel("works.done-when", "local_write", "Write the completion criteria", ofWork,
     async (entry, input) => { await of(entry).service.dispatcher.setDoneWhen(input.work_id, input.body.done_when); return of(entry).service.read(input.work_id); }),
-  remembering: panel("works.remembering", "local_write", "设定无痕", ofWork,
+  remembering: panel("works.remembering", "local_write", "Set whether this conversation is remembered", ofWork,
     async (entry, input) => { of(entry).service.memory.setRemembering(input.work_id, input.body); return of(entry).service.read(input.work_id); }),
-  steps: panel("works.steps", "local_write", "改任务板上的步骤", { type: "object", required: ["work_id", "change"], properties: { work_id: { type: "string", minLength: 1 }, change: AGENT_BOARD_CHANGE_SCHEMA } } as const,
+  steps: panel("works.steps", "local_write", "Change steps on the task board", { type: "object", required: ["work_id", "change"], properties: { work_id: { type: "string", minLength: 1 }, change: AGENT_BOARD_CHANGE_SCHEMA } } as const,
     (entry, input, caller) => of(entry).service.changeStep(input.work_id, input.change, assistantPermissionCaller(caller, entry.page))),
-  results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
-  handoff: panel("works.handoff", "local_write", "在新对话继续", ofWork, async (entry, input, caller) => {
+  results: panel("works.results", "local_write", "Return a result from a page", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
+  handoff: panel("works.handoff", "local_write", "Continue in a new conversation", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can start a handoff", { key: "common.error.forbidden" });
     return of(entry).service.handoff.start(input.work_id, (await pagePartition(entry)).project_id,
       pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffChoice>(input.body), assistantPermissionCaller(caller));
   }),
-  handoffCheck: panel("works.handoff_check", "local_write", "核对交接结果", ofWork, async (entry, input, caller) => {
+  handoffCheck: panel("works.handoff_check", "local_write", "Check the outcome of a handoff", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can check a handoff", { key: "common.error.forbidden" });
     return of(entry).service.handoff.check(input.work_id, (await pagePartition(entry)).project_id, input.body.index, assistantPermissionCaller(caller));
   }),
-  recovery: panel("works.recovery", "local_write", "关闭中断的一轮", ofWork, async (entry, input, caller): Promise<object> => typeof input.body.check === "string"
+  recovery: panel("works.recovery", "local_write", "Close an interrupted turn", ofWork, async (entry, input, caller): Promise<object> => typeof input.body.check === "string"
     ? of(entry).service.checkSteps(input.work_id, input.body.check, assistantPermissionCaller(caller, entry.page)) : typeof input.body.run_id === "string"
     ? of(entry).service.closeInterrupted(input.work_id, { run_id: input.body.run_id, version: Number(input.body.version) }) : of(entry).service.recovery(input.work_id)),
   // A closed request aborts this action's signal; archive checks it around its own remaining writes, as send/answer/redo do.
-  archive: panel("works.archive", "local_write", "归档或恢复工作", ofWork,
+  archive: panel("works.archive", "local_write", "Archive or restore a conversation", ofWork,
     async (entry, input, caller) => ({ work: await of(entry).service.archive(input.work_id, input.body.archived !== false, assistantPermissionCaller(caller, entry.page)) })),
-  review: panel("works.review", "local_write", "批准或拒绝工作里的待审操作", ofReview, (entry, input, caller) => {
+  review: panel("works.review", "local_write", "Approve or reject a pending operation", ofReview, (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
       ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}) };
@@ -615,12 +596,12 @@ export const assistantPanelActions = {
         beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, assertReview,
       });
   }),
-  answer: panel("works.answer", "local_write", "回答待答的问题", ofWork, (entry, input, caller) => answerQuestion(entry, input.work_id, input.body, assistantPermissionCaller(caller, entry.page)), true),
-  resumeAnswer: panel("works.resume_answer", "local_write", "接续已接受答案的子任务", ofWork, (entry, input, caller) => of(entry).service.workSubtasks.resume(input.work_id,
+  answer: panel("works.answer", "local_write", "Answer a pending question", ofWork, (entry, input, caller) => answerQuestion(entry, input.work_id, input.body, assistantPermissionCaller(caller, entry.page)), true),
+  resumeAnswer: panel("works.resume_answer", "local_write", "Resume a sub-task whose answer was accepted", ofWork, (entry, input, caller) => of(entry).service.workSubtasks.resume(input.work_id,
     pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskResumeAnswer>(input.body), {
       ...entry.language(), beforeStart: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertBeforeStart: assistantPermissionCaller(caller, entry.page).assertCurrent,
     })),
-  questionDraft: panel("works.question_draft", "local_write", "保存问题的草稿", ofWork, async (entry, { work_id, body }, caller) => {
+  questionDraft: panel("works.question_draft", "local_write", "Save the draft of an answer", ofWork, async (entry, { work_id, body }, caller) => {
     const { store, service } = of(entry);
     const control = assistantPermissionCaller(caller, entry.page);
     await control.beforeEffect();
@@ -645,12 +626,12 @@ export const assistantPanelActions = {
     questionDrafts(store).save(work_id, String(body.pending_id ?? ""), body.values);
     return { ok: true };
   }, false, true),
-  runCard: panel("works.cards.run", "local_write", "执行一张操作卡", ofItem,
+  runCard: panel("works.cards.run", "local_write", "Run an action card", ofItem,
     async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
-  dismissCard: panel("works.cards.dismiss", "local_write", "收起一张操作卡", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
-  arrangeWorkCard: panel("works.work-cards.arrange", "local_write", "改一张卡上放什么", ofItem, (entry, input) => of(entry).service.offers.arrangeWorkCard(input.work_id, input.item, { revision: Number(input.body.revision), items: input.body.items })),
+  dismissCard: panel("works.cards.dismiss", "local_write", "Dismiss an action card", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
+  arrangeWorkCard: panel("works.work-cards.arrange", "local_write", "Change what a card holds", ofItem, (entry, input) => of(entry).service.offers.arrangeWorkCard(input.work_id, input.item, { revision: Number(input.body.revision), items: input.body.items })),
   /** Onto the home of the space the work is in, as the person: the same references, and each action by what it would do. */
-  keepWorkCard: panel("works.work-cards.keep", "local_write", "把一张卡留在首页", ofItem, async (entry, input, caller) => {
+  keepWorkCard: panel("works.work-cards.keep", "local_write", "Keep a card on the home page", ofItem, async (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page), card = of(entry).service.offers.homeCard(input.work_id, input.item);
     await control.beforeEffect();
     let kept: string | undefined;
@@ -658,12 +639,12 @@ export const assistantPanelActions = {
     if (!kept) throw assistantErrors.state("Project not open", { key: "workbench.local.error.open-project" });
     return card.kept(kept);
   }),
-  findWorkCard: panel("works.work-cards.find", "local_write", "看留下的卡还在不在首页", ofItem, async (entry, input, caller) => {
+  findWorkCard: panel("works.work-cards.find", "local_write", "Check whether a kept card is still on the home page", ofItem, async (entry, input, caller) => {
     let blocks: readonly { id: string }[] = [];
     await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
     return of(entry).service.offers.findWorkCard(input.work_id, input.item, block => blocks.some(one => one.id === block));
   }),
-  redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
+  redoCard: panel("works.cards.redo", "local_write", "Prepare an action card again", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
     const { service } = of(entry), card = service.offers.cardToRefresh(input.work_id, input.item);
@@ -676,7 +657,7 @@ export const assistantPanelActions = {
   }, true),
 };
 
-export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
+export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "Assistant panel", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
 
 type Panel<S> = { readonly definition: ActionDefinition<InferActionInput<S>, unknown> };
 

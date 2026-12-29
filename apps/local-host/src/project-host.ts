@@ -16,7 +16,7 @@ import { ActionCallLog } from "./action-call-log.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { artifactDocumentAuthority } from "./artifact-actions.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
-import { assistantStoreFor, type SharedAssistantStore } from "./assistant/assistant-store.js";
+import { assistantStoreFor, type SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import { shellSubjectReader } from "./attention-http.js";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { assertAutomationProject, automationCandidates, automationProjectSnapshot, projectDocumentTakers } from "./automation-adoption.js";
@@ -69,7 +69,7 @@ import { projectSyncAccess, type MolisWorkLocalHostOptions, type MolisWorkProjec
 import { buildHostPlatformProviders, callerOwnClient, hostCallReports, registerHostPlatformProviders } from "./project-host-platform.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { projectRuntimeFactory } from "./project-host-runtimes.js";
-import { projectActionInstallationsIn, withPreparedProject, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { projectActionInstallationsIn, withPreparedProject, type ProjectPluginHost, homeActionInstallationsIn } from "./project-plugin-ports.js";
 import { currentProjectPluginPlatforms, projectPluginJudge, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import { projectSavedFiles } from "./saved-files.js";
 import type { SearchHost } from "./search-actions.js";
@@ -160,6 +160,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly inspectRegisteredActions: (caller: ActionCallContext, reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectRegisteredActions"]> = (caller, reference) => this.actions.inspectRegisteredActions(caller, reference);
   readonly mainlinePresentations: (project: string, client: BoundActionClient, subjects: ActionSubject[], signal: AbortSignal) => ReturnType<typeof mainlinePresentations> = (project, client, subjects, signal) => mainlinePresentations(this.plugins, project, client, subjects, signal);
   readonly projectActionInstallations: (project: LocalHostProjectReference) => Promise<ReturnType<typeof projectActionInstallationsIn> | null> = project => this.host.withExistingRuntime(project, runtime => projectActionInstallationsIn(runtime, this));
+  readonly homeActionInstallations: ReturnType<typeof homeActionInstallationsIn> = homeActionInstallationsIn(this);
   readonly holdAuthorizationProject: (reference: LocalHostProjectReference) => () => void = reference => this.catalog.holdAuthorizationProject(reference);
   readonly assistantFolders: HostHomeCatalog["assistantFolders"] = (projectId, selected) => this.catalog.assistantFolders(projectId, selected);
   readonly assistantDefaultFolder: HostHomeCatalog["assistantDefaultFolder"] = projectId => this.catalog.assistantDefaultFolder(projectId);
@@ -378,6 +379,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
     const projectId = reference.project_id.trim(), slept = await this.host.sleepIfIdle(reference.storage_key, idleMs, async () => {
       const running = await this.host.withExistingRuntime(reference, runtime => projectPluginsHaveWork(runtime.store, runtime.project_id) || installedPluginsStarting(runtime.store, runtime.project_id));
       if (running !== false || existingPartitionPluginHost(this.catalog.home)?.inUse(projectId)) return true;
+      if (this.catalog.read(catalog => catalog.terminalPanels.hasLiveProcess(catalog.homeDirectory, projectId))) return true;
       const source = hostOverviewSource(this);
       return source ? backgroundWorkUnderWay(source, { project_id: reference.project_id, display_name: reference.project_id }) : false;
     });

@@ -29,21 +29,22 @@ async function start(f: Fixture, task: string, definition: MemorySearchAction = 
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;
 }
-function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
+function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>, asked: { asked_for?: true } = {}) {
   return async (given: CodingProviderRequest) => {
     const request = given as Request;
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
-      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: definition.capability_id === memoryActions.list.capability_id
-        ? { query: "EXPLICIT_PAYLOAD" } : { query: "EXPLICIT_PAYLOAD" } } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: { query: "EXPLICIT_PAYLOAD", ...asked } } });
     }
     return cogniaScriptedResponse(undefined, "已核对完成。");
   };
 }
 
 for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${definition.capability_id}: what is kept from coming up by itself is selected through the actual SDK and only Context records use`, { timeout: 40_000 }, async t => {
-  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition)), manager = person(f);
+  // The person asked what is remembered: only then does the list look where nothing comes up by itself.
+  const asked = definition.capability_id === memoryActions.list.capability_id ? { asked_for: true as const } : {};
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition, 1, undefined, asked)), manager = person(f);
   const kept = await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
   assert.ok(kept.memory);
   await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });

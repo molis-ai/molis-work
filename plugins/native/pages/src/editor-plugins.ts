@@ -417,18 +417,15 @@ const findInputs = new WeakMap<EditorView, HTMLInputElement>();
 export function openFind(view: EditorView): void {
   const { from, to, empty } = view.state.selection;
   const current = findKey.getState(view.state);
-  let query = current?.query ?? "";
-  if (!empty && to - from <= 40) {
-    const selected = view.state.doc.textBetween(from, to, "\n");
-    if (selected && !selected.includes("\n")) query = selected;
-  }
-  const hits = findHits(view.state.doc, query);
-  const index = Math.max(0, hits.findIndex((hit) => hit.from >= from));
+  const selected = !empty && to - from <= 40 ? view.state.doc.textBetween(from, to, "\n", "\n") : "";
+  const query = empty ? current?.query ?? "" : selected.includes("\n") ? "" : selected;
+  // A selection that the search cannot match in place must never seed a replacement elsewhere.
+  const index = findHits(view.state.doc, query).findIndex(hit => empty ? hit.from >= from : hit.from === from && hit.to === to);
   const tr = view.state.tr.setMeta(findKey, {
     open: true,
-    query,
+    query: empty || index >= 0 ? query : "",
     replacement: current?.replacement ?? "",
-    index: hits.length ? index : 0,
+    index: Math.max(0, index),
   });
   view.dispatch(tr);
   requestAnimationFrame(() => {

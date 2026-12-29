@@ -4,7 +4,7 @@ import { Slice } from "prosemirror-model";
 import { EditorState, type Plugin, TextSelection, type Transaction } from "prosemirror-state";
 import { insertSlashBelow } from "../plugins/native/pages/src/commands.js";
 import { blockIdsPlugin } from "../plugins/native/pages/src/editor-block-ids.js";
-import { chromePlugin, handlePaste } from "../plugins/native/pages/src/editor-plugins.js";
+import { chromePlugin, findPlugin, handlePaste, openFind } from "../plugins/native/pages/src/editor-plugins.js";
 import { mentionKey, mentionPlugin, slashKey, slashPlugin } from "../plugins/native/pages/src/editor-insert-menu.js";
 import { mentionNodeView } from "../plugins/native/pages/src/editor-nodes.js";
 import { readPagesFocus } from "../plugins/native/pages/src/focus.js";
@@ -213,6 +213,97 @@ test("the add-block control still opens the slash menu and Escape clears its tri
   assert.equal(editor.state.doc.child(0).textContent, "保留");
   assert.equal(editor.state.doc.child(1).textContent, "");
   assert.equal(editor.state.doc.child(2).textContent, "另段");
+});
+
+function findBar(t: TestContext, doc: EditorState["doc"]) {
+  class Control extends EventTarget {
+    dataset = {};
+    value = "";
+    children: Control[] = [];
+    append(...controls: Control[]) { this.children.push(...controls); }
+    setAttribute() {} focus() { page.activeElement = this; } select() {} remove() {}
+  }
+  const body = new Control();
+  const page = { body, activeElement: null as Control | null, querySelector: () => null, createElement: () => new Control() };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: page });
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: (show: () => void) => show() });
+  const find = findPlugin(key => key);
+  const view = {
+    state: EditorState.create({ doc, plugins: [history(), find] }), focus() { page.activeElement = null; },
+    dispatch(tr: Transaction) {
+      const before = this.state;
+      this.state = this.state.apply(tr);
+      mounted.update!(this, before);
+    },
+  } as Parameters<typeof openFind>[0];
+  const mounted = find.spec.view!(view);
+  t.after(() => {
+    mounted.destroy?.();
+    Reflect.deleteProperty(globalThis, "document");
+    Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+  });
+  const [query, , replacement, button] = body.children[0]!.children;
+  const key = (event: string, ctrlKey = false) => replacement!.dispatchEvent(Object.assign(new Event("keydown"), { key: event, ctrlKey }));
+  return {
+    view, query: query!,
+    open(from: number, to = from) {
+      view.focus();
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+      openFind(view);
+    },
+    close: () => key("Escape"),
+    replace(how: string) {
+      replacement!.value = "新";
+      replacement!.dispatchEvent(new Event("input"));
+      if (how === "click") button!.dispatchEvent(new Event("click"));
+      else key("Enter", how === "all");
+    },
+  };
+}
+
+for (const how of ["click", "enter", "all"]) {
+  test(`find from a selection never replaces a different passage by ${how}`, t => {
+    const s = pagesSchema, p = (...nodes: EditorState["doc"][]) => s.node("paragraph", null, nodes);
+    const selections = [
+      [p(s.text("甲"), s.node("hard_break"), s.text("乙"))],
+      [p(s.text("甲"), s.node("page_mention", { page_id: "doc", title: "计划" }), s.text("乙"))],
+      ...[s.mark("strong"), s.mark("link", { href: "https://example.test/" }), s.mark("comment", { id: "note" })]
+        .map(mark => [p(s.text("甲"), s.text("乙", [mark]))]),
+      [p(s.text(" 甲乙 "))], [p(s.text("甲乙".repeat(21)))], [p(s.text("甲")), p(s.text("乙"))],
+    ];
+    const doc = s.node("doc", null, [...selections.flat(), p(s.text("甲乙"))]);
+    const bar = findBar(t, doc), end = doc.content.size - 1;
+    let from = 1;
+    for (const blocks of selections) {
+      bar.open(end - 2, end);
+      assert.equal(bar.query.value, "甲乙");
+      bar.close();
+      const size = blocks.reduce((total, block) => total + block.nodeSize, 0);
+      bar.open(from, from + size - 2);
+      bar.replace(how);
+      assert.ok(bar.view.state.doc.eq(doc), String(blocks));
+      assert.equal(bar.query.value, "");
+      from += size;
+    }
+  });
+}
+
+test("find from a selection starts on that exact match and remembers the search at a caret", t => {
+  const s = pagesSchema, strong = s.mark("strong");
+  const doc = s.node("doc", null, s.node("paragraph", null, [s.text("甲乙"), s.text("甲乙", [strong]), s.text("甲乙")]));
+  const bar = findBar(t, doc);
+  bar.open(5, 3);
+  assert.equal(bar.query.value, "甲乙");
+  bar.replace("enter");
+  assert.equal(bar.view.state.doc.textContent, "甲乙新甲乙");
+  assert.deepEqual(bar.view.state.doc.firstChild?.child(1).marks, [strong]);
+  bar.close();
+  bar.open(1);
+  assert.equal(bar.query.value, "甲乙");
+  bar.replace("click");
+  assert.equal(bar.view.state.doc.textContent, "新新甲乙");
+  bar.replace("all");
+  assert.equal(bar.view.state.doc.textContent, "新新新");
 });
 
 function openGap(t: TestContext) {

@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EXTERNAL_SESSION_ENTRY_MAX_BYTES, EXTERNAL_SESSION_PAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -65,6 +66,39 @@ test("SRB-02: expanded lowercase letters do not push an ASCII match outside its 
   const range = original.matches.find(item => item.position === hit!.position)?.ranges;
   assert.deepEqual(range, [[prefix.length, prefix.length + phrase.length]]);
   assert.equal((await service.texts.search({ query: "İ".repeat(190) }, PERSON)).hits[0]?.excerpt, "..." + long);
+});
+
+test("SRB-02: a search across parts and pages opens the newest matching utterance at its original position", async t => {
+  const { service, alpha, write, linked } = await setup(t);
+  const start = ".".repeat(EXTERNAL_SESSION_ENTRY_MAX_BYTES - 2), word = "Überprüfung";
+  const line = start + word + ".".repeat(EXTERNAL_SESSION_PAGE_MAX_BYTES - EXTERNAL_SESSION_ENTRY_MAX_BYTES) + "LANGUAGE at the end";
+  await write("alpha", linked, 36, "Überprüfung LANGUAGE", "Earlier", line, "After");
+  await service.discoveryRun({}, PERSON);
+  await service.waitForDiscoveryIdle();
+
+  for (const query of ["überprüfung", "language"]) {
+    const { hits, unread } = await service.texts.search({ query }, PERSON);
+    assert.equal(unread, 0);
+    assert.equal(hits.length, 1);
+    const hit = hits[0]!;
+    assert.equal(hit.session_key, alpha);
+    assert.equal(hit.excerpt, "…" + ".".repeat(80) + (query === "language" ? "LANGUAGE at the end" : word + ".".repeat(80) + "…"));
+    const opened = await service.historyRead({ session_key: alpha, from: { around: hit.position }, query: word }, PERSON);
+    assert.ok(opened.entries.some(entry => entry.position === hit.position && entry.text === line));
+    assert.deepEqual(opened.matches.find(item => item.position === hit.position)?.ranges, [[start.length, start.length + word.length]]);
+  }
+  assert.deepEqual((await service.texts.search({ query: "endAfter" }, PERSON)).hits, []);
+});
+
+test("SRB-02: excerpts keep both margins near a split even when the search spans several parts", async t => {
+  const { service, write, linked } = await setup(t);
+  const icons = "🤝".repeat(39), phrase = "Start" + "x".repeat(2 * EXTERNAL_SESSION_ENTRY_MAX_BYTES) + "End";
+  await write("alpha", linked, 36, ".".repeat(EXTERNAL_SESSION_ENTRY_MAX_BYTES) + icons + phrase + ".".repeat(100));
+  await service.discoveryRun({}, PERSON);
+  await service.waitForDiscoveryIdle();
+  const search = async (query: string) => (await service.texts.search({ query }, PERSON)).hits[0]?.excerpt;
+  assert.equal(await search("start"), "….." + icons + "Start" + "x".repeat(80) + "…");
+  assert.equal(await search(phrase), "….." + icons + phrase + ".".repeat(80) + "…");
 });
 
 test("SRB-07: words said in a session are found with where they were said, and a query may begin with a hyphen", async t => {

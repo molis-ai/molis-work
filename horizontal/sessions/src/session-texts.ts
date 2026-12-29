@@ -29,8 +29,10 @@ const TEXTS_MAX_BYTES = 1024 * 1024 * 1024;
 const EXCERPT_CHARS = 80;
 
 /** A lowercase letter can take more space than the original (İ → i̇). Count back to the original only on such a hit. */
-function excerpt(text: string, needle: string): string {
-  const lower = text.toLowerCase(), match = lower.indexOf(needle);
+function excerpt(text: string, needle: string, from = 0, until = text.length, more = false): string | null {
+  const lower = text.toLowerCase();
+  const match = lower.indexOf(needle, lower.length === text.length ? from : text.slice(0, from).toLowerCase().length);
+  if (match < 0) return null;
   let at = match, end = match + needle.length;
   if (lower.length !== text.length) {
     let offset = 0, folded = 0;
@@ -41,14 +43,46 @@ function excerpt(text: string, needle: string): string {
       if (folded >= end) { end = offset; break; }
     }
   }
+  if (at >= until) return null;
   const start = Math.max(0, at - EXCERPT_CHARS);
   const rest = cutTail(text, text.length - start), shown = cutHead(rest, EXCERPT_CHARS * 2 + end - at);
-  return `${start ? "…" : ""}${shown}${shown.length < rest.length ? "…" : ""}`;
+  return `${start || from ? "…" : ""}${shown}${more || shown.length < rest.length ? "…" : ""}`;
 }
 
 type List = (input: ExternalSessionListInput, caller: SessionsCaller) => Promise<ExternalSessionListOutput>;
 type Checked = Awaited<ReturnType<typeof precheckHistoryRead>>;
-interface Line { position: string; role: ExternalSessionEntry["role"]; at: string | null; text: string }
+type Line = Pick<ExternalSessionEntry, "position" | "role" | "at" | "text" | "part">;
+type SplitLine = Line & { ordinal: number; part_of: string; part_index: number; part_count: number };
+type SearchLine = SplitLine | (Line & { part_of: null });
+
+/** The scan runs backwards. Defer starts in the first 80 units to the previous window, so a match has its left context.
+ * Keep enough of this window for the word and both margins. Even when a query spans many parts, each is searched at most twice. */
+class Utterance {
+  private current = "";
+  private following = "";
+  private more = false;
+  private found: string | null = null;
+
+  private next: number;
+
+  constructor(private readonly last: SplitLine) { this.next = last.part_index; }
+
+  add(line: SplitLine, needle: string): string | null {
+    if (line.part_of !== this.last.part_of || line.part_count !== this.last.part_count || line.part_index !== this.next ||
+        this.last.ordinal - line.ordinal !== this.last.part_index - line.part_index) return null;
+    // Leave room to cut the overlap on a whole code point.
+    const first = this.next-- === 0, overlap = needle.length + 2 * EXCERPT_CHARS + 2;
+    this.current = line.text + this.current;
+    if (!first && this.current.length < overlap) return null;
+    const window = this.current + this.following;
+    this.found = excerpt(window, needle, first ? 0 : EXCERPT_CHARS, this.current.length + EXCERPT_CHARS, this.more) ?? this.found;
+    if (first) return this.found;
+    this.following = cutHead(window, overlap);
+    this.more ||= this.following.length < window.length;
+    this.current = "";
+    return null;
+  }
+}
 
 /**
  * What people and tools said in external sessions, redacted, for searching them and for bringing one into a round (decision 70, `D-17`).
@@ -83,13 +117,13 @@ export class SessionTexts {
   async search(input: ExternalSessionTextSearchInput, asked: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
     const person = isPersonalCaller(asked), op = this.active.track({ entry_id: null, location_key: null, project_id: person ? null : asked.project_id }, asked.signal), caller = { ...asked, signal: op.signal };
     try {
-      const found = await this.searched(input, caller), readable = await stillReadable(found.hits.map(hit => hit.session_key), caller, person, this.store, this.ports);
+      const found = await this.searched(input, caller, person), readable = await stillReadable(found.hits.map(hit => hit.session_key), caller, person, this.store, this.ports);
       op.signal.throwIfAborted();
       return { ...found, hits: found.hits.filter(hit => readable.has(hit.session_key)) };
     } finally { op.release(); }
   }
 
-  private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
+  private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller, person: boolean): Promise<ExternalSessionTextSearchOutput> {
     const needle = input.query.trim().toLowerCase(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
     let unread = 0, cursor: string | null = null;
@@ -104,7 +138,7 @@ export class SessionTexts {
           // One source that cannot be read now leaves its sessions out, not the others.
           try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); unread++; continue; }
         }
-        const found = this.find(row.session_key, needle);
+        const found = this.find(row.session_key, needle, person);
         if (found) hits.push({ session_key: row.session_key, title: row.title, tool: row.tool, last_activity_at: row.last_activity_at, ...found });
       }
       cursor = page.next_cursor;
@@ -140,7 +174,7 @@ export class SessionTexts {
     const context = { tool: before.tool, entry_id: before.session.entry_id, location_key: before.session.location_key, root: before.root, connection_id: before.connectionId, ports: this.ports };
     for (let from: { before: string } | undefined, more = true; more;) {
       const page = await before.adapter.readHistory!(context, before.session.native_id, { from, limit: EXTERNAL_SESSION_HISTORY_MAX, reader: "other" }, signal);
-      lines.unshift(...page.entries.flatMap(({ position, role, at, text }) => role === "you" || role === "tool" ? [{ position, role, at, text: redactSecrets(text) }] : []));
+      lines.unshift(...page.entries.flatMap(({ position, role, at, text, part }) => role === "you" || role === "tool" ? [{ position, role, at, part, text: redactSecrets(text) }] : []));
       if (page.older_cursor) from = { before: page.older_cursor };
       else more = false;
     }
@@ -157,7 +191,8 @@ export class SessionTexts {
       this.db = new DatabaseSync("");
       registerSessionLower(this.db);
       this.db.exec(`CREATE TABLE texts (session_key TEXT PRIMARY KEY, source TEXT NOT NULL, stamp TEXT NOT NULL);
-        CREATE TABLE lines (session_key TEXT NOT NULL, ordinal INTEGER NOT NULL, position TEXT NOT NULL, role TEXT NOT NULL, at TEXT, text TEXT NOT NULL, PRIMARY KEY (session_key, ordinal)) WITHOUT ROWID;`);
+        CREATE TABLE lines (session_key TEXT NOT NULL, ordinal INTEGER NOT NULL, position TEXT NOT NULL, role TEXT NOT NULL, at TEXT, text TEXT NOT NULL,
+          part_of TEXT, part_index INTEGER, part_count INTEGER, PRIMARY KEY (session_key, ordinal)) WITHOUT ROWID;`);
     }
     return this.db;
   }
@@ -166,8 +201,9 @@ export class SessionTexts {
     const db = this.library();
     homeTransaction(db, () => {
       db.prepare("DELETE FROM lines WHERE session_key = ?").run(session.session_key);
-      const add = db.prepare("INSERT INTO lines (session_key, ordinal, position, role, at, text) VALUES (?, ?, ?, ?, ?, ?)");
-      lines.forEach((line, ordinal) => add.run(session.session_key, ordinal, line.position, line.role, line.at, line.text));
+      const add = db.prepare("INSERT INTO lines (session_key, ordinal, position, role, at, text, part_of, part_index, part_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      lines.forEach((line, ordinal) => add.run(session.session_key, ordinal, line.position, line.role, line.at, line.text,
+        line.part?.of ?? null, line.part?.index ?? null, line.part?.count ?? null));
       db.prepare("INSERT OR REPLACE INTO texts (session_key, source, stamp) VALUES (?, ?, ?)").run(session.session_key, `${session.entry_id}\0${session.location_key}`, session.last_activity_at);
     }, "horizontal/sessions texts");
   }
@@ -188,9 +224,20 @@ export class SessionTexts {
   }
 
   /** The newest line that says it, as written; letters match in either case. */
-  private find(sessionKey: string, needle: string): Pick<ExternalSessionTextHit, "position" | "role" | "at" | "excerpt"> | null {
-    const line = this.library().prepare("SELECT position, role, at, text FROM lines WHERE session_key = ? AND instr(session_lower(text), ?) > 0 ORDER BY ordinal DESC LIMIT 1").get(sessionKey, needle) as unknown as Line | undefined;
-    if (!line) return null;
-    return { position: line.position, role: line.role, at: line.at, excerpt: excerpt(line.text, needle) };
+  private find(sessionKey: string, needle: string, person: boolean): Pick<ExternalSessionTextHit, "position" | "role" | "at" | "excerpt"> | null {
+    // People open the whole utterance. Only for them, check its already-redacted parts together, including words across pages.
+    const rows = this.library().prepare(`SELECT ordinal, position, role, at, text, part_of, part_index, part_count FROM lines
+      WHERE session_key = ? AND ((? AND part_of IS NOT NULL) OR instr(session_lower(text), ?) > 0) ORDER BY ordinal DESC`);
+    let group: Utterance | undefined;
+    for (const line of rows.iterate(sessionKey, Number(person), needle) as unknown as Iterable<SearchLine>) {
+      let { position } = line, shown: string | null;
+      if (person && line.part_of !== null) {
+        if (line.part_index === line.part_count - 1) group = new Utterance(line);
+        position = line.part_of;
+        shown = group?.add(line, needle) ?? null;
+      } else shown = excerpt(line.text, needle);
+      if (shown !== null) return { position, role: line.role, at: line.at, excerpt: shown };
+    }
+    return null;
   }
 }

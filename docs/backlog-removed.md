@@ -48,6 +48,7 @@
 | BL-944 | 已完成 | 2026-12-29 核对：资料标题和项目名都已没有字数上限，长标题与表情字符整条存入、原样读回（`tests/artifact-document-import.test.ts` SLIM-20）；RAC-438 已递归检查宿主全部子目录（B27G-08，[#2010](https://github.com/molis-ai/molis-work/pull/2010)）；删除项目时比较 `fresh.path !== target.path` 的那段代码已随 [#2371](https://github.com/molis-ai/molis-work/pull/2371) 删除，T-365 没有对象可测。 |
 | BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
+| BL-text-provider-conflict | 已不会发生 | 2026-12-29 按代码核对（没有重现当时的页面）：一份文档只装一次文字上下文，语言脚本再执行一次会直接返回（`language-entry.ts` 的 `installLanguageAssets`）；服务端重复安装同一个提供者不报错（SDK `installUiText`）。 |
 | BL-532 | 不再需要 | 2026-12-28 核对：保留了哪些规则已在卸载结果里说明（BL-915）；插件带来的规则只能用在它自己声明的用途上，别处选不到（`judgment-uses.ts` 的 `other_use`），卸载时没有另外的绑定会丢。确认框已说明数据会一并删除。 |
 | BL-b35-stored-text-keys | 已完成 | 2026-12-28 核对：引导读不了外部会话的原因已存键（`context-onboarding-sources.ts` 的 `sessionReadRefusal`）；看图能力没标注时的提示已是平台唯一一条英文内部提示 `vision.unmarked`。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |

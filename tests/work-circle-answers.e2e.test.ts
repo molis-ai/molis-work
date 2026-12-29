@@ -81,7 +81,21 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   const note = `${card("mail")} [data-decision-note]`, words = "第三段写清楚从西门进";
   await page.click(`${card("mail")} [data-decision-answer=revise]`);
   await page.wait(`document.querySelector('${note}')`);
-  await page.evaluate(`document.querySelector('${note}').value = ${JSON.stringify(words)}`);
+  await page.evaluate(`(() => {
+    const field = document.querySelector('${note}');
+    field.value = "第三段写清楚从东门进";
+    field.focus();
+    field.setSelectionRange(7, 9, "backward");
+    tasks = tasks.map(task => task.id === "book" ? { ...task, title: "订椅子和桌子", updated_at: new Date().toISOString() } : task);
+  })()`);
+  await refresh();
+  await page.wait(`document.querySelector('${card("book")}')?.textContent.includes("订椅子和桌子")`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const field = document.querySelector('${note}');
+    return [field === document.activeElement, field.selectionStart, field.selectionEnd, field.selectionDirection];
+  })()`), [true, 7, 9, "backward"]);
+  await page.command("Input.insertText", { text: "西门" });
+  assert.equal(await page.evaluate(`document.querySelector('${note}').value`), words);
   await page.click(head("book")); await open("book");
   await page.click(head("mail")); await open("mail");
   assert.equal(await page.evaluate(`document.querySelector('${note}').value`), words);

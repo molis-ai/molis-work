@@ -451,12 +451,12 @@ function renderPaneStrip(workspace: StripWorkspace, pane: Pane, strip: HTMLEleme
     if (tab.groupId) {
       const group = (pane.groups || []).find((candidate) => candidate.id === tab.groupId);
       const wrap = document.createElement("div");
-      wrap.className = "tab-group";
+      wrap.className = "tab-group mw-category";
       wrap.dataset.tabGroup = tab.groupId;
       wrap.dataset.active = String(
         pane.tabs.some((candidate) => candidate.groupId === tab.groupId && candidate.id === pane.activeTabId),
       );
-      wrap.style.setProperty("--group-color", workspace.GROUP_COLOR[group?.color!] || workspace.GROUP_COLOR.grey);
+      wrap.style.setProperty("--category", workspace.GROUP_COLOR[group?.color!] || workspace.GROUP_COLOR.grey);
       if (group?.collapsed) wrap.dataset.collapsed = "true";
       const label = document.createElement("button");
       label.type = "button";

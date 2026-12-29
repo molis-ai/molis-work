@@ -290,9 +290,9 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
     document.querySelector('[data-catalog-index] a[href="#typeface"]').textContent, document.documentElement.dataset.look]`),
     ["Molis Work Component catalog", "Font", "Font", "warm"]);
   await evaluate("document.querySelector('[data-look-fade-back]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Pure Studio' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Garden & Pottery' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
   await switchTo("ja");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Pure Studio を使用中'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '庭と陶器 を使用中'");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
   await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'ウォームドラフト を使用中'");
   await switchTo("zh");

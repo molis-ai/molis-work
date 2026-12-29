@@ -153,10 +153,10 @@ test("product stylesheets stop painting mw-btn fills through descendant button r
 test("the way in shares the workbench tokens in both themes", () => {
   const arrival = renderMolisWorkArrivalStylesheet();
   const workbench = renderMolisWorkWorkbenchStylesheet();
-  assert.match(workbench, /--page: #ffffff/);
-  assert.match(workbench, /--page: #0f1012/);
-  assert.match(arrival, /--page: #ffffff/);
-  assert.match(arrival, /data-resolved-theme="dark"[\s\S]*--page: #0f1012/);
+  assert.match(workbench, /--page: #F7F1E7/);
+  assert.match(workbench, /--page: #191A1D/);
+  assert.match(arrival, /--page: #F7F1E7/);
+  assert.match(arrival, /data-resolved-theme="dark"[\s\S]*--page: #191A1D/);
   assert.match(arrival, /\.arrival \{[^}]*background: var\(--desk\)/);
   assert.match(arrival, /\.stage-sheet \{[^}]*background: var\(--paper\)/);
   assert.doesNotMatch(arrival, /--ob-page|--ob-window|--onboarding-/);

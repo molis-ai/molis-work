@@ -8,7 +8,7 @@ import {
   DEFAULT_WEB_LOCALE, WEB_LOCALES, WORKBENCH_LANGUAGES, appearanceHead, assistantTextHtml, pluginSurfaceClients,
   renderInlinePageText, renderLanguageHead, type WebLocale, type WorkbenchAppearance,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
-import { CATALOG_FRAME_SCROLL, catalogInlinePageText } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL, studio, catalogInlinePageText } from "./board-text.js";
 
 /**
  * The body samples of the component board's conditions frame (specs/visual-ui-experience VUX-39, §render-lifecycle 同源标本):
@@ -302,9 +302,10 @@ export function renderMolisWorkConditionsSpecimen(options: ConditionFrameOptions
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">${rows ? boardPluginStyleLinks() : ""}
   ${appearanceHead(appearance)}
-  <style>${FRAME_STYLES}${rows ? BOARD_PLUGIN_ROW_STYLES : ""}${CATALOG_FRAME_SCROLL}</style>
+  <style>${FRAME_STYLES}${rows ? BOARD_PLUGIN_ROW_STYLES : ""}${studio.css}${CATALOG_FRAME_SCROLL}</style>
 </head>
-<body class="immersive-workbench mw-cond-page">
+<body class="immersive-workbench mw-cond-page" data-ui-skin="${studio.scope}">
+  <script>${studio.script}</script>
   ${renderIconSprite()}
   ${rows ? `<main class="mw-cond" data-cond-frame-page data-part="rows">${renderBoardPluginRows()}</main>` : frameBody(options, sample)}
   ${frameText(options, ports)}${renderLanguageHead(ports.htmlLang())}

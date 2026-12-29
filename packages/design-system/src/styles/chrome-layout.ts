@@ -23,12 +23,11 @@ export const WORKSPACE_PANES_STYLES = `
   .document-section h2, .document-subsection h3 { letter-spacing: -.015em; }
 
   html[data-resolved-theme="dark"] .document-pane,
-  html[data-resolved-theme="dark"] .settings-document,
-  html[data-resolved-theme="dark"] .dialog-shell { background: var(--paper); color: var(--ink); }
+  html[data-resolved-theme="dark"] .settings-document { background: var(--paper); color: var(--ink); }
   html[data-resolved-theme="dark"] .locale-switch { background: var(--paper); }
   html[data-resolved-theme="dark"] input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not(.mw-slider, .mw-input):not(.global-search-query):not([data-mw-plain-input]):not([data-inline-title]),
   html[data-resolved-theme="dark"] textarea:not(.mw-textarea),
-  html[data-resolved-theme="dark"] select{
+  html[data-resolved-theme="dark"] select:not(.mw-select) {
     border-color: var(--line-strong);
     background: color-mix(in srgb, var(--paper) 86%, var(--rail));
     color: var(--ink);
@@ -162,7 +161,7 @@ export const WORKSPACE_FRAME_STYLES = `
     [aria-current]::before { content: ""; position: absolute; inset-inline-start: -12px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); }
   }
   /* A group's items stand in under its name, past the glyph (14 + 7); those under a heading one step further. The dot of the current one keeps to its own row. */
-  .mw-text-dir mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; }
+  .mw-text-dir mark { background: var(--accent-soft); color: var(--accent-strong); border-radius: 2px; }
   .mw-text-dir__head, .mw-text-dir__tools, .mw-text-dir__query, .mw-text-dir__summary { min-width: 0; display: flex; align-items: center; }
   .mw-text-dir__head { width: 100%; justify-content: space-between; gap: 4px; }
   .mw-text-dir__head .mw-text-dir__group { min-width: 0; }
@@ -171,7 +170,7 @@ export const WORKSPACE_FRAME_STYLES = `
     flex: none; width: 28px; height: 28px; justify-content: center;
     svg { width: 15px; height: 15px; }
     &:is(:hover, :focus-visible, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
-    &[data-active] { color: var(--accent); }
+    &[data-active] { color: var(--accent-strong); }
     &[data-active]::after { content: ""; position: absolute; width: 4px; height: 4px; top: 4px; right: 4px; border-radius: 50%; background: currentColor; }
   }
   .mw-text-dir .mw-text-dir__menu { width: min(230px, calc(100vw - 32px)); font-size: 13px; }
@@ -180,7 +179,7 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir__query input { min-width: 0; flex: 1; padding: 4px 0; font: inherit; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); background: none; }
   .mw-text-dir__query input::-webkit-search-cancel-button { display: none; }
   .mw-text-dir__summary { font-size: 12px; color: var(--muted); }
-  .mw-text-dir__summary button[data-dir-edit] { min-width: 0; flex: 1; color: var(--accent); }
+  .mw-text-dir__summary button[data-dir-edit] { min-width: 0; flex: 1; color: var(--accent-strong); }
   .mw-text-dir__summary small { font-size: inherit; white-space: nowrap; }
   @media (pointer: coarse) {
     .mw-text-dir .mw-text-dir__tool { width: 44px; height: 44px; }
@@ -192,13 +191,13 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir .mw-text-dir__row > svg { flex: none; width: 14px; height: 14px; margin-inline-end: 1px; color: var(--hue-gray); }
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }
   .mw-text-dir .mw-text-dir__group { gap: 7px; min-height: 28px; font-weight: var(--weight-title, 600); svg { flex: none; width: 14px; height: 14px; color: var(--group); } }
-  .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 12px; font-weight: 400; &[data-news] { color: var(--accent); } }
+  .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 12px; font-weight: 400; &[data-news] { color: var(--accent-strong); } }
   .mw-text-dir__line { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; > .mw-text-dir__row { flex: 1 1 auto; min-width: 0; } }
   .mw-text-dir .mw-text-dir__key {
     flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
     svg { width: 13px; height: 13px; stroke-width: 2; }
     &:hover { background: var(--nav-hover); }
-    &[aria-pressed="true"] { color: var(--accent); }
+    &[aria-pressed="true"] { color: var(--accent-strong); }
   }
   .mw-text-dir__line:is(:hover, :focus-within, :has([aria-current], [aria-pressed="true"])) > .mw-text-dir__key { opacity: 1; }
   .mw-text-dir :is(.mw-text-dir__heading, .mw-text-dir__note) { max-width: 100%; margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
@@ -231,7 +230,7 @@ export const WORKSPACE_FRAME_STYLES = `
     &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 1px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
     &[data-dot="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 11px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
-    &[data-badge-tone="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); color: #1d1400; }
+    &[data-badge-tone="wait"]::after { background: var(--amber); color: var(--page); }
     &[hidden] { display: none; }
   }
   .mw-bar-tools { display: flex; gap: 1px; }
@@ -325,7 +324,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* A standing condition is a row of the capsule like the others: inside its round corners, its action a quiet word. */
   ${IN} > .mw-composer__notice { flex-wrap: nowrap; margin: 0; padding: 9px 16px 0; }
   ${IN} > .mw-composer__notice > .mw-composer__notice-text { flex: 1 1 0; }
-  ${IN} > .mw-composer__notice > .mw-btn { min-width: 0; margin: 0; padding: 0 2px; background: none; box-shadow: none; color: var(--accent); font-size: 12px; }
+  ${IN} > .mw-composer__notice > .mw-btn { min-width: 0; margin: 0; padding: 0 2px; background: none; box-shadow: none; color: var(--accent-strong); font-size: 12px; }
   ${BOX} {
     display: grid; grid-template-columns: var(--capsule-state) auto auto minmax(0, 1fr) auto var(--capsule-before-add, 0px) auto auto; align-items: center; align-content: end;
     box-sizing: border-box; min-height: calc(var(--capsule-h) + var(--capsule-pad) * 2); padding: var(--capsule-pad);
@@ -437,9 +436,9 @@ export const CAPSULE_COMPOSER_STYLES = `
   @container mw-composer (max-width: 480px) {
     ${ASSISTANT} .mw-composer__end [data-composer-mode] > [data-slot=button-label] { color: var(--ink); }
   }
-  /* How things stand, at its start: amber while something waits for the person, the accent while work is under way. */
+  /* How things stand, at its start: amber while something waits for the person, the progress tone while work is under way. */
   .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad); box-shadow: var(--bar-circle-shadow);
-    &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); }
+    &[data-state="wait"] { background: var(--amber-soft); color: var(--amber); } &[data-state="run"] { background: var(--hue-blue-soft); color: var(--tone-progress); }
   }
   ${DOCK}:has(> .mw-capsule__state:not([hidden])) { --capsule-state: var(--capsule-h); }
   /* A finger: 44px targets, in the same height. */

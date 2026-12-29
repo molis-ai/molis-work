@@ -41,8 +41,8 @@ async function open(end: ReadingEnd, turns: readonly DrawnTurn[], { width = 1024
   const css = (end === "assistant" ? renderMolisWorkWorkbenchStylesheet() + CONVERSATION_READING_STYLES
     : [renderMolisWorkPluginBaseStylesheet(), ...["composer", "conversation-reading"].map(feature => pluginFrameServedStylesheet(`feature-${feature}`))].join("\n")).replace(/@font-face\s*\{[^}]*\}/g, "");
   const file = join(directory, `page-${files++}.html`);
-  await writeFile(file, `<!doctype html><html lang="${locale}" data-theme="${theme}" data-resolved-theme="${theme}" data-ui-skin="pure-studio" style="color-scheme:${theme}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-    <style>${css}${LAYOUT}</style><body data-ui-skin="pure-studio">${renderIconSprite()}<main id="thread" tabindex="-1"></main><script>${STATE_RING_CLIENT_SCRIPT}</script><script>${SCROLL_FOLLOW_CLIENT_SCRIPT}</script><script>${client!.replaceAll("</script", "<\\/script")}</script></body></html>`);
+  await writeFile(file, `<!doctype html><html lang="${locale}" data-theme="${theme}" data-resolved-theme="${theme}" data-ui-skin="garden-pottery@1" style="color-scheme:${theme}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <style>${css}${LAYOUT}</style><body data-ui-skin="garden-pottery@1">${renderIconSprite()}<main id="thread" tabindex="-1"></main><script>${STATE_RING_CLIENT_SCRIPT}</script><script>${SCROLL_FOLLOW_CLIENT_SCRIPT}</script><script>${client!.replaceAll("</script", "<\\/script")}</script></body></html>`);
   const page = await harness!.page();
   await page.viewport(width, height, mobile);
   if (mobile) await page.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });

@@ -577,21 +577,37 @@ pub(crate) fn texts(word: Word) -> impl Iterator<Item = &'static str> {
     NATIVE_WORDS.iter().map(move |row| row[word.0])
 }
 
-/// The default skin's colours, as `0xRRGGBB`, for what the shell draws itself.
+/// The registered skin's colours, as `0xRRGGBB`, for what the shell draws itself.
 #[cfg(target_os = "macos")]
 pub(crate) struct Tones {
     pub paper: u32,
     pub ink: u32,
     pub ink_soft: u32,
+    pub line: u32,
+    pub dark: bool,
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn tones(dark: bool) -> &'static Tones {
+pub(crate) fn tones(skin: Option<&str>, dark: bool) -> &'static Tones {
+    let (_, light, night) = NATIVE_SKINS
+        .iter()
+        .find(|(scope, _, _)| Some(*scope) == skin)
+        .unwrap_or(&NATIVE_SKINS[0]);
     if dark {
-        &DARK_TONES
+        night
     } else {
-        &LIGHT_TONES
+        light
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn native_drag_colours_match_the_selected_skin_and_theme() {
+    assert_eq!(tones(None, true).paper, 0x191A1D);
+    assert_eq!(tones(Some("garden-pottery@1"), false).ink, 0x2A2420);
+    assert_eq!(tones(Some("folio@1"), true).paper, 0x202A24);
+    assert_eq!(tones(Some("pure-studio@1"), false).line, 0xE6E7EB);
+    assert_eq!(tones(Some("unregistered@5"), false).paper, 0xF7F1E7);
 }
 
 /// A place's name on the edge wheel, and what letting go there does.

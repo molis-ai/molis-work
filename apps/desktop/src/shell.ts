@@ -157,14 +157,14 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     notifying=requestAnimationFrame(()=>{
       notifying=0;
       try{
-        globalThis.__TAURI__?.core?.invoke("shelf_surface_changed",{panel:shelfPanel(),language:document.documentElement.lang,theme:document.documentElement.dataset.resolvedTheme}).catch(()=>{});
+        globalThis.__TAURI__?.core?.invoke("shelf_surface_changed",{panel:shelfPanel(),language:root.lang,theme:root.dataset.resolvedTheme,skin:root.dataset.uiSkin}).catch(()=>{});
       }catch{/* Ignore transient Tauri bridge invoke failure while notifying shelf geometry. */}
     });
   };
   const watchShelfSurface=()=>{
     if(!document.body||window.top!==window)return;
     new MutationObserver(notifyShelfSurface).observe(document.body,{attributes:true,attributeFilter:["data-side-open"]});
-    new MutationObserver(notifyShelfSurface).observe(document.documentElement,{attributes:true,attributeFilter:["lang","data-resolved-theme"]});
+    new MutationObserver(notifyShelfSurface).observe(document.documentElement,{attributes:true,attributeFilter:["lang","data-resolved-theme","data-ui-skin"]});
     const panel=document.getElementById("side-panel");
     if(panel){
       new MutationObserver(notifyShelfSurface).observe(panel,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","data-folded"]});

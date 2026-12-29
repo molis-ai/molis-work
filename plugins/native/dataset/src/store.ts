@@ -198,7 +198,12 @@ export class DatasetStore {
         const held = this.records.all(id, [...columns, ...current.columns.filter(column => !columns.some(kept => kept.id === column.id))]);
         this.records.replace(id, columns, stampItems(held, held.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, row.cells[column.id] ?? ""])) })), version, sameRow));
       }
-      if (patch.restore) this.putBack(id, columns, patch.restore, version);
+      if (patch.restore) {
+        // columnsBack validates every column. Only those actually reinserted here should bring back old cell values.
+        const kept = new Set(merged.map(column => column.id));
+        const back = patch.restore.columns.filter(column => !kept.has(column.id));
+        if (back.length || patch.restore.rows.length) this.putBack(id, columns, { columns: back, rows: patch.restore.rows }, version);
+      }
       return { dataset: this.table(id), rows: this.records.some(id, columns, ids), ...(removed ? { removed } : {}) };
     });
   }

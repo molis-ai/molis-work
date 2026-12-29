@@ -116,6 +116,27 @@ test("what an edit takes out goes back whole: a column with every row's value, a
   assert.equal(store.edit(id, { read_version: again.version, removed_rows: [last.id] }).removed, undefined, "an edit that does not ask is not told");
 });
 
+test("repeating a column restore preserves edits made after the first restore, including a cleared cell", t => {
+  const { store, id, table, show, people } = openStore(t);
+  const removed = store.edit(id, { read_version: table.version, columns: table.columns.filter(column => column.id !== show && column.id !== people), keep_removed: true });
+  const first = store.edit(id, { read_version: removed.dataset.version, restore: { columns: removed.removed!.columns.filter(column => column.id === show), rows: [] } });
+  const [a, b] = table.rows;
+  store.edit(id, { read_version: first.dataset.version, rows: [
+    { id: a!.id, cells: { [show]: "午场" } },
+    { id: b!.id, cells: { [show]: "" } },
+  ] });
+  const before = store.get(id);
+  store.edit(id, { read_version: removed.dataset.version, restore: removed.removed! });
+  const back = store.get(id);
+  assert.deepEqual(back.rows.map(row => row.cells[show]), before.rows.map(row => row.cells[show]));
+  assert.deepEqual(back.rows.map(row => row.cells[people]), table.rows.map(row => row.cells[people]), "the other column still comes back");
+  store.edit(id, { read_version: removed.dataset.version, restore: removed.removed! });
+  assert.deepEqual(store.get(id).rows, back.rows);
+  assert.throws(() => store.edit(id, { read_version: back.version, restore: {
+    columns: [{ ...removed.removed!.columns[0]!, name: " " }], rows: [],
+  } }), { code: "dataset.invalid" }, "duplicated columns must still pass validation");
+});
+
 test("a rollback keeps a title and description even after the last column was removed", t => {
   const { store, id } = openStore(t);
   const saved = store.saveVersion(id);

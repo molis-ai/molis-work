@@ -109,7 +109,7 @@ export function cellHtml(block: HomeBlock, blocks: readonly HomeBlock[], content
 }
 
 export interface EditBarView {
-  canUndo: boolean; custom: boolean; hiddenRows: number; unsaved: boolean;
+  canUndo: boolean; custom: boolean; hiddenRows: number; pending: "save" | "read" | null;
   /** The last step was taken back, so the way back from here is forward. */
   undone: boolean;
   /** Asking for an arrangement, which is said in the workbench's input: that it is thought about, or why nothing came of it. */
@@ -129,10 +129,10 @@ const askLine = ({ busy, trouble, fault }: EditBarView["asking"]): string => bus
 /** The line over the page while it is being customized: how to, what went wrong, the ways back, and asking for an arrangement. */
 export function editBar(state: EditBarView): string {
   if (state.proposal) return proposalBar(state.proposal) + askLine(state.asking);
-  const said = state.unsaved ? `<span role="alert">${e(word("workbench.home.edit.unsaved"))}</span>${control(word("workbench.home.edit.save-again"), "layout:save-again")}` : `<span class="home-edit__how">${e(word("workbench.home.edit.how"))}</span><span class="home-edit__how is-narrow">${e(word("workbench.home.edit.how-narrow"))}</span>`;
+  const said = state.pending ? `<span role="alert">${e(word("workbench.home.edit.check-first"))}</span>${control(word(state.pending === "save" ? "workbench.home.edit.save-again" : "workbench.home.layout.reload"), "layout:save-again")}` : `<span class="home-edit__how">${e(word("workbench.home.edit.how"))}</span><span class="home-edit__how is-narrow">${e(word("workbench.home.edit.how-narrow"))}</span>`;
   return `<div class="home-edit" data-home-cell="edit-bar" role="toolbar" aria-label="${e(word("workbench.home.layout.title"))}"><div class="home-edit__said">${said}</div><div class="home-edit__acts">${
     state.hiddenRows ? control(word("workbench.home.layout.restore-hidden-rows", { count: state.hiddenRows }), "layout:row-reset-hidden") : ""}${
-    state.canUndo ? control(word(state.undone && !state.unsaved ? "workbench.home.layout.redo" : "workbench.home.layout.undo"), "layout:undo") : ""}${state.custom ? control(word("workbench.home.layout.reset"), "layout:reset") : ""}${
+    state.canUndo ? control(word(state.undone && !state.pending ? "workbench.home.layout.redo" : "workbench.home.layout.undo"), "layout:undo") : ""}${state.custom ? renderButton({ label: word("workbench.home.layout.reset"), variant: "ghost", size: "sm", disabled: Boolean(state.pending), attrs: { "data-home-control": "layout:reset" } }) : ""}${
     renderButton({ label: word("workbench.home.layout.done"), variant: "primary", size: "sm", attrs: { "data-home-control": "layout:done" } })}</div></div>${askLine(state.asking)}`;
 }
 

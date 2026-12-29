@@ -3,7 +3,8 @@ import type { HomeBlock, HomeLayout, HomeLayoutSave } from "@molis-ai/molis-work
 import { proposedLayout } from "./home/proposal.js";
 import { rowOverridesOf } from "./home/layout.js";
 
-export type TextChoices = ReadonlyMap<string, string | null>;
+/** Remember explicit fields as well as the decision. Typing the initial wording again is still a new edit. */
+export interface TextChoice { fields?: readonly string[]; copy?: string | null }
 type Recovered =
   | { kind: "saved" }
   | { kind: "save"; value: HomeLayoutSave }
@@ -19,7 +20,7 @@ function differences(a: HomeBlock, b: HomeBlock): string[] {
 /** Only after an uncertain write. Reapply just what changed in this window to the arrangement now on disk.
  * A receipt lost after the write must not add a second undo step. Never replace another window's words. */
 export function recoverLayout(
-  before: HomeLayout | null, draft: HomeLayoutSave, latest: HomeLayout | null, plugins: readonly string[], choices: TextChoices,
+  before: HomeLayout | null, draft: HomeLayoutSave, latest: HomeLayout | null, plugins: readonly string[], choices: ReadonlyMap<string, TextChoice>,
 ): Recovered {
   const original = homeBlocks(before, plugins), wanted = homeBlocks(draft.layout, plugins), current = homeBlocks(latest, plugins);
   const was = new Map(original.map(block => [block.id, block])), here = new Map(wanted.map(block => [block.id, block]));
@@ -35,21 +36,19 @@ export function recoverLayout(
   }
   for (const [index, block] of wanted.entries()) {
     const { id } = block, prior = was.get(id), found = merged.get(id);
-    if (!prior) {
-      if (!found) merged.set(id, block);
-      else if (differences(found, block).length) return { kind: "check" };
-      continue;
-    }
-    const edits = differences(prior, block);
-    if (!edits.length) continue;
-    const competing = !found || found.kind !== block.kind || edits.some(key => {
+    if (!prior && !found) { merged.set(id, block); continue; }
+    if (!prior && found && !differences(found, block).length) continue;
+    const choice = choices.get(id);
+    const edits = prior ? [...new Set([...differences(prior, block), ...(choice?.fields ?? [])])] : [];
+    if (prior && !edits.length) continue;
+    const competing = !prior || !found || found.kind !== block.kind || edits.some(key => {
       const now = Reflect.get(found, key);
       return !same(now, Reflect.get(prior, key)) && !same(now, Reflect.get(block, key));
     });
     if (!found || competing) {
       if (block.kind !== "text") return { kind: "check" };
-      if (!choices.has(id)) return { kind: "text", id, position: index + 1, removed: !found };
-      const copy = choices.get(id);
+      if (choice?.copy === undefined) return { kind: "text", id, position: index + 1, removed: !found };
+      const copy = choice.copy;
       if (copy) merged.set(copy, { ...block, id: copy });
       continue;
     }

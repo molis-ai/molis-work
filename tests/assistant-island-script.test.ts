@@ -385,8 +385,8 @@ test("UIC-14: clearing the input while its draft is being read leaves nothing to
     session: { signal: new AbortController().signal, curId: null }, editorState: {}, input,
     island: new MiniElement(), compose: new MiniElement(), readText: t.text, host: {}, getWork: () => null,
     newDraftKey: () => "project", drafts: { draftFor: () => draft }, closeSendTo: noop, paintAim: noop, paintItemPill: noop,
-    heading: { drawHead: noop, eventOf: () => null }, targeting: { nextExec: "assistant" },
-    choices: { modeOffer: () => null, allowsCharacter: () => false }, permissions: { needsPermission: () => false },
+    heading: { drawHead: noop, eventOf: () => null }, targeting: {},
+    choices: {}, permissions: { needsPermission: () => false },
     materials: { bindDraft: noop, pageToAdd: () => null }, sender: { previousReceipt: noop },
   });
   composer.syncComposer();

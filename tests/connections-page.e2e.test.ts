@@ -855,6 +855,54 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   assert.deepEqual(exceptions, []);
 });
 
+test("saving a web search key once survives a second submit and a failed source change", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, setSearch, cards, exceptions, pending, setLocale } = browser;
+  cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "Web search", card: undefined });
+  setSearch({ default_source: "builtin:anysearch", default_unusable: false, last_use: null, sources: [
+    { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready", is_default: true },
+    { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false },
+  ] });
+  const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]";
+  const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+  const controls = () => page.evaluate(`[document.querySelector('${form} button').disabled, document.querySelector('${form} input').readOnly]`);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    setLocale(locale);
+    await open("");
+    await choose("service:tavily");
+    await page.fill(`${form} input`, "fixture-only-search-key");
+    await page.click(`${form} button`);
+    const refused = await next();
+    assert.equal(refused.url, "/api/settings/connectors/connections");
+    assert.deepEqual(await controls(), [true, true]);
+    await page.evaluate(`document.querySelector('${form}').requestSubmit()`);
+    answer(refused, { code: "connector.read.refused", saved: false }, 502);
+    await page.wait(`!${pick}.disabled`);
+    assert.deepEqual(await controls(), [false, false]);
+    assert.equal(await page.evaluate(`document.querySelector('${form} input').value`), "fixture-only-search-key");
+    await page.fill(`${form} input`, "fixture-only-edited-search-key");
+    await page.click(`${form} button`);
+    const saved = await next();
+    assert.equal(JSON.parse(saved.body).token, "fixture-only-edited-search-key");
+    answer(saved, { connection: { connection_id: KEY } }, 201);
+    const switchRequest = await next();
+    assert.equal(switchRequest.url, "/api/settings/web-search/default");
+    answer(switchRequest, { code: "storage.failed" }, 500);
+    await page.wait(`!${pick}.disabled && !document.querySelector('[data-web-search-error]').hidden`);
+    assert.equal(await page.evaluate(`${pick}.value`), "builtin:anysearch");
+    assert.equal(await page.evaluate(`document.querySelector('${form} input').value`), "");
+    assert.equal(await text(page, "document.querySelector('[data-web-search-said]')"),
+      word(locale, "workbench.connection-lines.search-key-saved").replace("{source}", "Tavily"));
+    await choose(KEY);
+    const retry = await next();
+    assert.deepEqual([retry.url, JSON.parse(retry.body)], [switchRequest.url, { source_id: KEY }]);
+    answer(retry, { default_source: KEY });
+    await page.wait(`!${pick}.disabled && ${pick}.value === '${KEY}'`);
+    assert.equal(pending(), 0);
+  }
+  assert.deepEqual(exceptions, []);
+});
+
 test("the built-in search that ran out of its free quota stops saying so as soon as another source is chosen", { timeout: 60_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, setSearch, exceptions } = browser;

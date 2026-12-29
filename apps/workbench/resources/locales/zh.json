@@ -6643,6 +6643,7 @@
     "workbench.judgment-rules.error.place-changed": "这个位置现在用的是另一条规则，这次没有改动。请刷新后再看。",
     "workbench.judgment-rules.error.stand-in-no-longer-fits": "此修改会使当前规则无法替代插件内置的同名规则，未保存。请先切回内置规则后再修改。",
     "workbench.judgment-rules.error.use-in-use": "这条规则正用于别处，不能改作其他用途。",
+    "workbench.connection-lines.search-key-saved": "已保存 {source} 的密钥。请重新打开「外部连接」，核对当前的网页搜索来源。",
     "workbench.connection-lines.search-now": "网页搜索已切换为 {source}。",
     "workbench.connectors-settings.starting-checking-local-program-closing-page-does-not": "正在启动并验证本机程序。关闭页面不会取消；可以稍后重新打开查看结果。",
     "workbench.connectors-settings.check-did-not-finish": "检查未完成，可重新检查。",

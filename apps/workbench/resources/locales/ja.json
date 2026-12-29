@@ -6598,6 +6598,7 @@
     "workbench.judgment-rules.error.place-changed": "この場所では今、別のルールを使っているため、変更していません。更新して確認してください。",
     "workbench.judgment-rules.error.stand-in-no-longer-fits": "変更後は同名のプラグイン標準ルールを代替できないため、保存しませんでした。標準ルールに戻してから編集してください。",
     "workbench.judgment-rules.error.use-in-use": "このルールはほかで使用中のため、別の用途には変更できません。",
+    "workbench.connection-lines.search-key-saved": "{source} のキーを保存しました。「外部接続」を開き直し、Web 検索で現在使っている検索元を確認してください。",
     "workbench.connection-lines.search-now": "Web 検索を {source} に切り替えました。",
     "workbench.connectors-settings.starting-checking-local-program-closing-page-does-not": "このコンピューターのプログラムを起動して検証しています。ページを閉じてもキャンセルされません。あとで開き直すと結果を確認できます。",
     "workbench.connectors-settings.check-did-not-finish": "確認が完了しませんでした。もう一度確認できます。",

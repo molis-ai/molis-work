@@ -7211,6 +7211,7 @@
     "workbench.judgment-rules.error.place-changed": "This place uses another rule now, so nothing was changed. Refresh and look again.",
     "workbench.judgment-rules.error.stand-in-no-longer-fits": "Not saved. This change would make your rule incompatible with the built-in plugin rule it replaces. Switch back to the built-in rule before editing.",
     "workbench.judgment-rules.error.use-in-use": "This rule is already in use and can’t be reassigned.",
+    "workbench.connection-lines.search-key-saved": "The {source} key was saved. Reopen External connections to check your current web search source.",
     "workbench.connection-lines.search-now": "Web search now uses {source}.",
     "workbench.connectors-settings.starting-checking-local-program-closing-page-does-not": "Starting and verifying the program on this computer. Closing the page won’t cancel it; reopen it later to see the result.",
     "workbench.connectors-settings.check-did-not-finish": "The check didn’t finish. You can check again.",

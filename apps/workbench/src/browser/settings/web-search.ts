@@ -79,6 +79,7 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     }
   };
   pick.addEventListener("change", () => {
+    if (pick.disabled) return;
     const option = pick.selectedOptions[0]!;
     const form = option.dataset.state === "not_connected" ? forms.find((entry) => entry.dataset.webSearchKey === option.dataset.service) : undefined;
     for (const entry of forms) entry.hidden = entry !== form;
@@ -91,7 +92,14 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
   for (const form of forms)
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (pick.disabled || form.hidden) return;
       const key = form.querySelector("input")!, service = form.dataset.webSearchKey!, name = form.dataset.serviceTitle!;
+      const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected");
+      if (!option) return;
+      // Saving this key creates an account. Another submit must not create a second one.
+      const submit = form.querySelector("button")!;
+      submit.disabled = true;
+      key.readOnly = true;
       void attempt(async () => {
         const made = await molisWorkRequest<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", {
           method: "POST",
@@ -99,12 +107,20 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
         });
         key.value = "";
         form.hidden = true;
-        const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected")!;
         option.value = made.connection.connection_id;
         option.dataset.state = "ready";
-        const message = await use(option.value, name);
+        let message;
+        try { message = await use(option.value, name); }
+        catch (failure) {
+          // The account already exists. A missing reply cannot tell us which source was selected.
+          say(globalThis.t.text("workbench.connection-lines.search-key-saved", { source: name }));
+          throw failure;
+        }
         // The key made a new account: the page is read again so that it has its line.
         await connected(option.value, service, message);
+      }).finally(() => {
+        key.readOnly = false;
+        submit.disabled = false;
       });
     });
 }

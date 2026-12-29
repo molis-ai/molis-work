@@ -224,7 +224,8 @@ export function installOutline(page: PptPage): void {
     asked: null,
   } : null;
 
-  const drafts = new Map<string, string>();
+  // An unconfirmed submission belongs to its deck, including when the source was a document with no pasted text.
+  const drafts = new Map<string, { text: string; asked: OutlineContext["asked"] }>();
   let draftId: string | undefined;
   page.closeOutline = () => {
     if (!ctx) return;
@@ -259,18 +260,17 @@ export function installOutline(page: PptPage): void {
     ctx.reviewed = page.liveRecord();
     if (draftId !== open.id) {
       const text = ctx.q<HTMLTextAreaElement>("[data-ppt-outline-text]");
-      if (text) {
-        if (draftId && text.value) drafts.set(draftId, text.value);
-        text.value = drafts.get(open.id) ?? "";
-        drafts.delete(open.id);
-      }
+      if (draftId && (text?.value || ctx.asked)) drafts.set(draftId, { text: text?.value ?? "", asked: ctx.asked });
+      const draft = drafts.get(open.id);
+      if (text) text.value = draft?.text ?? "";
+      ctx.asked = draft?.asked ?? null;
+      drafts.delete(open.id);
       draftId = open.id;
       s.outlineKind = "text";
       s.outlineMode = "local";
       ctx.q<HTMLSelectElement>("[data-ppt-outline-page]")?.replaceChildren();
       ctx.choices.clear();
       ctx.lastChoice = "";
-      ctx.asked = null;
     }
     showOutlineError(ctx, "");
     const replace = ctx.q<HTMLInputElement>("[data-ppt-outline-replace]");

@@ -1160,12 +1160,12 @@ async function editableDeck(t: test.TestContext, initial = slides) {
   const outlines: { key: string; input: unknown }[] = [];
   const replies = new Map<string, unknown>();
   const client = await openPptClient(t, deck.id, async ({ pathname }, init) => {
-    if (pathname === "/ppt" && init.method === "GET") return { items: [read()], next_cursor: null, ai_available: true };
+    if (pathname === "/ppt" && init.method === "GET") return { items: store.list(), next_cursor: null, ai_available: true };
+    const presentation = init.method === "GET" && store.list().find(item => pathname === "/ppt/" + item.id);
     const outline = pathname === route + "/outline";
-    assert.ok(pathname === route || outline, pathname);
+    assert.ok(presentation || (init.method === "POST" && (pathname === route || outline)), pathname);
     if (fault.offline) throw new Error("Offline");
-    if (!outline && init.method === "GET") return { presentation: read() };
-    assert.equal(init.method, "POST");
+    if (presentation) return { presentation };
     const { project_id: _project, ...data } = structuredClone(init.body!);
     posts.push(data);
     if (fault.refused) { fault.refused = false; throw Object.assign(new Error("Refused"), { status: 413 }); }
@@ -1266,7 +1266,7 @@ for (const change of ["addition", "rename", "pending edit"]) test(`PPT outline r
   if (change === "rename") assert.equal(read().title, "Renamed");
 });
 
-test("PPT retries an appended outline once across a background refresh without duplicating slides", async t => {
+for (const visit of ["background refresh", "another deck"]) test(`PPT retries an appended outline after ${visit} without duplicating slides`, async t => {
   const { click, field, refresh, stop, submitOutline, fault, outlines, read, deck, store } = await editableDeck(t);
   await click("[data-ppt-outline-open]");
   field("[data-ppt-outline-text]").value = "## Plan";
@@ -1275,7 +1275,17 @@ test("PPT retries an appended outline once across a background refresh without d
   assert.ok(outlines[0]?.key);
   assert.equal(read().slides.length, 3);
   store.update(deck.id, { title: "Renamed elsewhere" });
+  const other = visit === "another deck" && store.create({ title: "Budget" });
   await refresh({ trigger: "manual", signal: stop.signal });
+  if (other) {
+    for (const id of [other.id, deck.id]) {
+      await click("[data-ppt-outline-close]");
+      await click("[data-ppt-back]");
+      await click(`[data-ppt-id="${id}"]`);
+      await click("[data-ppt-outline-open]");
+      assert.equal(field("[data-ppt-outline-text]").value, id === deck.id ? "## Plan" : "");
+    }
+  }
   await submitOutline();
   assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划", "Plan"]);
   assert.deepEqual(outlines, [outlines[0], outlines[0]]);

@@ -45,7 +45,7 @@ export interface TodoState {
   view: string; query: string; items: TodoRow[]; people: Map<string, TodoWaitingPerson>; closed: { items: readonly TodoRow[]; more: boolean } | null; counts: Record<string, number>; today: string; listSeq: number; listCursor: string | null; listTotal: number;
   selected: TodoItem | null; works: AssistantWork[]; history: Page<TodoChange>; backlinks: Backlink[]; linkPool: TodoRow[]; related: DetailPayload["related"];
   picked: Set<string>; pendingNote?: symbol; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
-  read: { revision: number; title: string; notes: string } | null; busy: boolean; quickAttempt: { fingerprint: string; request_id: string } | null;
+  read: { revision: number; title: string; notes: string } | null; busy: boolean;
   dropped: Set<string>; quickRead: { text: string; read: TodoQuickRead } | null; detailTicket: number; reminders: ReminderEntry[];
   reminderSeq: number; batchSeq: number; batches: TodoBatch[]; focusBatch: string; choices: Map<string, CandidateChoice>; linkRelation: string;
 }
@@ -194,7 +194,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const state: TodoState = {
     view: "all", query: "", items: [], people: new Map(), closed: null, counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [],
     history: { items: [], next_cursor: null }, backlinks: [], related: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
-    saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
+    saving: null, dirtyKeys: new Set(), read: null, busy: false, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
     reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", choices: new Map(), linkRelation: "blocked_by",
   };
   const projectId = () => String(host.projectId() || "");

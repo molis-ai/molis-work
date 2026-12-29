@@ -24,7 +24,9 @@ import {
   todoActions as actions,
   todoOrganizeActions,
   todoNudgeActions,
+  type TodoCreateInput,
 } from "@molis-ai/molis-work-plugin-todo";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { homeAgentDefinitions, homeStores, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -498,7 +500,7 @@ test("TDF-04 publishing keeps private follow-up fields out of the fixed version,
   assert.equal((await publish("todo_item", item.id)).version_uuid, version_uuid);
 });
 
-test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async () => {
+test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async t => {
   const script = buildSync({
     stdin: {
       resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
@@ -670,16 +672,39 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal(winListeners.some((l) => l.type === "beforeunload" && l.signal === controller.signal), true,
     "window beforeunload listener must bind with host.scope.signal");
 
-  // The write succeeded. A later read failure must neither encourage a duplicate submission nor take Undo away.
+  // The first add committed but lost its receipt. Another failed add must not make a retry create it twice.
+  const home = mkdtempSync(join(tmpdir(), "todo-quick-")), store = openTodoStore(home);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const access = { actor: "user", actorId: "test" } as const;
+  const lost = Object.assign(new Error("Interrupted"), { recovery: "check_result" }), refused = new Error("Refused");
+  let first: ReturnType<typeof store.create> | undefined;
   page.load = async () => { throw realError; };
-  page.request = async () => ({ item: { id: "new", title: "Check", status: "open" }, change_id: "change" });
-  el.quickInput.value = "Check";
-  for (const fn of el.quick.listeners.get("submit") ?? []) fn({ preventDefault() {} });
-  await new Promise<void>(resolve => setImmediate(resolve));
+  page.request = async (method: string, path: string, input: TodoCreateInput) => {
+    assert.equal(method + " " + path, "POST /items");
+    if (input.title === "Other") throw refused;
+    const result = store.create(input, access);
+    if (!first) { first = result; throw lost; }
+    return result;
+  };
+  const add = async (title: string) => {
+    el.quickInput.value = title;
+    for (const fn of el.quick.listeners.get("submit") ?? []) fn({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+  };
+  await add("Check");
+  assert.equal(el.quickInput.value, "Check");
+  await add("Other");
+  assert.deepEqual(shownFailures.splice(1), [lost, refused]);
+  await add("Check");
+  assert.ok(first);
+  assert.deepEqual(store.list(access).map(item => item.id), [first.item.id]);
+  // The write succeeded. A later read failure must neither encourage a duplicate submission nor take Undo away.
   assert.equal(el.quickInput.value, "");
   assert.equal(el.noteText.textContent, word("todo.note.added-refresh-failed", { title: "Check" }));
-  assert.equal((state.undo as { change_id: string }).change_id, "change");
-  assert.equal((state.noteView as { id: string }).id, "new");
+  assert.equal((state.undo as { change_id: string }).change_id, first.change_id);
+  assert.equal((state.noteView as { id: string }).id, first.item.id);
+  await add("Check");
+  assert.equal(store.list(access).length, 2, "a new add after confirmation creates another to-do");
   assert.equal(shownFailures.length, 1);
 
   // TDF-02 Single-item success survives read failures, including an Undo whose own refresh fails.

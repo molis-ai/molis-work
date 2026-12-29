@@ -73,6 +73,8 @@ export function installQuick(page: TodoPage): void {
     }
     if (current.parts.some(part => part.field === "remind_at")) el.quickParts.append(make("span", "todo-quick-hint", uiText.text("todo.quick.remind-hint")));
   };
+  // Each unconfirmed add keeps its own request id, even if another line is submitted in between.
+  const pending = new Map<string, string>();
   const submitQuick = async () => {
     const current = quickState();
     if (!current || state.busy) return;
@@ -82,14 +84,15 @@ export function installQuick(page: TodoPage): void {
       if (part.field === "planned_date") input.planned_date = part.date;
       if (part.field === "remind_at") input.remind_at = new Date(`${part.date}T${part.time}:00`).toISOString();
     }
-    const fingerprint = JSON.stringify(input);
-    if (!state.quickAttempt || state.quickAttempt.fingerprint !== fingerprint) state.quickAttempt = { fingerprint, request_id: crypto.randomUUID() };
     stopReading();
     page.setBusy(true);
     try {
       try { await page.flush(); } catch { return; }
-      const payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id });
-      state.quickAttempt = null;
+      const key = JSON.stringify(input, Object.keys(input).sort());
+      const request_id = pending.get(key) ?? crypto.randomUUID();
+      pending.set(key, request_id);
+      const payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id });
+      pending.delete(key);
       if (submitted === edit) { el.quickInput.value = ""; state.dropped = new Set(); state.quickRead = null; page.renderQuick(); }
       const title = payload.item.title, viewKey = viewKeyFor(page, payload.item);
       try { await page.load(); }

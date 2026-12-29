@@ -413,6 +413,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     }
     // From the bar: the range is what the reported focus covered, and only while that is still the focus.
     let range: { from: number; to: number } | undefined;
+    let block = false;
     // A whole-document action (整篇) acts on all of the current text, whatever is selected; nothing to have changed.
     const wholeDoc = preset?.scope === "object";
     if (wholeDoc) range = { from: 0, to: view.state.doc.content.size };
@@ -425,6 +426,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
         return;
       }
       // A comparison acts on the part selected last; the part set aside stays as it is.
+      block = focus.granularity === "block";
       const parts = focus.activity === "comparing" ? focus.targets.slice(-1) : focus.targets;
       range = { from: Math.min(...parts.map(part => Math.min(part.anchor, part.head))), to: Math.max(...parts.map(part => Math.max(part.anchor, part.head))) };
     }
@@ -455,7 +457,9 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     const controller = new AbortController();
     const { signal } = controller;
     state.aiRequest = controller;
-    pop.innerHTML = `<p>${escapeHtml((preset?.title ? preset.title + " · " : "") + t(options.translate, "pages.editor.working"))}</p>`;
+    const working = wholeDoc || whole || (empty && !range) ? t(options.translate, "pages.editor.working-document")
+      : block ? t(options.translate, "pages.editor.working-block") : t(options.translate, "pages.editor.working-selection");
+    pop.innerHTML = `<p>${escapeHtml((preset?.title ? preset.title + " · " : "") + working)}</p>`;
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "mw-btn mw-btn--secondary";

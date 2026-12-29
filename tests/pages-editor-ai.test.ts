@@ -284,7 +284,7 @@ function candidateEditor(t: TestContext, doc: EditorState["doc"]) {
   };
   const shown: HTMLElement[] = [];
   const popup = {
-    pop: { append(...nodes: HTMLElement[]) { shown.push(...nodes); }, replaceChildren() { shown.length = 0; } },
+    pop: { innerHTML: "", append(...nodes: HTMLElement[]) { shown.push(...nodes); }, replaceChildren() { shown.length = 0; } },
     state: { token: null, request: 0, aiRequest: null, docked: false },
     showPop() {}, hidePop() { shown.length = 0; }, placePop() {},
   };
@@ -374,6 +374,32 @@ const passage = (...parts: EditorState["doc"][]) => s.node("doc", null, [
   s.node("paragraph", null, [s.text("甲"), ...parts, s.text("乙")]),
   s.node("paragraph", null, [s.text("其他内容")]),
 ]);
+
+for (const scope of ["selection", "block", "document"] as const) {
+  test("before dispatch the metered writing hint matches the text sent for a " + scope, async t => {
+    const doc = passage(s.text("  原文"));
+    const { view, popup } = candidateEditor(t, doc);
+    view.dispatch(view.state.tr.setSelection(scope === "block" ? NodeSelection.create(doc, 0) : TextSelection.create(doc, 1, 2)));
+    const expected = scope === "document" ? "甲  原文乙\n\n其他内容" : scope === "block" ? "甲  原文乙" : "甲";
+    const words = pageText("zh", "pages");
+    const requests: { text: string; notice: string }[] = [];
+    const { runAiCommand } = createEditorAi(popup as never, {
+      translate: words,
+      runAi: async input => {
+        requests.push({ text: input.text, notice: popup.pop.innerHTML });
+        return { text: "候选" };
+      },
+    });
+    await runAiCommand(view as never, "", undefined, {
+      ...(scope === "document" ? { scope: "object" as const } : { localId: readPagesFocus(view.state)!.local_id }),
+      prepare: async () => ({ command: scope === "document" ? "summarize" : "explain" }),
+    });
+    assert.deepEqual(requests.map(item => item.text), [expected]);
+    const key = scope === "document" ? "pages.editor.working-document" : scope === "block" ? "pages.editor.working-block" : "pages.editor.working-selection";
+    assert.ok(requests[0]!.notice.includes(words(key)), requests[0]!.notice);
+    assert.equal(view.state.doc.eq(doc), true);
+  });
+}
 
 test("a rewrite sends just the selected lines and named document, and permits edits outside them", async t => {
   const doc = passage(hardBreak, hardBreak, s.text("  原文"), mention("id-1"));

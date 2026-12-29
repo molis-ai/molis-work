@@ -148,13 +148,6 @@ const LISTED = { wide: 56, narrow: 52 }, ADDRESS = 16;
 /** The folded line, and the tallest the sheet grows before its middle scrolls. */
 export const PACKAGE_INSTALL_HEIGHTS = { line: 48, loading: 168, max: { wide: 580, narrow: 640 } } as const;
 
-/**
- * Lines the head's chips take on a narrow sheet: the chips, and the author the package names on a line of its own (it never shares the chips' line there, so it is never squeezed out).
- */
-function headRows(sheet: PackageInstallSheet): number {
-  return 1 + (packageAuthor(sheet) ? 1 : 0);
-}
-
 /** The author the package names; empty when it names none. */
 function packageAuthor(sheet: PackageInstallSheet): string {
   return sheet.publisher.label;
@@ -205,7 +198,10 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "failed") return wide ? 344 : 388;
-  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
+  // The name and space picker share the first row. Below it the source and destination have the full width.
+  // On a phone the personal-space scope takes another line, and a named author has a line of its own.
+  const head = wide ? 98 : (sheet.runtime_scope === "home" ? 112 : 92) + (packageAuthor(sheet) ? 28 : 0);
+  const gap = wide ? 8 : 6, title = 18 + gap, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + (sheet.turns_on?.length ? gap + STRIP[size] : 0) + pad + foot);
   const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0)
     + (sheet.skills?.length ?? 0) + (sheet.requires?.length ?? 0) + (sheet.turns_on?.length ? 1 : 0);
@@ -282,10 +278,10 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   // the package names is only what the package says: plain text after the chips (on a line of its own on a narrow sheet), never a badge.
   const named = packageAuthor(sheet), authorText = named ? escape(t("workbench.package-install-card.package-author", { author: named })) : "";
   const author = named ? `<span class="${PART}author" title="${authorText}">${authorText}</span>` : "";
-  const head = `<div class="${PART}head" data-rows="${headRows(sheet)}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong></div>`
+  const head = `<div class="${PART}head"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong></div>`
     + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `</div>${author}</div></div>${sheet.runtime_scope === "project" && !handoff ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
+    + `</div>${author}</div>${sheet.runtime_scope === "project" && !handoff ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
     + installDetails(t, needsPersonalSpace(sheet) ? { state_machines: sheet.state_machines } : sheet, "frame");
   const authorChange = sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`;
   const left = sheet.takes_over_uninstalled;

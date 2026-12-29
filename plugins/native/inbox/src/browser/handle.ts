@@ -78,8 +78,8 @@ async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promi
 }
 
 /**
- * Undo: each entry goes back to the status it had (one still waiting comes back as open, the status table's only way back from
- * a handled one). The reading page, if shown, comes back to the entry that was taken back.
+ * Undo: each entry goes back to the status it had. The status table leaves a handled entry only through open, so one that was in
+ * progress is opened first. The reading page, if shown, comes back to the entry that was taken back.
  */
 async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[]): Promise<void> {
   const { host, state } = page;
@@ -91,7 +91,8 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
     if (inFlight.has(change.key) || page.rowOf(change.key)?.dataset.inboxStatus !== change.to) continue;
     inFlight.add(change.key);
     try {
-      await page.write(change.key, isActive(change.from) ? "open" : change.from, change.revision);
+      const through = change.from === "in_progress" && !isActive(change.to) ? await page.write(change.key, "open", change.revision) : change;
+      await page.write(change.key, change.from, through.revision);
       restored.push(change.key);
     } catch (error) {
       if (isAbort(error)) return;

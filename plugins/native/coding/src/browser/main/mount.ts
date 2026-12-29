@@ -7,11 +7,9 @@ import { openCodingItem, sayName, select, renderRuns, drawRounds, surfaceChanged
 import { mountComposerParts, createPage, mountFoundations, mountForms } from "./mount-core.js";
 import { mountComposer, mountRefresh } from "./mount-submit.js";
 import { paintDiffs } from "./results-index.js";
-import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderGoalRows, returnFromChange } from "./goals.js";
 import { applyConfiguration, chooseIntent, refreshState, rememberConfiguration, retitle } from "./configuration.js";
-import { codingWayName } from "../../words.js";
 import { onClick } from "./click.js";
 import { mountCodingComposer, sendBeside, stopRound } from "./composer-mount.js";
 import { bindSkillRedo, openMcp } from "./click-round.js";
@@ -20,7 +18,6 @@ import { renderQuestions } from "./questions.js";
 import { noteChangeTally } from "./workspace.js";
 import { bindHomeList, renderHome, showHome, showTalk } from "./home.js";
 import type { Page } from "./page.js";
-import type { SessionConfiguration } from "./shapes.js";
 import { createCitations, closeReport } from "./report.js";
 import { createCodingCodePaint } from "./code-paint.js";
 import { cardRenderer } from "../actions.js";
@@ -61,8 +58,6 @@ export function mountCoding(host: CodingHost): void {
 const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomEvent<Detail | null>).detail ?? undefined;
 
 interface SelectDetail { readonly directory?: DirectoryPageQuery; readonly itemId?: string | null; readonly intent?: string }
-interface AssistantEffectDetail { readonly capability_id?: unknown; readonly session_id?: unknown }
-interface CharacterCodingDetail { readonly character_id: string; readonly title: string; readonly task?: string; readonly skill_ids?: string[]; readonly workspace_id?: string }
 
 /** A tab of Coding is chosen or closed: the page shows that conversation, or the front page. */
 function listenSelect(page: Page) {
@@ -82,71 +77,12 @@ function listenSelect(page: Page) {
   });
 }
 
-/** The bottom Assistant can carry this same session through Coding's own actions. When it changes the session's settings or
- *  starts a round, the page takes what is saved, so its next save cannot write the old choice back. */
-function listenAssistant(page: Page) {
-  const { readText, lifetime, s } = page;
-  lifetime.listen(window, "molis:assistant-effect", event => {
-    const detail = detailOf<AssistantEffectDetail>(event) ?? {};
-    if (typeof detail.capability_id !== "string" || !detail.capability_id.startsWith("coding.") || !s.current || detail.session_id !== s.current) return;
-    const id = s.current;
-    void api<{ configuration?: SessionConfiguration }>(page, sessionPath(id) + "?window=1").then(data => {
-      if (s.current !== id || !data.configuration) return;
-      const before = s.configurations.get(id)?.intent;
-      s.configurations.set(id, { ...s.configurations.get(id), ...data.configuration });
-      applyConfiguration(page);
-      controls(page);
-      if (before !== data.configuration.intent) status(page, readText("coding.intent.changed-by-assistant", { intent: codingWayName(s.intent) }));
-    }).catch(() => {
-      // The saved choice could not be read: the full read below shows whatever the session holds.
-    });
-    void readCurrent(page);
-  });
-}
-
-/** A Character brings a task to Coding: a session is made for it with the Character and the task saved, never started by itself. */
-async function bringCharacter(page: Page, selected: CharacterCodingDetail) {
-  const { readText, host, refs, s } = page;
-  const result = await api<{ session: { session_id: string } }>(page, "/sessions", "POST", { title: selected.title }), id = result.session.session_id;
-  // Persist the selected role and task before navigation; never start a paid run automatically.
-  await page.refs.inputEditor.write(id, { draft: selected.task || "", character: { kind: "personal", character_id: selected.character_id }, character_skill_ids: selected.skill_ids || [] }, 0);
-  page.refs.draft.remember(id, selected.task || "");
-  page.s.questionDrafts.set(id, {});
-  await refreshState(page);
-  host.openItem(CODING_PLUGIN_ID, id, selected.title);
-  await select(page, id);
-  if (selected.workspace_id) {
-    s.workspaceId = selected.workspace_id;
-    s.worktree = null;
-    rememberConfiguration(page);
-    await refs.draft.flush();
-    await refreshState(page);
-  }
-  refs.composer.focus();
-  status(page, readText("coding.character.brought-in"));
-}
-
-function listenCharacter(page: Page) {
-  const { lifetime, s } = page;
-  lifetime.listen(window, "molis-work:character-run-open", event => {
-    const selected = detailOf<CharacterCodingDetail>(event);
-    if (s.creatingCharacterSession || !selected?.character_id) return;
-    s.creatingCharacterSession = true;
-    void bringCharacter(page, selected)
-      .catch(error => status(page, { error, context: uiText.text("coding.character.session-failed") }))
-      .finally(() => { s.creatingCharacterSession = false; });
-  });
-}
-
-/** What reaches the page from outside: its tabs, the Assistant, a Character and the earlier rounds scrolled to. */
+/** What reaches the page from outside: its tabs and the earlier rounds scrolled to. */
 export function mountSessionEvents(page: Page) {
   const { s, turns } = page;
   s.earlierWatch = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) void loadEarlier(page); }, { root: turns, rootMargin: "900px 0px 0px 0px" });
   page.lifetime.own(() => s.earlierWatch.disconnect());
   listenSelect(page);
-  listenAssistant(page);
-  s.creatingCharacterSession = false;
-  listenCharacter(page);
 }
 
 /** The page's own controls: every click on it, the searches, the settings of the next round. */

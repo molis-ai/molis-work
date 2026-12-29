@@ -59,7 +59,7 @@ export interface AgentInputSend extends MaterialNotices {
   key?: string;
   /** `next-boundary` when absent. */
   mode?: AgentSteerMode;
-  /** Refuse an ended Run, including a race at admission; never queue for a later Run. */
+  /** Refuse an ended Run (`agent.message_closed`), including a race at admission; never queue for a later Run. Only what a person sent themselves waits in the session when the Run took it and ended without reading it. */
   require_running?: true;
   /**
    * The earlier input of this session this one is about, by its id: a correction, or a new target for it (§4.6). The

@@ -959,9 +959,15 @@ fn shelf_surface_changed(
     panel: Option<drop_wheel::PanelBox>,
     language: Option<String>,
     theme: Option<String>,
+    skin: Option<String>,
 ) {
     #[cfg(target_os = "macos")]
-    drop_wheel_macos::set_shelf_surface(panel, language.as_deref(), theme.as_deref());
+    drop_wheel_macos::set_shelf_surface(
+        panel,
+        language.as_deref(),
+        theme.as_deref(),
+        skin.as_deref(),
+    );
 }
 
 #[derive(serde::Serialize)]
@@ -1860,14 +1866,14 @@ mod tests {
             width: 40.0,
             height: 120.0,
         };
-        shelf_surface_changed(Some(tab), None, None);
+        shelf_surface_changed(Some(tab), None, None, None);
         assert_eq!(crate::drop_wheel_macos::shelf_panel(), Some(tab));
         for bad in [
             PanelBox { x: f64::NAN, ..tab },
             PanelBox { x: -1.0, ..tab },
             PanelBox { width: 0.0, ..tab },
         ] {
-            shelf_surface_changed(Some(bad), None, None);
+            shelf_surface_changed(Some(bad), None, None, None);
             assert_eq!(crate::drop_wheel_macos::shelf_panel(), None, "{bad:?}");
         }
     }

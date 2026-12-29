@@ -60,15 +60,19 @@ test("The words of a judgment use are checked against the declaring package with
     options: [{ key: "keep", description: "Keep" }, { key: "skip", description: "Skip" }], subject_kinds: ["note"],
     name_text: { key: PREFIX + ".rule" }, description_text: { key: PREFIX + ".explain" } };
   const use = { use_id: "notes.check", title: "My use", description: "Review", trigger: "On demand", subject_kinds: ["note"], title_text: { key: PREFIX + ".use" },
+    trigger_text: { key: PREFIX + ".when" }, description_text: { key: PREFIX + ".does" },
     options: [{ key: "keep", title: "Keep", title_text: { key: PREFIX + ".keep" } }, { key: "skip", title: "Skip" }], default_rule: rule };
   const manifest = (extra = {}) => withLocales(LOCALES, {}, { judgment_uses: [{ ...use, ...extra }] });
   const parsed = parsePluginManifest(manifest());
   assert.deepEqual(parsed.judgment_uses, [use]);
   const pack = { format_version: 1 as const, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages: { [use.title_text.key]: "审阅" } };
-  assert.deepEqual(new Set(directoryPackProblems(parsed, pack, "zh.json").map(issue => issue.key)), new Set([rule.name_text.key, rule.description_text.key, PREFIX + ".keep"]));
+  assert.deepEqual(new Set(directoryPackProblems(parsed, pack, "zh.json").map(issue => issue.key)), new Set([rule.name_text.key, rule.description_text.key, PREFIX + ".keep", PREFIX + ".when", PREFIX + ".does"]));
   assert.deepEqual(directoryPackProblems(parsed, { ...pack, messages: { ...pack.messages,
-    [rule.name_text.key]: "审阅规则", [rule.description_text.key]: "保留或跳过", [PREFIX + ".keep"]: "保留" } }, "zh.json"), []);
-  names(manifestProblems(manifest({ title_text: { key: "other.use" } })), "title_text");
+    [rule.name_text.key]: "审阅规则", [rule.description_text.key]: "保留或跳过", [PREFIX + ".keep"]: "保留", [PREFIX + ".when"]: "需要时", [PREFIX + ".does"]: "审阅笔记" } }, "zh.json"), []);
+  for (const field of ["title_text", "trigger_text", "description_text"]) {
+    names(manifestProblems(manifest({ [field]: { key: "other.use" } })), field);
+    names(manifestProblems(manifest({ [field]: { literal: "two\nlines" } })), field);
+  }
   names(manifestProblems(manifest({ options: [{ key: "keep", title: "Keep", title_text: { key: "other.keep" } }, { key: "skip", title: "Skip" }] })), "title_text");
   names(manifestProblems(manifest({ default_rule: { ...rule, name_text: { key: "other.name" } } })), "name_text");
   names(manifestProblems(manifest({ default_rule: { ...rule, description_text: { key: "other.explain" } } })), "description_text");

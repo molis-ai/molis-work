@@ -11,7 +11,7 @@ import {
   executionReminders,
   projectHostInput,
   supplementIdentity,
-  withoutQueuedReminders,
+  queuedForLater,
   type SessionIndex,
 } from "@molis-ai/molis-work-service-agent-host/testing";
 
@@ -347,7 +347,7 @@ test("62-4B-1f: the session's queue is read without the platform's reminders, ea
   const index = { supplements: { [supplementIdentity(note.key, note.text)]: { clauses: [], named: [], categories: [], reminder },
     [supplementIdentity(other.key, other.text)]: { clauses: [], named: [], categories: [] } } };
   const withdrawn: string[] = [];
-  const kept = await withoutQueuedReminders(index, { inputQueue: async () => ({ queued: [note, other, person] }), withdrawQueuedInput: async id => { withdrawn.push(id); } });
+  const kept = await queuedForLater(index, { inputQueue: async () => ({ queued: [note, other, person] }), withdrawQueuedInput: async id => { withdrawn.push(id); } });
   assert.deepEqual(withdrawn, ["steer-1"]);
   assert.deepEqual(kept.map(input => input.inputId), ["steer-2", "input-3"], "the Host's other notes and the person's words, even in the same wording, stay");
 });
@@ -359,6 +359,6 @@ test("62-4B-1f: a session that takes no change keeps the reminder in its queue, 
   const index = { supplements: { [supplementIdentity(note.key, note.text)]: { clauses: [], named: [], categories: [], reminder } } };
   const refusing = (code: string) => ({ inputQueue: async () => ({ queued: [note, person] }),
     withdrawQueuedInput: async () => { throw Object.assign(new Error("refused"), { code }); } });
-  assert.deepEqual((await withoutQueuedReminders(index, refusing("SESSION_NOT_ACTIVE"))).map(input => input.inputId), ["input-2"], "an archived conversation reads without it");
-  await assert.rejects(withoutQueuedReminders(index, refusing("STORAGE_UNAVAILABLE")), { code: "STORAGE_UNAVAILABLE" });
+  assert.deepEqual((await queuedForLater(index, refusing("SESSION_NOT_ACTIVE"))).map(input => input.inputId), ["input-2"], "an archived conversation reads without it");
+  await assert.rejects(queuedForLater(index, refusing("STORAGE_UNAVAILABLE")), { code: "STORAGE_UNAVAILABLE" });
 });

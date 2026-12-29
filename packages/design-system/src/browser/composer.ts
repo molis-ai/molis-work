@@ -187,6 +187,12 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
     if (data.composeMenuToggle !== undefined) return menus.toggleDelivery(target);
     if (data.composerDelivery) { c.delivery = data.composerDelivery as AgentSteerMode; c.close(); field.focus(); return c.paint(); }
     if (data.composerStatusAction === "restore") return sender.restore();
+    if (data.ixStepId !== undefined && target.closest(".mw-composer__next")) {
+      const words = options.suggestions?.()[Number(data.ixStepId)];
+      if (!words || field.value) return;
+      field.value = words; window.molisFit?.(field); drafts.save();
+      return void sender.send();
+    }
     if (data.composerSend !== undefined && down && (down.running !== c.running || down.delivery !== c.delivery)) return;
     if (data.composerSend !== undefined || data.composerStatusAction === "retry") return void sender.send();
     if (data.composerStatusAction === "check") return void sender.confirm();

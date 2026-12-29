@@ -1,6 +1,6 @@
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import { readFile, readdir } from "node:fs/promises";
-import { escapeHtml, firstLocaleMatch, preferredHttpLanguages, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { STANDALONE_PAGE_COLORS, escapeHtml, firstLocaleMatch, preferredHttpLanguages, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Only installed packs may select a file. Request tags never become paths. */
 export async function renderContinuityPage(preferredLocale: string | undefined, acceptLanguage?: string): Promise<string> {
@@ -25,5 +25,5 @@ export async function renderContinuityPage(preferredLocale: string | undefined, 
 /** The standalone page uses the same message formatter as a plugin page, served by its own origin under the page CSP. */
 export async function readContinuityAsset(file: "client.js" | "style.css"): Promise<string> {
   const content = await readFile(new URL("../../public/" + file, import.meta.url), "utf8");
-  return file === "client.js" ? `const fillMessage = ${fillMessage.toString()};\n${content}` : content;
+  return file === "client.js" ? `const fillMessage = ${fillMessage.toString()};\n${content}` : STANDALONE_PAGE_COLORS + "\n" + content;
 }

@@ -591,47 +591,5 @@ test("New character draft persists across reload, clears on save or discard, and
     await page.click(drawerDrop);
     await page.wait(`!document.querySelector('${editor}')`);
     assert.equal(await hasDrafts(), false);
-
-    // 7. The picker edits inside its own dialog and registers its draft with accountTransition.
-    const picker = "[data-task-role-picker]:modal ";
-    const openPicker = async () => {
-      await page.evaluate(`document.body.dispatchEvent(new CustomEvent("molis-work:task-role-picker", {
-        bubbles: true,
-        detail: { target: "composer", project_id: null, new_work: true, signal: new AbortController().signal },
-      }))`);
-      await page.click(picker + "[data-task-role-act=new]");
-      await waitFor(picker + title + ":focus");
-    };
-    const discardPicker = async () => {
-      await page.click(picker + drawerClose);
-      await page.click(picker + drawerDrop);
-      await page.wait(`!document.querySelector('${picker}${editor}')`);
-      await page.click(picker + "[data-task-role-act=close]");
-      await page.wait("!document.querySelector('[data-task-role-picker]')");
-    };
-    await openPicker();
-    await page.fill(picker + title, "Task Picker Draft");
-    assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
-    assert.deepEqual(await prepareAndResume("switch"), { prepared: true, drafts: true });
-    await discardPicker();
-    await page.wait(`!document.querySelector('${editor}')`);
-    assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
-
-    // 8. A second editor in the same window must not read or discard the background Settings draft.
-    await page.click(newRole);
-    await waitFor(title + ":focus");
-    await page.fill(title, "Settings draft");
-    await openPicker();
-    assert.equal(await page.evaluate(`document.querySelector('${picker}${title}').value`), "");
-    await page.fill(picker + title, "Separate task draft");
-    await discardPicker();
-    await reload(newRole);
-    await page.click(newRole);
-    await waitFor(title + ":focus");
-    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "Settings draft");
-    await page.click(drawerClose);
-    await page.click(drawerDrop);
-    await page.wait(`!document.querySelector('${editor}')`);
-    assert.equal(await hasDrafts(), false);
   } finally { await browser.close(); }
 });

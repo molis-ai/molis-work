@@ -424,3 +424,34 @@ test("a denied appearance write is retained for this document and announced unti
   assert.equal(values.get(MOLIS_WORK_DENSITY_STORAGE_KEY), "compact");
   assert.equal(values.get(MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY), "light");
 });
+
+test("search selection follows the same hit across resizing and a late font load", () => {
+  const window = new EventTarget(), fonts = new EventTarget();
+  const frames: (() => void)[] = [], painted = new Map<string, string>();
+  const draw = () => { while (frames.length) frames.shift()!(); };
+  const rect = { left: 120, top: 310, width: 460, height: 36 };
+  const list = {
+    scrollLeft: 0, scrollTop: 12, style: { setProperty: (key: string, value: string) => painted.set(key, value) },
+    getBoundingClientRect: () => ({ top: 100, left: 110, height: 360 }),
+    querySelector: () => ({ getBoundingClientRect: () => rect }),
+    setAttribute() {}, removeAttribute() {},
+  };
+  const dialog = { open: true, querySelector: () => list };
+  const document = {
+    fonts, addEventListener() {},
+    querySelectorAll: (selector: string) => selector.includes(".global-search-dialog") ? [dialog] : [],
+  };
+  runInNewContext(MICRO_INTERACTION_CLIENT_SCRIPT, {
+    addEventListener: window.addEventListener.bind(window), document, MutationObserver: class { observe() {} },
+    requestAnimationFrame: (frame: () => void) => frames.push(frame),
+    getComputedStyle: () => ({ borderLeftWidth: "1px", borderTopWidth: "1px" }),
+  });
+  const highlight = () => { draw(); return ["--hit-x", "--hit-y", "--hit-w", "--hit-h"].map(key => painted.get(key)); };
+  assert.deepEqual(highlight(), ["9px", "221px", "460px", "36px"]);
+  Object.assign(rect, { left: 117, top: 352, width: 294, height: 44 });
+  window.dispatchEvent(new Event("resize"));
+  assert.deepEqual(highlight(), ["6px", "263px", "294px", "44px"]);
+  rect.top = 376;
+  fonts.dispatchEvent(new Event("loadingdone"));
+  assert.equal(highlight()[1], "287px");
+});

@@ -46,6 +46,26 @@ test("OCL-07 OCL-10: the palette records each candidate once per opening, across
   // A second opening, left without a choice.
   await type("Lantern route");
   await b.waitFor(`${shown}.length === 20`, 30_000);
+  // The visible highlight follows the same keyboard choice when the results switch to taller rows.
+  for (let step = 0; step < 3; step++) {
+    for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 }, b.sessionId);
+  }
+  const choice = "document.querySelector('[data-global-search]').getAttribute('aria-activedescendant')";
+  const selected = await b.evaluate<string>(choice);
+  assert.ok(selected);
+  for (const width of [1440, 390, 1440]) {
+    await b.setViewport(width, 900);
+    await b.waitFor(`(() => {
+      const list = document.querySelector('[data-global-search-results]');
+      const row = list.querySelector('[aria-selected=true]');
+      if (!row || row.id !== ${JSON.stringify(selected)} || !list.hasAttribute('data-search-glide')) return false;
+      const mark = getComputedStyle(list, '::before'), shift = new DOMMatrix(mark.transform);
+      const hit = row.getBoundingClientRect(), box = list.getBoundingClientRect();
+      return Math.abs(box.top + list.clientTop - list.scrollTop + shift.m42 - hit.top) < 1 &&
+        Math.abs(parseFloat(mark.width) - hit.width) < 1 && Math.abs(parseFloat(mark.height) - hit.height) < 1;
+    })()`);
+    assert.equal(await b.evaluate(choice), selected);
+  }
   await b.click("[data-global-search-close]");
   await b.waitFor("!document.querySelector('[data-global-search-dialog]').open");
 

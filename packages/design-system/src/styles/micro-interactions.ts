@@ -255,7 +255,11 @@ export const MICRO_INTERACTION_CLIENT_SCRIPT = `
     requestAnimationFrame(() => {
       queued = false;
       for (const track of document.querySelectorAll(SEGMENTED)) watch(track, syncSegment, ["aria-current", "aria-pressed", "aria-expanded", "class"]);
-      for (const dialog of document.querySelectorAll(".global-search-dialog")) watch(dialog, syncSearch, ["aria-selected"]);
+      for (const dialog of document.querySelectorAll(".global-search-dialog")) {
+        // The same result can move or wrap without a new selection or a change to the list.
+        if (!tracked.has(dialog)) watch(dialog, syncSearch, ["aria-selected", "open"]);
+        else if (dialog.open) syncSearch(dialog);
+      }
       for (const track of document.querySelectorAll(SEGMENTED + "[data-seg-thumb]")) syncSegment(track);
     });
   };
@@ -285,7 +289,10 @@ export const MICRO_INTERACTION_CLIENT_SCRIPT = `
   addEventListener("resize", scan);
   addEventListener("pageshow", scan);
   document.addEventListener("DOMContentLoaded", scan);
-  document.fonts?.addEventListener?.("loadingdone", () => { for (const track of document.querySelectorAll(SEGMENTED)) if (tracked.has(track)) request(track, syncSegment); });
+  document.fonts?.addEventListener?.("loadingdone", () => {
+    for (const track of document.querySelectorAll(SEGMENTED)) if (tracked.has(track)) request(track, syncSegment);
+    for (const dialog of document.querySelectorAll(".global-search-dialog[open]")) request(dialog, syncSearch);
+  });
   scan();
 })();
 `;

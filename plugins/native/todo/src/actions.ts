@@ -37,7 +37,7 @@ const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "To-dos", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", surface: TODO_PLUGIN_ID, glyph: "check", watchable: true }], "tasks", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", title_text: { key: "todo.item.artifact" }, surface: TODO_PLUGIN_ID, glyph: "check", watchable: true }], "tasks", ["todo:read"]);
 
 export const todoSearchActions = {
   entries: { ...searchEntries, action: { ...searchEntries.action, description: "Lists the to-dos here in batches for search indexing. Read-only and doesn’t modify data.", search_source: { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } } } },

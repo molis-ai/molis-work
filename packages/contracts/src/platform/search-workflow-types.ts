@@ -120,7 +120,12 @@ export const SEARCH_ENTRIES_OUTPUT_TYPE = "molis.search.entries.page.v1";
 export interface SearchOpenTarget { surface: string; id: string }
 /** Static declaration read from the directory: which object kinds a source lists, and where each opens. */
 export interface SearchSourceKind {
-  kind: string; title: string; surface: string;
+  kind: string;
+  /** What an object of this kind is called, in English: models read it, and people do where `title_text` has no word. */
+  title: string;
+  /** The same name in the declaring plugin's own dictionary (the Workbench's for a platform source), shown to people in their language. One line, no arguments. */
+  title_text?: TextRef;
+  surface: string;
   /** The icon an object of this kind shows wherever the shell draws one (the SDK's `PLUGIN_ICON_NAMES`); none is a plain file (M8). */
   glyph?: string;
   /**

@@ -281,6 +281,7 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ...(action.title_text === undefined ? [] : [[`action ${capability_id} title_text`, action.title_text] as const]),
     ...(action.description_text === undefined ? [] : [[`action ${capability_id} description_text`, action.description_text] as const]),
     ...(action.press_text === undefined ? [] : [[`action ${capability_id} press_text`, action.press_text] as const]),
+    ...(action.search_source?.kinds ?? []).flatMap(({ kind, title_text }) => title_text === undefined ? [] : [[`action ${capability_id} search_source ${kind}.title_text`, title_text] as const]),
     ...(action.fragment_offer_choices ?? []).flatMap(choice => [
       [`action ${capability_id} ${choice.offer_id}.title_text`, choice.title_text] as const,
       [`action ${capability_id} ${choice.offer_id}.hint_text`, choice.hint_text] as const,

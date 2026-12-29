@@ -40,6 +40,7 @@ export function createTurnActs(options: Options) {
   const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   let rows: typeof listed;
+  let peekTurn = 0;
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
   const here = () => { const current = work(); return !!current && !!host.positions?.objects && current.scope.project_id === session.project?.id; };
 
@@ -48,6 +49,7 @@ export function createTurnActs(options: Options) {
     const current = work(), local = here(), cards = session.view?.work_cards;
     const id = current && host.positions?.objects && (local || cards?.length) ? current.work_id : null;
     if (id !== listedWork) {
+      peekTurn++;
       rows?.destroy(); rows = listed = undefined; listedWork = id; signature = "";
       if (id && current) {
         const path = "/api/assistant" + workApiPath(id, "/surfaces");
@@ -66,8 +68,13 @@ export function createTurnActs(options: Options) {
   /** An object by the round's own record of it: its owner says now what it is called and where it opens. */
   const objectOf = (subject: Subject) => session.view?.objects.find(object => sameSubject(object.subject, subject) && object.open) ?? session.view?.objects.find(object => sameSubject(object.subject, subject));
   const peek = async (subject: Subject, trigger: HTMLElement) => {
+    const turn = ++peekTurn, id = work()?.work_id;
+    const current = () => !session.signal.aborted && turn === peekTurn && id && work()?.work_id === id;
     release();
-    try { if (await listed?.act("peek", subject, trigger)) return; } catch (error) { host.showToast?.(error, true); return; }
+    try { if (await listed?.act("peek", subject, trigger)) return; }
+    catch (error) { if (current()) host.showToast?.(error, true); return; }
+    // Leaving the conversation also ends act() with false. Only the original view may fall back to opening.
+    if (!current()) return;
     // Its owner offers no look, or this page belongs to another project: the thing itself is what there is to see.
     const object = objectOf(subject);
     if (object?.open) showObject(object); else host.showToast?.(readText("workbench.assistant-reading.no-look"), true);
@@ -187,6 +194,6 @@ export function createTurnActs(options: Options) {
   const row = async (subject: Subject) => { sync(); return await rows?.row(subject) ?? null; };
 
   return { sync, peek, open, row, canPeek: here,
-    clear: () => { rows?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
+    clear: () => { peekTurn++; menuTurn++; rows?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
     reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, askedByCard: run => session.view?.unsettled_writes?.filter(one => one.run_id === run).length ?? 0, goesOn: run => session.view?.rounds.at(-1)?.run_id === run && answeredSince(session)?.run_id === run, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

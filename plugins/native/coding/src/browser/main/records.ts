@@ -95,12 +95,19 @@ function whoOf(page: Page, task: AgentBoardTask): string {
 /** What was done at the step whose record is on show: read as it opens, and again as the step or, while it is under way, its board moves on. */
 function drawWork(page: Page, task: AgentBoardTask | undefined) {
   const { q, s } = page, place = q("[data-coding-record-work]"), state = s.board?.state, session = s.current;
-  if (!task || state?.kind !== "board") { place.hidden = true; return; }
+  if (!task || state?.kind !== "board" || !page.lifetime.visible) { place.hidden = true; return; }
   const next = stepWorkRead(s.stepWork, session, state.view, task);
   if (next !== s.stepWork) {
+    const signal = s.viewSignal;
     s.stepWork = next;
     void api<AgentBoardStepWork>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; delete next.failed; },
-      error => { if (!isAbort(error)) next.failed = true; }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
+      error => {
+        if (!isAbort(error)) { next.failed = true; return; }
+        if (s.stepWork !== next) return;
+        // The tab can return before the old view's cancellation reaches us.
+        s.stepWork = null;
+        if (page.lifetime.alive && page.lifetime.visible && s.viewSignal !== signal) drawRecords(page);
+      }).finally(() => { if (s.stepWork === next && page.lifetime.alive && page.lifetime.visible) drawRecords(page); });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
   const there = childOf(page, task)?.works_in;

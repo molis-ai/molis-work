@@ -175,9 +175,12 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
     HTMLElement: class {},
-    molisWorkRequest: async (path: string) => {
+    molisWorkRequest: async (path: string, { signal }: { signal?: AbortSignal }) => {
       reads.push(path);
       if (path.startsWith("/sessions/sess-2/")) throw new Error("Read failed");
+      if (path.startsWith("/sessions/sess-3/") && signal === visible.signal) {
+        await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
       return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) };
     },
   });
@@ -212,6 +215,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     attempt: { session_id: "s-main", run_id: "run-1" },
   });
   const binding = JSON.stringify([2, ["s-child", "sub-1"], "s-main", "run-1"]);
+  const visible = new AbortController();
   const fakePage = {
     root,
     turns,
@@ -221,6 +225,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     refs: { subtaskRecord: { show: (addr: unknown) => { shownChildren.push(addr); } }, planProgress: { render: () => null } },
     s: {
       current: "sess-1",
+      viewSignal: visible.signal,
       record: "tab-1",
       records: [{ key: "tab-1", title: "Subtask", target: { kind: "child", run: "run-1", child: "sub-1" } as { kind: string; run: string; child?: string }, task: "t-child", binding }],
       state: { sessions: [{ session_id: "sess-1", title: "Main" }] },
@@ -328,4 +333,24 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   assert.equal(reads.at(-1), "/sessions/sess-2/steps?step=t-who");
   assert.match(workEl.innerHTML, /data-step-work-again/);
   assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
+
+  // The first read of a completed step was interrupted when the person switched tabs.
+  fakePage.s.current = "sess-3";
+  fakePage.s.board.state = { kind: "board", view: view({ ...roundTask, state: "done" }), at: 9 };
+  fakePage.s.records = [{ key: "tab-r", title: "Round", target: { kind: "round", run: "run-1" }, task: "t-round", binding: JSON.stringify([1, undefined, "s-main", "run-1"]) }];
+  fakePage.s.record = "tab-r";
+  const readCount = reads.length;
+  drawRecords(fakePage);
+  fakePage.lifetime.visible = false;
+  visible.abort();
+  await setImmediate();
+  assert.equal(reads.length, readCount + 1, "no retry while hidden");
+  assert.equal(workEl.hidden, true);
+  fakePage.s.viewSignal = new AbortController().signal;
+  fakePage.lifetime.visible = true;
+  drawRecords(fakePage);
+  await setImmediate();
+  assert.deepEqual(reads.slice(readCount), Array(2).fill("/sessions/sess-3/steps?step=t-round"));
+  assert.equal(workEl.hidden, false);
+  assert.match(workEl.innerHTML, /src\/a\.ts[^]*npm test/);
 });

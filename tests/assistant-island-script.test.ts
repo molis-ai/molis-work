@@ -855,6 +855,42 @@ test("CUI-27 the same step ID on another board cannot inherit files or commands 
   assert.doesNotMatch(done.innerHTML, /late\.txt|build-late|data-step-work-again/);
 });
 
+test("CUI-27 leaving a pending peek never opens the original or a different conversation’s same-ID item", async () => {
+  const document = { location: { pathname: "/", search: "" }, createElement: (tag: string) => Object.assign(new MiniElement(tag), { matches: () => false }) };
+  const globals = { t, document, AbortController, window: listener };
+  const panel = new MiniElement(), thread = Object.assign(new MiniElement(), { ownerDocument: document });
+  const trigger = new MiniElement("button");
+  panel.append(thread); thread.append(trigger);
+  const subject = { kind: "todo_item", id: "same" };
+  const at = (id: string) => ({ curId: id, view: { work: { work_id: id, scope: { project_id: "p" } },
+    objects: [{ subject, title: id, open: { surface: "todo", id: "same" } }] } });
+  const session = { ...at("first"), project: { id: "p" }, signal: new AbortController().signal };
+  const opened: string[] = [], notices: unknown[] = [], reads: AbortSignal[] = [];
+  const positions = browserModule("project-position", globals).createPositionViews({ shown: () => true });
+  const host = { positions, showToast: (value: unknown) => notices.push(value),
+    positionRead: (_path: string, _body: object, signal: AbortSignal) => {
+      reads.push(signal);
+      if (reads.length >= 3) return Promise.resolve({ groups: [] });
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    } };
+  const acts = assistantModule("turn-acts", globals).createTurnActs({ session, host, panel, thread, readText: t.text, release: noop,
+    showObject: ({ title }: { title: string }) => opened.push(title) });
+  acts.sync();
+  const first = acts.peek(subject, trigger);
+  acts.clear();
+  await first;
+  assert.equal(reads[0]?.aborted, true);
+  assert.deepEqual(opened, []);
+  const second = acts.peek(subject, trigger);
+  Object.assign(session, at("second")); acts.sync();
+  await second;
+  assert.equal(reads[1]?.aborted, true);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(notices, []);
+  await acts.peek(subject, trigger);
+  assert.deepEqual(opened, ["second"], "an active conversation can still open an object without a preview");
+});
+
 test("an ordinary conversation result opens in its own space before a same-ID local preview can take it", () => {
   const thread = Object.assign(new MiniElement("div"), { closest: () => null });
   const work = { ...assistantWorkFixture, scope: { kind: "project", project_id: "personal" } };

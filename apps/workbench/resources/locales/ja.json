@@ -12366,6 +12366,7 @@
     "workbench.on-demand-help-specimens.who-body": "許可された権限とこのタスクの範囲内で実行します。許可を取り消すと、次回の実行は自動停止して理由を表示します。",
     "workbench.package-install-card.one-copy-for-all-projects": "全プロジェクトで1つを共有",
     "workbench.package-install-card.stays-in-this-project": "このプロジェクト内のみ",
+    "workbench.package-install-card.stays-in-your-space": "あなたの個人スペースにだけ保存",
     "workbench.package-install-card.count-more-addresses": {
       "plural_arg": "count",
       "forms": {
@@ -12411,6 +12412,7 @@
     "workbench.package-install-card.not-installing-now": "今はインストールしない",
     "workbench.package-install-card.agree-and-upgrade": "同意して置き換える",
     "workbench.package-install-card.agree-and-install": "同意してインストール",
+    "workbench.package-install-card.into-your-own-space": "あなたの個人スペースにインストール",
     "workbench.package-install-card.agree-and-try": "同意して試用を始める",
     "workbench.package-install-card.not-trying-now": "今は試さない",
     "workbench.package-install-card.trial-renews": "試用中は、頼んだ変更ができしだい入れ替わります。新しい権限が必要なときは、先に確認します。",
@@ -13649,6 +13651,9 @@
     },
     "workbench.package-install-card.what-it-may-do": "同意するとプラグインができること",
     "workbench.package-install-card.switch-off-or-uninstall-anytime": "使わないときはいつでも停止・アンインストールできます",
+    "workbench.package-install-specimens.tried-first": "新しいプラグインをまず試す",
+    "workbench.package-install-specimens.next-version-of-a-trial": "試用中の新しい版。権限を一つ追加",
+    "workbench.package-install-specimens.trial-started": "試用を始めた状態",
     "workbench.package-install-specimens.into-the-personal-space": "個人スペースへインストール",
     "workbench.package-install-specimens.already-installed-elsewhere": "ほかのスペースにインストール済み · そのまま追加",
     "workbench.package-install-specimens.takes-over-uninstalled": "前回のアンインストール時に残したデータと許可を引き継ぐ",

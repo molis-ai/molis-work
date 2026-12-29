@@ -12496,6 +12496,7 @@
     "workbench.on-demand-help-specimens.who-body": "按你的授权与本任务范围运行；撤销授权后，下次运行会自动停止并说明原因。",
     "workbench.package-install-card.one-copy-for-all-projects": "所有项目共用一份",
     "workbench.package-install-card.stays-in-this-project": "只留在这个项目",
+    "workbench.package-install-card.stays-in-your-space": "只留在你的个人空间",
     "workbench.package-install-card.count-more-addresses": {
       "plural_arg": "count",
       "forms": {
@@ -12546,6 +12547,7 @@
     "workbench.package-install-card.not-installing-now": "暂不安装",
     "workbench.package-install-card.agree-and-upgrade": "同意并替换",
     "workbench.package-install-card.agree-and-install": "同意并安装",
+    "workbench.package-install-card.into-your-own-space": "装进你的个人空间",
     "workbench.package-install-card.agree-and-try": "同意并开始试用",
     "workbench.package-install-card.not-trying-now": "先不试",
     "workbench.package-install-card.trial-renews": "试用期间，你要求的修改做好后会直接换上。需要新的权限时，会先问你。",
@@ -13784,6 +13786,9 @@
     },
     "workbench.package-install-card.what-it-may-do": "同意后插件可以",
     "workbench.package-install-card.switch-off-or-uninstall-anytime": "不想用时可以随时停用或卸载",
+    "workbench.package-install-specimens.tried-first": "先试用一个新插件",
+    "workbench.package-install-specimens.next-version-of-a-trial": "试用中的新版本，多要一项权限",
+    "workbench.package-install-specimens.trial-started": "已开始试用",
     "workbench.package-install-specimens.into-the-personal-space": "安装到个人空间",
     "workbench.package-install-specimens.already-installed-elsewhere": "已在其他空间安装，可直接启用",
     "workbench.package-install-specimens.takes-over-uninstalled": "沿用上次卸载时保留的数据和授权",

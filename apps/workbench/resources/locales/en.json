@@ -13628,6 +13628,7 @@
     "workbench.on-demand-help-specimens.who-body": "Runs within this task’s scope using the permissions you granted. If you revoke access, the next run stops automatically and explains why.",
     "workbench.package-install-card.one-copy-for-all-projects": "One copy for all projects",
     "workbench.package-install-card.stays-in-this-project": "Stays in this project",
+    "workbench.package-install-card.stays-in-your-space": "Stays in your personal space",
     "workbench.package-install-card.count-more-addresses": {
       "plural_arg": "count",
       "forms": {
@@ -13680,6 +13681,7 @@
     "workbench.package-install-card.not-installing-now": "Not now",
     "workbench.package-install-card.agree-and-upgrade": "Agree and replace",
     "workbench.package-install-card.agree-and-install": "Agree and install",
+    "workbench.package-install-card.into-your-own-space": "Into your personal space",
     "workbench.package-install-card.agree-and-try": "Agree and start trying",
     "workbench.package-install-card.not-trying-now": "Not now",
     "workbench.package-install-card.trial-renews": "While you try it, changes you ask for go in as soon as they’re ready. If one needs a new permission, you’re asked first.",
@@ -14950,6 +14952,9 @@
     },
     "workbench.package-install-card.what-it-may-do": "Once you agree, it can",
     "workbench.package-install-card.switch-off-or-uninstall-anytime": "Switch it off or uninstall it any time",
+    "workbench.package-install-specimens.tried-first": "Trying a new plugin first",
+    "workbench.package-install-specimens.next-version-of-a-trial": "Next version during a trial, asking for one more permission",
+    "workbench.package-install-specimens.trial-started": "Trial started",
     "workbench.package-install-specimens.into-the-personal-space": "Install in Personal Space",
     "workbench.package-install-specimens.already-installed-elsewhere": "Already installed elsewhere · add directly",
     "workbench.package-install-specimens.takes-over-uninstalled": "Reuse data and permissions kept after uninstalling",

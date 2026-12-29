@@ -63,6 +63,8 @@ export interface PackageInstallSheet extends PluginInstallDetails {
 const TRIAL_NOTES = { renews: "workbench.package-install-card.trial-renews", ends: "workbench.package-install-card.trial-ends" } as const;
 /** The first sheet of a trial names what agreeing starts; a later one is a replacement like any other. */
 const startsTrial = (sheet: PackageInstallSheet): boolean => sheet.trial?.state === "starts";
+/** The next version from the same maker: nothing of the person's passes to anyone else, so the sheet does not warn of it. */
+const isNextOfTrial = (sheet: PackageInstallSheet): boolean => sheet.trial?.state === "goes_on" && sheet.replacing_author === undefined;
 const trialNoteOf = ({ trial }: PackageInstallSheet): keyof typeof TRIAL_NOTES | undefined =>
   !trial ? undefined : trial.state === "ends" ? "ends" : trial.renews ? "renews" : undefined;
 
@@ -146,7 +148,7 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
   const said = found.own ? (row.reason ? t("workbench.permission-words.it-says", { said: row.reason }) : "")
     : row.reason || (listed ? "" : found.describe(t, row.permission));
   const note = row.permission.startsWith("storage:")
-    ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
+    ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : sheet.project_id === PERSONAL_SPACE_PROJECT_ID ? t("workbench.package-install-card.stays-in-your-space") : t("workbench.package-install-card.stays-in-this-project")
     : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;
   return { icon: found.icon, tint: found.tint, name, note, ...(tag ? { tag } : {}) };
 }
@@ -220,12 +222,12 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
     + (tiles.length ? gap + (wide ? 36 : 54) : 0);
   const news = sheet.replacing && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 48 : 60) : 0;
-  const trial = trialNoteOf(sheet) ? (wide ? 48 : 78) : 0;
+  const trial = trialNoteOf(sheet) ? (wide ? 60 : 92) : 0;
   const predecessorNotice = sheet.predecessor ? (wide ? 84 : 120) + (sheet.predecessor.can_inherit_grants ? (wide ? 44 : 62) : 0) : 0;
   // The handover and uninstall lines wrap independently: at the narrow step the longest language (English, Japanese) takes three and four.
   // Leave a separate line for a changed author.
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
-  const replacement = sheet.replacing ? ((wide ? 4 : 7) + author) * 18 + gap
+  const replacement = isNextOfTrial(sheet) ? 0 : sheet.replacing ? ((wide ? 4 : 7) + author) * 18 + gap
     : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + personalSpaceWarn + trial + predecessorNotice + news + replacement + body + pad + foot);
 }
@@ -291,12 +293,13 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const author = named ? `<span class="${PART}author" title="${authorText}">${authorText}</span>` : "";
   const head = `<div class="${PART}head"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong></div>`
     + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", t("workbench.package-install-card.installed-from-package"))}`
-    + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `</div>${author}</div>${sheet.runtime_scope === "project" && !handoff ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
+    + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects"))
+      : sheet.project_id === PERSONAL_SPACE_PROJECT_ID ? chip("home", t("workbench.package-install-card.into-your-own-space")) : chip("folder", t("workbench.package-install-card.into-this-project")))
+    + `</div>${author}</div>${sheet.runtime_scope === "project" && !handoff && !sheet.trial ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
     + installDetails(t, needsPersonalSpace(sheet) ? { state_machines: sheet.state_machines } : sheet, "frame");
   const authorChange = sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`;
   const left = sheet.takes_over_uninstalled;
-  const replacement = upgrade ? `<div class="${PART}replacement">${authorChange}`
+  const replacement = isNextOfTrial(sheet) ? "" : upgrade ? `<div class="${PART}replacement">${authorChange}`
     + `<p>${escape(t("workbench.settings-plugins.replacement-access"))}</p><p>${escape(t("workbench.settings-plugins.uninstall-first"))}</p></div>`
     : left ? `<div class="${PART}replacement">${authorChange}`
       + (left.data_kept ? `<p>${escape(t("workbench.settings-plugins.takes-over-kept-data"))}</p>` : "")

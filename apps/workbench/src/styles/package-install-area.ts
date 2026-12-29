@@ -42,7 +42,7 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__replacement p{margin:0}
 .install-sheet__news{display:flex;align-items:center;gap:8px;height:32px;margin:0 20px 12px;padding:0 12px;border-radius:10px;background:color-mix(in srgb,var(--accent-soft) 60%,transparent);white-space:nowrap;overflow:hidden}
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
-.install-sheet__news:is([data-personal-space-warning],[data-predecessor-notice]){display:grid;grid-template-columns:14px minmax(0,1fr);height:auto;padding-block:6px;white-space:normal;overflow-wrap:anywhere;line-height:18px}
+.install-sheet__news:is([data-personal-space-warning],[data-predecessor-notice],[data-install-trial]){display:grid;grid-template-columns:14px minmax(0,1fr);height:auto;padding-block:6px;white-space:normal;overflow-wrap:anywhere;line-height:18px}
 .install-sheet__inherit{grid-column:2;display:flex;align-items:baseline;gap:6px}
 .install-sheet__inherit input{flex:none;margin:0}
 .install-sheet__access{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:start;gap:8px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}

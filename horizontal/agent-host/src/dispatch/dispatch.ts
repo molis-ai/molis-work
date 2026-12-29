@@ -410,7 +410,7 @@ const owedNow = ({ unheard = [], pending }: AgentHandout) => unheard.filter(one 
 const standing = async (scene: DispatchScene, from: DispatchConversation, original: AgentHandoutOriginal) => await scene.stands?.(from, original) ?? original;
 
 /** The same words of the person's are passed on to one part once. */
-const saidOnce = (part: string, { said }: AgentHandoutOriginal) => `said-${createHash("sha256").update(JSON.stringify([part, ...said.map(({ input_id }) => input_id)])).digest("hex")}`;
+const saidOnce = (part: string, { said }: AgentHandoutOriginal) => `said-${sha256Json([part, ...said.map(({ input_id }) => input_id)])}`;
 
 const withSaid = ({ told_inputs = [] }: AgentHandout, { said }: AgentHandoutOriginal): Pick<AgentHandout, "told_inputs"> => ({ told_inputs: [...new Set([...told_inputs, ...said.map(({ input_id }) => input_id)])] });
 

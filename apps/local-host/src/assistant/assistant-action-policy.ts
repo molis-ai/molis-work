@@ -7,7 +7,7 @@ import { resolveActionLibraryWords } from "../action-words.js";
 import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { assistantRoundActions } from "./assistant-round-actions.js";
-import { actionKey, dropUndos } from "../change-undos.js";
+import { actionKey, dropUndos } from "./change-undos.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
 import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, registerHomeTables, homeTransaction } from "@molis-ai/molis-work-storage";

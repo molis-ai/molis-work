@@ -5,7 +5,7 @@ import { ASSISTANT_PLUGIN_ID, type AssistantTerminal } from "@molis-ai/molis-wor
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
 import { closeTerminal, folderInside, openTerminal, projectTerminalFolder, terminalHost, terminalPanelId } from "../terminal-launch.js";
-import { TerminalScreen } from "../terminal-text.js";
+import { TerminalScreen } from "./terminal-text.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { ReadMaterial } from "./assistant-external-sessions.js";
 import { workPartition } from "./assistant-service-shared.js";

@@ -1,6 +1,5 @@
 import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
-import { outsideCaller } from "../outside-caller.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { hostLog, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";

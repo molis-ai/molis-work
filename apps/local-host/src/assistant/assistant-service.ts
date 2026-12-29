@@ -6,13 +6,12 @@ import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partit
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardStepWork, type AgentDelegation, type AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantTakeBack, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
+import { runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { memoryInputSource } from "../memory/memory-plugin-scene.js";
+import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
 import type { AssistantMemoryBindingProjection } from "../memory/memory-session-binding.js";
-import { outsideCaller } from "../outside-caller.js";
-import { TO_CONTROL } from "../work-executor.js";
+import { TO_CONTROL } from "./work-executor.js";
 import { AssistantMaterialAccess, checkMaterialEdition } from "./assistant-attachments.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
@@ -44,7 +43,7 @@ import { AssistantSdkSubtasks, AssistantSubtaskReports, AssistantWorkSubtasks, s
 
 export type { AssistantCaller, AssistantServicePorts } from "./assistant-service-shared.js";
 export { presentActivity, spokenTurns, stopInWords, TOOL_ACTIVITY_VERBS } from "./assistant-present.js";
-export { hostWorkTitler, titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./assistant-send.js";
+export { titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./assistant-send.js";
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
 const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };

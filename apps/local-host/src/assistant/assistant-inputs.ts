@@ -7,7 +7,7 @@ import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type Ag
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { WebLocale } from "../web-locale.js";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 
@@ -90,7 +90,7 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];
   event?: PageEvent | DelegationEvent | { source: "parked-answer" | "folder-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
-  id?: string; steer_run_id?: string; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
+  id?: string; steer_run_id?: string; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: UiLanguageTag; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */

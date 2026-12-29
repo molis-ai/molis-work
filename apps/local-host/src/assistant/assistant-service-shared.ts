@@ -1,10 +1,9 @@
-import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
@@ -14,7 +13,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assistantRoundOpen, type AssistantWork, type AssistantWorkObject, type AssistantWorkState, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantSendInput, type AssistantWorkView, type AssistantCharacter, type AssistantCharacterRef } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { WebLocale } from "../web-locale.js";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantRoundFactPorts } from "./assistant-round-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -63,13 +62,13 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
   hostForDraftPermissions?(): Promise<AgentHost | undefined>;
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
-  lastLocale?(): WebLocale;
+  lastLocale?(): UiLanguageTag;
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
   workTitle?: import("./assistant-service.js").AssistantWorkTitler;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `sent`: what the person sent with the turn this is for, and the files of it a tool may send on. Absent for anything that is no turn (a job looked up, a report read): nothing of the person's work is read then. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
-  authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
+  authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: UiLanguageTag, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** A plugin's name now, in the reader's language; nothing for one that is not there any more. */
@@ -138,7 +137,7 @@ export interface AssistantCaller {
   original_input?: Omit<HostOfferedOriginalInput, "action">;
   project_ref: LocalHostProjectReference;
   /** The language of the page that sends, read at the Host's entry and never from the input. Absent: the round follows the language last used. */
-  reply_locale?: WebLocale;
+  reply_locale?: UiLanguageTag;
   /** Set by the discussion controller, never read from HTTP input. */
   thread_request?: string;
   /** The arrangement a new work belongs to (118-2). Set by the arranging entry, never read from HTTP input. */

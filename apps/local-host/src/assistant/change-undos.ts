@@ -2,11 +2,10 @@ import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionStep, AgentCapabilityWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionStep, AgentCapabilityWords, CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { assistantErrors, savedFailure, type SavedFailure } from "./assistant/assistant-errors.js";
-import type { CapabilityStepReader } from "./action-words.js";
+import { assistantErrors, savedFailure, type SavedFailure } from "./assistant-errors.js";
 
 /**
  * Changes an AI made without asking, because the person can take them back: one rule for which those are, one record of how each is undone, and one

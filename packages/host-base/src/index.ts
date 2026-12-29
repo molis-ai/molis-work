@@ -99,6 +99,7 @@ export {
   secretMatches,
   currentWebRequest,
   handleWebSessionHttp,
+  outsideCaller,
   outsideWebSessionRequest,
   pageOwnRequest,
   pageSessionForbidden,
@@ -159,3 +160,4 @@ export {
   type CommonErrorKey,
   type GatewayActionErrorOptions,
 } from "./ui-error-words.js";
+export { insertedText } from "./inserted-text.js";

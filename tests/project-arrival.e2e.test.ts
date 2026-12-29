@@ -798,6 +798,23 @@ test("a project list that could not be read still opens on the personal space, a
     assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，个人空间仍可正常使用。/);
     assert.equal(await evaluate("!!document.querySelector('#chooser-line [data-act=reload-list]')"), true, "with a way to try again");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
+    if (width === 1440) {
+      // The failed page was placed at /health. Retry from the chooser's address against the seeded project list.
+      await evaluate(`history.replaceState(null, "", "/"); ${input}.focus()`);
+      const words = "把周五的行程记在个人空间";
+      const receiver = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent";
+      await command("Input.insertText", { text: words }, sessionId);
+      await waitFor(`${receiver} === '个人空间'`);
+      await click("#chooser-line [data-act=reload-list]");
+      await waitFor(`${shown} === ${JSON.stringify(chooser.projectId)}`);
+      assert.equal(await evaluate(selected), "personal");
+      assert.equal(await evaluate(receiver), "个人空间");
+      assert.equal(await evaluate(`${input}.value`), words);
+      await aimAt(chooser, chooser.others[0]!);
+      await waitFor(`${receiver} === 'Coding 开发沙盒' && ${input}.value === ${JSON.stringify(words)}`);
+      await chooser.open("/");
+      assert.deepEqual([await evaluate(selected), await evaluate(shown)], [chooser.projectId, chooser.projectId]);
+    }
   }
   await navigate(() => click("#row-personal"));
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");

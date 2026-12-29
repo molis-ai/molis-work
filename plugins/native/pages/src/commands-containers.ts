@@ -2,7 +2,7 @@
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
 import { withNote } from "./convert.js";
 import { adjustedColumnShares, pagesSchema, safePagesColumnShare } from "./schema.js";
-import { Fragment, Node, ResolvedPos } from "prosemirror-model";
+import { Fragment, Node, type NodeType, ResolvedPos } from "prosemirror-model";
 import { chainCommands, lift, setBlockType, splitBlock, splitBlockAs } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
 import { spanRoots } from "./reorder.js";
@@ -141,6 +141,23 @@ export function listKindAt(state: EditorState): "bullet_list" | "ordered_list" |
   return kind ?? null;
 }
 
+/** When no item stays in the list, the list's note goes with the first paragraph, just as on drag. */
+function liftRows(type: NodeType): Command {
+  const lift = liftListItem(type);
+  return (state, dispatch) => lift(state, dispatch && (tr => {
+    const { $from, $to } = state.selection;
+    const range = $from.blockRange($to, node => node.firstChild?.type === type);
+    if (range?.parent.attrs.note && range.startIndex === 0 && range.endIndex === range.parent.childCount) {
+      // The first item starts at range.start. Map its paragraph through the lift, including when still nested.
+      const pos = tr.mapping.map(range.start + 1);
+      const first = tr.doc.nodeAt(pos);
+      const kept = first && withNote(first, range.parent.attrs.note);
+      if (kept && kept !== first) tr.setNodeAttribute(pos, "note", kept.attrs.note);
+    }
+    dispatch(tr);
+  }));
+}
+
 /**
  * Format-bar lists toggle. The same kind lifts the current item back to a
  * paragraph. Another kind converts just that item, and siblings stay put.
@@ -149,7 +166,7 @@ export function applyList(state: EditorState, id: "bullet_list" | "ordered_list"
   if (activeList(state) === id) {
     const item = id === "task_list" ? pagesSchema.nodes.task_item : pagesSchema.nodes.list_item;
     let lifted: Transaction | null = null;
-    const ok = liftListItem(item)(state, (tr) => { lifted = tr; });
+    const ok = liftRows(item)(state, (tr) => { lifted = tr; });
     return ok ? lifted : null;
   }
   return turnRowInto(state, id);
@@ -206,8 +223,8 @@ export const unwrapAtStart: Command = (state, dispatch) => {
   const s = pagesSchema;
   if ($from.parent.type === s.nodes.heading) return setBlockType(s.nodes.paragraph, { note: $from.parent.attrs.note })(state, dispatch);
   const grand = $from.depth > 1 ? $from.node($from.depth - 1) : null;
-  if (grand?.type === s.nodes.list_item) return liftListItem(s.nodes.list_item)(state, dispatch);
-  if (grand?.type === s.nodes.task_item) return liftListItem(s.nodes.task_item)(state, dispatch);
+  if (grand?.type === s.nodes.list_item) return liftRows(s.nodes.list_item)(state, dispatch);
+  if (grand?.type === s.nodes.task_item) return liftRows(s.nodes.task_item)(state, dispatch);
   return peelWrapper(state, dispatch, false);
 };
 
@@ -550,7 +567,7 @@ export function outdentItemGroup(state: EditorState): Transaction | "blocked" | 
   const found = listItemSpan(state);
   if (!found) return null;
   let lifted: Transaction | null = null;
-  liftListItem(found.items[0].node.type)(state, (tr) => { lifted = tr; });
+  liftRows(found.items[0].node.type)(state, (tr) => { lifted = tr; });
   return lifted ?? "blocked";
 }
 
@@ -576,8 +593,8 @@ export const outdentListItem: Command = (state, dispatch) => {
     return true;
   }
   return chainCommands(
-    liftListItem(pagesSchema.nodes.list_item),
-    liftListItem(pagesSchema.nodes.task_item),
+    liftRows(pagesSchema.nodes.list_item),
+    liftRows(pagesSchema.nodes.task_item),
   )(state, dispatch);
 };
 

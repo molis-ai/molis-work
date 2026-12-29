@@ -246,7 +246,9 @@ export function turnSpanInto(state: EditorState, anchor: number, head: number, i
   if (!parent) return null;
   if (parent.type.name === id && LIST_PARENT.has(id)
     && sources.every((source) => source.type.name === (id === "task_list" ? "task_item" : "list_item"))) return state.tr;
-  const next = convertedNodes(id, sources);
+  // Converting every item also unwraps the parent. Let the whole-list converter carry its note.
+  const whole = LIST_PARENT.has(parent.type.name) && parent.attrs.note && sources.length === parent.childCount;
+  const next = convertedNodes(id, whole ? [parent] : sources);
   if (!next?.length) return null;
   if (Fragment.from(next).eq(Fragment.from(sources))) return state.tr;
   const from = roots[0].pos;

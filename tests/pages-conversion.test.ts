@@ -183,6 +183,49 @@ test("conversion carries nested callouts and pictures through text, list and wra
   }
 });
 
+test("lifting a whole list carries its note to the first paragraph and keeps the original inline marks", () => {
+  const note = "整份\n  保留", strong = [s.mark("strong")];
+  for (const kind of ["ordered_list", "bullet_list", "task_list"] as const) {
+    for (const count of [1, 2]) {
+      const blocks = [p("甲", strong, "甲的备注"), p("乙", [], "乙的备注")].slice(0, count);
+      const marked = s.node("callout", { note }, blocks);
+      const wrapped = convertedBlocks(kind, marked)![0];
+      const doc = docOf(p("之前"), wrapped, p("之后"));
+      const before = stateAt(doc, "甲", count === 1 ? undefined : "乙");
+      const rows = dragRows(doc);
+      const changedBy = [
+        run(before, outdentListItem),
+        changed(before, applyListSelection(before, kind)),
+        changed(before, turnSpanInto(before, rows[count].pos, rows[1].pos, "paragraph")),
+      ];
+      if (count === 1) changedBy.push(run(before, unwrapAtStart));
+      for (const after of changedBy) {
+        assert.ok(after.doc.eq(docOf(p("之前"), p("甲", strong, note + "\n甲的备注"), ...blocks.slice(1), p("之后"))));
+        assert.equal(after.selection.$from.parent.textContent, "甲");
+        roundTrip(before, after);
+      }
+      const turned = changed(before, turnSpanInto(before, rows[1].pos, rows[count].pos, "callout"));
+      assert.ok(turned.doc.eq(docOf(p("之前"), marked, p("之后"))));
+      roundTrip(before, turned);
+    }
+  }
+});
+
+test("lifting a nested list transfers just that note and leaves any surviving parent alone", () => {
+  const nested = s.node("bullet_list", { note: "子列表" }, [s.node("list_item", null, [p("子项", [], "原注")])]);
+  const parent = s.node("bullet_list", { note: "父列表" }, [item("甲", [nested]), item("乙")]);
+  const before = stateAt(docOf(parent), "子项");
+  const after = run(before, outdentListItem);
+  const lifted = s.node("list_item", null, [p("子项", [], "子列表\n原注")]);
+  assert.ok(after.doc.eq(docOf(s.node("bullet_list", { note: "父列表" }, [item("甲"), lifted, item("乙")]))));
+  roundTrip(before, after);
+  const last = stateAt(docOf(parent), "乙");
+  for (const partial of [run(last, outdentListItem), changed(last, turnRowInto(last, "paragraph"))]) {
+    assert.ok(partial.doc.eq(docOf(s.node("bullet_list", { note: "父列表" }, [item("甲", [nested])]), p("乙"))));
+    roundTrip(last, partial);
+  }
+});
+
 test("same-type conversion preserves checked state, numbering, language and container attributes", () => {
   const examples: [string, Node][] = [
     ["task_list", s.node("task_list", { note: "任务备注" }, [s.node("task_item", { checked: true }, [p("已完成")])])],

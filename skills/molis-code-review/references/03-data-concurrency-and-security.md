@@ -162,5 +162,6 @@
 - **`C-04`（SSRF、逐跳重查与联网插件宿主转发口，决定 94）**：区分本人直接粘贴 URL 与插件/AI 发起抓取的授权范围；HTTP 重定向（上限 5 跳 `L5-16`）**每一跳**均须重新解析 DNS 并阻断回环、局域网与云元数据地址，确保违规主机零请求发出；获授 `local:network` 的插件进程在 macOS（Seatbelt 仅放行转发口端口）与 Linux（`bwrap --unshare-net` + Unix 套接字只读挂载，且对 `local:files` 档遮蔽套接字总目录）均不得直连网络，必须经每 worker 独立凭证的宿主转发口按核验后的确切 IP 连接（防 DNS 重绑定），撤权即断隧道并等转发口确认吊销。
 - **`C-05`（CSP / `srcdoc` / SVG 清洗与全语种防注入）**：插件 UI 严格隔离在无同源特权的 `srcdoc` iframe；自定义 `ui.icon` 包内 SVG、`Spatial Transfer` 跨框快照（仅收纯文本、白名单图标名与受限尺寸光栅 `ImageBitmap`）严禁夹带脚本、外链或原始 HTML/SVG 注入；记忆防注入与 `C-07` 禁区词表等保留安全规则必须覆盖全部产品支持语种（含繁简中文、英文、日文）。
 - **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。沙箱命令全盘可读可执行但硬拦凭据禁区（含云 CLI / GPG / Vault / Terraform / Git / Cargo 凭据），写入严格限定于工作区、自身临时目录与声明的包缓存，且凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写（决定 99 ⑧，详见 [SECURITY-INVARIANTS.md](../../../docs/system/SECURITY-INVARIANTS.md#process-environment-sanitizing-tiers-and-the-credential-file-boundary-c-03--c-06)）。
+- **`S-42`（检查与 Hooks）**：凡是「自动替本人跑一条命令」的改动，核四件事：命令只来自本人亲手写的或看过全文后开启的，内容一变就失效；开没开只有一处事实（统一权限服务），没有第二份开关；文件名等外来文字从输入传进去，不拼进命令；撤回时正在跑的当场停。结果要分清没跑、没过和通过，检查自己改的文件不再引出下一次检查。插件页只给位置，不画命令、不代按。**不该拦的**：本人自己改脚本；同一条已开启的命令再次运行不重新问。
 - **`C-07`（桌面操控禁区与急停）**：详见第六分册 GUI 专项。
 - **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径（`1b A1/A2`）。

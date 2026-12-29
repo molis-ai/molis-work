@@ -261,7 +261,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
 | 外部 MCP 服务器的配置（地址或命令、超时、启用；凭据只给引用） | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-mcp`；宿主能力 `agent.mcp.*` |
-| 写后检查器：每个项目、每个已授权工作区一份，带版本 | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-write-checkers`；动作 `agent.write_checkers.list`、`agent.write_checkers.save`，受众只有人（[写后检查器记录](../specs/prologue-adoption/diagnostic-records.md)） |
+| 检查与 Hooks：每个项目、每个已授权文件夹一份（115-3，决定 135） | `horizontal/agent-host`（`src/checks/`） | 本人自己的存在 Prologue Runtime 的存储，kind `molis-folder-checks`；仓库带来的只在它自己的 `.molis/hooks.json`；**开没开**只看统一权限服务里主体 `folder_checks:<workspace_id>` 的长期许可（`exec:cmd:check:<check_id>`），别处不另存；上次结果 kind `molis-folder-check-runs`，一轮里的结果随那一轮的会话索引（`AgentRunView.checks`）。动作 `agent_checks.*`，只有本人能调（`S-42`） |
 | 本次工作和持续授权（工作委托）的范围与语义 | `horizontal/agent-host`（`delegations.ts` 解释） | 统一权限服务的 `permission_grants`（`delegation:` 能力）；运行时仍逐次核对原授权、安装和操作版本 |
 | 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、同类命令 `exec:cmd:files:<摘要>`、`trust:workspace-auto`；没选过即高效，谨慎存成拒绝）；权限目标由执行方从原命令计划和文件的真实位置得出（`command-rules.ts`），审批卡不参与（105-1a、115-2）；档位只由本人在「空间配置 › 权限与放行」经 `settings.command_tier.set` 改 |
 | AI 工作能否联网 | 空间：`horizontal/permissions`；对话：会话记录 | 空间存成 `trust:agent-network` 的拒绝，对话存 `network_off`；`RoundNetwork`（`prologue-network.ts`）是唯一回答处，只由本人经 `/api/agent/network` 改（115-2）。能连哪些网站不在这里，归 SRV-9 |

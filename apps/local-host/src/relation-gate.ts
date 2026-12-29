@@ -16,13 +16,13 @@ export const bindRelationGate = (home: string, clientFor: (caller: ActionCallCon
 
 /**
  * Throws before anything is done when something is in the way. `beforeEffect`: whether the round still goes on (C-09): a person who stopped it
- * meanwhile is asked nothing. `asks`: told of the relation the person is asked about, to show it where they are.
+ * meanwhile is asked nothing. `person`: whether anyone is there to be asked, and told of the relation they are asked about, to show it where they are.
  */
-export async function assertNotInTheWay(home: string, caller: ActionCallContext, view: ActionView, input: unknown, beforeEffect: () => Promise<void>, asks: (relation_id: string) => void): Promise<void> {
+export async function assertNotInTheWay(home: string, caller: ActionCallContext, view: ActionView, input: unknown, beforeEffect: () => Promise<void>, person: { there(): boolean; told(relation_id: string): void }): Promise<void> {
   // Only what comes back as another version of the thing is a change of it, as where the relations are found.
   if (view.operation !== "command" || !view.action.result_subject || view.action.result_subject.revision === undefined) return;
   const subject = actionInputSubject(view.action, input), gate = subject && gates.get(home);
-  if (!gate) return;
+  if (!gate || !person.there()) return;
   let stopped: { readonly error: unknown } | undefined;
   const before = async () => { try { await beforeEffect(); } catch (error) { stopped = { error }; throw error; } };
   // What cannot be looked up says nothing of the change: without it the Assistant could change nothing at all.
@@ -32,7 +32,7 @@ export async function assertNotInTheWay(home: string, caller: ActionCallContext,
   if ("unplaced" in found) throw subjectInUse(refused, undefined);
   if (found.unkept !== undefined) hostLog.warn("assistant", "relation_not_kept", found.unkept);
   await before();
-  asks(found.relation_id);
+  person.told(found.relation_id);
   throw subjectInUse(refused, { ...(found.thing === undefined ? {} : { thing: found.thing }), ...(found.other === undefined ? {} : { other: found.other }), relation: found.relation_id, behind: found.first });
 }
 

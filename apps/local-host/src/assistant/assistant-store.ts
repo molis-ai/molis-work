@@ -149,8 +149,11 @@ export interface StoredRound {
   /** What was settled or noted for the person's line of matters while it ran, oldest first. Kept with the round, so it goes when that does. */
   path?: StoredPathNote[];
   /** The relations between matters it told the person of (`AssistantRound.relations`). */
-  relations?: string[];
+  relations?: ToldRelation[];
+  /** When the person last said something while it ran: an answer, or words that went into it. */
+  said_at?: string;
 }
+interface ToldRelation { readonly relation_id: string; readonly at: string }
 
 /** `person`: what they answered (`said`) or decided about what they were asked (`text`: for a decision the words of the request, read in the language of whoever looks). `assistant`: one thing nothing else shows, in its words. */
 export interface StoredPathNote { note_id: string; at: string; by: "person" | "assistant"; text: string | AgentReviewWords; said?: string[]; decision?: "approve" | "reject" }
@@ -555,21 +558,27 @@ export class AssistantStore extends AssistantStoreEntries {
     this.emitChange(workId, "round");
   }
 
-  private readonly relating = new Map<string, string[]>();
+  private readonly relating = new Map<string, ToldRelation[]>();
   /** A relation between two matters that a round told the person of: shown under its reply. Without its number it is the conversation's latest round's. */
   relateInRound(workId: string, runId: string | undefined, relation_id: string): void {
     const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? workId, told = round ? round.relations ?? [] : this.relating.get(later) ?? [];
-    if (told.includes(relation_id)) return;
+    if (told.some(one => one.relation_id === relation_id)) return;
+    const all = [...told, { relation_id, at: new Date().toISOString() }];
     // As with what a round made: it can say so a moment before it is recorded.
-    if (!round) { this.relating.set(later, [...told, relation_id]); return; }
-    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: [...told, relation_id] }), workId, round.run_id);
+    if (!round) { this.relating.set(later, all); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: all }), workId, round.run_id);
     this.emitChange(workId, "round");
   }
-  /** Whether the person has had the word since the conversation last told them of it: until then the answer is not the conversation's to give. */
+  /** The person answered in a round, or their words went into it. */
+  personSaid(workId: string, runId: string): void {
+    const round = this.round(workId, runId);
+    if (round) this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, said_at: new Date().toISOString() }), workId, runId);
+  }
+  /** Whether the person has said anything since the conversation last told them of it, in that round or a later one: until then the answer is not the conversation's to give. */
   saidSince(workId: string, relation_id: string): boolean {
-    if ([...this.relating.values()].some(told => told.includes(relation_id))) return false;
-    const rounds = this.rounds(workId), told = rounds.map(round => round.relations?.includes(relation_id) ?? false).lastIndexOf(true);
-    return told < 0 || rounds.slice(told + 1).some(round => round.written_by === undefined || round.written_by === "page");
+    if ([...this.relating.values()].some(told => told.some(one => one.relation_id === relation_id))) return false;
+    const rounds = this.rounds(workId), at = rounds.map(round => round.relations?.find(one => one.relation_id === relation_id)?.at), last = at.map(one => one !== undefined).lastIndexOf(true);
+    return last < 0 || rounds.slice(last).some((round, after) => (round.said_at ?? "") >= at[last]! || after > 0 && (round.written_by === undefined || round.written_by === "page"));
   }
 
   private readonly adding = new Map<string, NonNullable<StoredRound["added"]>>();

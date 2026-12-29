@@ -15,7 +15,7 @@ export interface RelationInput {
   /** Conversations queued behind another one. */
   readonly waits: readonly { readonly session: string; readonly after: string }[];
   /** What a conversation stopped before changing, for the person to say which goes first. */
-  readonly wants?: readonly { readonly session: string; readonly subject: ActionSubject; readonly at: string }[];
+  readonly wants?: readonly { readonly session: string; readonly subject: ActionSubject; readonly at: string; /** It has gone on to something else since: what it did before says more of it. */ readonly past?: boolean }[];
   /** An object that says nothing about its matters, such as a conversation itself. */
   readonly ignored: (subject: ActionSubject) => boolean;
 }
@@ -76,18 +76,19 @@ const said = ({ conversations }: Pick<RelationInput, "conversations">, { session
  */
 function bothChange(input: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
   const { conversations, touches } = input;
-  const last = new Map<string, { item: string; touch: Pick<Use, "session" | "at"> & { did: Use["did"] | "wants" } }>();
+  /** `changed`: it did, whether or not it wants to again. */
+  const last = new Map<string, { item: string; changed: boolean; touch: Pick<Use, "session" | "at"> & { did: Use["did"] | "wants" } }>();
   for (const touch of thing.touches) {
     const item = touch.did === "changed" ? changedFor(touch, thing, matterOf) : undefined;
-    if (item !== undefined && (touch.session === undefined || conversations.get(touch.session)!.unfinished)) last.set(touch.session ?? "", { item, touch });
+    if (item !== undefined && (touch.session === undefined || conversations.get(touch.session)!.unfinished)) last.set(touch.session ?? "", { item, changed: true, touch });
   }
-  for (const { session, subject, at } of input.wants ?? []) {
-    const item = keyOf(subject) === thing.key && !last.has(session) ? matterOf(session) : undefined;
-    if (item !== undefined) last.set(session, { item, touch: { session, at, did: "wants" } });
+  for (const { session, subject, at, past } of input.wants ?? []) {
+    const before = last.get(session), item = keyOf(subject) === thing.key && (!before || !past && before.touch.at < at) ? matterOf(session) : undefined;
+    if (item !== undefined) last.set(session, { item, changed: before?.changed ?? false, touch: { session, at, did: "wants" } });
   }
   const actors = [...last].sort(([one], [other]) => one < other ? -1 : 1), found: FoundRelation[] = [];
   for (const [at, [first, one]] of actors.entries()) for (const [second, other] of actors.slice(at + 1)) {
-    if (one.item === other.item || one.touch.did === "wants" && other.touch.did === "wants") continue;
+    if (one.item === other.item || !one.changed && !other.changed) continue;
     // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from.
     if (first === "" && one.touch.at < touches.find(touch => touch.session === second && touch.did !== "other")!.at) continue;
     const [a, b] = one.item < other.item ? [one, other] : [other, one];

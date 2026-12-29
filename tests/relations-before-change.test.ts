@@ -116,6 +116,28 @@ test("122-3 once the other one has ended, the question is over and nothing stand
   assert.deepEqual((await f.find({ also: [relation_id] })).free, [], "it went on");
 });
 
+test("122-3 with one of two ended, the question about it is over, and it is not said that nothing is in the way", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), third = await f.matter("更新志愿者排班"), three = f.talk("排班", third), { relation_id } = await f.asked(f.two, f.guide);
+  await f.edit(f.agent(three), "guide", "入场指引三");
+  f.underWay.delete(f.one);
+  const { also, free } = await f.find({ also: [relation_id] });
+  assert.deepEqual([also, free], [[], []]);
+  assert.equal((await f.asked(f.two, f.guide)).other, "更新志愿者排班");
+});
+
+test("122-3 one that has changed it before wants to again: it is the one that stopped, and that both have changed it stays told when it goes on to something else", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), entry = await f.matter("更新入场指引"), notice = await f.matter("补充排队须知"), guide = f.note("guide", "入场指引"), one = f.talk("把入口改到东门", entry), two = f.talk("补充排队须知", notice);
+  await f.edit(f.agent(two), "guide", "入场指引二"); await f.edit(f.agent(one), "guide", "入场指引三");
+  const did = async () => (await f.find()).relations.filter(({ kind }) => kind === "contention").map(({ evidence }) => evidence.map(one => [one.item_id, one.did]));
+  assert.deepEqual(await did(), [[[notice, "changed"], [entry, "changed"]]]);
+  assert.ok(await f.asks(two, guide));
+  assert.deepEqual(await did(), [[[entry, "changed"], [notice, "wants"]]]);
+  // Both stopped before the next change: what they made so far is in each other's way still.
+  assert.ok(await f.asks(one, guide)); assert.ok(await f.asks(two, guide));
+  f.goesOn(two); f.goesOn(one);
+  assert.deepEqual(await did(), [[[notice, "changed"], [entry, "changed"]]]);
+});
+
 test("122-3 a conversation whose own matter is done still stops, and needs an open one first", { timeout: 90_000 }, async t => {
   const f = await twoTalks(t);
   await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: f.notice, completed: true });

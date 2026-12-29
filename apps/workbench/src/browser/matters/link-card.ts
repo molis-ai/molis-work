@@ -52,8 +52,8 @@ export function createLinkCards(ports: LinkCardPorts) {
     const unread = found?.missing.find(({ code }) => code === "unread" || code === "off")?.code;
     // Answered here it still says how; answered elsewhere, or no longer so, that is all there is to say.
     const html = card.seen && (now || card.passed) ? renderMatterCard(view(card, card.seen)) : card.went ? over(t.text("workbench.matters.card-goes-on"))
-      : free ? over(t.text("workbench.matters.card-free"), renderSceneChoice("free", t.text("workbench.matters.card-free-go"))) : failed && !found ? over(t.text("workbench.matters.rel-failed"))
-      : unread ? over(t.text(unread === "off" ? "workbench.matters.rel-off" : "workbench.matters.rel-unread")) : found ? over(t.text("workbench.matters.card-over")) : "";
+      : failed && !found ? over(t.text("workbench.matters.rel-failed")) : unread ? over(t.text(unread === "off" ? "workbench.matters.rel-off" : "workbench.matters.rel-unread"))
+      : free ? over(t.text("workbench.matters.card-free"), renderSceneChoice("free", t.text("workbench.matters.card-free-go"))) : found ? over(t.text("workbench.matters.card-over")) : "";
     if (html === card.drawn) return;
     const held = card.slot.contains(document.activeElement);
     card.drawn = html; card.slot.innerHTML = html;

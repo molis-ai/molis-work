@@ -253,7 +253,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       async (caller, view, input, step, beforeEffect) => {
         assertPersonSaid(view, input, id => store.saidSince(work.work_id, id));
         // A part of a larger work goes by the word its own conversation got; one nobody asked for has nobody to answer it.
-        if (!work.delegated_by && !nobodyAsked(store.rounds(work.work_id), step?.run_id, origin)) await assertNotInTheWay(ports.homeDirectory, caller, view, input, beforeEffect, id => store.relateInRound(work.work_id, step?.run_id, id));
+        if (!work.delegated_by) await assertNotInTheWay(ports.homeDirectory, caller, view, input, beforeEffect, { there: () => !nobodyAsked(store.rounds(work.work_id), step?.run_id, origin), told: id => store.relateInRound(work.work_id, step?.run_id, id) });
       }),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),

@@ -91,7 +91,7 @@ test("122-3 what the Assistant read in two matters stands under its reply and un
     await click(`${TOLD} [data-mt-scene=undo]`);
     await waitFor(`${card(TOLD)}?.acts.length === 3`);
     await f.write(page, ENTERS.replace("18:00", "18:30"));
-    await waitFor(`${card(TOLD)}?.over[0] === '这条关联已处理，或其中一处内容已修改。'`);
+    await waitFor(`${card(TOLD)}?.over[0] === '这条关联已处理，或情况已有变化。'`);
   });
 });
 
@@ -184,5 +184,26 @@ test("122-3 the question a conversation stopped for is there after a reload and 
     await f.post("assistant/send", { text: "不用等，现在就改", request_id: randomUUID(), scope: f.projectId, work_id: work });
     const { reviews } = await waitWork(f, work, view => view.reviews.length > 0);
     assert.equal(reviews.length, 1, "it goes on to the change itself");
+    await f.post(`assistant/works/${work}/reviews/${reviews[0]!.review_id}`, { decision: "approve", version: reviews[0]!.version });
+    await waitWork(f, work, view => view.work.state === "completed");
+  });
+
+  await t.test("asked for in the same round, their answer there counts, and so do words that go into it", async () => {
+    const decided = (body: { messages: unknown[] }) => { heard.push(JSON.stringify(body.messages.at(-1))); return { text: "好的。" }; }, idIn = (body: { messages: unknown[] }) => settle(/relation_id ([0-9a-f]{40})/u.exec(JSON.stringify(body.messages.slice(-4)))![1]!);
+    for (const [name, wait] of [["签到表", { name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "现在就改吗？" }] } }], ["引路图", undefined]] as const) {
+      const thing = await f.todo(name), loose = await f.todo(name + "备注"), mine = await f.matter("整理" + name);
+      await f.talk(entry, "先改" + name, thing, "写东门。", "放哪里？");
+      heard.length = 0;
+      behavior.script!.push(change(thing), wait ?? change(loose), idIn, decided);
+      const sent: AssistantSendResult = await f.post<AssistantSendResult>("assistant/send", { text: "加上排队须知", request_id: randomUUID(), scope: f.projectId, work_item_id: mine }), id: string = sent.work.work_id;
+      const view = await waitWork(f, id, now => wait ? now.work.state === "waiting-input" : now.reviews.length > 0), round = view.rounds.at(-1)!;
+      if (wait) await f.post(`assistant/works/${id}/answer`, { run_id: round.run_id, pending_id: round.awaiting_input[0]!.pending_id, pending_revision: round.awaiting_input[0]!.pending_revision, answers: [{ question: 0, value: "现在就改" }] });
+      else {
+        assert.equal((await f.post<AssistantSendResult>("assistant/send", { text: "不用等那段对话，现在就改", request_id: randomUUID(), scope: f.projectId, work_id: id })).outcome, "steered");
+        await f.post(`assistant/works/${id}/reviews/${view.reviews[0]!.review_id}`, { decision: "approve", version: view.reviews[0]!.version });
+      }
+      await waitWork(f, id, now => now.work.state === "completed");
+      assert.doesNotMatch(heard[0]!, /not_answered/u, name); assert.match(heard[0]!, /dismissed/u, name);
+    }
   });
 });

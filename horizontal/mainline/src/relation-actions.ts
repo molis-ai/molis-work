@@ -67,7 +67,7 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
   // Made since, it is no longer about to be. One that only went on may still be answered: the person may have said so in the conversation.
   const asked = kept.filter(one => !touches.some(({ session, subject, at, did }) => session === one.session && at > one.at && did === "changed" && keyOf(subject) === keyOf(one.subject)));
   const past = new Set(asked.flatMap(one => touches.some(({ session, subject, at }) => session === one.session && at > one.at && subject.kind === SESSION_KIND) ? [one.relation_id] : []));
-  const wants: Intent[] = [...asked.filter(one => !(about && one.session === about.session && keyOf(one.subject) === keyOf(about.subject))), ...(about ? [about] : [])];
+  const wants: (Intent & { past?: boolean })[] = [...asked.filter(one => !(about && one.session === about.session && keyOf(one.subject) === keyOf(about.subject))).map(one => ({ ...one, past: past.has(one.relation_id) })), ...(about ? [about] : [])];
   const holders = new Map<string, string[]>(), finished = new Map<string, string[]>(), users = new Map<string, Set<string>>();
   for (const [item_id, held] of matters.things) for (const subject of held) { const by = matters.open.has(item_id) ? holders : finished; by.set(keyOf(subject), [...by.get(keyOf(subject)) ?? [], item_id]); }
   for (const { subject, session } of [...touches, ...wants]) if (session !== undefined) users.set(keyOf(subject), (users.get(keyOf(subject)) ?? new Set()).add(session));
@@ -130,7 +130,7 @@ async function candidatesNow(caller: ActionCallContext, client: ActionClient, po
     ...found.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id)),
     ...matters.suggestions.filter(said => !settled.has(said.relation_id) && open(said.a) && open(said.b))
       .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } }))];
-  return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !past.has(relation_id)), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
+  return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
 }
 
 export async function findRelations(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, request: RelationsFindRequest): Promise<RelationsFindResult> {
@@ -148,9 +148,12 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     return [];
   }));
   const wanted = new Set(request.also), also = (await Promise.all(all.filter(({ relation_id }) => wanted.has(relation_id)).map(one => tell(one, open, names)))).flatMap(one => one ?? []);
-  // Asked before a change, and nothing is in its way now: the other one ended, or its matter is done.
-  const over = asked.filter(({ relation_id }) => wanted.has(relation_id) && !past.has(relation_id) && !all.some(one => one.relation_id === relation_id)), { found: whose } = over.length ? await relations.conversations(caller, over.map(({ session }) => session)) : { found: new Map<string, readonly RelationPlaces[]>() };
-  const free = over.flatMap(({ relation_id, session }) => { const by = whose.get(session)?.find(at => at.session === session)?.conversation; return by ? [{ relation_id, by }] : []; });
+  // Asked before a change, and nothing is in its way now: whoever is in the way of it would stop it again. Where a part of the records is not there, that is not known.
+  const over = missing.length ? [] : asked.filter(({ relation_id }) => wanted.has(relation_id) && !past.has(relation_id) && !all.some(one => one.relation_id === relation_id)), { found: whose } = over.length ? await relations.conversations(caller, over.map(({ session }) => session)) : { found: new Map<string, readonly RelationPlaces[]>() };
+  const free = (await Promise.all(over.map(async one => {
+    const by = whose.get(one.session)?.find(at => at.session === one.session)?.conversation;
+    return by && (caller.principal?.kind === "human" || await names.quietly(by)) && !await standsInTheWay(caller, client, ports, relations, since, one) ? [{ relation_id: one.relation_id, by }] : [];
+  }))).flat();
   return { ...(request.also ? { also, free } : {}), relations: told.flat(), since, missing: [...missing, ...(names.failed() ? [{ code: "unread" as const }] : [])] };
 }
 
@@ -326,6 +329,21 @@ export async function withdrawRelation(caller: ActionExecutionContext, ports: Ma
   return { relation_id };
 }
 
+/** What stands in the way of this conversation changing this thing now: the order the person made (`link`), or else what they have not answered (`one`). */
+async function standsInTheWay(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, since: string, about: Intent): Promise<{ matters: Matters; mine: { root: string; item_id: string }; link?: StoredLink | undefined; one?: FoundRelation | undefined } | undefined> {
+  const { matters, found, mine } = await standing(caller, ports, relations, since, about), key = keyOf(about.subject);
+  if (!mine) return undefined;
+  // Between two conversations: what the person changed themself, this one reads again and goes on.
+  const clashes = found.filter(({ code, subject: about, rests_on }) => code === "both_change" && about && keyOf(about) === key && rests_on.includes(mine.root) && !rests_on.includes(""));
+  const orders = matters.links.filter(({ first, relation: { a, b } }) => first !== null && (a === mine.item_id || b === mine.item_id));
+  // An order they made about this thing holds until the first one is done, also while its conversation rests.
+  const behind = orders.filter(({ first, relation }) => first !== mine.item_id && matters.open.has(first!) && (relation.subject !== undefined && keyOf(relation.subject) === key || clashes.some(one => pairOf(one) === pairOf(relation))));
+  const unanswered = clashes.filter(one => matters.links.every(link => link.relation_id !== relationId(one)) && !orders.some(({ relation }) => pairOf(relation) === pairOf(one)));
+  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id))])].flatMap(id => matters.items.get(id) ?? []));
+  const link = behind.find(({ first }) => !done.has(first!)), one = link ? undefined : unanswered.find(clash => !done.has(other(clash, mine.item_id)));
+  return link || one ? { matters, mine, link, one } : undefined;
+}
+
 /**
  * What is in the way of a change a conversation is about to make: another one of the person's is changing the same thing, for another matter, and has
  * something under way, or the person put that matter first and it is not done. `unplaced`: this conversation is in no open matter, so neither can go
@@ -336,20 +354,12 @@ export type InTheWay = { readonly unplaced: true } | { readonly relation_id: str
 export async function inTheWay(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, subject: ActionSubject): Promise<InTheWay | undefined> {
   const session = caller.runtime_session_id;
   if (pluginBehind(caller) || !session || subject.kind === WORK_ITEM_KIND) return undefined;
-  const at = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(at) - LOOK_BACK_MS).toISOString(), intent: Intent = { session, subject: { kind: subject.kind, id: subject.id }, at }, key = keyOf(subject);
+  const at = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(at) - LOOK_BACK_MS).toISOString(), intent: Intent = { session, subject: { kind: subject.kind, id: subject.id }, at };
   // Most changes are of a thing nobody else touched: only then is there anything more to look at.
   if (!(await relations.touches(caller, since, intent.subject)).touches.some(one => one.did === "changed" && one.session !== undefined && one.session !== session)) return undefined;
-  const { matters, found, mine } = await standing(caller, ports, relations, since, intent);
-  if (!mine) return undefined;
-  // Between two conversations: what the person changed themself, this one reads again and goes on.
-  const clashes = found.filter(({ code, subject: about, rests_on }) => code === "both_change" && about && keyOf(about) === key && rests_on.includes(mine.root) && !rests_on.includes(""));
-  const orders = matters.links.filter(({ first, relation: { a, b } }) => first !== null && (a === mine.item_id || b === mine.item_id));
-  // An order they made about this thing holds until the first one is done, also while its conversation rests.
-  const behind = orders.filter(({ first, relation }) => first !== mine.item_id && matters.open.has(first!) && (relation.subject !== undefined && keyOf(relation.subject) === key || clashes.some(one => pairOf(one) === pairOf(relation))));
-  const unanswered = clashes.filter(one => matters.links.every(link => link.relation_id !== relationId(one)) && !orders.some(({ relation }) => pairOf(relation) === pairOf(one)));
-  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id))])].flatMap(id => matters.items.get(id) ?? []));
-  const link = behind.find(({ first }) => !done.has(first!)), one = link ? undefined : unanswered.find(clash => !done.has(other(clash, mine.item_id)));
-  if (!link && !one) return undefined;
+  const way = await standsInTheWay(caller, client, ports, relations, since, intent);
+  if (!way) return undefined;
+  const { matters, mine, link, one } = way;
   if (mine.item_id === NO_MATTER) return { unplaced: true };
   const relation_id = link?.relation_id ?? relationId(one!), names = namesFor(caller, client, matters), [thing, title] = await Promise.all([names.of(subject), names.matter(link?.first ?? other(one!, mine.item_id))]);
   let unkept: unknown;

@@ -458,7 +458,12 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   }
   review?.assertCurrent();
   // Also what the person approved on its card: another conversation may have changed the thing since the card was put to them.
-  if (view) await mayChange?.(caller, view, input, step, async () => { signal?.throwIfAborted(); review?.assertCurrent(); await deps.validate?.(); });
+  if (view) {
+    const stopped = () => signal?.aborted && view.operation === "command";
+    try { await mayChange?.(caller, view, input, step, async () => { signal?.throwIfAborted(); review?.assertCurrent(); await deps.validate?.(); }); }
+    catch (error) { if (stopped()) return await stoppedBeforeDispatch(view); throw error; }
+    if (stopped()) return await stoppedBeforeDispatch(view);
+  }
   if (view && view.operation === "command") dispatched?.(view);
   const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
     memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);

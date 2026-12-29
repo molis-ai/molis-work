@@ -63,7 +63,7 @@ function namedByInput(action: Metadata, input: unknown): ActionSubject[] {
 }
 
 /** An id that goes on after a kept piece's own names a part of it: one day of a repeating entry, one place in a file. */
-const isOrPart = (id: string, whole: string): boolean => id.startsWith(whole) && (id.length === whole.length || "@#:/".includes(id[whole.length]!));
+export const isOrPart = (id: string, whole: string): boolean => id.startsWith(whole) && (id.length === whole.length || "@#:/".includes(id[whole.length]!));
 /** Whether an object is one of the kept pieces, or part of one. */
 export const isKept = (pieces: readonly ActionSubject[], { kind, id }: ActionSubject): boolean => pieces.some(piece => piece.kind === kind && isOrPart(id, piece.id));
 /** The fields an id of this kind goes by: the kind's own name, and what is left of it without its owner's words (`cognia_material` is `material_id` too). */

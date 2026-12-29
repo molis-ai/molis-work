@@ -330,4 +330,9 @@ test("D-13 a master switch interrupted while narrowing the selection never opens
   await assert.rejects(save({ project_id: "private", project_ids: ["keep"], project_enabled: true }), { code: "actions.input_invalid" });
   const after = await save({ enabled: true, all_projects: false, project_ids: ["keep"] });
   assert.deepEqual([after.enabled, after.all_projects, after.project_ids], [true, false, ["keep"]]);
+  await assert.rejects(save({ join: "private", project_ids: ["keep"], project_enabled: false }), { code: "actions.input_invalid" });
+  assert.deepEqual((await save({ project_ids: ["private"], project_enabled: true })).project_ids, ["keep", "private"]);
+  await save({ enabled: false });
+  const joined = await save({ join: "private" });
+  assert.deepEqual([joined.enabled, joined.all_projects, joined.project_ids], [true, false, ["private"]]);
 });

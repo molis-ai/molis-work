@@ -79,7 +79,7 @@ import { knowledgeCardSource, type KnowledgeSource, type KnowledgeSourceState } 
 import { afterLines, grepLines, lineAt, lineStarts, outlineOf, rangeOf, RELATED_POOL, relatedCards, relatedFirst } from "./text.js";
 
 export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess, type KnowledgeErrorCode } from "./context.js";
-export { aiReadingAuthority, isKept } from "./ai-reading.js";
+export { aiReadingAuthority, isKept, isOrPart } from "./ai-reading.js";
 export { grepLines, lineAt, lineStarts, outlineOf, rangeOf, PLAIN_SECTION_CHARS } from "./text.js";
 export { KnowledgeCards, KnowledgeOrganizer, knowledgeCatalog, knowledgeCutPieces, ORGANIZE_TEXT_CHARS, OUTLINE_MIN_CHARS, cardFor, cardOrganized, cardSeen, draftInput,
   type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, contentRevision, knowledgeCardSource } from "./organize.js";

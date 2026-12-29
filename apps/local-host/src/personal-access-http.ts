@@ -161,6 +161,8 @@ export async function readPersonalCrossSpaceSettings(
  * Turning off `enabled`, `all_projects`, or any project immediately triggers `onRevoked` (C-09).
  * All input fields are validated before the first write, and `beforeEffect()` is checked before every write
  * so mid-request session revocation or account switch halts all remaining toggles (`C-09`).
+ * What is taken away is written first and the switch itself is turned on last, so nothing is open on the way that is not asked for.
+ * `join` lets one project in, and that one only: with the switch off, what was ticked before does not come back with it.
  */
 export async function updatePersonalCrossSpaceSettings(
   service: UnifiedPermissionService,
@@ -210,6 +212,14 @@ export async function updatePersonalCrossSpaceSettings(
     singleToggle = { id, enabled: body.project_enabled };
   }
 
+  if (body.join !== undefined) {
+    const id = typeof body.join === "string" ? body.join.trim() : "";
+    if (!id || id === PERSONAL_SPACE_PROJECT_ID || id === "all" || Object.keys(body).length > 1) throw new ActionError("actions.input_invalid", "join names one project and comes alone", { text_key: "common.error.invalid" });
+    if (!knownIds.has(id)) throw new ActionError("actions.missing", "project to allow across spaces was not found", { text_key: "common.error.not-found" });
+    if ((await readPersonalCrossSpaceSettings(service, partitions)).enabled) singleToggle = { id, enabled: true };
+    else { desiredEnabled = true; desiredAllProjects = false; desiredProjects = new Set([id]); }
+  }
+
   const toggle = async (cap: string, enabled: boolean) => {
     beforeEffect?.();
     return service.patchToggle(caller, {
@@ -255,7 +265,7 @@ export const personalAccessSettingsActions = {
   setCrossSpace: personalAccessDoor.define({
     capability_id: "personal_access.cross_space.set",
     title: "Update personal cross-space access settings",
-    description: "Choose which projects can share access with Personal Space. Pass project_ids to replace the selection, or pair project_enabled with project_id or project_ids to change only those projects.",
+    description: "Choose which projects can share access with Personal Space. Pass project_ids to replace the selection, or pair project_enabled with project_id or project_ids to change only those projects. Pass join alone to include one project without restoring old selections when access is off.",
     scope: "home",
     effect: "local_write",
     input_schema: {
@@ -266,6 +276,7 @@ export const personalAccessSettingsActions = {
         project_ids: { type: "array", items: { type: "string" } },
         project_id: { type: "string" },
         project_enabled: { type: "boolean" },
+        join: { type: "string" },
       },
     },
   }, async (entry, input, caller) => {
@@ -322,7 +333,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
         entry: { service, partitions, assertCurrent: control.assertCurrent },
         signal: responseAbortSignal(response),
         assertCurrent: control.assertCurrent,
-      }, personalAccessSettingsActions.setCrossSpace.definition, body as { enabled?: boolean; all_projects?: boolean; project_ids?: string[]; project_id?: string; project_enabled?: boolean });
+      }, personalAccessSettingsActions.setCrossSpace.definition, body as { enabled?: boolean; all_projects?: boolean; project_ids?: string[]; project_id?: string; project_enabled?: boolean; join?: string });
       control.assertCurrent();
       sendLocalWebJson(response, 200, state);
       return true;

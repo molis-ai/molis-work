@@ -343,3 +343,16 @@ test("a table gives its counts by group and its figures as display blocks, each 
   const names = await tally({ subject: { kind: "dataset", id: long.id }, choice: long.columns[0]!.id });
   assert.deepEqual([names.points.length, names.rest, names.total], [24, 576, 600]);
 });
+
+test("a displayed column sum keeps digits beyond a number or its default precision", async t => {
+  const { store } = openStore(t);
+  const handler = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) })
+    .find(action => action.capability_id === datasetActions.figureBlock.capability_id)!;
+  for (const [values, decimal] of [["9007199254740992\n1", "9007199254740993"], ["0.0002\n-0.0001", "0.0001"]] as const) {
+    const table = store.importCsv(store.create({ title: "合计" }).id, "金额\n" + values), subject = { kind: "dataset", id: table.id };
+    const read = async (choice?: string) => await handler.handle({} as never, { subject, choice } as never) as PresentationBlockValue;
+    const choice = (await read()).choices![1]!.id, figure = await read(choice);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject, choice }, figure), []);
+    assert.deepEqual(figure.value, { decimal });
+  }
+});

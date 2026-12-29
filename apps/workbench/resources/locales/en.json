@@ -17131,6 +17131,7 @@
     "workbench.matters.why-stuck": "{who} couldn’t finish and needs your review.",
     "workbench.matters.why-overdue": "Overdue (was due {day}).",
     "workbench.matters.why-due": "Due today.",
+    "workbench.matters.why-planned": "Planned for {day}.",
     "workbench.matters.why-arrived": "Newly arrived—needs your review.",
     "workbench.matters.of-matter": "In “{name}”",
     "workbench.matters.put-off": "Defer",
@@ -17253,6 +17254,52 @@
     "workbench.matters.link-mark-checked": "Mark as checked",
     "workbench.matters.waits-unread": "Can’t check right now whether “{name}” is done",
     "workbench.matters.turned": "“{first}” is done, so you can continue with “{then}”.",
+    "workbench.matters.away-open": "Add work items from other projects",
+    "workbench.matters.away-change": "Change",
+    "workbench.matters.away-joined": "Added from {projects}",
+    "workbench.matters.away-joined-count": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Added from {n} project",
+        "other": "Added from {n} projects"
+      }
+    },
+    "workbench.matters.away-is-joined": "Added",
+    "workbench.matters.away-yours": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} item needs you",
+        "other": "{n} items need you"
+      }
+    },
+    "workbench.matters.away-none": "Nothing needs you",
+    "workbench.matters.away-not-read": "Not read yet",
+    "workbench.matters.away-go": "Go to “{project}”",
+    "workbench.matters.away-join": "Add “{project}”",
+    "workbench.matters.away-leave": "Remove",
+    "workbench.matters.away-settings": "Cross-space use settings",
+    "workbench.matters.away-also": "Also: {titles}.",
+    "workbench.matters.away-title": "“{title}”",
+    "workbench.matters.away-adds": "Once added, the personal space and your personal assistant can read what’s in “{project}”, and that project can use the skills, roles, memory and connected services of your personal space. This stays on until you remove it.",
+    "workbench.matters.away-added": "Open “{project}” to work on its items. Once removed, the personal space and your personal assistant can no longer read that project, and it can no longer use the skills, roles, memory and connected services of your personal space.",
+    "workbench.matters.away-everything": "Every project is included automatically. To remove “{project}” by itself, first turn that off in Cross-space use.",
+    "workbench.matters.away-unread": "Not read yet. Open the project once to see its work items here.",
+    "workbench.matters.away-unread-named": "Work items in “{project}” haven’t been read yet. Open the project once to see them here.",
+    "workbench.matters.away-kept": "As of {when}. Open the project to update.",
+    "workbench.matters.away-kept-named": "Work items in “{project}” are as of {when}. Open the project to update.",
+    "workbench.matters.away-reading": "Reading this project’s work items.",
+    "workbench.matters.away-failed": "This project’s work items can’t be read right now.",
+    "workbench.matters.away-failed-named": "Work items in “{project}” can’t be read right now.",
+    "workbench.matters.away-stale": "As of {when}. The latest couldn’t be read just now.",
+    "workbench.matters.away-stale-named": "Work items in “{project}” are as of {when}. The latest couldn’t be read just now.",
+    "workbench.matters.away-partial-named": "Some of “{project}” couldn’t be loaded, so there may be more.",
+    "workbench.matters.away-more": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} more item needs you. Open “{project}” to see it.",
+        "other": "{n} more items need you. Open “{project}” to see them."
+      }
+    },
     "workbench.matters.link-over": "How these two work items are related has changed.",
     "workbench.matters.rel-failed": "Relations couldn’t be read.",
     "workbench.mainline.error.already-light": "This is already a standalone work item.",
@@ -17260,6 +17307,8 @@
     "workbench.mainline.error.date-required": "Choose a date first.",
     "workbench.capability-library.system-mainline--mainline-items-detach.title": "Make a standalone work item",
     "workbench.capability-library.system-mainline--mainline-items-detach.description": "Detach the work item from its source. Its name and contents, including the original item, stay in place. The original in the plugin is unchanged.",
+    "workbench.capability-library.system-mainline--mainline-elsewhere-read.title": "View work items of joined projects",
+    "workbench.capability-library.system-mainline--mainline-elsewhere-read.description": "In the personal space, see what waits for you, what is under way and what has a day in the projects you joined. Nothing in them is changed.",
     "workbench.capability-library.system-mainline--relations-find.title": "Find how work items are related",
     "workbench.capability-library.system-mainline--relations-find.description": "See which open work items wait for each other, change the same thing, rest on something that changed since, or use the same thing, with the evidence.",
     "workbench.capability-library.system-mainline--relations-decide.title": "Settle how two work items are related",

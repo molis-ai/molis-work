@@ -1000,7 +1000,7 @@ test("122-2 the days ahead are told as far as the window goes, each to-do once b
   const read = async (to: Date) => (await f.agent.invoke(actions.workEvents, { from: local(28).toISOString(), to: to.toISOString(), now: local(28, 10).toISOString() })).events;
   assert.deepEqual((await read(local(29))).map(event => event.title), []);
   const ahead = (await read(new Date(2026, 9, 12))).sort((a, b) => a.scheduled_at! < b.scheduled_at! ? -1 : 1);
-  assert.deepEqual(ahead.map(event => [event.title, event.placement, event.needs_attention, new Date(event.scheduled_at!).getDate()]), [["明天做，下周交", "today", false, 29], ["问王总", "today", false, 30], ["周五交", "today", false, 2]]);
+  assert.deepEqual(ahead.map(event => [event.title, event.placement, event.needs_attention, new Date(event.scheduled_at!).getDate(), event.planned]), [["明天做，下周交", "today", false, 29, true], ["问王总", "today", false, 30, true], ["周五交", "today", false, 2, undefined]], "and whether that day is the one it is due");
 });
 
 test("122-2 a to-do is made from a work item with a day only when one was given, once a request, and is marked done and opened again from outside", async t => {

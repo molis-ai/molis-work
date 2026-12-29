@@ -25,6 +25,7 @@ export const MATTER_CONTENT_STYLES = `
 @container mt-column (max-width:650px){
   .mt-canvas .mt-group{display:block}
   .mt-canvas .mt-group>h2{position:static}
+  .mt-canvas .mt-group~.mt-away{margin-left:26px}
   .mt-canvas .mt-head h1 span{display:none}
 }
 #mt-contents{container:mt-contents/inline-size;position:absolute;inset:12px var(--frame-gap,8px) auto auto;box-sizing:border-box;max-height:calc(100% - 28px);width:var(--side-panel-width,320px);max-width:100%;margin:0;padding:0;border:none;border-radius:var(--r-sheet);overflow:hidden;background:var(--nav-raised);color:var(--ink);box-shadow:var(--sheet-shadow);z-index:4}

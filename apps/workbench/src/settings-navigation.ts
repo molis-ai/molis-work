@@ -172,15 +172,11 @@ function renderProjectPanel(
       // A sentence for oneself goes there without leaving this project (R14).
       return project.project_id === "personal" ? `<div class="project-panel-personal">${link}${renderJotOpener()}</div>` : link;
     }
-    // Only the current space can open its artifact library here. The personal space has no matters to leave.
-    const isPersonal = project.project_id === PERSONAL_SPACE_PROJECT_ID;
-    const home = isPersonal
-      ? `<button class="mw-menu__item" type="button" data-work-surface-open="home" aria-current="true">${words}</button>`
-      : `<button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`;
-    const artifacts = renderButton({ ...library, variant: "ghost", size: "sm" });
-    const expand = isPersonal ? "" : renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: uiText.text("workbench.matters.whole-line"), attrs: { "data-mainline-all": "" } });
-    return `<div class="project-panel-heading">${home}${artifacts}${expand}</div>`
-      + (isPersonal ? "" : `<div class="project-panel-matters" data-project-matters data-settings-href="${path}settings"></div>`);
+    // The space being worked in, the personal one too: a press goes to its home, out of any one matter. Only this one can open its artifact library here.
+    return `<div class="project-panel-heading"><button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`
+      + renderButton({ ...library, variant: "ghost", size: "sm" })
+      + renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: uiText.text("workbench.matters.whole-line"), attrs: { "data-mainline-all": "" } }) + `</div>`
+      + `<div class="project-panel-matters" data-project-matters data-settings-href="${path}settings"></div>`;
   };
   const settings = currentProject ? `<a class="mw-menu__item" href="/projects/${encodeURIComponent(currentProject.project_id)}/settings" data-directory-open="project-settings">${icon("tune")}<span>${uiText("workbench.settings-navigation.project-settings")}</span></a>` : "";
   return `<p class="bar-panel__label">${uiText("workbench.settings-navigation.projects")}</p><div class="project-panel-list">${[personal, ...all.filter(project => project.project_id !== "personal")].map(row).join("")}</div><hr>`

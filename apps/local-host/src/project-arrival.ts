@@ -3,10 +3,10 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { ProjectLine } from "@molis-ai/molis-work-app-workbench";
 import { projectGuidanceActions as guidanceActions, type AddProjectGuidanceInput, type DecideProjectGuidanceProposalInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
@@ -61,10 +61,10 @@ function instant(value: unknown): string | null {
 /** A line as it was kept, or none when it is not one: the next reading of the project keeps it again. */
 function keptLine(value: unknown): ProjectLine | null {
   const line = value as ProjectLine | null | undefined;
-  return line && typeof line === "object" && instant(line.read_at) && Number.isSafeInteger(line.waiting) && Array.isArray(line.rows)
-    && line.rows.every(row => typeof row?.title === "string" && typeof row.way?.code === "string")
+  return line && typeof line === "object" && instant(line.read_at) && Number.isSafeInteger(line.waiting) && Number.isSafeInteger(line.yours) && Array.isArray(line.rows)
+    && line.rows.every(row => typeof row?.title === "string" && Array.isArray(row.subjects) && typeof row.way?.code === "string")
     && (line.past === null || typeof line.past?.title === "string" && instant(line.past.at) !== null)
-    && (line.now === null || typeof line.now?.title === "string" && typeof line.now.reason?.code === "string") ? line : null;
+    && (line.now === null || typeof line.now?.title === "string" && Array.isArray(line.now.subjects) && typeof line.now.reason?.code === "string") ? line : null;
 }
 
 function normalize(value: unknown): ProjectArrivalState {

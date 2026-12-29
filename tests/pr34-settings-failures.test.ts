@@ -433,6 +433,7 @@ class FakeElement {
     return null;
   }
   querySelectorAll(selector: string): FakeElement[] {
+    if (selector.startsWith(":scope > ")) return this.children.filter(child => child.matches(selector.slice(9)));
     const out: FakeElement[] = [];
     const walk = (node: FakeElement) => {
       for (const child of node.children) {
@@ -994,8 +995,9 @@ async function matterPage(t: import("node:test").TestContext, answer?: (path: st
     resolved: { one: { item_id: "one", source: subject, open: source, light: false, state: "ok", title: item.name, plugin_title: "Pages" } },
     subject_items: { "document:same": "one" }, task_items: {}, sources: [], makes: [], counts: { groups: {}, items: {} },
   };
+  let lineChanged = noop;
   const line = {
-    ready: true, tasks: [], putOffs: [],
+    state: "ready", tasks: [], putOffs: [],
     events: [{ id: "evt", subject, title: source.title, summary: "Check", wing: "now", placement: "active", rank: 0,
       occurred_at: "2026-12-25T10:00:00.000Z", needs_attention: true, waiting: true,
       origin: { icon: "file-text", title: "Pages" }, open: { kind: "item", ...source }, tasks: { running: 0, waiting: 0, refs: [] } }],
@@ -1005,7 +1007,7 @@ async function matterPage(t: import("node:test").TestContext, answer?: (path: st
     kind_label: "", origin: "held", removable: true, open: { surface, id: "same", title: kind } });
   const matters = createMatters({
     projectId: "proj", view: { read: () => view, state: () => "ready", refresh: async () => null, changed: noop },
-    line: { read: () => line, whole: noop, changed: noop, questions: () => "" },
+    line: { read: () => line, whole: noop, changed: (notify: () => void) => { lineChanged = notify; }, questions: () => "" },
     column: { list: null, isOpen: () => false, lend: noop, changed: noop },
     front: () => null, pluginTitle: (surface: string) => surface,
     call: async (path: string, body: Record<string, unknown>) => {
@@ -1026,8 +1028,32 @@ async function matterPage(t: import("node:test").TestContext, answer?: (path: st
     await flush();
     return root;
   };
-  return { matters, show, opened, errors, undo };
+  const timeline = (state: "loading" | "error" | "ready") => { line.state = state; lineChanged(); };
+  return { matters, show, opened, errors, undo, timeline };
 }
+
+test("MLC-06 a failed first timeline read offers retry and reveals the same matter when it recovers", async t => {
+  const { show, timeline, errors } = await matterPage(t);
+  timeline("loading");
+  const root = await show();
+  assert.ok(root.querySelector(".mt-wait"));
+  timeline("error");
+  await flush();
+  const retry = root.querySelector("[data-mt-retry]")!;
+  assert.equal(retry.textContent, sdkUi.t.text("common.control.retry"));
+  let reads = 0;
+  const refresh = () => { reads++; };
+  doc.addEventListener("molis-work:attention-refresh", refresh);
+  t.after(() => doc.removeEventListener("molis-work:attention-refresh", refresh));
+  retry.click();
+  await flush();
+  assert.equal(reads, 1);
+  timeline("ready");
+  await flush();
+  assert.ok(!root.querySelector("[data-mt-retry]"));
+  assert.ok(root.querySelector('[data-mt-thing="document:same"]'));
+  assert.deepEqual(errors, []);
+});
 
 test("MLC-06 opening two linked objects with the same id stays with each selected source", async t => {
   const { show, opened } = await matterPage(t);

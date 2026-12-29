@@ -38,20 +38,20 @@ export function textAfterDiscard(
   const display = new Map(baseline), order = [...baseline.keys()], rows = rowOverridesOf(latest);
   for (const [index, block] of draft.blocks.entries()) {
     const id = block.id, fields = typed.get(id)?.fields;
-    if (block.kind !== "text" || !fields) continue;
+    if (!fields) continue;
     const prior = original.get(id), current = baseline.get(id);
     const old: HomeBlock = prior?.kind === "text" ? prior : { id, kind: "text", body: "" };
     if (!current) {
       order.splice(index, 0, id);
       baseline.set(id, old);
-    } else if (prior?.kind === "text" && current.kind === "text") baseline.set(id, copyFields(current, prior, fields));
+    } else if (prior?.kind === block.kind && current.kind === block.kind) baseline.set(id, copyFields(current, prior, fields));
     else baseline.delete(id);
-    display.set(id, copyFields(current?.kind === "text" ? current : old, block, fields));
+    display.set(id, copyFields(current?.kind === block.kind ? current : old, block, fields));
   }
   return { base: proposedLayout(order.flatMap(id => baseline.get(id) ?? []), rows), layout: proposedLayout(order.map(id => display.get(id)!), rows) };
 }
 
-/** Only after an uncertain write. Reapply just what changed in this window to the arrangement now on disk.
+/** Reapply just what changed in this window to the arrangement now on disk.
  * A receipt lost after the write must not add a second undo step. Never replace another window's words. */
 export function recoverLayout(
   before: HomeLayout | null, draft: HomeLayoutSave, latest: HomeLayout | null, plugins: readonly string[], choices: ReadonlyMap<string, TextChoice>,
@@ -79,8 +79,10 @@ export function recoverLayout(
     const { id } = block, prior = was.get(id), found = merged.get(id);
     const choice = choices.get(id);
     // A choice is about this draft. A later undo elsewhere cannot turn either decision into an edit of the original.
-    if (block.kind === "text" && choice?.copy !== undefined) {
-      if (choice.copy) merged.set(choice.copy, { ...block, id: choice.copy });
+    if (choice?.copy !== undefined) {
+      // A title can be kept as text without recreating the figure, picture or plugin it belonged to.
+      if (choice.copy) merged.set(choice.copy, block.kind === "text" ? { ...block, id: choice.copy }
+        : { id: choice.copy, kind: "text", name: block.name, body: "" });
       continue;
     }
     if (!prior && !found) { merged.set(id, block); continue; }
@@ -92,7 +94,7 @@ export function recoverLayout(
       return !same(now, Reflect.get(prior, key)) && !same(now, Reflect.get(block, key));
     });
     if (!found || competing) {
-      if (block.kind !== "text") return { kind: "check" };
+      if (block.kind !== "text" && !(block.name && edits.length === 1 && edits[0] === "name")) return { kind: "check" };
       return { kind: "text", id, position: index + 1, removed: !found };
     }
     merged.set(id, copyFields(found, block, edits));

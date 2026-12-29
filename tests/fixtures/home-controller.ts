@@ -3,6 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { MiniElement } from "./mini-element.js";
 import { browserBundle } from "./workbench-browser-module.js";
 import { buildSync } from "esbuild";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -50,7 +51,8 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   class Area extends Node {
     value = ""; defaultValue = ""; attributes: { name: string; value: string }[] = [];
     closest() { return null; }
-    matches(query = "") { return query.includes("data-home-cell-body"); }
+    focus() { doc.activeElement = this; }
+    matches(query = "") { return query.includes(this.attributes[0]!.name); }
   }
   class Input extends Node {
     files: File[] = []; value = ""; opened = false;
@@ -64,7 +66,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const root = new Node(), location = new URL("http://localhost/projects/p/"), window = Object.assign(new EventTarget(), { location, molisShellStreams });
   const doc = Object.assign(new EventTarget(), {
     activeElement: null as Area | null, location, defaultView: window, documentElement: { lang: locale, dataset: {} }, body: new Node(), querySelector: () => null, querySelectorAll: () => [],
-    createElement: (tag: string) => tag === "input" ? pick : tag === "template" ? { content: new Node(), set innerHTML(html: string) { column = html; } } : new Node(),
+    createElement: (tag: string) => tag === "input" ? pick : tag === "template" ? { content: new Node(), set innerHTML(html: string) { replaceColumn(html); } } : new Node(),
   });
   const home = vm.runInNewContext(bundle + "\nhome", {
     window, document: doc, navigator: { platform: "MacIntel" }, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
@@ -163,13 +165,38 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     const field = new Select(); field.value = value; field.dataset.homeCellVariant = "fig";
     elements.get("[data-home-groups]")!.send("change", field);
   };
-  const write = (id: string, value: string, options: { title?: boolean; focused?: boolean } = {}) => {
-    const attribute = options.title ? "data-home-cell-name" : "data-home-cell-body";
-    assert.ok(column.includes(attribute + '="' + id + '"'), "the text field is open");
+  // Use the rendered default, including the first newline the HTML parser drops after a textarea tag.
+  function area(id: string, title = false) {
+    const attribute = title ? "data-home-cell-name" : "data-home-cell-body", markup = new MiniElement("div");
+    markup.innerHTML = column;
+    const input = markup.querySelector(`[${attribute}="${id}"]`);
+    if (!input) return null;
     const field = new Area();
-    field.dataset[options.title ? "homeCellName" : "homeCellBody"] = id;
-    field.attributes = [{ name: attribute, value: id }]; field.value = value;
-    doc.activeElement = options.focused ? field : null;
+    field.dataset[title ? "homeCellName" : "homeCellBody"] = id;
+    field.attributes = [{ name: attribute, value: id }];
+    field.value = field.defaultValue = input.textContent.replace(/^\n/u, "");
+    return field;
+  }
+  function replaceColumn(html: string) {
+    column = html;
+    const active = doc.activeElement;
+    if (!active) return;
+    const { name, value } = active.attributes[0]!, selector = `[${name}="${value}"]`;
+    const next = area(value, !!active.dataset.homeCellName);
+    if (next?.defaultValue === active.defaultValue) return;
+    active.isConnected = false; doc.activeElement = null;
+    if (next) elements.set(selector, next); else elements.delete(selector);
+  }
+  const focus = (id: string, title?: boolean) => {
+    const field = area(id, title);
+    assert.ok(field, "the text field is open");
+    field.focus();
+    return field;
+  };
+  const write = (id: string, value: string, options: { title?: boolean; focused?: boolean } = {}) => {
+    const field = focus(id, options.title);
+    field.value = value;
+    if (!options.focused) doc.activeElement = null;
     elements.get("[data-home-groups]")!.send(options.focused ? "input" : "change", field);
   };
   await setImmediate();
@@ -187,8 +214,9 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
       assert.ok(field);
       const button = new Node(); button.dataset.homeControl = "layout:done"; root.send("pointerdown", button);
       doc.activeElement = null;
-      elements.get("[data-home-groups]")!.send("change", field);
+      if (field.value !== field.defaultValue) elements.get("[data-home-groups]")!.send("change", field);
     },
+    focus, focused: () => doc.activeElement?.value, block: (id: string) => layout.blocks.find(item => item.id === id),
     receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, replacements, refresh, write, status, calls, html, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };

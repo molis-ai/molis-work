@@ -39,6 +39,26 @@ async function openText(b: Browser, id: string) {
   await b.waitFor("document.querySelector('[data-home-cell-body]')");
 }
 
+async function pressDone(b: Browser, duringPress?: () => Promise<unknown>) {
+  // The change waits for the press. The control must stay under the pointer until release.
+  const point = await b.evaluate<{ x: number; y: number }>(`(async () => {
+    const button = document.querySelector('${ctl("layout:done")}');
+    button.scrollIntoView({block:'nearest',behavior:'instant'});
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  const press = (type: string) => b.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, b.sessionId);
+  const underPointer = `document.elementFromPoint(${point.x}, ${point.y})?.closest('button')`;
+  assert.equal(await b.evaluate(`(window.pressedDone = ${underPointer})?.dataset.homeControl`), "layout:done", "Done is reachable before the press");
+  await press("mousePressed");
+  try {
+    await duringPress?.();
+    await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert.equal(await b.evaluate(`${underPointer} === window.pressedDone && pressedDone.dataset.homeControl`), "layout:done", "the same button stays under the pointer");
+  } finally { await press("mouseReleased"); }
+}
+
 test("Home keeps later text while a previous field is still saving", { timeout: 120_000 }, async t => {
   const b = await layoutBrowser(t);
   if (!b) return;
@@ -123,21 +143,7 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
   const lines = "\n\n  第一项   说明\n\n\n次の項目\n<draft>\n";
   await openText(b, id);
   await replace(body, lines);
-  // The change waits for the press. The control must stay under the pointer until release.
-  const point = await b.evaluate<{ x: number; y: number }>(`(async () => {
-    const button = document.querySelector('${ctl("layout:done")}');
-    button.scrollIntoView({block:'nearest',behavior:'instant'});
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const rect = button.getBoundingClientRect();
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  })()`);
-  const press = (type: string) => b.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, b.sessionId);
-  const underPointer = `document.elementFromPoint(${point.x}, ${point.y})?.closest('button')?.dataset.homeControl`;
-  assert.equal(await b.evaluate(underPointer), "layout:done", "Done is reachable before the press");
-  await press("mousePressed");
-  await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-  assert.equal(await b.evaluate(underPointer), "layout:done", "Done stays under the pointer while pressed");
-  await press("mouseReleased");
+  await pressDone(b);
   await b.waitFor("window.edits.length === 1");
   await b.waitFor(`${saved} && !document.querySelector('.home-edit[role=toolbar]')`);
   await navigate();
@@ -181,8 +187,8 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
     if (action === "read") await invalidate(b); else await b.click(".home-edit[role=toolbar] " + ctl("layout:" + action));
     await b.waitFor("typeof window.failChange === 'function'");
     await replace(body, draft);
-    await b.click(ctl("layout:done"));
-    await b.evaluate("window.failChange()");
+    if (action === "read") await pressDone(b, () => b.evaluate("window.failChange()"));
+    else { await b.click(ctl("layout:done")); await b.evaluate("window.failChange()"); }
     await b.waitFor(`document.querySelector('${ctl("layout:retry")}')`);
     await b.waitFor("document.querySelector('.home-text-block p')?.textContent === " + JSON.stringify(draft));
     assert.equal(await b.evaluate("document.querySelector('.home-text-block p')?.textContent"), draft);
@@ -236,7 +242,7 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
 });
 
 // A second window edits the layout before the first learns the result of a read or save.
-async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflict" | "title" | "refresh") {
+async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflict" | "title" | "refresh", words = "别处的正文") {
   await b.evaluate(`(() => {
     const send = window.fetch;
     const mode = "${mode}";
@@ -254,7 +260,7 @@ async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflic
       const { layout: reviewed_layout } = await (await other({ change: "read" })).json();
       const layout = structuredClone(reviewed_layout);
       const blocks = layout.blocks, block = blocks.find(row => row.kind === "text");
-      if (mode === "title" || mode === "refresh") block.body = "别处的正文";
+      if (mode === "title" || mode === "refresh") block.body = ${JSON.stringify(words)};
       else {
         if (mode === "conflict") block.body = "另一处编辑的正文";
         block.name = "另一处改的标题 " + mode;
@@ -301,6 +307,13 @@ test("retrying a save preserves concurrent changes and never repeats an acknowle
   }
 });
 
+async function refreshElsewhere(b: Browser, words?: string) {
+  await saveElsewhere(b, "refresh", words);
+  await invalidate(b);
+  await b.waitFor("typeof window.releaseRead === 'function'");
+  assert.equal(await b.evaluate("window.otherSaved"), true);
+}
+
 for (const mode of ["title", "refresh"] as const) test("a layout " + (mode === "title" ? "retry" : "refresh") + " protects a later edit to a field changed in another window", { timeout: 120_000 }, async t => {
   const b = await layoutBrowser(t);
   if (!b) return;
@@ -313,15 +326,13 @@ for (const mode of ["title", "refresh"] as const) test("a layout " + (mode === "
     await enter("第一行\n第二行");
     await b.click(body);
     await b.waitFor(`window.otherSaved !== undefined && document.querySelector('${ctl("layout:retry")}')`);
+    assert.equal(await b.evaluate("window.otherSaved"), true);
     await enter("本窗口的新正文");
   } else {
     await b.click(body);
     await enter("本窗口的新正文");
-    await saveElsewhere(b, mode);
-    await invalidate(b);
-    await b.waitFor("typeof window.releaseRead === 'function'");
+    await refreshElsewhere(b);
   }
-  assert.equal(await b.evaluate("window.otherSaved"), true);
   await b.click(ctl("layout:done"));
   if (mode === "title") await b.click(ctl("layout:retry"));
   else await b.evaluate("window.releaseRead()");
@@ -335,7 +346,21 @@ for (const mode of ["title", "refresh"] as const) test("a layout " + (mode === "
   await b.waitFor("document.querySelectorAll('.home-text-block').length === 2", 25_000);
   const blocks = await b.evaluate<string[][]>(displayed);
   assert.deepEqual(blocks.map(([, value]) => value), ["别处的正文", "本窗口的新正文"]);
-  if (mode === "title") assert.deepEqual(blocks.map(([name]) => name), ["第一行\n第二行", "第一行\n第二行"]);
+  if (mode === "title") return assert.deepEqual(blocks.map(([name]) => name), ["第一行\n第二行", "第一行\n第二行"]);
+
+  // Focus alone is not an edit. The next keystroke belongs to the newer text.
+  await openText(b, id);
+  await b.click(body);
+  await refreshElsewhere(b, "核对发票");
+  await b.evaluate("window.releaseRead()");
+  await b.waitFor(`document.activeElement.matches('${body}') && document.activeElement.value === "核对发票"`);
+  await b.evaluate("document.activeElement.selectionStart = document.activeElement.selectionEnd = document.activeElement.value.length");
+  await enter("，周四");
+  await b.click(ctl("layout:done"));
+  await b.waitFor(settled + " && requests.includes('save')");
+  await navigate();
+  await b.waitFor("document.querySelectorAll('.home-text-block').length === 2", 25_000);
+  assert.deepEqual(await b.evaluate(displayed + ".map(([, value]) => value)"), ["核对发票，周四", "本窗口的新正文"]);
 });
 
 test("Home retries a rejected oversized field with the corrected text, keeping other changes", { timeout: 90_000 }, async t => {

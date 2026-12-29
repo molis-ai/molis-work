@@ -438,12 +438,14 @@ function keepFocus(groups: HTMLElement, draw: () => void): void {
 function keepTyping(groups: HTMLElement, draw: () => void): void {
   const field = groups.ownerDocument.activeElement;
   const typing = field && groups.contains(field) && (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement && (field.type === "text" || field.type === "search")) ? field : null;
-  const name = typing && [...typing.attributes].find(attribute => attribute.name.startsWith("data-home-")), value = typing?.value, start = typing?.selectionStart ?? null, end = typing?.selectionEnd ?? null;
+  const name = typing && [...typing.attributes].find(attribute => attribute.name.startsWith("data-home-"));
+  const value = typing && typing.value !== typing.defaultValue ? typing.value : undefined, start = typing?.selectionStart ?? null, end = typing?.selectionEnd ?? null;
   draw();
   if (!typing || !name || typing.isConnected) return;
   const again = groups.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[${name.name}="${CSS.escape(name.value)}"]`);
   if (!again) return;
-  again.value = value!; again.focus({ preventScroll: true });
+  if (value !== undefined) again.value = value;
+  again.focus({ preventScroll: true });
   if (start !== null) again.setSelectionRange(start, end);
 }
 
@@ -669,7 +671,7 @@ export function mountHome(host: HomeHost) {
       settled(layout) {
         if (drawingWrite) { drawingRevision++; drawingWrite = undefined; }
         finishTyping();
-        if (unsaved && review(recoverLayout(base, unsaved, layout, plugins(), choices), true)) return false;
+        if (unsaved && review(recoverLayout(base, unsaved, layout, plugins(), choices), true)) { redraw(); return false; }
         const held = unsaved;
         clearDraft();
         if (held) redraw();
@@ -721,7 +723,6 @@ export function mountHome(host: HomeHost) {
       conflict = null;
       tell(layoutWord("workbench.home.edit.newer"), homeButton("layout:retry", layoutWord("workbench.home.edit.save-again")));
     } else return false;
-    if (edited) redraw();
     return true;
   }
   /** Notices and retries compare edits with what the person saw. Never repeat an undo or reset without a receipt. */
@@ -732,23 +733,24 @@ export function mountHome(host: HomeHost) {
     layoutMoved = false;
     const submitted = unsaved, typed = refresh ? null : new Map<string, TextChoice>();
     holdingText = typed ?? "refresh";
-    let latest: HomeLayoutAnswer;
+    let latest: HomeLayoutAnswer | undefined, failure: unknown;
     try {
       latest = await host.read<HomeLayoutAnswer>("", { layout: { change: "read" } }, request.signal);
     } catch (error) {
       if (request.signal.aborted) { holdingText = null; return; }
-      if (refresh ? accessDenied(error) : unsafeError(error)) { denied(); caption("workbench.home.refresh-failed", "refresh", error); }
-      else {
-        finishTyping();
-        if (refresh) base = before.layout?.layout ?? null;
-        needsCheck = true; showFailure(error); redraw();
-      }
-      return;
+      if (refresh ? accessDenied(error) : unsafeError(error)) { denied(); caption("workbench.home.refresh-failed", "refresh", error); return; }
+      failure = error;
     } finally { if (shared[3] === request) shared[3] = null; }
-    // A response between pointerdown and click must not redraw the button under the press.
+    // Neither a result nor an error may redraw the button between pointerdown and click.
     const held = pressing;
-    if (refresh && unsaved && held) await new Promise<void>(resolve => held.push(resolve));
+    if (refresh && held) await new Promise<void>(resolve => held.push(resolve));
     if (request.signal.aborted || !shared[0]) { holdingText = null; return; }
+    if (!latest) {
+      finishTyping();
+      if (refresh) base = before.layout?.layout ?? null;
+      needsCheck = true; showFailure(failure); redraw();
+      return;
+    }
     const { pieces, stays_here = [], ...layout } = latest;
     const moved = JSON.stringify(before.layout) !== JSON.stringify(layout);
     const changedRows = JSON.stringify(rowOverridesOf(shared[0].layout?.layout)) !== JSON.stringify(rowOverridesOf(layout.layout));
@@ -757,10 +759,11 @@ export function mountHome(host: HomeHost) {
     let result: ReturnType<typeof recoverLayout> | null;
     if (!typed) {
       // Save only the fields the person left. Check the focused field too, without submitting unfinished typing.
-      const committed = unsaved;
       result = recover();
-      if (moved) finishTyping(); else holdingText = null;
-      if (review(committed === unsaved ? result : recover(), false)) { redraw(); return; }
+      const typedIn = finishTyping(moved);
+      // A block put away elsewhere loses its editor. Keep unfinished words here until the person saves.
+      const hidden = typedIn && layout.layout?.blocks.some(block => block.id === typedIn && block.hidden);
+      if (review(typedIn ? recover() : result, !!hidden)) { redraw(); return; }
     } else {
       finishTyping();
       const edited = submitted !== unsaved;
@@ -772,6 +775,7 @@ export function mountHome(host: HomeHost) {
       }
       result = !discard || edited ? recover() : null;
       if (review(result, edited)) {
+        if (edited) redraw();
         if (discard && changedRows) await sync();
         return;
       }
@@ -866,11 +870,11 @@ export function mountHome(host: HomeHost) {
     if (event.target.matches("input, textarea, select, [contenteditable]") || unsaved || needsCheck || !shared[0]?.layout?.can_undo || !(editing || event.target.closest("[data-home-grip], [data-home-resize]")) || event.shiftKey !== undone) return;
     event.preventDefault(); stepBack();
   }, { signal: life.signal });
-  function finishTyping() {
+  function finishTyping(capture = true) {
     if (!holdingText) return;
-    const field = document.activeElement;
-    if (field instanceof HTMLTextAreaElement && (field.dataset.homeCellName || field.dataset.homeCellBody)) commitTyping();
+    const id = capture && document.activeElement instanceof HTMLTextAreaElement ? commitTyping() : undefined;
     holdingText = null;
+    return id;
   }
   function rememberFields(id: string, change: BlockChange) {
     for (const edits of holdingText instanceof Map ? [choices, holdingText] : [choices]) {
@@ -882,7 +886,7 @@ export function mountHome(host: HomeHost) {
   function changeText(id: string, change: BlockChange) {
     const step = { kind: "set" as const, id, change };
     const shown = shared[0];
-    if (!holdingText || !shown || !blocks().some(block => block.kind === "text" && block.id === id)) return edit(step);
+    if (!holdingText || !shown) return edit(step);
     const layout = editLayout(blocks(), step, rowOverridesOf(shown.layout?.layout));
     if (!layout) return;
     if (!unsaved && !needsCheck) base = shown.layout?.layout ?? null;
@@ -895,7 +899,10 @@ export function mountHome(host: HomeHost) {
   function commitTyping() {
     const field = document.activeElement;
     if (field && groups.contains(field) && (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value !== field.defaultValue
-      && field.matches("[data-home-cell-body], [data-home-cell-name], [data-home-cell-caption]")) fieldChanged(field);
+      && field.matches("[data-home-cell-body], [data-home-cell-name], [data-home-cell-caption]")) {
+      fieldChanged(field);
+      return field.dataset.homeCellName ?? field.dataset.homeCellBody;
+    }
   }
   // Pressing a control takes the focus from a field, which then says what was typed; drawing the page there and then would take the control from
   // under the press. The change waits for the press to end, and is made before what the press asks for.

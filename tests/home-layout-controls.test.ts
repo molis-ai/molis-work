@@ -10,20 +10,22 @@ const layout = (a = "first", b = "second"): HomeLayout => ({
 const offline = async () => { throw new Error("Offline"); };
 const changed = "After  clicking\nもう一度";
 
-test("a fast rejection on blur keeps Done under the pointer and the text available for retry", async t => {
+for (const failure of ["read", "save"]) test("a fast " + failure + " rejection on blur keeps Done under the pointer and the text available for retry", async t => {
   const view = await homeController(t, "en", layout());
-  view.source.save = offline;
   view.write("A", changed, { focused: true });
+  if (failure === "read") { view.source.wait = offline; view.invalidate(); }
+  else view.source.save = offline;
   view.pressDone();
   await setImmediate();
-  assert.deepEqual(view.calls, [], "a redraw here would remove the pressed button");
+  assert.deepEqual(view.calls, failure === "read" ? ["read"] : []);
+  assert.ok(!view.html().includes('data-home-control="layout:save-again"'), "a redraw here would remove the pressed button");
   view.click("layout:done");
   await setImmediate();
   assert.ok(!view.html().includes('data-home-control="layout:done"'));
   assert.ok(view.html().includes(changed));
-  view.source.save = async () => {};
+  view.source.save = view.source.wait = async () => {};
   view.click("layout:retry"); await setImmediate();
-  assert.deepEqual(view.calls, ["save", "read", "save"]);
+  assert.deepEqual(view.calls, [failure, "read", "save"]);
   assert.equal(view.saved()[0]?.body, changed);
 });
 
@@ -61,6 +63,59 @@ for (const other of ["changed", "removed", "unrelated"]) test("Done during a lay
   assert.notEqual(view.saved().at(-1)?.id, "A");
 });
 
+for (const removed of [false, true]) test("a figure " + (removed ? "removed" : "renamed") + " elsewhere offers to keep just the edited title", async t => {
+  const view = await homeController(t), title = "Unpaid  invoices";
+  view.write("fig", title, { title: true, focused: true });
+  view.away({ blocks: removed ? [] : [{ ...view.block("fig")!, name: "Projected" }] });
+  view.invalidate(); view.pressDone(); view.click("layout:done"); await setImmediate();
+  assert.deepEqual(view.calls, ["read"]);
+  assert.ok(view.html().includes(title));
+  view.click("layout:save-new"); await setImmediate();
+  await view.refresh();
+  assert.deepEqual(view.saved().map(block => [block.name, block.body]), [[title, ""]]);
+  const copy = view.saved()[0]!;
+  assert.notEqual(copy.id, "fig");
+  assert.ok(view.html().includes(title));
+  if (removed) assert.equal(view.block("fig"), undefined);
+  else assert.equal(view.block("fig")?.name, "Projected");
+  assert.deepEqual(view.calls, ["read", "read", "save"]);
+  view.click("adjust"); view.click("cell:open:" + copy.id);
+  view.write(copy.id, "Paid", { title: true }); await setImmediate();
+  await view.refresh();
+  assert.equal(view.block(copy.id)?.name, "Paid");
+  assert.ok(view.html().includes("Paid"));
+});
+
+test("a hidden block keeps unfinished typing until an explicit save without undoing the hide", async t => {
+  const view = await homeController(t, "en", layout()), remote = layout();
+  view.write("A", changed, { focused: true });
+  remote.blocks[0]!.hidden = true;
+  view.away(remote); view.invalidate(); await setImmediate();
+  assert.ok(view.html().includes(changed));
+  assert.ok(view.status().includes(view.word("workbench.home.edit.newer")));
+  assert.deepEqual(view.calls, ["read"]);
+  view.write("A", changed); await setImmediate();
+  assert.equal(view.saved()[0]?.body, "first");
+  view.click("layout:save-again"); await setImmediate();
+  assert.deepEqual(view.calls, ["read", "read", "save"]);
+  assert.equal(view.saved()[0]?.hidden, true);
+  view.click("cell:show:A"); await setImmediate();
+  assert.equal(view.saved()[0]?.body, changed);
+  assert.ok(view.html().includes(changed));
+});
+
+test("a focused but untouched field follows a remote rewrite before further typing", async t => {
+  const view = await homeController(t, "en", layout());
+  const original = view.focus("A");
+  assert.equal(original.value, "first");
+  view.away(layout("another version")); view.invalidate(); await setImmediate();
+  assert.equal(original.isConnected, false);
+  assert.equal(view.focused(), "another version");
+  view.write("A", view.focused() + "!"); await setImmediate();
+  assert.deepEqual(view.calls, ["read", "save"]);
+  assert.equal(view.saved()[0]?.body, "another version!");
+});
+
 test("a layout notice saves the title already left but not the body still being typed", async t => {
   const view = await homeController(t, "en", layout());
   view.away(layout("first", "other B"));
@@ -75,10 +130,10 @@ test("a layout notice saves the title already left but not the body still being 
   assert.deepEqual(view.calls, ["read", "save", "save"]);
 });
 
-async function uncertain(t: TestContext, locale = "en") {
-  const view = await homeController(t, locale, layout());
+async function uncertain(t: TestContext, locale = "en", id = "A") {
+  const view = await homeController(t, locale, id === "fig" ? undefined : layout());
   view.source.save = offline;
-  view.write("A", "local A"); await setImmediate();
+  view.write(id, "local A", { title: id === "fig" }); await setImmediate();
   view.source.save = async () => {};
   assert.ok(view.html().includes("local A"));
   return view;
@@ -340,17 +395,17 @@ test("discarding edits keeps just the fields written after the click, without se
   assert.deepEqual(view.calls, ["save", "read", "read", "save"]);
 });
 
-test("discarding edits and then writing in a removed block offers a separate copy of the newer text", async t => {
-  const view = await uncertain(t), reading = Promise.withResolvers<void>();
+for (const id of ["A", "fig"]) test("writing a title after discard keeps just the words from removed block " + id, async t => {
+  const view = await uncertain(t, "en", id), reading = Promise.withResolvers<void>();
   view.source.wait = () => reading.promise;
   view.click("layout:abandon");
-  view.write("A", changed, { title: true });
+  view.write(id, changed, { title: true });
   view.away({ blocks: [layout().blocks[1]!] });
   reading.resolve(); await setImmediate();
   assert.deepEqual(view.calls, ["save", "read"]);
   assert.ok(view.html().includes(changed) && !view.html().includes("local A"));
   view.click("layout:save-new"); await setImmediate();
-  assert.deepEqual(view.saved().map(b => b.body), ["second", "first"]);
+  assert.deepEqual(view.saved().map(b => b.body), ["second", id === "A" ? "first" : ""]);
   assert.equal(view.saved().at(-1)?.name, changed.trim());
 });
 

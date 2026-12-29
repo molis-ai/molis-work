@@ -137,6 +137,11 @@ interface Sent { url: string; method: string; body: unknown; signal?: AbortSigna
 
 const settle = async () => { for (let turn = 0; turn < 4; turn++) await new Promise(resolve => setImmediate(resolve)); };
 
+async function finish(request: Sent, result: unknown) {
+  if (result instanceof Error) request.refuse(result); else request.answer(result);
+  await settle();
+}
+
 type FeedClient = (host: unknown) => void;
 let client: Promise<FeedClient> | undefined;
 let bundleDirectory: string | undefined;
@@ -217,8 +222,21 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
     remount: (controls: Node[]) => mount({ ...host, root: new Node("div", {}, controls) }),
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
+    edit(target: Node, value: string) {
+      target.value = value;
+      root.dispatch(target instanceof SelectNode ? "change" : "input", event(target));
+    },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
-    moveOn: async () => { root.dispatch("molis-work:select-item", event(root, { detail: { view: "source-2", intent: "open" } })); await settle(); },
+    moveOn: async (view = "source-2") => { root.dispatch("molis-work:select-item", event(root, { detail: { view, intent: "open" } })); await settle(); },
+    open: async (itemId: string) => { root.dispatch("molis-work:select-item", event(root, { detail: { itemId, intent: "open" } })); await settle(); },
+    async retryList(status: Node) {
+      const retry = status.querySelector("button")!, before = reads.count, writes = sent.length;
+      assert.equal(retry.textContent, "feed.ui.reload-source-list");
+      await this.click(retry);
+      assert.equal(reads.count, before + 1);
+      assert.equal(sent.length, writes);
+    },
+    reply(url: string, result: unknown, method = "POST") { return finish(this.underWay(method, url), result); },
     /** The request that was sent last, checked to be the one expected and still under way. */
     underWay(method: string, url: string): Sent {
       const request = sent.at(-1);
@@ -231,24 +249,43 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
 
 const syncButton = () => new Node("button", { "data-feed-source-sync": "source-1" });
 
-test("a failed search does not claim an empty result and retries the current filter, even when the last list was empty", async t => {
-  const search = new Node("input", { "data-feed-search": "" }), unread = new Node("button", { "data-feed-quick": "unread" });
-  const count = new Node("span", { "data-feed-result-count": "" });
-  const none = new Node("strong", { "data-feed-no-results": "" });
-  const empty = new Node("div", { "data-feed-empty": "" }, [none]);
+function listError() {
   const reason = new Node("span", { "data-feed-read-reason": "" }), retry = new Node("button", { "data-feed-retry-list": "" });
   const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [reason, retry]);
-  const page = await feedPage(t, [new Node("div", { "data-feed-list": "" }, [search, unread, count, empty, error])]);
-  const before = page.reads.count;
+  return { reason, retry, error };
+}
+
+function listControls(rows: Node[] = []) {
+  const quick = (value: string) => new Node("button", { "data-feed-quick": value });
+  const option = (kind: string, value: string) => new Node("button", { "data-feed-filter-option": kind, "data-feed-filter-value": value });
+  const status = new SelectNode({ "data-feed-status-filter": "" }, ["active", "archived", "saved"], "active");
+  const sort = new SelectNode({ "data-feed-sort": "" }, ["newest", "title"], "newest");
+  const search = new Node("input", { "data-feed-search": "" }), count = new Node("span", { "data-feed-result-count": "" });
+  const saved = quick("saved"), unread = quick("unread"), ignored = option("status", "archived"), byTitle = option("sort", "title");
+  const { error, reason, retry } = listError();
+  const list = new Node("div", { "data-feed-list": "" }, [search, saved, quick("all"), unread, status, sort, ignored, byTitle, count, error, ...rows]);
+  return { list, search, saved, count, unread, ignored, byTitle, retry, error, reason };
+}
+
+for (const previous of ["empty", "earlier message"]) test("a failed search does not count the previous result: " + previous, async t => {
+  const none = new Node("strong", { "data-feed-no-results": "" }), empty = new Node("div", { "data-feed-empty": "" }, [none]);
+  const row = new Node("button", { "data-feed-entry-id": "old", "data-feed-entry-title": "Earlier" });
+  const { list, search, unread, count, retry, error, reason } = listControls(previous === "empty" ? [empty]
+    : [row, new Node("button", { "data-feed-page": "", hidden: "" })]);
+  const page = await feedPage(t, [list]), before = page.reads.count;
   page.reads.failures = 2;
   search.value = "第 3 组";
   for (const button of [unread, retry]) {
     await page.click(button);
-    assert.equal(empty.hidden, true, "this query has not returned any results yet");
     assert.equal(count.hidden, true);
-    assert.equal(error.hidden, false);
+    assert.equal(error.hidden || retry.disabled, false);
     assert.ok(reason.textContent.includes("offline"));
-    assert.equal(retry.disabled, false);
+    if (previous === "empty") assert.equal(empty.hidden, true);
+    else {
+      assert.equal(row.hidden, false);
+      assert.equal(page.root.querySelector("[data-feed-entry-id]"), row);
+      assert.equal(row.dataset.feedEntryTitle, "Earlier");
+    }
   }
   await page.click(retry);
   assert.equal(page.reads.count, before + 3);
@@ -259,27 +296,8 @@ test("a failed search does not claim an empty result and retries the current fil
   }
   assert.equal(search.value, "第 3 组");
   assert.equal(error.hidden, true);
-  assert.equal(count.hidden || empty.hidden || none.hidden, false, "the recovered empty result is visible");
+  if (previous === "empty") assert.equal(count.hidden || empty.hidden || none.hidden, false);
   assert.deepEqual(page.sent, []);
-  assert.deepEqual(page.toasts, []);
-});
-
-test("an earlier message stays readable during a failed filter change without being counted as a new match", async t => {
-  const search = new Node("input", { "data-feed-search": "" }), unread = new Node("button", { "data-feed-quick": "unread" });
-  const count = new Node("span", { "data-feed-result-count": "" });
-  const reason = new Node("span", { "data-feed-read-reason": "" });
-  const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [reason]);
-  const row = new Node("button", { "data-feed-entry-id": "old", "data-feed-entry-title": "Earlier" });
-  const pager = new Node("button", { "data-feed-page": "", hidden: "" });
-  const page = await feedPage(t, [new Node("div", { "data-feed-list": "" }, [search, unread, count, error, row, pager])]);
-  page.reads.failures = 1;
-  search.value = "later";
-  await page.click(unread);
-  assert.equal(error.hidden || row.hidden, false);
-  assert.equal(count.hidden, true);
-  assert.ok(reason.textContent.includes("offline"));
-  assert.equal(page.root.querySelector("[data-feed-entry-id]"), row);
-  assert.equal(row.dataset.feedEntryTitle, "Earlier");
   assert.deepEqual(page.toasts, []);
 });
 
@@ -326,35 +344,29 @@ test("the missing-message retry stays with the chosen source, refreshes the coun
   const page = await feedPage(t, [button]);
   await page.click(button);
   await page.click(button);
-  const asked = page.underWay("POST", "/sources/source-1/retry");
+  const url = "/sources/source-1/retry";
+  const result = { recovered: 0, blocked: 0, conflicts: 0, set_aside: 0 };
+  const asked = page.underWay("POST", url);
   assert.deepEqual(asked.body, {});
   assert.equal(page.sent.length, 1);
   await page.moveOn();
   const reads = page.reads.count;
-  asked.answer({ recovered: 2, blocked: 1, conflicts: 0, set_aside: 0 });
-  await settle();
+  await finish(asked, { ...result, recovered: 2, blocked: 1 });
   assert.ok(page.reads.count > reads);
   assert.deepEqual(page.toasts, ['feed.sources.retry-recovered {"count":2} feed.sources.retry-blocked {"count":1}']);
-  await page.click(button);
-  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
-  await settle();
-  assert.equal(page.toasts.at(-1), 'feed.sources.retry-blocked {"count":1}');
-  await page.click(button);
-  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 0, blocked: 0, conflicts: 1, set_aside: 0 });
-  await settle();
-  assert.equal(page.toasts.at(-1), 'feed.sources.retry-conflicts {"count":1}');
-  await page.click(button);
-  const next = page.underWay("POST", "/sources/source-1/retry");
-  const beforeError = page.reads.count;
-  next.refuse(new Error("authorization required"));
-  await settle();
-  assert.equal(button.disabled, false);
-  assert.equal(page.toasts.at(-1), "authorization required");
-  assert.ok(page.reads.count > beforeError);
-  await page.click(button);
-  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
-  await settle();
-  assert.equal(page.toasts.at(-1), 'feed.sources.retry-recovered {"count":1}');
+  for (const [answer, message] of [
+    [{ ...result, blocked: 1 }, 'feed.sources.retry-blocked {"count":1}'],
+    [{ ...result, conflicts: 1 }, 'feed.sources.retry-conflicts {"count":1}'],
+    [new Error("authorization required"), "authorization required"],
+    [{ ...result, recovered: 1 }, 'feed.sources.retry-recovered {"count":1}'],
+  ] as const) {
+    await page.click(button);
+    const before = page.reads.count;
+    await page.reply(url, answer);
+    assert.equal(page.toasts.at(-1), message);
+    assert.equal(button.disabled, false);
+    assert.ok(page.reads.count > before);
+  }
 });
 
 test("after switching sources, both retry receipts still name the source that was clicked", async t => {
@@ -364,11 +376,9 @@ test("after switching sources, both retry receipts still name the source that wa
   const page = await feedPage(t, [local, poll]);
   await page.click(local);
   await page.moveOn();
-  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
-  await settle();
+  await page.reply("/sources/source-1/retry", { recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
   await page.click(poll);
-  page.underWay("POST", "/sources/source-1/sync").answer({ created: 1, deduped: 0 });
-  await settle();
+  await page.reply("/sources/source-1/sync", { created: 1, deduped: 0 });
   assert.equal(page.toasts.length, 2);
   for (const message of page.toasts) assert.ok(message.includes("Ops A"));
 });
@@ -381,22 +391,13 @@ test("a pull after the service forgot the position asks for a new one, from the 
 });
 
 test("adding a source still sets how often it pulls after the person moved on", async t => {
-  const register = new Node("button", { "data-feed-source-register": "web_query" });
-  const query = new Node("textarea", { "data-feed-source-value": "web_query" });
+  const { page, form, name, query, add, created } = await addSourcePage(t);
+  name.value = "";
   query.value = "agent\n  os";
-  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "360"], "360", "0");
-  const form = new FormNode("form", { "data-feed-add-form": "" }, [register, new Node("textarea", { "data-feed-add-name": "" }), query, frequency]);
-  const page = await feedPage(t, [form]);
-  await page.submit(form);
-  const create = page.underWay("POST", "/sources");
+  const create = await add();
   assert.deepEqual(create.body, { kind: "web_query", name: "", query: query.value });
   await page.moveOn();
-  create.answer({ source: { source_id: "new-source" } });
-  await settle();
-  const schedule = page.underWay("PUT", "/sources/new-source/schedule");
-  assert.deepEqual(schedule.body, { mode: "interval", enabled: true, interval_minutes: 360 });
-  schedule.answer({});
-  await settle();
+  await finish(await created(create, "new-source"), {});
   assert.deepEqual(page.toasts, ["feed.sources.source-added"]);
   assert.equal(form.dataset.createdSourceId, undefined, "the form is free for the next source");
 });
@@ -423,18 +424,39 @@ async function addSourcePage(t: TestContext) {
   await page.click(pick);
   query.value = "agent\n  OS";
   name.value = "项目周报";
-  return { page, pick, form, query, name, frequency, register, status, chooseAccount, accountForm, addAccount, accountName, accountStatus };
+  const add = async () => {
+    await page.submit(form);
+    return page.underWay("POST", "/sources");
+  };
+  const write = (title: string, words: string, minutes: number) => {
+    name.value = title;
+    query.value = words;
+    frequency.value = String(minutes);
+    page.root.dispatch("input", { target: query });
+    page.root.dispatch("change", { target: frequency });
+  };
+  const created = async (request: Sent, id = "source-1", minutes = 360) => {
+    await finish(request, { source: { source_id: id } });
+    const schedule = page.underWay("PUT", `/sources/${id}/schedule`);
+    assert.deepEqual(schedule.body, { mode: "interval", enabled: true, interval_minutes: minutes });
+    return schedule;
+  };
+  return { page, pick, form, query, name, frequency, register, status, add, write, created, chooseAccount, accountForm, addAccount, accountName, accountStatus };
 }
 
-test("a saved source with a schedule retries the list only, including after another failed read", async t => {
-  const { page, form, query, name, frequency, register, status } = await addSourcePage(t);
-  await page.submit(form);
-  page.underWay("POST", "/sources").answer({ source: { source_id: "source-1" } });
-  await settle();
+for (const retrySchedule of [false, true]) test("a saved source retries only the unfinished step, schedule retry " + retrySchedule, async t => {
+  const { page, form, query, name, frequency, register, status, add, created } = await addSourcePage(t);
+  const firstSchedule = await created(await add());
+  const schedule = "/sources/source-1/schedule";
+  if (retrySchedule) {
+    await finish(firstSchedule, new Error("Try again"));
+    assert.equal(register.textContent, "feed.ui.save-pull-schedule");
+    assert.ok(status.textContent.includes("feed.sources.source-added-pull-schedule-wasn-t-saved"));
+    await page.submit(form);
+  }
   page.reads.failures = 2;
   const before = page.reads.count;
-  page.underWay("PUT", "/sources/source-1/schedule").answer({});
-  await settle();
+  await page.reply(schedule, {}, "PUT");
   for (const attempts of [1, 2]) {
     assert.deepEqual([name.value, query.value, frequency.value], ["项目周报", "agent\n  OS", "360"]);
     assert.equal(register.textContent, "feed.ui.reload-source-list");
@@ -444,8 +466,9 @@ test("a saved source with a schedule retries the list only, including after anot
     assert.equal(page.reads.count, before + attempts);
     assert.equal(page.opened.length, 0);
     await page.submit(form);
+    assert.deepEqual(page.sent.map(r => r.method + " " + r.url), retrySchedule
+      ? ["POST /sources", "PUT " + schedule, "PUT " + schedule] : ["POST /sources", "PUT " + schedule], "reloading the list must not repeat either write");
   }
-  assert.deepEqual(page.sent.map(({ method, url }) => [method, url]), [["POST", "/sources"], ["PUT", "/sources/source-1/schedule"]]);
   assert.deepEqual(page.opened.map(view => [view.id, view.panel]), [["source-1", "messages"]]);
   assert.equal(query.value, "");
 });
@@ -456,8 +479,7 @@ test("an account source saved before a failed refresh reopens its settings witho
   accountName.value = "My\n  mail";
   await page.submit(accountForm);
   page.reads.failures = 1;
-  page.underWay("POST", "/sources/accounts").answer({ source: { source_id: "source-1" } });
-  await settle();
+  await page.reply("/sources/accounts", { source: { source_id: "source-1" } });
   assert.equal(accountName.value, "My\n  mail");
   assert.equal(addAccount.textContent, "feed.ui.reload-source-list");
   assert.ok(accountStatus.textContent.includes("feed.sources.source-added"));
@@ -466,83 +488,38 @@ test("an account source saved before a failed refresh reopens its settings witho
   assert.deepEqual(page.opened.map(view => [view.id, view.panel]), [["source-1", "settings"]]);
 });
 
-test("a failed schedule retries that schedule, then a failed refresh retries only the list", async t => {
-  const { page, form, register, status } = await addSourcePage(t);
-  await page.submit(form);
-  page.underWay("POST", "/sources").answer({ source: { source_id: "source-1" } });
-  await settle();
-  page.underWay("PUT", "/sources/source-1/schedule").refuse(new Error("Try again"));
-  await settle();
-  assert.equal(register.textContent, "feed.ui.save-pull-schedule");
-  assert.ok(status.textContent.includes("feed.sources.source-added-pull-schedule-wasn-t-saved"));
-  await page.submit(form);
-  page.reads.failures = 1;
-  page.underWay("PUT", "/sources/source-1/schedule").answer({});
-  await settle();
-  assert.equal(register.textContent, "feed.ui.reload-source-list");
-  await page.submit(form);
-  assert.deepEqual(page.sent.map(r => r.method), ["POST", "PUT", "PUT"]);
-  assert.equal(page.opened[0]?.id, "source-1");
-});
-
 for (const scheduleFails of [false, true]) test("a late source receipt leaves the next draft and its frequency alone, schedule " + (scheduleFails ? "failed" : "saved"), async t => {
-  const { page, form, pick, query, name, frequency, register } = await addSourcePage(t);
-  await page.submit(form);
-  const first = page.underWay("POST", "/sources");
+  const { page, add, pick, write, query, name, frequency, register, created } = await addSourcePage(t);
+  const first = await add();
   await page.moveOn();
   await page.click(pick);
-  name.value = "Next";
-  query.value = "new\n  words";
-  frequency.value = "0";
-  page.root.dispatch("input", { target: query });
-  page.root.dispatch("change", { target: frequency });
-  first.answer({ source: { source_id: "source-1" } });
-  await settle();
-  const scheduled = page.underWay("PUT", "/sources/source-1/schedule");
-  assert.deepEqual(scheduled.body, { mode: "interval", enabled: true, interval_minutes: 360 });
-  if (scheduleFails) scheduled.refuse(new Error("Try again")); else scheduled.answer({});
-  await settle();
+  write("Next", "new\n  words", 0);
+  await finish(await created(first), scheduleFails ? new Error("Try again") : {});
   assert.deepEqual([name.value, query.value, frequency.value], ["Next", "new\n  words", "0"]);
   assert.equal(page.opened.length, 0);
   assert.equal(register.textContent, "feed.sources.add-source");
-  await page.submit(form);
-  assert.deepEqual(page.underWay("POST", "/sources").body, { kind: "web_query", name: "Next", query: "new\n  words" });
+  assert.deepEqual((await add()).body, { kind: "web_query", name: "Next", query: "new\n  words" });
 });
 
 for (const minutes of [0, 60]) test("reopening Add before the old schedule fails keeps the next source separate, frequency " + minutes, async t => {
-  const { page, form, pick, query, name, frequency, register } = await addSourcePage(t);
+  const { page, form, pick, query, name, frequency, register, add, write, created } = await addSourcePage(t);
   query.value = "apple";
-  await page.submit(form);
-  page.underWay("POST", "/sources").answer({ source: { source_id: "source-1" } });
-  await settle();
-  const firstSchedule = page.underWay("PUT", "/sources/source-1/schedule");
+  const firstSchedule = await created(await add());
   await page.moveOn();
-  const add = new Node("button", { "data-feed-add-toggle": "" });
-  page.root.append(add);
-  await page.click(add);
+  const toggle = new Node("button", { "data-feed-add-toggle": "" });
+  page.root.append(toggle);
+  await page.click(toggle);
   await page.click(pick);
   page.reads.failures = 2;
-  firstSchedule.refuse(new Error("Schedule offline"));
-  await settle();
+  await finish(firstSchedule, new Error("Schedule offline"));
   assert.equal(register.textContent, "feed.sources.add-source");
   assert.equal(form.inert || query.disabled || name.disabled || frequency.disabled, false);
-  name.value = "Second";
-  query.value = "pear";
-  frequency.value = String(minutes);
-  page.root.dispatch("input", { target: query });
-  page.root.dispatch("change", { target: frequency });
+  write("Second", "pear", minutes);
   page.reads.failures = 0;
-  await page.submit(form);
-  const next = page.underWay("POST", "/sources");
+  const next = await add();
   assert.deepEqual(next.body, { kind: "web_query", name: "Second", query: "pear" });
-  next.answer({ source: { source_id: "source-2" } });
-  await settle();
-  if (minutes) {
-    const schedule = page.underWay("PUT", "/sources/source-2/schedule");
-    assert.deepEqual(schedule.body, { mode: "interval", enabled: true, interval_minutes: minutes });
-    schedule.answer({});
-    await settle();
-  }
+  if (minutes) await finish(await created(next, "source-2", minutes), {});
+  else await finish(next, { source: { source_id: "source-2" } });
   assert.deepEqual(page.sent.filter(r => r.url === "/sources/source-1/schedule").map(r => r.body),
     [{ mode: "interval", enabled: true, interval_minutes: 360 }]);
   assert.equal(page.sent.length, minutes ? 4 : 3);
@@ -550,9 +527,8 @@ for (const minutes of [0, 60]) test("reopening Add before the old schedule fails
 });
 
 test("an earlier registration still schedules its source while a later one awaits only a list read", async t => {
-  const { page, form, pick, query, frequency, register } = await addSourcePage(t);
-  await page.submit(form);
-  const first = page.underWay("POST", "/sources");
+  const { page, form, pick, query, frequency, register, add, created } = await addSourcePage(t);
+  const first = await add();
   await page.moveOn();
   await page.click(pick);
   query.value = "different query";
@@ -560,15 +536,9 @@ test("an earlier registration still schedules its source while a later one await
   page.root.dispatch("input", { target: query });
   await page.submit(form);
   page.reads.failures = 1;
-  page.underWay("POST", "/sources").answer({ source: { source_id: "source-2" } });
-  await settle();
+  await page.reply("/sources", { source: { source_id: "source-2" } });
   assert.equal(register.textContent, "feed.ui.reload-source-list");
-  first.answer({ source: { source_id: "source-1" } });
-  await settle();
-  const scheduled = page.underWay("PUT", "/sources/source-1/schedule");
-  assert.deepEqual(scheduled.body, { mode: "interval", enabled: true, interval_minutes: 360 });
-  scheduled.answer({});
-  await settle();
+  await finish(await created(first), {});
   assert.equal(query.value, "different query");
   await page.submit(form);
   assert.deepEqual(page.opened.map(view => [view.id, view.panel]), [["source-2", "messages"]]);
@@ -582,7 +552,7 @@ function sourceSettings() {
   const frequency = new SelectNode({ "data-source-schedule-frequency": "" }, ["manual", "60"], "60", "manual");
   const save = new Node("button", { "data-source-config-save": "", "data-source-id": "source-1" });
   const status = new Node("p", { "data-source-action-status": "" });
-  return { save, area: new Node("div", { "data-source-settings": "source-1" }, [name, frequency, save, status]) };
+  return { save, status, area: new Node("div", { "data-source-settings": "source-1" }, [name, frequency, save, status]) };
 }
 
 test("both parts of a source's settings are saved after the person moved on", async t => {
@@ -639,22 +609,19 @@ test("editing a capture keyword clears its old preview and does not run again un
     await page.click(preview);
     const request = page.underWay("POST", "/out-rules/preview");
     assert.deepEqual(request.body, { source_id: "source-1", contains });
-    request.answer({ samples: [{ item_id: "a", title: "Release", input: "Release", matched: contains === "Release" }] });
-    await settle();
+    await finish(request, { samples: [{ item_id: "a", title: "Release", input: "Release", matched: contains === "Release" }] });
     assert.equal(results.hidden, false);
     assert.equal(status.hidden, false);
   };
   keyword.value = "Release";
   await run(keyword.value);
-  keyword.value = "Bug";
-  page.root.dispatch("input", { target: keyword });
+  page.edit(keyword, "Bug");
   assert.equal(results.hidden, true);
   assert.equal(status.hidden, true);
   assert.equal(page.sent.length, 1);
   await run(keyword.value);
   await page.click(save);
-  page.underWay("POST", "/out-rules").answer({});
-  await settle();
+  await page.reply("/out-rules", {});
   assert.equal(keyword.value, "");
   assert.equal(results.hidden, true);
   assert.equal(status.hidden, true);
@@ -673,8 +640,7 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
   treatment.value = "inbox";
   page.root.dispatch("input", { target: keyword });
   page.root.dispatch("change", { target: treatment });
-  first.answer({});
-  await settle();
+  await finish(first, {});
   assert.deepEqual([name.value, keyword.value, treatment.value], ["Second draft", "  New  words ", "inbox"]);
   const restored = captureComposer();
   page.remount([restored.section]);
@@ -683,8 +649,7 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
   await page.click(save);
   const next = page.underWay("POST", "/out-rules");
   assert.deepEqual(next.body, { name: "Second draft", contains: "New  words", source_id: "source-1", admission: "inbox", judgment: null });
-  next.answer({});
-  await settle();
+  await finish(next, {});
   assert.equal(keyword.value, "");
 });
 
@@ -713,8 +678,7 @@ for (const locale of ["zh", "en", "ja"]) {
     description.value = instructions;
     treatment.value = "inbox";
     await page.click(preview);
-    page.underWay("POST", "/out-rules/preview").answer({ samples: ["one", "two"].map(input => ({ item_id: input, title: input, input })) });
-    await settle();
+    await page.reply("/out-rules/preview", { samples: ["one", "two"].map(input => ({ item_id: input, title: input, input })) });
     const labels = results.querySelectorAll("[data-match]");
     assert.deepEqual(labels.map(row => row.dataset.match), ["true", "false"]);
     const expected = { type: "holds", instructions, yes: labels[0]!.textContent, no: labels[1]!.textContent };
@@ -723,91 +687,48 @@ for (const locale of ["zh", "en", "ja"]) {
     const submit = page.underWay("POST", "/out-rules"), [saved] = service.list();
     assert.deepEqual(submit.body, { source_id: "source-1", name: instructions, admission: "inbox", contains: "",
       judgment: { capability_id: "functions.rule." + saved!.function_key, provider_id: "system.functions" } });
-    submit.answer({});
-    await settle();
+    await finish(submit, {});
     assert.deepEqual((await service.invoke(saved!.function_key, "one")).suggested_behavior_ids, ["inbox.admit"]);
     assert.deepEqual((await service.invoke(saved!.function_key, "two")).suggested_behavior_ids, ["feed.open"]);
     assert.deepEqual(asked, [expected, expected, expected, expected]);
   });
 }
 
-test("rebuilding a deleted judgment retries the pressed description, never the next draft", async t => {
-  const { section, natural, description, save } = captureComposer();
-  const delayed = Promise.withResolvers<never>();
-  const updates: string[] = [], created: unknown[] = [];
-  const page = await feedPage(t, [section], async (ref, input) => {
-    if (ref.capability_id === "functions.authoring.create") created.push(input.function_key);
-    else {
-      assert.equal(ref.capability_id, "functions.authoring.update");
-      updates.push((input.patch as { instructions: string }).instructions);
-      if (updates.length === 1) return delayed.promise;
-    }
-    return { function: { id: "fn-" + created.length, function_key: created.at(-1) } };
-  });
-  await page.click(natural);
-  const original = "First\n  rule", later = "Second\n  rule";
-  description.value = original;
-  page.root.dispatch("input", { target: description });
-  await page.click(save);
-  assert.deepEqual(updates, [original]);
-  await page.moveOn();
-  await page.click(page.root.querySelector('[data-feed-task="source-1"]')!);
-  description.value = later;
-  page.root.dispatch("input", { target: description });
-  delayed.reject(Object.assign(new Error("Gone"), { code: "functions.not_found" }));
-  await settle();
-  assert.deepEqual(updates, [original, original]);
-  const first = page.underWay("POST", "/out-rules");
-  assert.equal((first.body as { name: string }).name, original);
-  first.answer({});
-  await settle();
-  assert.equal(description.value, later);
-  const restored = captureComposer();
-  page.remount([restored.section]);
-  assert.equal(restored.description.value, later);
-  assert.equal(page.sent.length, 1);
-  await page.click(save);
-  assert.deepEqual(updates, [original, original, later]);
-  assert.notEqual(created[2], created[1], "the new draft must not update the judgment used by the enabled rule");
-  assert.equal(created.length, 3);
-  page.underWay("POST", "/out-rules").answer({});
-  await settle();
-});
-
-async function naturalRulePage(t: TestContext, delay: "update" | "preview" = "update") {
+async function naturalRulePage(t: TestContext, delay: "update" | "preview" = "update", hold = "B") {
   const { section, description, natural, save, preview, results } = captureComposer();
   const functions = new Map<string, string>();
   const pending = Promise.withResolvers<void>();
-  const previews: string[] = [];
+  const previews: string[] = [], updates: string[] = [], created: string[] = [];
+  let waiting = true;
   const page = await feedPage(t, [section], async (ref, input) => {
     const id = String(input.function_key ?? input.id);
     const fn = { id, function_key: id };
     switch (ref.capability_id) {
-      case "functions.authoring.create": functions.set(id, ""); break;
+      case "functions.authoring.create": created.push(id); functions.set(id, ""); break;
       case "functions.authoring.update": {
         const { instructions } = input.patch as { instructions: string };
+        updates.push(instructions);
         functions.set(id, instructions);
-        if (delay === "update" && instructions === "B") await pending.promise;
+        if (waiting && delay === "update" && instructions === hold) {
+          waiting = false; // A deleted judgment is recreated and updated a second time.
+          await pending.promise;
+        }
         break;
       }
       case "functions.authoring.preview":
         previews.push(functions.get(id)!);
-        if (delay === "preview" && functions.get(id) === "B") await pending.promise;
+        if (delay === "preview" && functions.get(id) === hold) await pending.promise;
         return { function: { ...fn, last_preview: { outcome: "ok", holds: true } } };
       default: throw new Error("Unexpected authoring action " + ref.capability_id);
     }
     return { function: fn };
   });
-  const edit = (value: string) => {
-    description.value = value;
-    page.root.dispatch("input", { target: description });
-  };
+  const edit = (value: string) => page.edit(description, value);
   const tryRule = async (value: string) => {
     await page.click(natural);
     edit(value);
     await page.click(preview);
-    page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "Entry", input: "Entry" }] });
-    await settle();
+    await page.reply("/out-rules/preview", { samples: [{ item_id: "a", title: "Entry", input: "Entry" }] });
   };
   const saveRule = async () => {
     await page.click(save);
@@ -815,15 +736,49 @@ async function naturalRulePage(t: TestContext, delay: "update" | "preview" = "up
     const { name, judgment } = request.body as { name: string; judgment: { capability_id: string } };
     return { request, name, instructions: () => functions.get(judgment.capability_id.slice("functions.rule.".length)) };
   };
-  await tryRule("A");
-  assert.equal(results.hidden, false);
-  assert.deepEqual(previews, ["A"]);
-  return { page, pending, edit, tryRule, saveRule, functions, results, previews };
+  return { page, pending, edit, tryRule, saveRule, functions, results, previews, created, updates, description, natural, save };
+}
+
+test("rebuilding a deleted judgment retries the pressed description, never the next draft", async t => {
+  const original = "First\n  rule", later = "Second\n  rule";
+  const { page, pending, edit, saveRule, updates, created, description, natural, save } = await naturalRulePage(t, "update", original);
+  await page.click(natural);
+  edit(original);
+  await page.click(save);
+  assert.deepEqual(updates, [original]);
+  await page.moveOn();
+  await page.click(page.root.querySelector('[data-feed-task="source-1"]')!);
+  edit(later);
+  pending.reject(Object.assign(new Error("Gone"), { code: "functions.not_found" }));
+  await settle();
+  assert.deepEqual(updates, [original, original]);
+  const first = page.underWay("POST", "/out-rules");
+  assert.equal((first.body as { name: string }).name, original);
+  await finish(first, {});
+  assert.equal(description.value, later);
+  const restored = captureComposer();
+  page.remount([restored.section]);
+  assert.equal(restored.description.value, later);
+  assert.equal(page.sent.length, 1);
+  const next = await saveRule();
+  assert.deepEqual(updates, [original, original, later]);
+  assert.notEqual(created[2], created[1], "the new draft must not update the judgment used by the enabled rule");
+  assert.equal(created.length, 3);
+  assert.equal(next.instructions(), later);
+  await finish(next.request, {});
+});
+
+async function previewedRule(t: TestContext, delay?: "update" | "preview") {
+  const editor = await naturalRulePage(t, delay);
+  await editor.tryRule("A");
+  assert.equal(editor.results.hidden, false);
+  assert.deepEqual(editor.previews, ["A"]);
+  return editor;
 }
 
 for (const delay of ["update", "preview"] as const) for (const receipt of ["late", "lost"]) {
   test("a " + receipt + " Feed " + delay + " reply cannot bind the next save to the wrong instructions", async t => {
-    const { page, pending, edit, tryRule, saveRule, functions, results, previews } = await naturalRulePage(t, delay);
+    const { page, pending, edit, tryRule, saveRule, functions, results, previews } = await previewedRule(t, delay);
     await tryRule("B");
     assert.ok([...functions.values()].includes("B"), "the update took effect before its reply");
     if (receipt === "late") {
@@ -850,12 +805,11 @@ for (const delay of ["update", "preview"] as const) for (const receipt of ["late
 }
 
 test("a missing Feed save reply cannot make a new preview change the enabled judgment", async t => {
-  const { saveRule, functions, tryRule, previews } = await naturalRulePage(t);
+  const { saveRule, functions, tryRule, previews } = await previewedRule(t);
   const enabled = await saveRule();
   assert.equal(functions.size, 1, "saving reuses the confirmed preview");
   assert.equal(enabled.instructions(), "A");
-  enabled.request.refuse(new Error("Lost reply"));
-  await settle();
+  await finish(enabled.request, new Error("Lost reply"));
   await tryRule("C");
   assert.deepEqual(previews, ["A", "C"]);
   assert.equal(enabled.instructions(), "A");
@@ -873,16 +827,13 @@ test("a different judgment selection drops the previous preview without calling 
   // The page keeps the currently selected option while refreshing the catalog.
   page.underWay("GET", "/out-rules/judgments");
   await page.click(preview);
-  page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "Entry", input: "Entry", matched: true }] });
-  await settle();
+  await page.reply("/out-rules/preview", { samples: [{ item_id: "a", title: "Entry", input: "Entry", matched: true }] });
   const judge = page.underWay("POST", "/out-rules/preview-judgment");
   assert.deepEqual(judge.body, { judgment: JSON.parse(refs[0]!), item_id: "a" });
-  judge.answer({ status: "ok", suggested_behavior_ids: [] });
-  await settle();
+  await finish(judge, { status: "ok", suggested_behavior_ids: [] });
   assert.equal(results.hidden, false);
   const sent = page.sent.length;
-  select.value = refs[1]!;
-  page.root.dispatch("change", { target: select });
+  page.edit(select, refs[1]!);
   assert.equal(status.hidden, true);
   assert.equal(results.hidden, true);
   assert.equal(page.sent.length, sent);
@@ -918,70 +869,61 @@ test("running the rules over a source's messages goes through every page after t
   assert.deepEqual(page.toasts, ["feed.rule-authoring.existing-messages-processed"]);
 });
 
-test("the first pull after connecting an account reports its result after the person moved on", async t => {
-  const submit = new Node("button", { type: "submit" });
-  const form = new FormNode("form", { "data-feed-add-account": "github" }, [submit, new Node("input", { "data-feed-account-name": "" })]);
-  const region = new Node("div", { "data-plugin-record-slot": JSON.stringify({ slot_id: "github", record_key: "source-2" }) }, [new Node("p", { "data-feed-connection-status": "" })]);
-  const dialog = new Node("section", { "data-feed-sources-dialog": "" }, [new Node("section", { "data-feed-task-config": "source-2" }, [region])]);
+function accountSettings(disabled = false) {
+  const slot = JSON.stringify({ slot_id: "github", record_key: "source-2" });
+  const picker = new Node("button", { "data-feed-account-picker": "" });
+  const region = new Node("div", { "data-plugin-record-slot": slot }, [disabled ? picker : new Node("p", { "data-feed-connection-status": "" })]);
+  if (disabled) region.dataset.feedSourceDisabled = "";
+  const status = new Node("p", { "data-source-action-status": "" });
+  return { picker, region, status, area: new Node("div", { "data-source-settings": "source-2" }, [region, status]) };
+}
+
+for (const move of [true, false]) test("the first pull after connecting reports its result after " + (move ? "leaving" : "a failed read"), async t => {
+  const { region, status, area } = accountSettings();
+  const form = new FormNode("form", { "data-feed-add-account": "github" }, [new Node("button", { type: "submit" }), new Node("input", { "data-feed-account-name": "" })]);
+  const dialog = new Node("section", { "data-feed-sources-dialog": "" }, [new Node("section", { "data-feed-task-config": "source-2" }, [area])]);
   const page = await feedPage(t, [form, dialog]);
   await page.submit(form);
-  page.underWay("POST", "/sources/accounts").answer({ source: { source_id: "source-2" } });
-  await settle();
+  await page.reply("/sources/accounts", { source: { source_id: "source-2" } });
   page.need.resolve({ status: "connected" });
   await settle();
   const pull = page.underWay("POST", "/sources/source-2/sync");
-  // The person goes back to every message while the first pull runs.
-  page.root.dispatch("molis-work:select-item", { target: page.root, preventDefault: () => {}, detail: { view: "source-1", intent: "open" } });
-  await settle();
+  if (move) await page.moveOn("source-1"); else page.reads.failures = 1;
   assert.equal(pull.signal?.aborted ?? false, false);
-  pull.answer({ created: 3, deduped: 0 });
-  await settle();
+  await finish(pull, { created: 3, deduped: 0 });
   assert.deepEqual(page.toasts, ['feed.sources.pull-complete-created-new-deduped-deduplicated {"created":3,"deduped":0}']);
+  if (!move) {
+    assert.ok(region.querySelector("[data-feed-connection-need]"));
+    await page.retryList(status);
+  }
+  assert.deepEqual(page.sent.map(s => s.url), ["/sources/accounts", "/sources/source-2/sync"]);
 });
 
-test("a source opened from a notification, the search or the running panel is chosen as in the source menu, and names its tab", async t => {
-  const page = await feedPage(t, []);
-  page.root.querySelectorAll("[data-feed-task]")[1]!.children[0]!.textContent = "River notes";
-  const open = async (itemId: string) => { page.root.dispatch("molis-work:select-item", { target: page.root, preventDefault: () => {}, detail: { itemId, intent: "open" } }); await settle(); };
-  await open("source-2");
-  assert.equal(page.root.dataset.selectedSource, "source-2");
-  assert.deepEqual(page.named, [["source-2", "River notes"]]);
-  // A message is still looked for among all of them.
-  await open("feeditem-1");
-  assert.equal(page.root.dataset.selectedSource, "all");
-  assert.equal(page.named.length, 1);
-});
-
-test("a source with a long name keeps its original name and reports its id to the tab", async t => {
+test("opening a source names its tab without changing the title or mistaking a message for a source", async t => {
   const page = await feedPage(t, []), bridge = itemTabs(FEED_PLUGIN_ID);
-  page.host.recordSelected = bridge.recordSelected;
+  const record = page.host.recordSelected;
+  page.host.recordSelected = (...args) => { record(...args); bridge.recordSelected(...args); };
   const atLimit = "🧭".repeat(UI_ITEM_TITLE_LIMIT / 2);
-  for (const [index, name, label] of [[0, atLimit, atLimit], [1, atLimit + "路", words.text("feed.ui.source")], [0, "News", "News"]] as const) {
-    const source = page.root.querySelectorAll("[data-feed-task]")[index]!, title = source.children[0]!;
+  for (const [itemId, name, label] of [
+    ["source-1", atLimit, atLimit], ["source-2", atLimit + "路", words.text("feed.ui.source")],
+    ["source-1", "News", "News"], ["source-2", "River notes", "River notes"],
+  ] as const) {
+    const title = page.root.querySelector(`[data-feed-task="${itemId}"] strong`)!;
     title.textContent = name;
-    const itemId = source.dataset.feedTask!;
-    page.root.dispatch("molis-work:select-item", { target: page.root, preventDefault() {}, detail: { itemId, intent: "open" } });
-    await settle();
+    await page.open(itemId);
     assert.equal(page.root.dataset.selectedSource, itemId);
     assert.equal(title.textContent, name);
     assert.deepEqual(bridge.selected.at(-1), [itemId, label]);
   }
+  assert.deepEqual(bridge.selected, page.named);
+  assert.equal(page.named.length, 4);
+  await page.open("feeditem-1");
+  assert.equal(page.root.dataset.selectedSource, "all");
+  assert.equal(page.named.length, 4);
 });
 
 test("the latest Saved or status choice controls the list through a failure, retry and reopening", async t => {
-  const controls = () => {
-    const quick = (value: string) => new Node("button", { "data-feed-quick": value });
-    const option = (kind: string, value: string) => new Node("button", { "data-feed-filter-option": kind, "data-feed-filter-value": value });
-    const status = new SelectNode({ "data-feed-status-filter": "" }, ["active", "archived", "saved"], "active");
-    const sort = new SelectNode({ "data-feed-sort": "" }, ["newest", "title"], "newest");
-    const search = new Node("input", { "data-feed-search": "" });
-    const saved = quick("saved"), all = quick("all"), unread = quick("unread"), ignored = option("status", "archived"), byTitle = option("sort", "title");
-    const retry = new Node("button", { "data-feed-retry-list": "" });
-    const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [new Node("span", { "data-feed-read-reason": "" }), retry]);
-    const list = new Node("div", { "data-feed-list": "" }, [search, saved, all, unread, status, sort, ignored, byTitle, error]);
-    return { list, search, saved, all, unread, ignored, byTitle, retry, error };
-  };
-  const first = controls(), page = await feedPage(t, [first.list]);
+  const first = listControls(), page = await feedPage(t, [first.list]);
   first.search.value = "orchard";
   await page.click(first.byTitle);
   await page.click(first.saved);
@@ -1001,7 +943,7 @@ test("the latest Saved or status choice controls the list through a failure, ret
   await page.click(first.saved);
   expect("saved");
   assert.equal(first.ignored.getAttribute("aria-checked"), "false");
-  const second = controls();
+  const second = listControls();
   const reads = page.reads.count;
   page.remount([second.list]);
   await settle();
@@ -1019,59 +961,37 @@ for (const [action, receipt] of [
   ["resume", "feed.sources.source-resumed"],
   ["disconnect", "feed.sources.account-disconnected-no-further-pulls-will-run"],
   ["retry", "feed.sources.retry-recovered"],
+  ["settings", "feed.sources.source-settings-saved"],
 ] as const) test("a source receipt survives a failed read and retry only reads the list: " + action, async t => {
-  const { area } = sourceSettings();
-  const button = new Node("button", { "data-source-runtime-action": action, "data-source-id": "source-1" });
-  area.append(button);
+  const { area, save, status } = sourceSettings();
   const page = await feedPage(t, [area]);
-  await page.click(button);
-  page.reads.failures = 2;
-  page.underWay("POST", "/sources/source-1/" + action).answer({ created: 1, recovered: 1 });
-  await settle();
-  const status = area.querySelector("[data-source-action-status]")!;
-  assert.ok(page.toasts[0]?.startsWith(receipt));
+  if (action === "settings") {
+    await page.click(save);
+    await page.reply("/sources/source-1", {}, "PATCH");
+    page.reads.failures = 2;
+    await page.reply("/sources/source-1/schedule", {}, "PUT");
+    assert.equal(page.sent.length, 2);
+    assert.deepEqual(page.toasts, [receipt]);
+  } else {
+    const button = new Node("button", { "data-source-runtime-action": action, "data-source-id": "source-1" });
+    area.append(button);
+    await page.click(button);
+    page.reads.failures = 2;
+    await page.reply("/sources/source-1/" + action, { created: 1, recovered: 1 });
+    assert.equal(page.sent.length, 1);
+    assert.ok(page.toasts[0]?.startsWith(receipt));
+  }
   assert.equal(status.hidden, false);
   assert.ok(status.textContent.includes("offline"));
-  const reads = page.reads.count;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const retry = status.querySelector("button")!;
-    assert.equal(retry.textContent, "feed.ui.reload-source-list");
-    await page.click(retry);
-    assert.equal(page.reads.count, reads + attempt);
-    assert.equal(page.sent.length, 1);
+  for (const attempt of [1, 2]) {
+    await page.retryList(status);
     assert.equal(area.querySelector("[data-source-config-field]")?.value, "Release notes");
     assert.equal(status.hidden, attempt === 2);
   }
 });
 
-test("the first pull receipt survives a failed read without offering to reconnect or pulling twice", async t => {
-  const form = new FormNode("form", { "data-feed-add-account": "github" }, [new Node("button", { type: "submit" }), new Node("input", { "data-feed-account-name": "" })]);
-  const region = new Node("div", { "data-plugin-record-slot": JSON.stringify({ slot_id: "github", record_key: "source-2" }) }, [new Node("p", { "data-feed-connection-status": "" })]);
-  const status = new Node("p", { "data-source-action-status": "" });
-  const area = new Node("div", { "data-source-settings": "source-2" }, [region, status]);
-  const dialog = new Node("section", { "data-feed-sources-dialog": "" }, [new Node("section", { "data-feed-task-config": "source-2" }, [area])]);
-  const page = await feedPage(t, [form, dialog]);
-  await page.submit(form);
-  page.underWay("POST", "/sources/accounts").answer({ source: { source_id: "source-2" } });
-  await settle();
-  page.need.resolve({ status: "connected" });
-  await settle();
-  page.reads.failures = 1;
-  page.underWay("POST", "/sources/source-2/sync").answer({ created: 3, deduped: 0 });
-  await settle();
-  assert.deepEqual(page.toasts, ['feed.sources.pull-complete-created-new-deduped-deduplicated {"created":3,"deduped":0}']);
-  assert.ok(region.querySelector("[data-feed-connection-need]"));
-  const before = page.reads.count;
-  await page.click(status.querySelector("button")!);
-  assert.equal(page.reads.count, before + 1);
-  assert.deepEqual(page.sent.map(s => s.url), ["/sources/accounts", "/sources/source-2/sync"]);
-});
-
 test("a failed source read after choosing an account does not ask for another connection", async t => {
-  const picker = new Node("button", { "data-feed-account-picker": "" });
-  const region = new Node("div", { "data-plugin-record-slot": JSON.stringify({ slot_id: "github", record_key: "source-2" }), "data-feed-source-disabled": "" }, [picker]);
-  const status = new Node("p", { "data-source-action-status": "" });
-  const area = new Node("div", { "data-source-settings": "source-2" }, [region, status]);
+  const { picker, status, area } = accountSettings(true);
   const page = await feedPage(t, [area]);
   await page.moveOn();
   let choices = 0;
@@ -1082,33 +1002,15 @@ test("a failed source read after choosing an account does not ask for another co
   page.reads.failures = 1;
   await page.click(picker);
   assert.deepEqual(page.toasts, ["feed.sources.account-saved-source-disconnected-choose-resume-source-before"]);
-  const before = page.reads.count;
-  await page.click(status.querySelector("button")!);
-  assert.equal(page.reads.count, before + 1);
+  await page.retryList(status);
   assert.equal(choices, 1);
   assert.deepEqual(page.sent, []);
-});
-
-test("a source settings receipt survives a failed read without repeating either write", async t => {
-  const { area, save } = sourceSettings(), page = await feedPage(t, [area]);
-  await page.click(save);
-  page.underWay("PATCH", "/sources/source-1").answer({});
-  await settle();
-  page.reads.failures = 1;
-  page.underWay("PUT", "/sources/source-1/schedule").answer({});
-  await settle();
-  assert.deepEqual(page.toasts, ["feed.sources.source-settings-saved"]);
-  const before = page.reads.count;
-  await page.click(area.querySelector("[data-source-action-status] button")!);
-  assert.equal(page.reads.count, before + 1);
-  assert.equal(page.sent.length, 2);
 });
 
 for (const history of ["retain_history", "delete_local_history"]) test("source removal confirmation and read recovery: " + history, async t => {
   const remove = new Node("button", { "data-source-delete": history, "data-source-id": "source-1" });
   const area = new Node("div", { "data-source-settings": "source-1" }, [new Node("p", { "data-source-action-status": "" }), remove]);
-  const retry = new Node("button", { "data-feed-retry-list": "" });
-  const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [new Node("span", { "data-feed-read-reason": "" }), retry]);
+  const { error, retry } = listError();
   const page = await feedPage(t, [area, error]);
   let asked = 0;
   page.host.confirm = async () => ++asked === 2;
@@ -1122,8 +1024,7 @@ for (const history of ["retain_history", "delete_local_history"]) test("source r
   const deletion = page.underWay("DELETE", "/sources/source-1");
   assert.deepEqual(deletion.body, { history_decision: history });
   page.reads.failures = 1;
-  deletion.answer({});
-  await settle();
+  await finish(deletion, {});
   assert.deepEqual(page.toasts, [local ? "feed.journal.deleted-with-history" : "feed.sources.source-deleted-history-kept"]);
   assert.equal(error.hidden, false);
   await page.click(retry);

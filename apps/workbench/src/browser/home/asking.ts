@@ -148,6 +148,7 @@ export function createAsking(port: AskingPort) {
   function changed(id: string, held: PendingDrawing) {
     held.abort.abort();
     held.state = "failed";
+    held.saving = false;
     held.reason = say.text({ owner: "workbench", key: "workbench.home.draw.changed" });
     returnDrawing(id, held);
   }

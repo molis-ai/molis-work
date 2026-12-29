@@ -488,7 +488,12 @@ const homeLayoutAction = (title: string, description: string) => ({ title, descr
   effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], output_schema: HOME_LAYOUT_STATE_SCHEMA });
 
 /** `pieces` are the new contents this arrangement points at, written with it or not at all. */
-export interface HomeLayoutSave { layout: HomeLayout; pieces?: Pick<HomePiece, "piece_id" | "content">[] }
+export interface HomeLayoutSave {
+  layout: HomeLayout;
+  pieces?: Pick<HomePiece, "piece_id" | "content">[];
+  /** An assistant drawing changes just this block, if it still shows the page the person asked to edit. */
+  replacing?: { block_id: string; piece_id: string };
+}
 
 /**
  * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant
@@ -508,6 +513,7 @@ export const homeLayoutActions = {
     operation: "command",
     action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected. This only arranges that page; it shows nothing in the conversation."),
       input_schema: inputSchemaFor<HomeLayoutSave>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA,
+        replacing: { type: "object", required: ["block_id", "piece_id"], properties: { block_id: text, piece_id: text } },
         pieces: { type: "array", items: { type: "object", required: ["piece_id", "content"], properties: { piece_id: text, content: HOME_PIECE_CONTENT_SCHEMA } } } } }) },
   } as ActionDefinition<HomeLayoutSave, HomeLayoutState>,
   undo: {

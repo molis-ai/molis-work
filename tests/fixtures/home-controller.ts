@@ -85,7 +85,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const pieces = Object.fromEntries(initial.map(piece => [piece.piece_id, piece]));
   const calls: string[] = [];
   const status = () => elements.get("[data-home-status]")!.innerHTML;
-  const requests: string[] = [], saves: HomeLayout[] = [];
+  const requests: string[] = [], saves: HomeLayout[] = [], replacements: unknown[] = [];
   const source = {
     save: async () => {}, reload: async () => {}, wait: async () => {},
     draw: async (_ask: HomeDrawAsk, _signal: AbortSignal): Promise<HomeDrawing> => { throw new Error("Unexpected draw"); },
@@ -96,7 +96,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const handle = home.mountHome({
     root, shown: () => true, projectKey: "p", words: async () => {}, offers: () => ({ refresh() {}, clear() {} }),
     keepPicture: (file: File, signal: AbortSignal) => source.keep(file, signal), receipt: (message: string) => receipts.push(message),
-    read: async (_suffix: string, body: { draw?: HomeDrawAsk; available?: boolean; layout?: { change: string; layout: HomeLayout; pieces?: Omit<HomePiece, "created_at">[] }; figures?: { id: string; block: SurfaceBlockRequest }[] }, signal: AbortSignal) => {
+    read: async (_suffix: string, body: { draw?: HomeDrawAsk; available?: boolean; layout?: { change: string; layout: HomeLayout; replacing?: unknown; pieces?: Omit<HomePiece, "created_at">[] }; figures?: { id: string; block: SurfaceBlockRequest }[] }, signal: AbortSignal) => {
       if (body.draw) return source.draw(body.draw, signal);
       if (body.available) return { blocks: [] };
       if (body.layout) {
@@ -107,7 +107,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
         else if (body.layout.change === "undo") [before, layout] = [layout, before];
         else {
           assert.equal(body.layout.change, "save");
-          saves.push(body.layout.layout); await source.save(); before = layout; layout = body.layout.layout;
+          saves.push(body.layout.layout); replacements.push(body.layout.replacing); await source.save(); before = layout; layout = body.layout.layout;
           for (const piece of body.layout.pieces ?? []) pieces[piece.piece_id] = { ...piece, created_at: "2026-12-27T08:00:00.000Z" };
         }
         return { layout, can_undo: true, pieces: { ...pieces } };
@@ -169,7 +169,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
     pluginsChanged: () => doc.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: {} })),
-    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
+    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, replacements, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };
 }

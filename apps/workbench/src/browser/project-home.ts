@@ -392,6 +392,12 @@ async function arrangeHomeLayout(
       + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" && back ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
   } catch (error) {
     if (request.signal.aborted) return;
+    if (change.change === "save" && change.replacing && (error as { code?: string })?.code === "actions.subject_changed") {
+      // Undo only our optimistic paint. Reconciliation retires the request before the fresh page comes back.
+      if (shared[0]) { shared[0] = before; page.repaint(before); }
+      await page.sync();
+      return;
+    }
     if ((error as { status?: unknown })?.status === 401 || (error as { status?: unknown })?.status === 403) { page.drop(); captionHomeStatus(status, "workbench.home.refresh-failed", "refresh", error); }
     else page.failed(error);
   } finally { if (shared[3] === request) shared[3] = null; }
@@ -733,7 +739,9 @@ export function mountHome(host: HomeHost) {
       return;
     }
     let drawn = false;
-    const saved = arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, () => { drawn = true; });
+    const drawnFrom = change.kind === "piece" && added[0]?.content.kind === "page" && blocks().find(block => block.id === change.id);
+    const replacing = drawnFrom && drawnFrom.kind === "piece" ? { block_id: drawnFrom.id, piece_id: drawnFrom.piece_id } : undefined;
+    const saved = arrange({ change: "save", layout, ...(replacing ? { replacing } : {}), ...(pieces.length ? { pieces } : {}) }, focus, () => { drawn = true; });
     stands?.(drawn);
     return saved;
   });

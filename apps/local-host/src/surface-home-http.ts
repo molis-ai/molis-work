@@ -380,7 +380,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "layout")) {
     const layout = body.layout;
     if (Object.keys(body).length !== 1 || !isRecord(layout)) throw invalidHome();
-    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces") && isRecord(layout.layout)) {
+    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces" || key === "replacing") && isRecord(layout.layout)) {
       return { kind: "layout", change: "save", ...(layout as unknown as HomeLayoutSave) };
     }
     if ((layout.change === "read" || layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
@@ -621,10 +621,13 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         return { ...(contents ? { pieces } : {}), stays_here };
       };
       if (intent.kind === "layout") {
-        const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
+        const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, {
+          layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}),
+          ...(intent.replacing !== undefined ? { replacing: intent.replacing } : {}),
+        }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
-        deliver({ ...state, ...shownPieces(state, intent.change !== "save") } satisfies HomeLayoutAnswer);
+        deliver({ ...state, ...shownPieces(state, intent.change !== "save" || Boolean(intent.replacing)) } satisfies HomeLayoutAnswer);
         return true;
       }
       const ownPiece = (id: string) => createHomeLayouts(runtime.store.db, caller).piece(id);

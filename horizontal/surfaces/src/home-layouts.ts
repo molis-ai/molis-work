@@ -190,9 +190,27 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       });
     },
     /** Capture the layout and all of its new pieces together, before waiting for permission to write. */
-    save: async ({ layout, pieces }: HomeLayoutSave, control: WriteControl, now: () => string) => {
-      const submitted = encodeLayout(homeLayoutOf(layout));
-      return write(control, now, found => ({ layout: submitted, previous: found?.layout_json ?? encodeLayout(null) }), structuredClone(pieces));
+    save: async ({ layout, pieces, replacing }: HomeLayoutSave, control: WriteControl, now: () => string) => {
+      const submitted = homeLayoutOf(layout);
+      if (!replacing) {
+        const captured = encodeLayout(submitted);
+        return write(control, now, found => ({ layout: captured, previous: found?.layout_json ?? encodeLayout(null) }), structuredClone(pieces));
+      }
+      const { block_id, piece_id } = replacing, next = submitted.blocks.find(block => block.id === block_id);
+      if (next?.kind !== "piece" || pieces?.length !== 1 || pieces[0]?.piece_id !== next.piece_id || pieces[0].content.kind !== "page") {
+        throw invalidInput("A drawing must supply the page of the block it replaces");
+      }
+      // Another window may have saved after generation started, even while this write was waiting.
+      return write(control, now, found => {
+        const latest = state(found).layout, current = latest?.blocks.find(block => block.id === block_id);
+        if (!latest || current?.kind !== "piece" || current.piece_id !== piece_id && current.piece_id !== next.piece_id) {
+          throw new ActionError("actions.subject_changed", "The original home page block changed", { text_key: "workbench.home.draw.changed" });
+        }
+        const blocks = latest.blocks.map(block => block === current
+          ? { ...current, piece_id: next.piece_id, ...(!current.name && next.name ? { name: next.name } : {}) }
+          : block);
+        return { layout: encodeLayout({ ...latest, blocks }), previous: found!.layout_json };
+      }, structuredClone(pieces));
     },
     /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */
     undo: (control: WriteControl, now: () => string) =>

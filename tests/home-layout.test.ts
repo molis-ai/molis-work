@@ -362,3 +362,49 @@ test("a custom page cannot be written after the last authority check", async () 
     assert.deepEqual(mine.read(), { layout: null, can_undo: false });
   } finally { close(); }
 });
+
+const drawingSave = (id: string) => ({
+  layout: { blocks: [{ id: "event", kind: "piece" as const, piece_id: id }] },
+  pieces: [{ piece_id: id, content: { kind: "page" as const, asked: id, html: "<p>" + id + "</p>", css: "", js: "" } }],
+});
+const replacing = { block_id: "event", piece_id: "Saturday" };
+
+for (const removed of [false, true]) test("a delayed drawing cannot replace a " + (removed ? "removed" : "changed") + " block or take its undo", async () => {
+  const { first, close } = databases();
+  try {
+    const home = createHomeLayouts(first.db, { actor_id: "first" });
+    const starting = drawingSave("Saturday"), latest = removed ? { layout: { blocks: [] } } : drawingSave("Sunday");
+    await home.save(starting, active, now);
+    const writing = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const pending = home.save({ ...drawingSave("Large"), replacing }, {
+      ...active, beforeEffect: () => { writing.resolve(); return resume.promise; },
+    }, now);
+    await writing.promise;
+    await home.save(latest, active, now);
+    resume.resolve();
+    await assert.rejects(pending, { code: "actions.subject_changed" });
+    assert.deepEqual(home.read().layout, latest.layout);
+    assert.equal(home.piece("Large"), null);
+    assert.deepEqual((await home.undo(active, now)).layout, starting.layout);
+  } finally { close(); }
+});
+
+test("a generated block is applied to the current order and title through the real home route", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Countdown");
+  await f.host.withProject(project.reference, () => undefined);
+  const change = async (request: object) => f.request("/projects/" + project.project_id + "/api/host/surface-home", {
+    method: "POST", body: { layout: { change: "save", ...request } },
+  });
+  const initial = drawingSave("Saturday");
+  const newer = { blocks: [{ id: "text", kind: "text", body: "My note" }, { ...initial.layout.blocks[0], name: "Trip" }] };
+  assert.equal((await change(initial)).status, 200);
+  assert.equal((await change({ layout: newer })).status, 200);
+  const update = await change({ ...drawingSave("Large"), replacing });
+  assert.equal(update.status, 200);
+  const result = await update.json() as HomeLayoutState;
+  assert.deepEqual(result.layout?.blocks, [newer.blocks[0], { ...newer.blocks[1], piece_id: "Large" }]);
+  const stale = await change({ ...drawingSave("Old"), replacing });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json() as { code?: string }).code, "actions.subject_changed");
+});

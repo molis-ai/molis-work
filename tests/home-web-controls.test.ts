@@ -117,6 +117,12 @@ test("a queued drawing waits for a confirmed save and sees each preceding result
   pending.resolve(); await setImmediate();
   assert.deepEqual(seen.map(ask => [ask.request, ask.current?.html, ask.previous_requests]), [["Blue", answer.html, undefined], ["Bigger", "<p>Blue</p>", undefined]]);
   assert.deepEqual(view.calls, ["save", "save", "save"]);
+  const originalPages = ["before", ...view.saves.slice(0, 2).map(layout => {
+    const block = layout.blocks[0]!;
+    assert.ok(block.kind === "piece");
+    return block.piece_id;
+  })];
+  assert.deepEqual(structuredClone(view.replacements), originalPages.map(piece_id => ({ block_id: "web", piece_id })));
   assert.equal(await view.draft.read(), "");
 });
 
@@ -208,4 +214,19 @@ for (const end of ["stop", "elsewhere", "error"]) test(end + " keeps unfinished 
   assert.ok(view.html().includes("&lt;Later&gt;  please"));
   assert.deepEqual(view.sent, [request]);
   assert.deepEqual(view.calls, []);
+});
+
+test("a newer page first reported by save restores the request and leaves no old drawing to retry", async t => {
+  const view = await drawing(t);
+  view.source.save = async () => {
+    view.away(layout("updated"));
+    throw Object.assign(new Error("Changed"), { code: "actions.subject_changed", status: 409 });
+  };
+  await view.field.submit({ text: "Then blue", delivery: "after-run" });
+  view.reply.resolve(answer); await setImmediate();
+  assert.equal(await view.draft.read(), request + "\nThen blue");
+  assert.ok(view.html().includes(view.word("workbench.home.draw.changed")));
+  assert.ok(!view.html().includes("layout:save-again"));
+  assert.deepEqual(view.piece("web"), page("updated").content);
+  assert.deepEqual([view.sent, view.calls], [[request], ["save"]]);
 });

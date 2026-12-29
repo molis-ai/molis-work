@@ -248,6 +248,7 @@ function inlineRoleEditor(options: {
 } = {}) {
   const storage = options.storage ?? new Map<string, string>();
   const doc = { activeElement: null as object | null, body: {}, documentElement: { lang: "en" }, createElement: (): object => part("retry") };
+  doc.activeElement = doc.body;
   const makePart = (name: string) => ({
     name,
     value: "",
@@ -276,10 +277,12 @@ function inlineRoleEditor(options: {
   };
   const drawerNotice = part("drawer-notice");
   const scroller = { scrollTop: 240 };
+  const opener = { isConnected: true, focus() { doc.activeElement = this; } };
+  const rolePage = { contains: (node: object): boolean => node === opener || panel.contains(node) };
   const panel = Object.assign(new EventTarget(), {
     dataset: {} as Record<string, string>,
     hidden: true,
-    closest: (selector: string) => selector === ".settings-content" ? scroller : null,
+    closest: (selector: string) => selector === ".settings-content" ? scroller : selector.includes("[data-characters]") ? rolePage : null,
     contains: (node: object) => [...parts.values()].some(control => control === node),
     querySelector: (sel: string) => (sel === "[data-character-drawer-notice]" ? drawerNotice : null),
     querySelectorAll: () => [],
@@ -329,7 +332,7 @@ function inlineRoleEditor(options: {
     imported() {},
   });
 
-  return { drawer, doc, panel, part, scroller, pageFailures, drawerNotice, requests, shown, toasts };
+  return { drawer, doc, panel, part, opener, scroller, pageFailures, drawerNotice, requests, shown, toasts };
 }
 
 test("P1-37 the inline character editor keeps failed saves visible and returns to the list on undo", async (t) => {
@@ -345,8 +348,8 @@ test("P1-37 the inline character editor keeps failed saves visible and returns t
   assert.ok(html.slice(formStart, formEnd).includes("data-character-drawer-notice"), "save failure is inside the editor form");
 
   const options: Parameters<typeof inlineRoleEditor>[0] = { request: async () => { throw new Error("Save exploded"); } };
-  const { drawer, doc, panel, part, scroller, pageFailures, drawerNotice, requests, shown, toasts } = inlineRoleEditor(options);
-  const opener = { isConnected: true, focus() { doc.activeElement = this; } };
+  const { drawer, doc, panel, part, opener, scroller, pageFailures, drawerNotice, requests, shown, toasts } = inlineRoleEditor(options);
+  opener.focus();
   await drawer.open({ kind: "new" }, opener);
   assert.equal(scroller.scrollTop, 0);
   assert.equal(doc.activeElement, part("title"));
@@ -411,6 +414,16 @@ test("A late role read or retry leaves the composer focused", async () => {
   read.resolve({ title: "Reader", instructions: "Check the notes", host_tools: null });
   await retrying;
   assert.equal(part("instructions").value, "Check the notes");
+  assert.equal(doc.activeElement, composer);
+});
+
+test("Opening a copy after the person switched to chat keeps the composer focused", async () => {
+  const { drawer, doc, part, opener } = inlineRoleEditor();
+  const composer = {};
+  doc.activeElement = composer;
+  const from = { title: "Reader", instructions: "Read both pages", host_tools: null };
+  await drawer.open({ kind: "new", from, sourceId: "char-9" }, opener);
+  assert.equal(part("instructions").value, from.instructions);
   assert.equal(doc.activeElement, composer);
 });
 

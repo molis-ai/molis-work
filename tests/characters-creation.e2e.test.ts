@@ -17,6 +17,16 @@ async function key(page: ChromePage, key: "Escape" | "Enter", modifiers = 0) {
   }
 }
 
+const rolesSection = "[data-directory-panel=settings] [data-settings-section=characters]";
+async function openRoleSettings(page: ChromePage, url: string) {
+  await page.viewport(1508, 944);
+  await page.command("Page.navigate", { url });
+  await page.wait("document.readyState === 'complete' && document.querySelector('[data-bar-you]')");
+  await page.click("[data-bar-you]");
+  await page.click('#mw-account-menu [data-directory-open="settings"]');
+  await page.click(rolesSection);
+}
+
 test("New role stays between the workbench tabs and composer, with the settings directory still usable", async t => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
   const home = await openTestHome(t);
@@ -24,13 +34,7 @@ test("New role stays between the workbench tabs and composer, with the settings 
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   t.after(() => browser.close());
   const page = await browser.page();
-  const roles = "[data-directory-panel=settings] [data-settings-section=characters]";
-  await page.viewport(1508, 944);
-  await page.command("Page.navigate", { url: home.origin + "/projects/" + project.project_id + "/" });
-  await page.wait("document.readyState === 'complete' && document.querySelector('[data-bar-you]')");
-  await page.click("[data-bar-you]");
-  await page.click('#mw-account-menu [data-directory-open="settings"]');
-  await page.click(roles);
+  await openRoleSettings(page, home.origin + "/projects/" + project.project_id + "/");
   await page.click(newRole, { timeoutMs: 30_000 });
   await page.wait(`document.querySelector('${title}:focus')`);
   await page.fill(title, "Review notes");
@@ -48,10 +52,10 @@ test("New role stays between the workbench tabs and composer, with the settings 
       button.bottom <= composer.top && button.right <= panel.right + 1 && document.querySelector('${save}').contains(hit);
   })()`;
   assert.equal(await page.evaluate(inWorkbench), true);
-  assert.equal(await page.evaluate(`document.querySelector('${roles}').getBoundingClientRect().right <= document.querySelector('[data-character-heading]').getBoundingClientRect().left`), true);
+  assert.equal(await page.evaluate(`document.querySelector('${rolesSection}').getBoundingClientRect().right <= document.querySelector('[data-character-heading]').getBoundingClientRect().left`), true);
   await page.click("[data-directory-panel=settings] [data-settings-section=appearance]");
   await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
-  await page.click(roles);
+  await page.click(rolesSection);
   await page.wait(`document.querySelector('${title}')?.checkVisibility()`);
   assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "Review notes");
   await page.viewport(390, 640, true);
@@ -59,6 +63,35 @@ test("New role stays between the workbench tabs and composer, with the settings 
   await page.click("[data-character-back]");
   await page.click("[data-roles-drawer=ask-drop]");
   await page.wait(`document.querySelector('${newRole}:focus')?.checkVisibility()`);
+});
+
+test("A delayed copy opens in Settings without taking the next keystroke from chat", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const project = await home.createProject("Copy a role");
+  const store = openCharacters(home.home, "web-user");
+  t.after(() => store.close());
+  store.service.create({ title: "Reader", instructions: "Read both pages", host_tools: null });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await openRoleSettings(page, home.origin + "/projects/" + project.project_id + "/");
+  await page.click("[data-roles-act=more]", { timeoutMs: 30_000 });
+  await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/platform/characters/roles/content", requestStage: "Response" }] });
+  const [{ requestId }] = await Promise.all([
+    browser.event("Fetch.requestPaused", (_params, sid) => sid === page.sessionId),
+    page.click("[data-roles-act=copy]"),
+  ]);
+  const composer = "[data-assistant-composer] textarea";
+  await page.click(composer);
+  await page.command("Input.insertText", { text: "Chat" });
+  await page.command("Fetch.continueRequest", { requestId });
+  await page.command("Fetch.disable");
+  await page.wait(`document.querySelector('${way}')?.value === "Read both pages"`);
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${composer}')`), true);
+  await page.command("Input.insertText", { text: " draft" });
+  assert.equal(await page.evaluate(`document.querySelector('${composer}').value`), "Chat draft");
 });
 
 test("Writing a role, narrowing access, retrying and reopening the same role in place", async t => {

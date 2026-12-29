@@ -313,11 +313,13 @@ export class RoleDrawer extends RoleDrawerView {
     this.editor.reveal(row);
     if (scroller) scroller.scrollTop = 0;
     if (kept) this.showNote(say("workbench.characters.draft-restored"));
-    this.part("back").focus({ preventScroll: true });
-    const initialFocus = document.activeElement;
+    // Copy and import can finish after focus has left the role page.
+    const surface = this.panel.closest("[data-characters], [data-task-role-picker]");
+    const back = this.part("back");
+    if (this.canRestoreFocus(surface ?? this.panel)) back.focus({ preventScroll: true });
     if (target.kind !== "new") await this.loadContent(seq, true);
     requestAnimationFrame(() => {
-      if (this.readSeq === seq && !this.loadFailed && document.activeElement === initialFocus) {
+      if (this.readSeq === seq && !this.loadFailed && document.activeElement === back) {
         this.part(target.kind === "new" ? "title" : "instructions").focus();
       }
     });
@@ -325,8 +327,8 @@ export class RoleDrawer extends RoleDrawerView {
 
   // Disabling a control or replacing Retry can leave focus on the document.
   // A response must not move it back from the composer or another workbench control.
-  private canRestoreFocus(): boolean {
-    return !this.panel.hidden && (document.activeElement === document.body || this.panel.contains(document.activeElement));
+  private canRestoreFocus(region: Element = this.panel): boolean {
+    return !this.panel.hidden && (document.activeElement === document.body || region.contains(document.activeElement));
   }
 
   private async loadContent(seq: number, restoreDraft: boolean): Promise<void> {

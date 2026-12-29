@@ -4,7 +4,7 @@ import { admitFiles, copySelection, shelveClipboard, showAdmissionError } from "
 import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
-import { isChildPreview, isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, isChildPreview, isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { focusEditor, turnSlide } from "./preview.js";
 import { applySnapshot, stopEdit, followElsewhere, load } from "./rows.js";
 
@@ -173,15 +173,16 @@ export function installPageEvents(page: ShelfPage): void {
     const id = (event as CustomEvent<{ itemId?: string } | null>).detail?.itemId;
     if (!id) return;
     event.preventDefault();
+    const request = beginSelection(page);
     if (page.bench.dataset.expanded === "true" && (page.selected?.item_id === id || page.selClip?.clip_id === id)) return;
     try {
       if (page.editing) await stopEdit(page);
-      if (!lifetime.alive || stageBusy(page)) return;
+      if (request !== page.selectionRequest || !lifetime.alive || stageBusy(page)) return;
       page.wantedId = id;
-      await load(page, id);
-      if (lifetime.alive) renderBar(page, page.lastBarKind);
+      await load(page);
+      if (lifetime.alive && request === page.selectionRequest) renderBar(page, page.lastBarKind);
     } catch (error) {
-      if (!lifetime.alive) return;
+      if (!lifetime.alive || request !== page.selectionRequest) return;
       if (!isAbort(error)) page.stickyHint = { error };
       renderBar(page, page.lastBarKind);
     }
@@ -205,9 +206,9 @@ export function installPageEvents(page: ShelfPage): void {
   lifetime.listen(window, "molis:shelf-refresh", async (event) => {
     if (page.editing || page.editLoading || stageBusy(page)) return;
     const landed = (event as CustomEvent<{ item_ids?: string[] } | null>).detail?.item_ids?.at(-1);
-    if (landed) page.wantedId = landed;
+    if (landed) { beginSelection(page); page.wantedId = landed; }
     try {
-      await load(page, landed);
+      await load(page);
     } catch (error) {
       if (!lifetime.alive) return;
       if (!isAbort(error)) page.stickyHint = { error };

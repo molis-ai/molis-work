@@ -218,7 +218,7 @@ export async function stopEdit(page: ShelfPage): Promise<void> {
   if (page.selected && itemById(page, page.selected.item_id) !== page.selected) applySnapshot(page, page.snapshot);
   else paintPreview(page);
   // A different revision could have been read just before or just after our write. Only re-read.
-  if (base?.checkList && page.selected) await load(page, undefined, page.lifetime.signal);
+  if (base?.checkList && page.selected) await load(page, page.lifetime.signal);
 }
 
 export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {
@@ -284,13 +284,13 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
   paintPreview(page);
 }
 
-export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {
+export async function load(page: ShelfPage, signal?: AbortSignal): Promise<void> {
   const version = ++page.loadVersion;
   const message = uiText.text("shelf.directory.could-not-read-the-shelf");
   try {
     const next = await read<Snapshot>(page, "/", message, signal);
     page.lifetime.assertCurrent(signal);
-    if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
+    if (version === page.loadVersion) applySnapshot(page, next, page.wantedId || undefined);
   } catch (error) {
     if (!signal) throw error;
     if (signal.aborted || version !== page.loadVersion || !page.lifetime.alive) return;
@@ -299,7 +299,7 @@ export async function load(page: ShelfPage, selectId?: string, signal?: AbortSig
     retry.type = "button";
     retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
     retry.textContent = uiText.text("common.control.retry");
-    retry.onclick = () => { retry.disabled = true; void load(page, selectId, signal); };
+    retry.onclick = () => { retry.disabled = true; void load(page, signal); };
     box.replaceChildren(message, " ", retry);
     box.hidden = false;
   }

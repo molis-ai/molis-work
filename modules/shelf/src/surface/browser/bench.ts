@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { joinClips, saveSettings } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
-import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, focusEditor, paintPreview, syncShelfStage } from "./preview.js";
 import { putClick } from "./put.js";
 import { applySnapshot, stopEdit, paintLists } from "./rows.js";
@@ -11,6 +11,7 @@ type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
 
 /** Leave no hidden selection behind a group change, a search or the multi-select controls. */
 export function clearShelfSelection(page: ShelfPage): void {
+  beginSelection(page);
   page.selected = page.selClip = page.selectedChild = page.compareSourceId = page.pending = null;
   page.documents.clear();
   page.selection.clear();

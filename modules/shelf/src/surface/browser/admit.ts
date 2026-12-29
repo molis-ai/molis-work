@@ -4,9 +4,9 @@ import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SHELF_FOLDER_MAX_ENTRIES, isFileUrl } from "../../action-schema.js";
 import type { ShelfDeviceSettings } from "../../contract.js";
 import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, post } from "./dom.js";
-import { batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, saveCopies, showProblem } from "./preview.js";
-import { applySnapshot, followElsewhere } from "./rows.js";
+import { applySnapshot, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
 
@@ -64,6 +64,7 @@ export async function admitSource(page: ShelfPage, source: Source): Promise<Snap
 export async function admitFiles(page: ShelfPage, files: readonly Source[]): Promise<void> {
   const container = page.bench.querySelector<HTMLElement>("[data-shelf-admissions]")!;
   const single = files.length === 1;
+  const request = beginSelection(page);
   const tasks = files.map(source => {
     const row = document.createElement("div");
     const name = document.createElement("span");
@@ -76,10 +77,17 @@ export async function admitFiles(page: ShelfPage, files: readonly Source[]): Pro
       status.className = "mw-loading";
       status.textContent = uiText.text("shelf.panes.reading-this-file");
       try {
+        const before = page.snapshot;
         const payload = await admitSource(page, source);
         if (!page.lifetime.alive) return;
         row.remove();
-        applySnapshot(page, payload.snapshot, single ? payload.item?.item_id : undefined);
+        const open = single && page.selectionRequest === request && !page.editing && !page.editLoading ? payload.item?.item_id : undefined;
+        if (before === page.snapshot) applySnapshot(page, payload.snapshot, open);
+        else {
+          // Concurrent drops can finish in either order. Read the completed list without submitting again.
+          if (open) page.wantedId = open;
+          await load(page, page.lifetime.signal);
+        }
       } catch (error) {
         if (!page.lifetime.alive) return;
         if (isAbort(error)) { row.remove(); return; }
@@ -135,8 +143,8 @@ export async function makeClipCurrent(page: ShelfPage, clipId: string, button: H
   const menu = button.dataset.shelfFileAction === "copy";
   const row = menu ? clipButton(page, clipId) : button;
   if (!row) return;
-  const request = page.clipCopy = Symbol();
-  const current = () => page.clipCopy === request && row.isConnected && (!menu || page.selClip?.clip_id === clipId);
+  const request = beginSelection(page);
+  const current = () => page.selectionRequest === request && row.isConnected && (!menu || page.selClip?.clip_id === clipId);
   const copied = await copyClip(row, clip.body);
   if (!page.lifetime.alive) return;
   if (menu && current()) {

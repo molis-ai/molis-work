@@ -814,6 +814,41 @@ test("W2-18-SHELF-LIFETIME-01: a window event belongs to one live mount; a detac
 });
 
 
+test("Shelf follows the latest choice when an earlier drop or opening arrives late", async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, delayFile, delaySnapshot, requests, shelf } = browser;
+  const drop = (name: string) => evaluate(`(() => {
+    const files = new DataTransfer(); files.items.add(new File([${JSON.stringify(name)}], ${JSON.stringify(name + ".txt")}, { type:'text/plain' }));
+    document.querySelector('[data-shelf=workbench]').dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:files }));
+  })()`);
+  const later = `document.querySelector('[data-shelf-name="later.txt"]')`;
+  const early = `document.querySelector('[data-shelf-name="early.txt"]')`;
+  const held = delayFile("/items", "POST");
+  t.after(held.release);
+  await drop("early");
+  await held.started;
+  await drop("later");
+  await waitFor(later + "?.getAttribute('aria-expanded') === 'true'");
+  const admit = (name: string) => shelf.admit({ filename: name, bytes: Buffer.from(name), mime: "text/plain" });
+  const other = await admit("another.txt");
+  held.release();
+  await waitFor(`document.querySelector('[data-shelf-item="${other.item_id}"]')`);
+  assert.equal(await evaluate(early + " && " + later + "?.getAttribute('aria-expanded')"), "true");
+  assert.equal(requests.filter(request => request === "POST /api/platform/shelf/items").length, 2);
+  const marker = await admit("visible-after-read.txt");
+  const delayed = delaySnapshot();
+  t.after(delayed.release);
+  await evaluate(`document.querySelector('[data-shelf=workbench]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(other.item_id)} } }))`);
+  await delayed.started;
+  await evaluate(early + ".click()");
+  await waitFor(early + "?.getAttribute('aria-expanded') === 'true'");
+  delayed.release();
+  await waitFor(`document.querySelector('[data-shelf-item="${marker.item_id}"]')`);
+  await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+  assert.equal(await evaluate(early + "?.getAttribute('aria-expanded')"), "true");
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object.id"), await evaluate(early + ".dataset.shelfItem"));
+});
+
 test("Shelf keeps the latest snapshot and releases global handlers across hide, detach and remount", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor, delaySnapshot } = browser;

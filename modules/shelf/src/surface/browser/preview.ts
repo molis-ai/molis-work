@@ -6,7 +6,7 @@ import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
 import { showSlide, type DocumentView } from "./slides.js";
 import { usePane } from "./material-use.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isChildPreview, isEditable, isFailed, itemById, releaseRun, renderBar, stageBusy, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isChildPreview, isEditable, isFailed, itemById, releaseRun, renderBar, stageBusy, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -568,6 +568,7 @@ export async function flushEdit(page: ShelfPage): Promise<void> {
 export async function startEdit(page: ShelfPage): Promise<void> {
   const item = page.selected;
   if (!item || !isEditable(item) || stageBusy(page) || page.editLoading) return;
+  beginSelection(page);
   page.editLoading = true;
   const button = page.bench.querySelector<HTMLButtonElement>("[data-shelf-edit]");
   if (button) button.disabled = true;

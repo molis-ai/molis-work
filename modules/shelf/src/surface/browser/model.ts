@@ -99,7 +99,7 @@ export interface ShelfPage {
   runWatch: (() => void) | null;
   selClip: Clip | null;
   clipSelection: Set<string>;
-  clipCopy?: symbol;
+  selectionRequest?: symbol;
   clipExpanded: boolean;
   compare: boolean;
   compareSourceId: string | null;
@@ -147,6 +147,12 @@ export const isConcealed = isConcealedClipboard;
 
 const CAPS: Record<string, string> = { pdf: "PDF", markdown: "MD", text: "TXT", image: "IMG", website: "WEB", url: "URL", folder: "DIR" };
 export const cap = (kind: string): string => CAPS[kind] ?? "FILE";
+
+/** A later choice cancels earlier requests to open something, including after the next refresh. */
+export function beginSelection(page: ShelfPage): symbol {
+  page.wantedId = null;
+  return page.selectionRequest = Symbol();
+}
 
 export const items = (page: ShelfPage): ShelfSnapshotItem[] => [...(page.snapshot.materials || []), ...(page.snapshot.results || [])];
 export const itemById = (page: ShelfPage, id: string | null | undefined): ShelfSnapshotItem | undefined => items(page).find((item) => item.item_id === id);

@@ -217,7 +217,12 @@ export function changeJellySeries(series: JellySeries, date: string, scope: Jell
   const { until, count, ...days } = patch.rule ?? series.rule;
   const past = scope === "all" ? 0 : recurrenceDates(series.rule, series.start_date, series.start_date, date).length - 1;
   const left = count === undefined ? undefined : patch.rule && count !== series.rule.count ? count : count - past;
-  const last = until === undefined || (patch.rule && until !== series.rule.until) ? until : jellyAddDays(until, moved);
+  let last = until;
+  if (until !== undefined && moved !== 0 && until === series.rule.until) {
+    // A final occurrence follows its calendar rule, even when both the 30th and the 31st land on February's last day.
+    const occurrence = !newDays && recurrenceIncludes(series.rule, series.start_date, until) ? dateOf(until) : null;
+    last = occurrence ?? jellyAddDays(until, moved);
+  }
   const nextRule: RecurrenceRule = { ...(newDays ? days : withoutEnd(move.rule)), ...(last === undefined ? {} : { until: last }), ...(left === undefined ? {} : { count: left }) };
   const own = (day: string) => scope === "all" || day >= date;
   const editedKey = dateOf(date) ?? date;

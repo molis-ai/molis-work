@@ -57,7 +57,7 @@ const leaveEditing = async (page: FormPage) => {
     }
   }
   if (saveFailed) return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
-  if (!page.dirty) return true;
+  if (!page.answerRev && !page.pendingPreview.size) return true;
   const warning = page.pendingPreview.size ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
   return ask(page, warning, uiText.text("form.dialog.discard"));
 };
@@ -65,7 +65,6 @@ const leaveEditing = async (page: FormPage) => {
 const selectForm = async (page: FormPage, id: string, panel = "editor", signal = page.host.scope.signal) => {
   if (page.sel?.id === id) {
     if (!await leaveEditing(page) || signal.aborted || page.tab === panel) return;
-    page.dirty = false;
     setTab(page, panel);
     if (panel === "preview") renderPreview(page, page.sel);
   } else {
@@ -155,10 +154,10 @@ const COMMANDS: readonly Command[] = [
     async run(page) {
       page.work.unchoose();
       if (!await leaveEditing(page)) return;
-      const left = page.editRev;
+      const { editRev, answerRev } = page;
       const payload = await page.request<FormAnswer>("POST", "", {});
       if (page.host.scope.signal.aborted) return;
-      if (page.editRev !== left && !await leaveEditing(page)) return loadList(page);
+      if ((page.editRev !== editRev || page.answerRev !== answerRev) && !await leaveEditing(page)) return loadList(page);
       if (page.host.scope.signal.aborted) return;
       const created = payload.form;
       setTab(page, "editor");
@@ -206,7 +205,7 @@ const COMMANDS: readonly Command[] = [
     when: "here", find: on("[data-form-add-question]"),
     run(page, found) {
       const type = found.dataset.formAddQuestion as FormQuestionType;
-      const row = renderQuestion(page, { id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
+      const row = renderQuestion({ id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
       page.questionsEl.append(row);
       land(row);
       row.querySelector<HTMLElement>("[data-question-title]")?.focus();
@@ -217,7 +216,7 @@ const COMMANDS: readonly Command[] = [
     when: "here", find: on("[data-option-add]", false),
     run(page, _found, target) {
       const listEl = target.closest("[data-form-question]")!.querySelector<HTMLElement>("[data-question-options] > div")!;
-      addOptionRow(page, listEl, { label: "" });
+      addOptionRow(listEl, { label: "" });
       land(listEl.lastElementChild);
       listEl.lastElementChild?.querySelector<HTMLElement>("[data-option-label]")?.focus();
       queueSave(page);
@@ -457,7 +456,7 @@ function mountFormWorkbench(root: HTMLElement): void {
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
 const markAnswersChanged = (page: FormPage) => {
-  page.dirty = true;
+  page.answerRev++;
   if (page.noteScope === "required" && !missingRequired(page.previewQuestions, collectAnswers(page.previewEl))) showNote(page, "", false);
 };
 
@@ -482,7 +481,7 @@ const listen = (page: FormPage) => {
       const existing = [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((input) => ({
         id: input.dataset.optionId || "", label: input.value,
       }));
-      fillOptions(page, row, target.value, existing);
+      fillOptions(row, target.value, existing);
     }
   });
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });

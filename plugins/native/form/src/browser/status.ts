@@ -102,7 +102,8 @@ export interface FormPage {
   aiAvailable: boolean;
   aiUnavailableReason: string;
   previewQuestions: readonly FormQuestion[];
-  dirty: boolean;
+  /** Edits in this trial response since opening the preview. They never trigger an editor save. */
+  answerRev: number;
   readonly pendingPreview: Map<string, string>;
   noteScope: string;
   resultsSeq: number;
@@ -141,14 +142,14 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     importInput: one<HTMLInputElement>("[data-form-import-files]"),
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     directory: createDirectory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null, editorSeq: 0,
-    autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
+    autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], answerRev: 0,
     pendingPreview: new Map(), noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
   };
   return Object.assign(page, { rows: rows(page as FormPage) });
 }
 
 /** Unsaved edits, a failed save or a half-filled preview: leaving now would lose something. */
-export const hasUnsaved = (page: FormPage) => Boolean(page.saveError || page.editRev > page.savedRevision || page.dirty);
+export const hasUnsaved = (page: FormPage) => Boolean(page.saveError || page.editRev > page.savedRevision || page.answerRev || page.pendingPreview.size);
 
 /** The editor's one note line; `scope` says which later success may clear it (save, publication, required, draft). */
 export const showNote = (page: FormPage, text: string, isError: boolean, scope = "") => {
@@ -238,8 +239,13 @@ export const ask = (page: FormPage, message: string, okLabel: string, run?: () =
   return page.host.confirmBox(dialog, ok, run);
 };
 
+export const clearTrial = (page: FormPage) => {
+  page.answerRev = 0;
+  page.pendingPreview.clear();
+};
+
 export const setTab = (page: FormPage, next: string) => {
-  if (page.tab === "preview") page.pendingPreview.clear();
+  if (page.tab === "preview") clearTrial(page);
   page.tab = next;
   showNote(page, "", false);
   page.bench.querySelectorAll<HTMLElement>("[data-form-tab]").forEach((button) => {

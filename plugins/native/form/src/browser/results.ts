@@ -112,7 +112,6 @@ export const missingRequired = (questions: readonly FormQuestion[], answers: Rec
 export const renderPreview = (page: FormPage, record: FormRecord) => {
   const questions = record.questions || [];
   page.previewQuestions = questions;
-  page.dirty = false;
   page.previewEl.replaceChildren();
   const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
   if (submitBtn) submitBtn.hidden = !questions.length;
@@ -320,7 +319,6 @@ export const submitPreview = async (page: FormPage) => {
       // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
       // preview was drawn, say so plainly; what was filled in stays on the page.
       if (!current()) return;
-      if (page.pendingPreview.size) page.dirty = true;
       const now = codeOf(error) === "form.invalid"
         ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
       if (!current()) return;
@@ -331,11 +329,10 @@ export const submitPreview = async (page: FormPage) => {
     if (!current()) return;
     page.bench.removeAttribute("data-stage-new");
     if (JSON.stringify(collectAnswers(page.previewEl)) !== fingerprint) {
-      page.dirty = true;
+      page.answerRev++;
       showNote(page, uiText.text("form.fill.later-edits"), false);
       return;
     }
-    page.dirty = false;
     setTab(page, "results");
     showNote(page, uiText.text("form.result.submitted"), false);
     await loadResults(page);

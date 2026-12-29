@@ -6,7 +6,7 @@ import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, usesOptions } from "../pagination.js";
 import type { FormOption, FormQuestion, FormQuestionInput, FormRecord } from "../contract.js";
 import {
-  ask, formPath, formTitle, hasUnsaved, make,
+  ask, clearTrial, formPath, formTitle, hasUnsaved, make,
   pagePath, paintStatus, publishContext, showFailure, showNote, textCell,
   type DirectoryEntry, type FormAnswer, type FormFailure, type FormList, type FormPage,
 } from "./status.js";
@@ -75,12 +75,12 @@ const applySavedQuestions = (page: FormPage, sent: readonly (Comparable & { read
     const theirs = (question.changed_at_version ?? 0) > readVersion && (question.changed_at_version ?? 0) < saved.version;
     if (!row && asSent.has(question.id)) continue;
     if (row && theirs && untouched(question.id)) {
-      const fresh = renderQuestion(page, question);
+      const fresh = renderQuestion(question);
       row.replaceWith(fresh);
       row = fresh;
     }
     if (!row || (useSavedOrder && row.previousElementSibling !== previous)) {
-      row ??= renderQuestion(page, question);
+      row ??= renderQuestion(question);
       // Moving a question in the DOM blurs the field the person moved on to while the save was pending.
       const focused = row.querySelector<HTMLElement>(":focus");
       if (previous) previous.after(row); else page.questionsEl.prepend(row);
@@ -97,7 +97,7 @@ export const clearCopyMark = (row: HTMLElement | null) => {
   row.querySelector("[data-question-copy]")?.remove();
 };
 
-export const addOptionRow = (_page: FormPage, container: Element, option?: Partial<FormOption>) => {
+export const addOptionRow = (container: Element, option?: Partial<FormOption>) => {
   const row = make("div", "form-option-row");
   const input = make("input", "mw-input");
   input.dataset.optionLabel = "true";
@@ -114,20 +114,20 @@ export const addOptionRow = (_page: FormPage, container: Element, option?: Parti
   container.append(row);
 };
 
-export const fillOptions = (page: FormPage, row: Element, type: string | undefined, options: readonly Partial<FormOption>[] | undefined) => {
+export const fillOptions = (row: Element, type: string | undefined, options: readonly Partial<FormOption>[] | undefined) => {
   const optionsEl = row.querySelector<HTMLElement>("[data-question-options]")!;
   optionsEl.dataset.questionOptions = type || "";
   optionsEl.replaceChildren();
   if (!usesOptions(type)) return;
   const box = make("div", "form-option-list");
-  (options !== undefined ? options : [{ label: "" }, { label: "" }]).forEach((option) => addOptionRow(page, box, option));
+  (options !== undefined ? options : [{ label: "" }, { label: "" }]).forEach((option) => addOptionRow(box, option));
   const add = make("button", "form-option-add", uiText.text("form.option.add"));
   add.type = "button";
   add.dataset.optionAdd = "true";
   optionsEl.append(box, add);
 };
 
-export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
+export const renderQuestion = (question: FormQuestionInput) => {
   const row = make("div", "form-question");
   row.dataset.formQuestion = "true";
   row.dataset.questionId = question.id;
@@ -152,7 +152,7 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   title.value = question.title || "";
   row.querySelector<HTMLSelectElement>("[data-question-type]")!.value = question.type || "text";
   row.querySelector<HTMLInputElement>("[data-question-required]")!.checked = Boolean(question.required);
-  fillOptions(page, row, question.type, question.options);
+  fillOptions(row, question.type, question.options);
   if (question.copy_of) {
     // Kept because this question was changed here and elsewhere at once: the other version, until the person edits or removes it.
     row.dataset.copyOf = question.copy_of;
@@ -165,7 +165,7 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
 
 const renderQuestions = (page: FormPage, questions: readonly FormQuestion[] | undefined) => {
   page.questionsEl.replaceChildren();
-  (questions || []).forEach((question) => page.questionsEl.append(renderQuestion(page, question)));
+  (questions || []).forEach((question) => page.questionsEl.append(renderQuestion(question)));
 };
 
 // --- Directory list & editor lifecycle ---
@@ -199,8 +199,7 @@ const resetEditing = (page: FormPage) => {
   page.saveError = null;
   page.savePromise = null;
   page.editorSeq += 1;
-  page.dirty = false;
-  page.pendingPreview.clear();
+  clearTrial(page);
   page.resultsSeq += 1;
 };
 
@@ -375,9 +374,9 @@ export const rereadForm = async (page: FormPage): Promise<boolean> => {
   const seq = page.editorSeq;
   if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
   if (!page.sel || page.editorSeq !== seq) return false;
-  const id = page.sel.id, edits = page.editRev;
+  const { editRev, answerRev } = page, id = page.sel.id;
   const payload = await page.request<FormAnswer>("GET", formPath(id));
-  if (page.sel?.id !== id || page.editRev !== edits || page.editorSeq !== seq) return false;
+  if (page.sel?.id !== id || page.editRev !== editRev || page.answerRev !== answerRev || page.editorSeq !== seq) return false;
   fillEditor(page, payload.form);
   await loadList(page);
   if (page.tab === "results") await loadResults(page);

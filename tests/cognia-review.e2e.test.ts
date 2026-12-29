@@ -9,6 +9,7 @@ import { COGNIA_PLUGIN_ID, type Draft, type Material } from "@molis-ai/molis-wor
 import { seedBoard } from "./fixtures/goal-application.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { assertNumberContrast } from "./fixtures/skin-contrast.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("Cognia keeps a failed ask with the model's whole reply, and marks an unsupported citation during review and after adoption without making it a link", { timeout: 90_000 }, async t => {
@@ -128,6 +129,7 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   assert.ok(browser, "A dedicated Chrome is required");
   const path = `/projects/${browser.projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const { material } = await browser.web.post<{ material: Material }>(path + "/materials", { title: "Fire rules", body: "The exit is 1.4 metres wide." });
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   await browser.setViewport(1440, 900);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${COGNIA_PLUGIN_ID}` }, browser.sessionId));
   await browser.surfaceReady(COGNIA_PLUGIN_ID);
@@ -160,6 +162,10 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   const cite = ".cognia-body [data-cite='1']";
   await waitFor(`document.querySelector("${cite}")?.checkVisibility()`);
   assert.equal(await evaluate(`document.querySelector("${cite}").dataset.revision`), "1");
+  await evaluate(`document.querySelector("${cite}").focus()`, undefined, "person");
+  const source = ".cognia-beside[data-cite='1'][data-lit] > b";
+  await waitFor(`document.querySelector("${cite}[data-lit]")?.textContent === "1" && document.querySelector("${source}")?.textContent === "1"`);
+  await assertNumberContrast(evaluate, browser.origin, cite + "[data-lit]", source);
   await click(cite);
   await waitFor("document.querySelector('[data-cognia-action=edit-material]').checkVisibility()");
   // The library moves on while the cited version is read: that version stays, and says there is a newer one.

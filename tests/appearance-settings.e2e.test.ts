@@ -8,6 +8,8 @@ import test from "node:test";
 import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
 import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
+import { assertNumberContrast, luminance } from "./fixtures/skin-contrast.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -82,15 +84,6 @@ function storedAppearance(home: string): { selection_json: string; updated_at: s
   const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   try { return db.prepare("SELECT selection_json, updated_at FROM appearance_selection WHERE id = 1").get() as { selection_json: string; updated_at: string } | undefined; }
   finally { db.close(); }
-}
-
-function luminance(color: string): number {
-  const channels = color.match(/[\d.]+/gu)?.map(Number) ?? [];
-  assert.ok(channels.length >= 3, color);
-  return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
-    const value = channels[index]! / 255;
-    return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  }, 0);
 }
 
 test("the personal plugin enable prompt follows the workbench theme and skin while it stays open", { timeout: 90_000 }, async t => {
@@ -544,4 +537,25 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
   assert.deepEqual(await b.evaluate("JSON.parse(sessionStorage.getItem('lookFadeClick'))"), { trusted: true, animation: "running", skin: folio });
   assert.deepEqual(await b.evaluate(`[location.pathname, ${pageSkin}, document.documentElement.dataset.uiFont, ${shown}]`),
     ["/settings/appearance", folio, "system-sans@1", "folio"]);
+});
+
+test("the project chooser shows a readable background task count that matches the list it opens", async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["coding"] });
+  if (!b) return;
+  assert.ok(b.projectId);
+  const library = codingLibrary(b.homeDirectory, b.projectId), at = new Date().toISOString();
+  try {
+    await library.sessions.create(noEffect, { project_id: b.projectId, session_id: "r1", title: "Prepare invoices", runtime_id: "prologue", at });
+    await library.sessions.setState(noEffect, b.projectId, "r1", "running", at);
+  } finally { library.close(); }
+  await b.setViewport(1800, 990);
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, b.sessionId);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/" }, b.sessionId));
+  const count = "[data-side-tool=tasks] [data-background-tasks-count]";
+  await b.waitFor(`document.querySelector("${count}")?.checkVisibility() && document.querySelector("${count}").textContent === "1"`, 20_000);
+  await assertNumberContrast(b.evaluate, b.origin, count);
+  await b.click("[data-side-tool=tasks]");
+  const titles = "[data-background-tasks-list] .background-task-title";
+  await b.waitFor(`document.querySelector("${titles}")?.checkVisibility()`);
+  assert.deepEqual(await b.evaluate(`[...document.querySelectorAll("${titles}")].map(el => el.textContent)`), ["Prepare invoices"]);
 });

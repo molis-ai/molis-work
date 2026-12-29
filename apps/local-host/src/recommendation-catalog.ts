@@ -18,6 +18,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
   const readers = actionProviderReaders(() => undefined, undefined, homeDirectory);
   // A model reads the English the owner declared.
   const wordOf = (provider: ActionProvider, original: string, ref: TextRef | undefined): string => forPerson ? providerWord(readers, provider, original, ref) : original;
+  const say = (key: string): string => readWorkbenchText(key, forPerson ? undefined : "en");
   const listing = new Map(directory.flatMap(view => { const use = judgmentSlotUse(view, "slots"); return use === undefined ? [] : [[JSON.stringify([view.provider.provider_id, use]), view.availability] as const]; }));
   const uses = registered.flatMap(({ provider, uses: declared }) => declared.flatMap(use => {
     const availability = listing.get(JSON.stringify([provider.provider_id, use.use_id]));
@@ -51,7 +52,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
       plugin_title: provider.title, subject_kinds: use.subject_kinds, clickable: true, availability });
     return { destination_id: use.use_id, provider_id: provider.provider_id, owner: judgmentUseOwner(provider), plugin_title: provider.title,
       kind: "event" as const, title: wordOf(provider, use.title, use.title_text), when: wordOf(provider, use.trigger, use.trigger_text), effect: wordOf(provider, use.description, use.description_text),
-      configure_at: readWorkbenchText("workbench.client-render.results-suggest-page-actions-turn-on-in-project"), subject_kinds: use.subject_kinds.length ? use.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
+      configure_at: say("workbench.client-render.results-suggest-page-actions-turn-on-in-project"), subject_kinds: use.subject_kinds.length ? use.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
       option_ids: use.option_source === "subject-offers" ? offered.map(choice => choice.key) : (use.options ?? []).map(option => option.key), availability };
   });
   // A kind reads as its search source names it (M9), in English to a model. The Home's directory lists no project plugin's source, so an installed
@@ -65,8 +66,8 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
   return {
     subjects: [...JUDGMENT_RULE_AUTHORING_SUBJECTS.map(({ subject_kind, title, title_text }) => ({ subject_kind, title: forPerson ? resolveManifestText(WORKBENCH_TEXT_OWNER, title, title_text, manifestWordResolver(workbenchPlatformText)) : title })),
       ...kinds.flatMap(subject_kind => { const title = names.get(subject_kind); return title === undefined ? [] : [{ subject_kind, title }]; })],
-    destinations: [...destinations, { destination_id: AGENT_MCP_DESTINATION_ID, kind: "mcp", title: "Agent", when: readWorkbenchText("workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"),
-      configure_at: readWorkbenchText("workbench.capabilities.built-agent-characters-can-select"), effect: readWorkbenchText("workbench.client-render.recommend-capability-each-result-return-judgment-alone-recommend"), subject_kinds: [], option_ids: agentActions.map(action => action.option_id) }],
+    destinations: [...destinations, { destination_id: AGENT_MCP_DESTINATION_ID, kind: "mcp", title: "Agent", when: say("workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"),
+      configure_at: say("workbench.capabilities.built-agent-characters-can-select"), effect: say("workbench.client-render.recommend-capability-each-result-return-judgment-alone-recommend"), subject_kinds: [], option_ids: agentActions.map(action => action.option_id) }],
     options: [...options, ...agentActions],
   };
 }

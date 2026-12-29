@@ -5,6 +5,7 @@ import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { HOST_SURFACE_REGISTRATIONS, PREINSTALLED_LIST, liveHostJudgmentRuleAuthoringCatalog, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import type { JudgmentRuleAuthoringCatalog, JudgmentRulePlace } from "@molis-ai/molis-work-contracts/modules/functions";
+import { FUNCTIONS_PROVIDER_ID, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -38,6 +39,7 @@ test("every registered judgment use has its words in each language, the judgment
     assert.equal(response.status, 200);
     settings.set(locale, (await response.json() as { catalog: JudgmentRuleAuthoringCatalog }).catalog);
   }
+  for (const { when, configure_at, effect } of forModel.destinations) assert.doesNotMatch([when, configure_at, effect].join(" "), HAN, "a model reads the platform's own sentences in English");
   for (const { provider, use } of uses) {
     const of = (catalog: JudgmentRuleAuthoringCatalog) => {
       const row = catalog.destinations.find(item => item.destination_id === use.use_id && item.provider_id === provider.provider_id);
@@ -59,7 +61,7 @@ test("every registered judgment use has its words in each language, the judgment
   }
 });
 
-test("the places a rule can be used name the use in the person's language", { timeout: 180_000 }, async t => {
+test("the places a rule can be used name the use in the person's language, and in English to a model", { timeout: 180_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Places", [...BUILTIN_PLUGIN_IDS]);
   const person = await home.host.localPersonContext(project.reference), registered = home.host.judgmentUses(project.reference);
   const rule = (await home.host.actionClient(project.reference).discover(person)).find(view => view.action.kind === "judgment");
@@ -70,6 +72,22 @@ test("the places a rule can be used name the use in the person's language", { ti
     for (const { provider, uses: [use] } of registered.filter(row => row.uses.some(({ use_id }) => use_id === "home.dock" || use_id === "inbox.next"))) {
       const place = places.find(row => row.use_id === use!.use_id), title = ownWord(provider, use!.title_text, locale, use!.use_id);
       assert.deepEqual([place?.use_title, place?.title], [title, title], `${use!.use_id} in ${locale}`);
+    }
+  }
+  // Every reader of these words divides callers alike: a workflow reads the language under way, an external client English.
+  for (const [audience, locale] of [["workflow", "zh"], ["mcp", "en"]] as const) {
+    const caller = { ...person, audience, locale: "zh" };
+    const [places, catalog] = await runWithLocale("zh", async () => [
+      await home.host.judgments(project.reference).places(caller, registered, reference),
+      (await home.host.actionClient(project.reference).invoke(caller, { capability_id: functionContextActions.catalog.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {}) as { catalog: JudgmentRuleAuthoringCatalog }).catalog,
+    ] as const);
+    assert.ok(places.length, `${audience} sees places`);
+    for (const place of places) {
+      const { provider, uses: declared } = registered.find(row => row.provider.provider_id === place.provider_id)!, use = declared.find(({ use_id }) => use_id === place.use_id)!;
+      const title = audience === "mcp" ? use.title : ownWord(provider, use.title_text, locale, use.use_id);
+      assert.equal(place.use_title, title, `${use.use_id} to ${audience}`);
+      const listed = catalog.destinations.find(row => row.destination_id === use.use_id && row.provider_id === place.provider_id);
+      assert.equal(listed?.title, title, `${use.use_id} in the catalog to ${audience}`);
     }
   }
 });

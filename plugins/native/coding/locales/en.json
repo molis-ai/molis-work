@@ -989,6 +989,7 @@
     "coding.plan.foot.live": "The model reports step status. Board changes are saved and shared with the active turn.",
     "coding.plan.help": "Order the steps by what each depends on, and say when each is done. Saved changes need confirming again; a running task keeps the fixed version it started with.",
     "coding.plan.move-up": "Move up",
+    "coding.plan.more-edits": "The plan you submitted is saved. Your later changes are still unsaved.",
     "coding.plan.newer": "The plan has a newer revision. Your unsaved changes are kept below; compare them with the saved version before you merge and save.",
     "coding.plan.no-wait": "Waits for no other step",
     "coding.plan.open-step": "View step reports and review options",

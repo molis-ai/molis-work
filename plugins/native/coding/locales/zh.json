@@ -875,6 +875,7 @@
     "coding.plan.foot.live": "步骤状态来自模型的报告。改动会保留在任务板上，并通知正在执行的这一轮。",
     "coding.plan.help": "按依赖顺序安排步骤，每步写清完成条件。保存修改后需要重新确认；正在执行的任务继续使用原固定版本。",
     "coding.plan.move-up": "上移",
+    "coding.plan.more-edits": "刚提交的计划已保存。之后的改动还没保存。",
     "coding.plan.newer": "计划已有新修订。下方保留你的未保存修改，请先对照当前已保存版本再合并保存。",
     "coding.plan.no-wait": "不等其他步骤",
     "coding.plan.open-step": "查看步骤报告与验收选项",

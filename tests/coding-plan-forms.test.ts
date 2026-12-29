@@ -12,6 +12,7 @@ class Node extends EventTarget {
   open = false; disabled = false; checked = false; textContent = ""; value = ""; className = ""; type = ""; title = "";
   dataset = {}; style = { setProperty() {} };
   append(...nodes: Node[]) { this.children.push(...nodes); for (const node of nodes) node.parent = this; }
+  prepend(...nodes: Node[]) { this.children.unshift(...nodes); for (const node of nodes) node.parent = this; }
   replaceChildren(...nodes: Node[]) { this.children = []; this.append(...nodes); }
   after(node: Node) { this.parent!.append(node); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(node => node !== this); }
@@ -221,17 +222,20 @@ function planEditor(locale = "zh") {
     { title: "Draft", acceptance: "Ready" },
   ], blockers: "", change_reason: "" };
   const draft = { revision: 1, content, confirmed: null, source: { task: "Task", run_id: "run" } };
+  let revision = draft.revision;
   const posts: { path: string; method: string; content: typeof content }[] = [];
   const reply = Promise.withResolvers<void>();
   const client = runInContext(plans, ctx).plansClient({ ...ports, q,
     api: async (path: string, method: string, body: { content: typeof content }) => {
       posts.push({ path, method, ...structuredClone(body) });
+      const saved = { ...draft, revision: ++revision, content: body.content };
       if (posts.length === 1) await reply.promise;
-      return { plan: { ...draft, revision: posts.length + 1, content: body.content } };
+      return { plan: saved };
     },
   });
-  const load = (id: string, title: string, revision = 1) => {
+  const load = (id: string, title: string, version = 1) => {
     switchTo(id);
+    revision = version;
     client.update(id, { ...draft, content: { ...content, title }, revision }, [], revision);
   };
   const open = () => {
@@ -305,4 +309,156 @@ test("Coding B11: keep the reason before the points and the checkbox apart from 
   assert.equal(input("coding.plan.title-field").value, "Fresh");
   assert.equal(slot("error").textContent, "");
   assert.equal(posts.length, 0);
+});
+
+for (const locale of ["zh", "en", "ja"]) test("Coding B12: saving keeps later edits and waits for another submit, even after typing the same title — " + locale, async () => {
+  const { slot, words, messages, posts, reply, open, input, type, submit } = planEditor(locale);
+  const title = input("coding.plan.title-field");
+  type(title, "Submitted");
+  submit();
+  type(title, "In progress");
+  if (locale === "en") type(title, "Plan A");
+  if (locale === "ja") type(title, "Submitted");
+  submit();
+  reply.resolve();
+  await setImmediate();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0]!.content.title, "Submitted");
+  assert.ok(slot("dialog").open);
+  assert.equal(input("coding.plan.title-field"), title);
+  assert.equal(slot("error").textContent, words("coding.plan.more-edits"));
+  assert.deepEqual(messages, []);
+  const later = locale === "en" ? "Plan A" : locale === "ja" ? "Submitted" : "In progress";
+  assert.equal(title.value, later);
+  slot("close").click();
+  open();
+  assert.equal(input("coding.plan.title-field").value, later);
+  assert.equal(slot("error").textContent, "");
+  submit();
+  await setImmediate();
+  assert.deepEqual(posts.map(post => post.content.title), ["Submitted", later]);
+  assert.deepEqual(messages, [words("coding.plan.saved")]);
+  assert.equal(slot("dialog").open, false);
+});
+
+test("Coding B12: removing a step after submit survives cancellation and a late save", async () => {
+  const { slot, words, messages, posts, reply, open, submit } = planEditor();
+  submit();
+  slot("fields").querySelectorAll("button").find(button => button.textContent === words("coding.plan.remove-step"))!.click();
+  slot("dialog").dispatchEvent(new Event("cancel", { cancelable: true }));
+  slot("dialog").close();
+  reply.resolve();
+  await setImmediate();
+  assert.deepEqual(messages, []);
+  assert.equal(slot("dialog").open, false);
+  open();
+  assert.equal(slot("fields").querySelectorAll("section").length, 1);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0]!.content.steps.length, 2);
+  submit();
+  await setImmediate();
+  assert.deepEqual(posts[1]!.content.steps, [{ title: "Draft", acceptance: "Ready" }]);
+});
+
+test("Coding B12: a late receipt keeps the old session's unfinished value without touching the current editor", async () => {
+  const { slot, messages, posts, reply, load, open, input, type, submit, client } = planEditor();
+  type(input("coding.plan.title-field"), "Submitted");
+  submit();
+  type(input("coding.plan.points-field", 1), "2x");
+  load("other", "Other");
+  client.prepareStepRework("Other session's reason");
+  type(input("coding.plan.title-field"), "Other changes");
+  reply.resolve();
+  await setImmediate();
+  assert.ok(slot("dialog").open);
+  assert.equal(input("coding.plan.title-field").value, "Other changes");
+  assert.deepEqual(messages, []);
+  load("session", "Submitted", 2);
+  open();
+  assert.equal(input("coding.plan.points-field", 1).value, "2x");
+  assert.equal(slot("error").textContent, "");
+  load("other", "Other");
+  open();
+  assert.equal(input("coding.plan.title-field").value, "Other changes");
+  assert.equal(slot("fields").querySelectorAll("textarea").at(-1)?.value, "Other session's reason");
+  assert.deepEqual(posts.map(post => post.path), ["/sessions/session/plan"]);
+});
+
+for (const failed of [true, false]) test("Coding B12: reopening while waiting isolates the new editor from a late " + (failed ? "failure" : "success"), async () => {
+  const { slot, messages, posts, reply, words, open, input, type, submit } = planEditor();
+  type(input("coding.plan.title-field"), "Submitted");
+  submit();
+  slot("close").click();
+  open();
+  const title = input("coding.plan.title-field");
+  type(title, "New edit");
+  if (failed) reply.reject(new Error("offline"));
+  else reply.resolve();
+  await setImmediate();
+  assert.equal(slot("error").textContent, "");
+  assert.ok(slot("dialog").open);
+  assert.equal(input("coding.plan.title-field"), title);
+  assert.equal(slot("save").disabled, false);
+  assert.deepEqual(messages, []);
+  slot("close").click();
+  open();
+  assert.equal(input("coding.plan.title-field").value, "New edit");
+  assert.notEqual(slot("error").textContent, words("coding.plan.newer"));
+  assert.equal(posts.length, 1);
+});
+
+test("Coding B12: a save failure keeps what is still being edited and a successful retry cannot displace a newer version", async () => {
+  const { slot, words, posts, reply, load, open, input, type, submit } = planEditor();
+  type(input("coding.plan.title-field"), "Submitted");
+  submit();
+  type(input("coding.plan.title-field"), "Later");
+  reply.reject(new Error("offline"));
+  await setImmediate();
+  assert.equal(slot("error").textContent, words("coding.error.request"));
+  assert.equal(slot("save").disabled, false);
+  assert.equal(slot("dialog").open, true);
+  assert.equal(input("coding.plan.title-field").value, "Later");
+  submit();
+  load("session", "Revision four", 4);
+  await setImmediate();
+  assert.deepEqual(posts.map(post => post.content.title), ["Submitted", "Later"]);
+  open();
+  assert.equal(input("coding.plan.title-field").value, "Revision four");
+});
+
+test("Coding B12: compare a later local edit with the latest revision if an earlier save returns last", async () => {
+  const { slot, words, messages, posts, reply, load, input, type, submit } = planEditor();
+  type(input("coding.plan.title-field"), "Submitted");
+  submit();
+  type(input("coding.plan.title-field"), "Later");
+  load("session", "Saved in another window", 3);
+  reply.resolve();
+  await setImmediate();
+  assert.equal(input("coding.plan.title-field").value, "Later");
+  const latest = slot("fields").querySelector("details");
+  assert.equal(latest?.querySelector("h3")?.textContent, "Saved in another window");
+  slot("fields").querySelectorAll("button").find(button => button.textContent === words("coding.plan.discard", { revision: 3 }))!.click();
+  assert.equal(input("coding.plan.title-field").value, "Saved in another window");
+  assert.deepEqual(messages, []);
+  assert.equal(posts.length, 1);
+});
+
+test("Coding B12: discard during a save detaches the replacement editor and keeps the next unsaved draft", async () => {
+  const { slot, words, messages, posts, reply, load, open, input, type, submit } = planEditor();
+  type(input("coding.plan.title-field"), "Local");
+  slot("close").click();
+  load("session", "Changed elsewhere", 2);
+  open();
+  submit();
+  slot("fields").querySelectorAll("button").find(button => button.textContent === words("coding.plan.discard", { revision: 2 }))!.click();
+  assert.equal(input("coding.plan.title-field").value, "Changed elsewhere");
+  type(input("coding.plan.title-field"), "New local");
+  reply.resolve();
+  await setImmediate();
+  assert.equal(slot("dialog").open, true);
+  slot("close").click();
+  open();
+  assert.equal(input("coding.plan.title-field").value, "New local");
+  assert.deepEqual(messages, []);
+  assert.deepEqual(posts.map(post => post.content.title), ["Local"]);
 });

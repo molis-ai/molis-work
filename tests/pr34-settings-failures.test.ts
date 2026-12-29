@@ -4026,6 +4026,20 @@ for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit resto
   assert.equal(ui.checks(), after === "late" ? 0 : after === "check failed" ? 2 : 1);
 });
 
+test("Kit keeps the newer choice seen during a save and uses it for the next Undo", async t => {
+  const ui = await savingSkill(t, "race");
+  ui.elsewhere("off");
+  await ui.reload();
+  await respond(ui.save, undefined);
+  assert.equal(ui.stored(), "off");
+  assert.equal(ui.selectedState(), "off");
+  await ui.set("auto");
+  await ui.noticeAction();
+  ui.assertWrites(["shared", "manual"], ["shared", "auto"], ["shared", "off"]);
+  assert.equal(ui.stored(), "off");
+  assert.equal(ui.selectedState(), "off");
+});
+
 for (const after of ["check", "reload before", "reload during", "switch"]) test("Kit restores only the intended Skill: " + after, async t => {
   const ui = await savingSkill(t, "undo");
   if (after === "reload before") await ui.reload();

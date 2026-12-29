@@ -135,13 +135,14 @@ const writeSetting = (project: string, skill: SkillCatalogEntry, request: Settin
       // A missing receipt can mean either outcome. Read this scope before the next requested change.
       if (unconfirmed.has(latest().skill)) await verify();
       restore = latest().skill.local_state ?? "inherit";
-      if (!undoFrom || undoFrom === undoVersion(latest().skill)) {
+      const before = undoVersion(latest().skill);
+      if (!undoFrom || undoFrom === before) {
         const next = await api(project, "set", {
           scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: request.state,
         }, request.key);
-        // A reload during Undo can see a third choice made after it took effect.
+        // A reload can already show a later choice, for both Save and Undo.
         const visible = latest().skill;
-        if (undoFrom && undoFrom !== undoVersion(visible) && undoVersion(next) !== undoVersion(visible)) await verify();
+        if (before !== undoVersion(visible) && undoVersion(next) !== undoVersion(visible)) await verify();
         else accept(next);
       }
       if (latest() !== change) return;

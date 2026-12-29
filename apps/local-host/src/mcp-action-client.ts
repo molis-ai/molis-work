@@ -335,6 +335,11 @@ function createAssertAuthorityCurrent(
   };
 }
 
+function actionCatalogReader(host: McpInspectHost, reference?: LocalHostProjectReference) {
+  return (caller: ActionCallContext): Promise<readonly ActionRow[]> =>
+    host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(caller, reference) : host.inspectActions(caller, reference);
+}
+
 /** Shared by direct MCP and its authenticated local transport. Neither grants itself authority: the permission service answers each check. */
 export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCallContext,
   reference?: LocalHostProjectReference, checkTransport?: () => void | Promise<void>, assertTransportCurrent?: () => void, backgroundHostCurrent?: () => void) {
@@ -342,8 +347,7 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
   requirePersonalConfirmation(host, caller);
   const permissions = servicesOf(host);
   const fence = captureMcpRevocationFence(permissions());
-  const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionRow[]> =>
-    host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
+  const inspectCatalog = actionCatalogReader(host, reference);
   let currentCatalog = await inspectCatalog(caller);
   const authorized = resolveMcpActionContext(caller, currentCatalog, permissions(), fence);
   const context: ActionCallContext = { ...authorized,
@@ -380,8 +384,7 @@ export async function authorizeMcpAction(
   requirePersonalConfirmation(host, caller);
   const permissions = servicesOf(host);
   const fence = captureMcpRevocationFence(permissions());
-  const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionRow[]> =>
-    host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
+  const inspectCatalog = actionCatalogReader(host, reference);
   const inspectForTarget = async (source: ActionCallContext): Promise<readonly ActionRow[]> => {
     if (host.inspectPreparedOneActionMetadata) {
       let one: ActionRow | undefined;

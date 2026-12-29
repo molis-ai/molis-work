@@ -73,11 +73,6 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${PANEL} .assistant-library-card { padding:8px 4px 0 }
   ${PANEL} .assistant-library-card[hidden] { display:none }
   ${PANEL} .assistant-library-card > h4 { margin:0 8px 6px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px }
-  ${PANEL} .assistant-library-settings { display:grid; gap:6px; padding:8px 8px 2px }
-  ${PANEL} .assistant-library-settings .mw-radio-group { display:grid; gap:4px; margin:0; padding:0; border:0; font-size:13px }
-  ${PANEL} .assistant-library-settings legend { padding:0 0 4px; color:var(--muted); font-size:12px }
-  ${PANEL} .assistant-library-settings > small { color:var(--muted); font-size:12px; line-height:18px }
-  ${PANEL} .assistant-library-settings > .mw-btn { justify-self:start }
   ${PANEL} > .assistant-made-menu { position:fixed; inset:auto; margin:0; min-width:168px }
-  @media(pointer:coarse) { ${PANEL} .assistant-library-key { min-height:44px } ${PANEL} .assistant-library-settings label { min-height:44px } }
+  @media(pointer:coarse) { ${PANEL} .assistant-library-key { min-height:44px } }
 `;

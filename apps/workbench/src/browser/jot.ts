@@ -1,3 +1,4 @@
+import { readLocalItem } from "./local-storage.js";
 import { PERSONAL_SPACE_PROJECT_ID as PERSONAL } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -17,13 +18,12 @@ interface Place { plugin: string; intake: string; name: string; on: boolean }
 interface Draft { text: string; sent?: { id: string; plugin: string; words: string } }
 
 const LAST = "molis.home-action:jot-to", DRAFT = "molis.jot-draft";
-const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string) => {
   try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); }
   catch { /* Storage may be blocked: the page itself still holds the words. */ }
 };
 const storedDraft = (): Draft => {
-  try { return JSON.parse(stored(DRAFT) ?? "null") ?? { text: "" }; } catch { return { text: "" }; }
+  try { return JSON.parse(readLocalItem(DRAFT) ?? "null") ?? { text: "" }; } catch { return { text: "" }; }
 };
 const fields = /* @__PURE__ */ new Set<() => void>();
 let draft: Draft | undefined;
@@ -64,7 +64,7 @@ function paintJotPlaces(to: HTMLSelectElement, list: readonly Place[], submittin
   group.label = t.text("workbench.jot.off-group");
   group.append(...off.map(option));
   to.replaceChildren(...list.filter(place => place.on).map(option), ...(off.length ? [group] : []));
-  const last = stored(LAST), known = (plugin?: string | null) => list.find(place => place.plugin === plugin);
+  const last = readLocalItem(LAST), known = (plugin?: string | null) => list.find(place => place.plugin === plugin);
   to.value = (known(submittingTo) ?? known(picked) ?? known(last) ?? list.find(place => place.on) ?? list[0])?.plugin ?? "";
 }
 

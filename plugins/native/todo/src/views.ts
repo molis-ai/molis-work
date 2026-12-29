@@ -83,11 +83,6 @@ export function waitingKeys(waiting: readonly ViewItem[]): (item: ViewItem) => {
   };
 }
 
-export function selectView(items: readonly TodoItem[], view: TodoView, today: string): TodoItem[] {
-  const page = viewPage(items, view, today, { page_size: Math.max(1, items.length) }), byId = new Map(items.map(item => [item.id, item]));
-  return page.items.map(id => byId.get(id)!);
-}
-
 /**
  * One page of a view. Where people are waited on (the waiting view, and the end of `all`) it also says whose each row is; `person` asks for one
  * of them only.

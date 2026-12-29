@@ -1,3 +1,4 @@
+import { enqueue } from '../serial-work.mjs';
 import {AccessChanged} from '../team-content.mjs';
 import {commitOperation, prepareOperation, replayPage, roomHead} from './operations.mjs';
 import {accessRequest, participant} from './protocol.mjs';
@@ -20,19 +21,13 @@ export class RealtimeRoom {
     this.env = env;
     this.room = ctx.id.toString();
     this.peers = new Map();
+    // Serialize sequence assignment, delivery and replay cursors across upstream awaits.
     this.tail = Promise.resolve();
     for (const socket of ctx.getWebSockets()) {
       const state = socket.deserializeAttachment();
       if (state?.ready) this.peers.set(socket, {...state, socket, presence:new Map()});
       else socket.close(4503, 'REALTIME_UNAVAILABLE');
     }
-  }
-
-  // Serialize sequence assignment, delivery and replay cursors across upstream awaits.
-  enqueue(work) {
-    const result = this.tail.then(work);
-    this.tail = result.catch(() => {});
-    return result;
   }
 
   async credentialKey() {
@@ -92,7 +87,7 @@ export class RealtimeRoom {
     if (!this.peers.delete(peer.socket) || peer.channel !== 'room' || !peer.ready) return;
     const participants = [participant(peer)];
     if (peer.aiPresent) participants.push(participant(peer, true));
-    this.ctx.waitUntil(this.enqueue(() => this.broadcast(
+    this.ctx.waitUntil(enqueue(this, () => this.broadcast(
       participants.map(member => ({type:'leave', participant:member})))));
   }
 
@@ -148,7 +143,7 @@ export class RealtimeRoom {
     peer.presence.delete('ai');
     this.save(peer);
     const frame = {type:'presence', value:null, participant:participant(peer, true)};
-    this.ctx.waitUntil(this.enqueue(() => this.broadcast([frame])));
+    this.ctx.waitUntil(enqueue(this, () => this.broadcast([frame])));
   }
 
   async broadcast(frames, alreadyChecked) {
@@ -162,7 +157,7 @@ export class RealtimeRoom {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/notify') {
-      await this.enqueue(async () => {
+      await enqueue(this, async () => {
         if (!this.peers.size || await this.ctx.storage.get('hintPending')) return;
         await Promise.all([
           this.ctx.storage.put('hintPending', true),
@@ -172,7 +167,7 @@ export class RealtimeRoom {
       return new Response(null, {status:204});
     }
     const after = Number(url.searchParams.get('after') ?? 0);
-    const admission = await this.enqueue(async () => {
+    const admission = await enqueue(this, async () => {
       const access = await this.access(() => accessRequest(request));
       if (access.status !== 200) return {response:Response.json({error:access.error}, {status:access.status})};
       const channel = url.searchParams.get('channel');
@@ -208,7 +203,7 @@ export class RealtimeRoom {
 
   async replay(peer, cursor) {
     while (this.peers.has(peer.socket) && !peer.ready) {
-      const next = await this.enqueue(async () => {
+      const next = await enqueue(this, async () => {
         if (!this.peers.has(peer.socket)) return;
         const frames = await replayPage(this.env.DB,this.room,cursor);
         if (frames.length) {
@@ -233,7 +228,7 @@ export class RealtimeRoom {
   }
 
   async alarm() {
-    await this.enqueue(async () => {
+    await enqueue(this, async () => {
       if (await this.ctx.storage.get('hintPending')) {
         await this.broadcast([{type:'change-hint'}]);
         await this.ctx.storage.delete('hintPending');
@@ -251,7 +246,7 @@ export class RealtimeRoom {
     const peer = this.peers.get(socket);
     if (!peer?.ready) return;
     try {
-      await this.enqueue(() => this.message(peer, data));
+      await enqueue(this, () => this.message(peer, data));
     } catch {
       this.close(peer, 4503, 'REALTIME_UNAVAILABLE');
     }

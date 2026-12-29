@@ -14,7 +14,7 @@ import { syncError, syncNamespace, syncProblem, type SyncProblem } from './sync-
 import { syncTransport, syncTransportBackoff } from './transport.js';
 
 export { blobReference } from './blob-transfer.js';
-export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_STORE, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
+export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
 export { partitionedReplica } from './partitioned-replica.js';
 export { parseSpaceSyncPolicy, parseSyncRound, resolveSyncEndpoint } from './protocol.js';
 export { syncNamespace } from './sync-errors.js';

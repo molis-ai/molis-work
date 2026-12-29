@@ -15,7 +15,7 @@ import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateAdoptsDeclaration, validateSettingsDeclaration } from "./settings.js";
 import { isCodedFailure } from "./errors.js";
-import { isRecord } from "./json-value.js";
+import { isNonBlankText as text, isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./host-declarations.js";
 import { backgroundDeclarationProblems } from "./host-declarations.js";
 import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./host-declarations.js";
@@ -443,10 +443,6 @@ function isWebOrigin(value: unknown): boolean {
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!isRecord(value)) invalid(`${label} must be an object`);
   return value as Record<string, unknown>;
-}
-
-function text(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
 }
 
 function strings(value: unknown, label: string): void {

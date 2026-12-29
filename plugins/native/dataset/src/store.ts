@@ -388,9 +388,13 @@ export class DatasetStore {
     return this.atomically(() => madeOnce(this.db.requests, { operation, key, input }, make, id => this.get(id)));
   }
 
-  delete(id: string): void {
+  delete(id: string, discardVersion?: number): void {
     this.atomically(() => {
-      this.get(id);
+      const current = this.get(id);
+      if (discardVersion !== undefined && (current.version !== discardVersion
+        || this.db.get("SELECT 1 FROM dataset_versions WHERE dataset_id = ? LIMIT 1", [id]))) {
+        throw datasetErrors.conflict("Cannot discard a changed table", { key: "dataset.error.discard-changed" });
+      }
       clearDatasetChildren(this.db, id);
       this.db.run("DELETE FROM datasets WHERE id = ?", [id]);
       this.changes.gone("dataset", id);

@@ -101,7 +101,7 @@ test("S-104 RAC-2522 RAC-2526 two consumers keep their chosen account after unin
   await useBoth();
   assert.equal(seen.length, 4);
   assert.equal(registry.connectionService(SERVICE)?.owner, a.manifest.plugin_uuid);
-  const settings = await (await fetch(home.origin + "/settings/connectors")).text();
+  const settings = await (await fetch(home.origin + "/settings/connections")).text();
   assert.ok(settings.includes("Example feed") && settings.includes("Probe account"));
   assert.ok(!settings.includes(BEARER));
   await assert.rejects(attach(home, b), { code: "plugin.integration_declaration_conflict" });

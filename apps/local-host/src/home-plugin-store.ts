@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS assistant_cards (
   card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_cards_by_work ON assistant_cards(work_id, created_at);
+CREATE TABLE IF NOT EXISTS assistant_work_cards (
+  card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_work_cards_by_work ON assistant_work_cards(work_id, created_at);
 CREATE TABLE IF NOT EXISTS assistant_settings (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(actor_id, key)
 );

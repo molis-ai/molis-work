@@ -44,7 +44,7 @@ export {
   LOOK_FADE_CLIENT_SCRIPT,
   ON_DEMAND_HELP_CLIENT_SCRIPT,
   type SurfaceDisplayCorrection,
-  type SurfaceHomeDisplay,
+  type HomeActionCard, HomeArrangeAsk, HomeArrangement, HomeDrawAsk, HomeDrawing, HomeFiguresAnswer, HomeLayoutAnswer, HomePageData, HomePageSource, HomePlace, HomeOffersAnswer, SurfaceHomeDisplay,
   type SurfaceHomeRowDisplay,
   type SurfaceHomeText,
 } from "./page-clients.js";

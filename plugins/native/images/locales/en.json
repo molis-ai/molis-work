@@ -31,6 +31,7 @@
     "images.compose.size-placeholder": "Provider default if empty, e.g. 1024x1024 or 2K",
     "images.compose.submitting": "Submitting…",
     "images.compose.unconfirmed": "Submission outcome unconfirmed (will not retry automatically). Refresh generation history to check whether the job was created; if not, clicking Generate image again reuses the same request without creating a duplicate.",
+    "images.compose.describe": "Draft a description",
     "images.directory.name": "Images",
     "images.directory.summary": "Generate, manage, and download images from descriptions.",
     "images.directory.view-directory": "Images",

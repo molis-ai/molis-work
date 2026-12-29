@@ -9,7 +9,6 @@ import type { SettingsPage } from "../elements.js";
 export type SwitchReport = Parameters<typeof connectorSwitchLeft>[0];
 export type UsageRead = { usages?: Parameters<typeof connectorSwitchLeft>[1]; issues?: string[] };
 export type Field = HTMLInputElement | HTMLSelectElement;
-type StateMark = HTMLElement & { molisBefore?: HTMLElement };
 type Action = (area: HTMLElement, button: HTMLButtonElement) => Promise<void>;
 type Control = HTMLButtonElement | HTMLSelectElement | HTMLInputElement;
 type AuthorizationState = Awaited<ReturnType<Parameters<typeof createAuthorizationMonitor>[0]["read"]>>;
@@ -110,28 +109,41 @@ const connectorUsageWords = (read: UsageRead) => {
     : partly ? globalThis.t.text("workbench.connection-lines.uses-partly", { uses }) : uses;
   return { uses, words, partly, titles };
 };
-function createUsageLoader() {
+function createUsageLoader(box: HTMLElement) {
   const usagesRead = new Map<string, Promise<UsageRead>>();
   const usagesOf = (id: string, fresh = false) => {
-    if (fresh || !usagesRead.has(id))
-      usagesRead.set(
-        id,
-        connectorApi<UsageRead>("connections/" + encodeURIComponent(id) + "/usages", undefined, "GET").catch((error) => {
-          usagesRead.delete(id);
-          throw error;
-        }),
-      );
-    return usagesRead.get(id)!;
+    const cached = usagesRead.get(id);
+    if (!fresh && cached) return cached;
+    const pending = connectorApi<UsageRead>("connections/" + encodeURIComponent(id) + "/usages", undefined, "GET");
+    usagesRead.set(id, pending);
+    void pending.catch(() => { if (usagesRead.get(id) === pending) usagesRead.delete(id); });
+    return pending;
+  };
+  const displayUsages = async (id: string) => {
+    const pending = usagesOf(id);
+    const read = await pending;
+    return usagesRead.get(id) === pending ? read : null;
+  };
+  const forgetUsages = (id: string) => {
+    usagesRead.delete(id);
+    const node = box.querySelector<HTMLElement>(`[data-connection-usages="${CSS.escape(id)}"]`);
+    if (node) {
+      delete node.dataset.loaded;
+      node.removeAttribute("title");
+      node.textContent = globalThis.t.text("workbench.settings-connector-account.read-when-opened");
+    }
   };
   const loadUsages = (item: HTMLElement) =>
     item.querySelectorAll<HTMLElement>("[data-connection-usages]:not([data-loaded])").forEach(async (node) => {
       node.dataset.loaded = "1";
       try {
-        const read = await usagesOf(node.dataset.connectionUsages!);
+        const read = await displayUsages(node.dataset.connectionUsages!);
+        if (!read) return;
         const { words, titles } = connectorUsageWords(read);
         node.textContent = words;
         node.title = [...titles, ...(read.issues || [])].join("\n");
       } catch {
+        if (usagesRead.has(node.dataset.connectionUsages!)) return;
         node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now");
         delete node.dataset.loaded;
       }
@@ -142,7 +154,7 @@ function createUsageLoader() {
     item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => delete node.dataset.loaded);
     loadUsages(item);
   };
-  return { usagesOf, loadUsages, rereadUsages };
+  return { usagesOf, displayUsages, loadUsages, rereadUsages, forgetUsages };
 }
 
 /** The page as the Host draws it now, in the language it is shown in. */
@@ -216,7 +228,7 @@ export function createConnectionPage(
   const template = (name: string) =>
     box
       .querySelector<HTMLTemplateElement>('[data-connector-template="' + name + '"]')
-      ?.content.firstElementChild?.cloneNode(true) as StateMark | undefined;
+      ?.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
   const pageUrl = (id: string) => {
     const next = new URL("/settings/connections", location.origin);
     const project = page.address().searchParams.get("project");
@@ -225,15 +237,23 @@ export function createConnectionPage(
     if (box.dataset.setupId) next.searchParams.set("setup", box.dataset.setupId);
     return next.pathname + next.search;
   };
-  const { usagesOf, loadUsages, rereadUsages } = createUsageLoader();
+  const leaveService = () => {
+    if (standalone() && box.isConnected && page.address().searchParams.has("connector"))
+      page.replace(new URL(pageUrl(""), location.origin), { history: "replace" });
+  };
+  const usages = createUsageLoader(box);
   // A connected service is a dialog over the page; one with no account yet has its way to connect under the box.
   const openItem = (item: HTMLElement) => {
-    if (item instanceof HTMLDialogElement) { if (!item.open) item.showModal(); }
-    else {
+    if (item instanceof HTMLDialogElement) {
+      // The workbench can finish restoring a settings tab after the project has taken focus.
+      // Even an invisible modal would prevent clicks on the project.
+      if (box.closest("[hidden]")) return;
+      if (!item.open) item.showModal();
+    } else {
       box.querySelectorAll<HTMLElement>("[data-box-flows] > [data-connector-item]").forEach((flow) => { flow.hidden = flow !== item; });
       box.dispatchEvent(new CustomEvent("connection-flow", { detail: item.dataset.connectorItem }));
     }
-    loadUsages(item);
+    usages.loadUsages(item);
   };
   /** `only`: the one account the person came for; the service's other accounts wait behind it. */
   const openService = (id: string, focus = true, only?: string) => {
@@ -244,23 +264,15 @@ export function createConnectionPage(
     if (standalone()) page.replace(new URL(pageUrl(id), location.origin));
     if (focus && !(item instanceof HTMLDialogElement))
       requestAnimationFrame(() => {
-        item.scrollIntoView({ block: "nearest", behavior: isCraftStill() ? "auto" : "smooth" });
+        if (item.hidden || !item.isConnected) return;
+        item.scrollIntoView({ block: "start", behavior: isCraftStill() ? "auto" : "smooth" });
         item.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
       });
     return item;
   };
   box.querySelectorAll<HTMLDialogElement>("dialog").forEach((dialog) => dialog.addEventListener("close", () => {
-    if (dialog.dataset.connectorItem && standalone() && box.isConnected) page.replace(new URL(pageUrl(""), location.origin));
+    if (dialog.dataset.connectorItem) leaveService();
   }));
-  const stateOf = (item: HTMLElement) => item?.querySelector<StateMark>(":scope > .settings-connection-row > [data-connector-state]")!;
-  const showState = (item: HTMLElement, name: string) => {
-    const now = stateOf(item), next = template(name);
-    if (!now || !next) return;
-    next.setAttribute("data-connector-state", "");
-    next.molisBefore = now.molisBefore || now;
-    now.replaceWith(next);
-  };
-  const restoreState = (item: HTMLElement) => { const now = stateOf(item); if (now?.molisBefore) now.replaceWith(now.molisBefore); };
   const step = (area: HTMLElement, kind: string, at: number, state: ConnectionProgressState) => {
     let node: HTMLElement | null | undefined = area.querySelector<HTMLElement>("[data-connection-progress]");
     if (!node) {
@@ -351,7 +363,7 @@ export function createConnectionPage(
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
     isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
-    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
+    template, ...usages, usageWords: connectorUsageWords, readPage, openService, leaveService, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
     connectionPath: (id: string) => "connections/" + encodeURIComponent(id),
@@ -435,18 +447,16 @@ function watchConnectorAuthorization(
   expires = Date.now() + 600000,
   authorizationId: string,
 ) {
-  const { box, api, stopWaiting, stateKey, remember, wait, output, make, busy, resultFor, reload, itemOf, showState, restoreState, step, settled } = context;
+  const { box, api, stopWaiting, stateKey, remember, wait, output, make, busy, resultFor, reload, step, settled } = context;
   stopWaiting();
   const service = area.dataset.protocolService!;
   const replaces = area.dataset.replaces;
-  const item = itemOf(area);
   remember(stateKey, { service, method: area.dataset.protocol, id, expires, authorizationId, url, ...(replaces ? { replaces } : {}) });
   const start = area.querySelector<HTMLButtonElement>("[data-protocol-start]")!;
   // The sign-in page is open now: what is left to do, and the way to cancel, are said with the result.
   area.dataset.waiting = "";
   busy(start, true);
   step(area, "login", 0, "running");
-  showState(item, "running");
   const finish = () => { stopWaiting(); delete area.dataset.waiting; busy(start, false); };
   const notice = {
     id,
@@ -484,7 +494,6 @@ function watchConnectorAuthorization(
     connected: async () => { delete area.dataset.waiting; busy(start, false); step(area, "login", 1, "running"); await reload(service, notice); settled(); },
     ended: (status) => {
       finish();
-      restoreState(item);
       step(area, "login", 0, status === "cancelled" ? "cancelled" : "failed");
       if (box.dataset.setupId) { reload(service).catch(refreshFailed); return; }
       output(
@@ -514,7 +523,7 @@ function watchConnectorAuthorization(
 export function bindAuthorization(context: ConnectionPage) {
   const {
     box, click, protocolAction, api, protocolBody, connectionPath, isWaiting,
-    output, make, busy, fail, resultFor, itemOf, detailOf, restoreState, step, validate, completed, say,
+    output, make, busy, fail, resultFor, detailOf, step, validate, completed, say,
   } = context;
   const watchConnection = (area: HTMLElement, id: string | undefined, url: string | null, expires: number | undefined, authorizationId: string) =>
     watchConnectorAuthorization(context, area, id, url, expires, authorizationId);
@@ -530,7 +539,6 @@ export function bindAuthorization(context: ConnectionPage) {
   click("[data-protocol-start]", async (button) => {
     const area = button.closest<HTMLElement>("[data-protocol]")!;
     const body = protocolBody(area);
-    const item = itemOf(area);
     if (!area.dataset.connectionId && !validate(area)) return;
     // A sign-in typed here needs no page of the service's.
     const popup = body.token ? null : reserveBrowser();
@@ -574,7 +582,6 @@ export function bindAuthorization(context: ConnectionPage) {
       }
     } catch (error) {
       popup?.close();
-      restoreState(item);
       if (area.querySelector<HTMLElement>("[data-connection-progress]")!) step(area, "login", 0, "failed");
       resultFor(area).dataset.code = (error as UiRequestFailure).code ?? "";
       if (stop.signal.aborted) resultFor(area).hidden = true;

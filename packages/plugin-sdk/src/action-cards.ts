@@ -410,7 +410,7 @@ const choices = (declared: unknown, value: unknown, readText: ActionFieldTextRea
  * action's input schema; a field with declared choices by its label, a day or a moment to be picked, the raw value being what runs; the
  * object it acts on by its title. Pass this `AssistantCard` to `services.interaction.card` for the localized view.
  */
-export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"] }, reader?: ActionFieldTextReader): AssistantCard {
+export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"]; readonly on_card?: string }, reader?: ActionFieldTextReader): AssistantCard {
   const readText: ActionFieldTextReader = reader ?? tryUiText;
   const readTitle = (title: TextRef) => { const own = card.text_owner && tryOwnedTextRef(title, card.text_owner); return own ? "literal" in own ? own.literal : tryUiText(own.key) : undefined; };
   const labelOf = (key: string, declared: SchemaProperties[string] | undefined) => actionFieldLabel(key, declared, readText, readTitle);
@@ -450,6 +450,6 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
   } else fields.push({ key: "", label: readText("common.action-field.content") || "Content", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
     capability_title: card.capability_title, capability_id: card.reference.capability_id, provider_id: card.reference.provider_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
-    ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),
+    ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}), ...(card.on_card ? { on_card: card.on_card } : {}),
     created_at: card.created_at, updated_at: card.updated_at };
 }

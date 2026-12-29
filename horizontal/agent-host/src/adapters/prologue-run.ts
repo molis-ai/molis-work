@@ -14,7 +14,7 @@ import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import type { ToldOpening } from "../rounds/going-on.js";
 import { modelIdleMsOf, protocolSupportsKnob, roundTextReader, runModelParams } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
-import { observationRetention } from "./prologue-frozen.js";
+import { memoryTokens, observationRetention } from "./prologue-frozen.js";
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import { readerFacts } from "./prologue-memory-values.js";
 import { recordOriginalInput } from "./prologue-model-switch.js";
@@ -62,6 +62,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, ...(input.memory.for_plugin ? { for_plugin: input.memory.for_plugin } : {}), current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
+    ...(input.memory.pinned.length ? { carried: input.memory.pinned.map(one => one.memory_id) } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
   await input.beforeStart?.(); requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous");
@@ -212,7 +213,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
         ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
-        budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
+        budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens ?? memoryTokens(input.provenance.frozen.model_context?.window_tokens) } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
       ...(parts.repeatNotice === false ? { repeatNotice: { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } } : {}),

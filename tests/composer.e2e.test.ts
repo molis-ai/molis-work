@@ -364,7 +364,7 @@ test("104-2 a failed send offers the step its failure names and keeps the draft 
   await c.page.wait("typeof globalThis.failSend === 'function'");
   await c.page.evaluate(`(() => { const fail = globalThis.failSend; globalThis.failSend = undefined; globalThis.finishSend = undefined; fail(Object.assign(new Error("not connected"), { recovery: "reconnect" })); })()`);
   await c.page.wait("document.querySelector('#composer-probe [data-composer-status-action=settings]')");
-  assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/connectors"]);
+  assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/connections"]);
   // A definite failure with no named step: sending again is the person's own send.
   await fail({ state: "failed", message: "refused" });
   assert.deepEqual(await c.page.evaluate(action), ["retry", null]);

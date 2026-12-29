@@ -37,14 +37,15 @@ function canonical(request: Request): Array<{ memory?: { id: string; scope: stri
     return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => JSON.parse(line)));
   });
 }
-/** What list-memories returned in this request's tool results: each kept item's id, where it is used and text, as tool output (not Run Context). */
+/** What list-memories answered in this request's tool results, each with the words the runtime brought under its id. */
 function listed(request: Request): Array<{ memory_id: string; used_in: string; text: string }> {
   const texts = toolResults(request).flatMap(block => {
     const content = (block as { content?: unknown }).content;
     return typeof content === "string" ? [content] : Array.isArray(content) ? content.map(part => String((part as { text?: unknown }).text ?? "")) : [];
   });
-  return texts.flatMap(text => [...text.matchAll(/\{"memory_id":"([^"]+)","used_in":"([^"]+)","text":"((?:[^"\\]|\\.)*)"(?:,"noted_at":"[^"]+")?\}/g)]
-    .map(([, memory_id, used_in, body]) => ({ memory_id: memory_id!, used_in: used_in!, text: JSON.parse(`"${body}"`) as string })));
+  const brought = new Map(canonical(request).map(entry => [entry.memory?.id, entry.text]));
+  return texts.flatMap(text => [...text.matchAll(/\{"memory_id":"([^"]+)","used_in":"([^"]+)"[^{}]*\}/g)]
+    .map(([, memory_id, used_in]) => ({ memory_id: memory_id!, used_in: used_in!, text: brought.get(memory_id) ?? "" })));
 }
 const recipe: AgentRecalledMemory = { pinned: [], consumer: "agent", current_scene: "coding", spaces: ["*"],
   scopes: [memoryStorePlace(LOCAL_PERSON_ACTOR_ID)], task: false, skip: true, budget_tokens: 800, budget_chars: 3000 };
@@ -87,8 +88,8 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
   await adapter.close();
 });
 
-// 2026-11-13 (user-approved): list-memories returns ids and text as its own output; it no longer admits them into the Run's memory Context.
-test("C1 actual Assistant HTTP list returns ids and text as tool output, without putting them into this Run Context", { timeout: 40_000 }, async t => {
+// 116-4 (user-approved 2026-12-27): the words of what a round looks up are the runtime's to bring and to take back; the tool answers with the rest.
+test("C1 actual Assistant HTTP list answers without the words, which the runtime brings under the same ids and takes back once one is switched off", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, async given => {
     const request = given as Request, aside = asideResponse(request);
@@ -101,7 +102,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
     if (seen.length === 2) {
       const target = listed(request).find(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT");
       assert.ok(target); assert.equal(target.used_in, "everywhere");
-      assert.ok(!canonical(request).some(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT"), "listing is not admitting into Run Context");
+      assert.doesNotMatch(JSON.stringify(toolResults(request)), /ASSISTANT_BODY_ONLY_CONTEXT/, "a tool's answer stays in the conversation, so it does not have the words");
       return cogniaScriptedResponse({ name: "forget-memory", input: { memory_id: target.memory_id } });
     }
     assert.ok(!canonical(request).some(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT"), "disabled canonical block leaves the next actual payload");
@@ -115,7 +116,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
   const view = await f.ended({ session_id: sent.work.session_id, run_id: sent.run_id });
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3);
   assert.doesNotMatch(JSON.stringify(seen[0]), /ASSISTANT_BODY_ONLY_CONTEXT/);
-  assert.match(JSON.stringify(toolResults(seen[1]!)), /ASSISTANT_BODY_ONLY_CONTEXT/);
+  assert.doesNotMatch(JSON.stringify(seen[2]), /ASSISTANT_BODY_ONLY_CONTEXT/);
   assert.doesNotMatch(JSON.stringify(toolResults(seen[1]!)), /"queued"\s*:|"omitted"\s*:/);
   const after = await manager.invoke(memoryActions.list, { spaces: ["*"] });
   assert.equal(after.items.find(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT")?.state, "disabled");
@@ -240,7 +241,7 @@ test("C1 what is kept for everywhere and what is kept for the project are listed
     if (seen.length === 2) {
       const entries = listed(request).filter(entry => entry.text.startsWith("KEPT_FOR_"));
       assert.deepEqual(Object.fromEntries(entries.map(entry => [entry.used_in, entry.text])), texts);
-      assert.ok(!canonical(request).some(entry => entry.text.startsWith("KEPT_FOR_")), "listing is not admitting into Run Context");
+      assert.doesNotMatch(JSON.stringify(toolResults(request)), /KEPT_FOR_/);
       return cogniaScriptedResponse({ name: "forget-memory", input: { memory_id: entries.find(entry => entry.used_in === "this_project")!.memory_id } });
     }
     return cogniaScriptedResponse(undefined, "已停用项目那条，个人那条保留。");
@@ -292,7 +293,8 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
   assert.equal(proposal?.text, newText);
   const accepted = await manager.invoke(memoryActions.accept, { candidate_id: proposal!.candidate_id, expected_version: proposal!.version });
   assert.deepEqual([accepted.memory?.memory_id, accepted.memory?.text], [modelTarget, newText]);
-  assert.ok(!canonical(seen[2]!).some(entry => entry.text === oldText));
+  assert.ok(!canonical(seen[0]!).some(entry => entry.text === oldText));
+  assert.ok(canonical(seen[2]!).some(entry => entry.text === oldText), "opened, it stands until the person accepts what replaces it");
 });
 
 type Memory35Business = "coding" | "assistant";

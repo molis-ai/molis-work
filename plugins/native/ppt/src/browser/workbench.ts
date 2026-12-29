@@ -73,7 +73,6 @@ export function mountPptWorkbench(root: HTMLElement): void {
         <strong>${uiText("ppt.empty.title")}</strong>
         <p>${uiText("ppt.empty.hint")}</p>
         <p data-placement-target></p>
-        <button class="mw-btn mw-btn--primary" type="button" data-ppt-new>${icon("plus")}<span>${uiText("ppt.action.new")}</span></button>
       </div>
       <p class="mw-placement-line" data-placement-target></p>
       <div data-ppt-rows></div>
@@ -87,7 +86,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
           <span data-ppt-editor-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
-        <button class="mw-btn mw-btn--primary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("play")}<span>${uiText("ppt.present.action")}</span></button>
+        <button class="mw-btn mw-btn--secondary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("play")}<span>${uiText("ppt.present.action")}</span></button>
         <button class="mw-btn mw-btn--secondary" type="button" data-ppt-artifact data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${icon("lock")}<span>${uiText("ppt.fixed.save")}</span></button>
         <details class="plugin-stage-more ppt-export-menu" name="ppt-bar-menu">
           <summary class="mw-btn mw-btn--secondary">${icon("download")}<span>${uiText("ppt.export.menu")}</span></summary>
@@ -104,17 +103,21 @@ export function mountPptWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-delete data-stage-danger>${uiText("ppt.action.delete")}</button>
           </div>
         </details>
+        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-ppt-delete data-stage-discard-new>${uiText("ppt.action.discard-new")}</button>
       </div>
       <p class="ppt-note ppt-status-note" data-ppt-note role="status" aria-live="polite" hidden></p>
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
         <div class="ppt-meta">
           <input class="mw-input ppt-title" data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}">
           <textarea class="mw-input ppt-description" rows="1" data-fit data-ppt-description autocomplete="off" aria-label="${uiText("ppt.field.description")}" placeholder="${uiText("ppt.field.description-placeholder")}"></textarea>
-          <div class="ppt-colors">
+          <details class="ppt-style">
+            <summary class="mw-btn mw-btn--ghost mw-btn--sm">${icon("chevron-down")}${uiText("ppt.style.colors")}</summary>
+            <div class="ppt-colors">
             ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, uiText.text("ppt.color.primary"), uiText("ppt.color.primary"))}
             ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, uiText.text("ppt.color.background"), uiText("ppt.color.background"))}
             ${pptSwatches("text", PPT_TEXT_SWATCHES, uiText.text("ppt.field.text"), uiText("ppt.field.text"))}
-          </div>
+            </div>
+          </details>
         </div>
         <div class="ppt-split">
           <div class="ppt-slides">

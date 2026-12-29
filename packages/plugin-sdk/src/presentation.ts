@@ -145,7 +145,7 @@ export function presentationOverviewProblems(declaration: PresentationOverviewDe
     seen.add(key);
     return problem ? [problem] : [];
   });
-  return [...starts, ...presentationOutlineProblems(overview.outline)];
+  return [...(overview.revision === "" ? ["revision is empty: leave it out when there is none"] : []), ...starts, ...presentationOutlineProblems(overview.outline)];
 }
 
 /** An outline reads top to bottom: no child before its parent, no object twice, no count past its total. */

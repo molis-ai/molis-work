@@ -389,6 +389,23 @@ export function grantSurfaceRowText(row: SurfaceHomeRowDisplay, scope: SurfaceTe
   return grantSources(list(), scope);
 }
 
+/** The words of figures and offers: the owner's keys wherever they stand, a figure's own answer included, whose words nothing has bound yet. */
+export function grantSurfaceFigureText(entries: readonly HomeDirectoryEntry[], shown: readonly { owner: string; shown: unknown }[], scope: SurfaceTextScope): SurfaceTextGrants {
+  const { add, list } = collectSources();
+  const wordsIn = (value: unknown, into: Set<string>) => {
+    if (Array.isArray(value)) for (const item of value) wordsIn(item, into);
+    else if (isRecord(value)) {
+      if (typeof value.key === "string") into.add(value.key);
+      for (const child of Object.values(value)) wordsIn(child, into);
+    }
+    return into;
+  };
+  for (const { owner, shown: value } of shown) {
+    add(owner, entries.find(entry => entry.plugin.plugin_id === owner && entry.record.state === "running")?.installation, "figures:" + owner, wordsIn(value, new Set()));
+  }
+  return grantSources(list(), { ...scope, once: true });
+}
+
 function grantSources(sources: readonly TextSource[], scope: SurfaceTextScope): SurfaceTextGrants {
   const pages = pluginPagesFor(scope.home), text: SurfaceHomeText[] = [];
   for (const { owner, installation, positions, keys } of sources) {

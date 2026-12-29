@@ -7,7 +7,7 @@ import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedText
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentGranularity, isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChild, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
-import type { AgentActionOffer, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentOfferCard, AgentOfferItem, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { asksEachTime, toolFeedback } from "./prologue-action-invocation.js";
 import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
 
@@ -20,6 +20,27 @@ export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedb
   const missing = Array.isArray(args.missing) ? args.missing.flatMap(item => item && typeof item === "object" && typeof (item as { field?: unknown }).field === "string" && typeof (item as { question?: unknown }).question === "string"
     ? [{ field: (item as { field: string }).field, question: (item as { question: string }).question }] : []) : undefined;
   return { title: text(args.title, "title", 40), summary: text(args.summary, "summary", 600), ...(editable?.length ? { editable } : {}), ...(missing?.length ? { missing } : {}) };
+}
+
+/** Several things for one card, each told apart by what it names. A shape that is none of the three is refused whole: half of what was meant would mislead. */
+export function offerCard(args: Record<string, unknown>, feedback: GatewayFeedback): AgentOfferCard {
+  const wrong = () => toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems"), { text_key: "common.error.invalid" }));
+  const { title, summary } = offerWords(args, feedback), items = args.items, named = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+  if (!Array.isArray(items) || items.length < 2 || args.capability_id !== undefined) throw wrong();
+  return { title, summary, items: items.map((item: unknown): AgentOfferItem => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw wrong();
+    const one = item as Record<string, unknown>, subject = named(one.subject_kind) && named(one.subject_id) ? { kind: one.subject_kind, id: one.subject_id } : undefined;
+    if (named(one.capability_id)) {
+      if (!named(one.provider_id)) throw wrong();
+      return { kind: "action", offer: { ...offerWords(one, feedback), reference: { capability_id: one.capability_id, provider_id: one.provider_id }, input: one.input ?? {} } };
+    }
+    if (named(one.block_id)) {
+      if (!named(one.plugin_id)) throw wrong();
+      return { kind: "figure", plugin_id: one.plugin_id, block_id: one.block_id, ...(subject ? { subject } : {}) };
+    }
+    if (!subject) throw wrong();
+    return { kind: "object", subject };
+  }) };
 }
 
 /** What a suggestion's record may weigh: the SDK would cut a longer result short, and the run would keep half a button. */

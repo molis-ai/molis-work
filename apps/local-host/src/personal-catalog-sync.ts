@@ -33,6 +33,7 @@ const PLATFORM_COLLECTION_TITLES: Readonly<Record<string, () => string>> = {
   "workbench.settings-sync.collection.appearance": () => readWorkbenchText("workbench.settings-sync.collection.appearance"),
   "workbench.settings-sync.collection.surfaces": () => readWorkbenchText("workbench.settings-sync.collection.surfaces"),
   "workbench.settings-sync.collection.home-layouts": () => readWorkbenchText("workbench.settings-sync.collection.home-layouts"),
+  "workbench.settings-sync.collection.home-pieces": () => readWorkbenchText("workbench.settings-sync.collection.home-pieces"),
   "workbench.settings-sync.collection.prompt-overrides": () => readWorkbenchText("workbench.settings-sync.collection.prompt-overrides"),
   "workbench.settings-sync.collection.blueprints": () => readWorkbenchText("workbench.settings-sync.collection.blueprints"),
   "workbench.settings-sync.collection.judgment-rules": () => readWorkbenchText("workbench.settings-sync.collection.judgment-rules"),

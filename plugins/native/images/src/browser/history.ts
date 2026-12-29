@@ -56,6 +56,11 @@ export function paintEmpty(page: ImagesPage): void {
   const { s } = page;
   const empty = s.olderPage === null && !s.jobs.length && page.field("history-failed").hidden;
   const none = s.modelsRead === "read" && !s.models.length;
+  const create = page.field("new");
+  create.classList.toggle("mw-btn--primary", !none);
+  create.classList.toggle("mw-btn--secondary", none);
+  const label = create.querySelector('[data-slot="button-label"]');
+  if (label) label.textContent = uiText.text(none ? "images.compose.describe" : "images.compose.new");
   page.field("directory-model-empty").hidden = !empty || !none;
   page.field("history-empty").hidden = !empty || none || !s.modelsRead;
 }

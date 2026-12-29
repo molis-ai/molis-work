@@ -420,14 +420,13 @@ export function pluginRouteControl(signal: AbortSignal, assertCurrent: () => voi
     retainBackgroundAuthority: () => { request(); return background(); } };
 }
 
-/** Whether a same-origin workbench URL points at `pluginId`'s own stage, side panel or opened surface. */
+/** Whether a same-origin workbench URL points at `pluginId`'s own stage, side panel, block on the home or opened surface. */
 export function isPluginPageUrl(page: URL, pluginId: string): boolean {
   const encoded = encodeURIComponent(pluginId);
   const pathname = page.pathname.replace(/^\/projects\/[^/]+(?=\/|$)/u, "") || "/";
   return pathname === `/plugins/${pluginId}`
     || pathname === `/plugins/${encoded}`
-    || pathname.startsWith(`/side/${pluginId}/`)
-    || pathname.startsWith(`/side/${encoded}/`)
+    || ["side", "home-view"].some(place => pathname.startsWith(`/${place}/${pluginId}/`) || pathname.startsWith(`/${place}/${encoded}/`))
     || page.searchParams.get("openPlugin") === pluginId
     || page.searchParams.get("openSurface") === pluginId;
 }

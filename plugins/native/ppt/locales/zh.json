@@ -7,6 +7,7 @@
     "ppt.action.delete": "删除",
     "ppt.action.new": "新建演示稿",
     "ppt.action.reload": "重新加载",
+    "ppt.action.discard-new": "放弃新建…",
     "ppt.actions.invalid-outline": "模型回复不符合大纲结构，以下是完整回复。",
     "ppt.actions.model-unavailable-permission": "你还没有用 AI 整理大纲的权限。",
     "ppt.actions.pages-unavailable": "目前没有可读取的文档来源。请检查访问权限，或直接粘贴文字。",
@@ -41,6 +42,7 @@
     "ppt.empty.hint": "新建演示稿并添加幻灯片，完成后可直接全屏放映，或导出为 PowerPoint 文件。",
     "ppt.empty.title": "还没有演示稿",
     "ppt.error.color-invalid": "请按 #336699 这样的格式填写颜色。",
+    "ppt.error.discard-changed": "演示稿已有改动，未删除。请核对最新内容。",
     "ppt.error.conflict": "演示稿已在其他位置修改。请先复制需要保留的内容，再重新加载并保存。",
     "ppt.error.destination-conflict": "目标位置已有这份演示稿，内容不同，没有覆盖。",
     "ppt.error.fixed-required": "请选择一份可打开的演示稿固定版本。",
@@ -265,6 +267,7 @@
     "ppt.chart.detached-refresh": "此图表未关联数据表，无法刷新，请重新选择数据。",
     "ppt.final.changed": "演示稿已在其他位置更新，保存固定版本前请核对最新内容。",
     "ppt.slide.visual-gone": "「{title}」的图片或图表已在其他位置移除，你的文字内容已保留。",
-    "ppt.error.seen-changed": "演示稿内容已更新，请重新加载后再保存固定版本。"
+    "ppt.error.seen-changed": "演示稿内容已更新，请重新加载后再保存固定版本。",
+    "ppt.style.colors": "配色"
   }
 }

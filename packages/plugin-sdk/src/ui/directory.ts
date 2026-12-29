@@ -162,8 +162,8 @@ export function renderDirectoryPanel(options: DirectoryPanelOptions): string {
 }
 
 /**
- * The parts of a project's first page (specs/screen-polish §八之二): one column to read and a margin of sources beside it. The
- * platform's home is written in these. The frame itself (`mw-first-page` > `__grid` > `__column`, then the margin, and the quiet
+ * The parts of a project's first page (specs/screen-polish §八之二): one column to read and a line of sources under it. The
+ * platform's home is written in these. The frame itself (`mw-first-page` > `__grid` > `__column`, then the sources, and the quiet
  * `__meta` line over the title) is three elements the page's server template writes; `FIRST_PAGE_STYLES` lays them out.
  *
  * - `renderFirstPageSection`: a small ruled heading and whatever is under it. Rows under it are the platform's presentation rows
@@ -202,9 +202,10 @@ export function renderFirstPageSource(options: { index?: number | string; icon?:
   return `<div class="mw-first-page__source"${renderAttrs(options.attrs)}><sup>${options.index === undefined ? "" : escapeHtml(String(options.index))}</sup>${icon(options.icon ?? "package")}${name}<span class="mw-first-page__word" data-turn="${options.turn ?? "idle"}">${escapeHtml(options.word)}${options.after ?? ""}</span></div>`;
 }
 
-export function renderFirstPageMargin(options: { title: string; note?: string; sources: string; rest?: string; foot?: string; attrs?: Attrs }): string {
-  return `<aside class="mw-first-page__margin" aria-label="${escapeHtml(options.title)}"${renderAttrs(options.attrs)}><div class="mw-first-page__margin-head">${escapeHtml(options.title)}${
-    options.note ? `<small>${escapeHtml(options.note)}</small>` : ""}</div>${options.sources}${options.rest ? `<div class="mw-first-page__rest">${escapeHtml(options.rest)}</div>` : ""}${options.foot ?? ""}</aside>`;
+/** One line at the foot of the page that opens on the sources. `more` is what the person should know without opening it. */
+export function renderFirstPageMargin(options: { title: string; note?: string; more?: string; open?: boolean; sources: string; rest?: string; foot?: string; attrs?: Attrs }): string {
+  return `<aside class="mw-first-page__margin" aria-label="${escapeHtml(options.title)}"${renderAttrs(options.attrs)}><details${options.open ? " open" : ""}><summary class="mw-first-page__margin-head">${escapeHtml(options.title)}${
+    options.note ? `<small>${escapeHtml(options.note)}</small>` : ""}${options.more ? `<small data-more>${escapeHtml(options.more)}</small>` : ""}${icon("chevron-down")}</summary>${options.sources}${options.rest ? `<div class="mw-first-page__rest">${escapeHtml(options.rest)}</div>` : ""}${options.foot ?? ""}</details></aside>`;
 }
 
 /** `done` of `total` as five segments and the two numbers; the label is what a screen reader hears. */
@@ -216,9 +217,9 @@ export function renderProgressSegments(options: { done: number; total: number; l
 
 export const FIRST_PAGE_STYLES = `
 .mw-first-page{container-type:inline-size;min-inline-size:0;color:var(--ink)}
-.mw-first-page__grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,640px) 56px 216px minmax(0,1fr);align-content:start;min-inline-size:0}
+.mw-first-page__grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,640px) minmax(0,1fr);align-content:start;min-inline-size:0}
 .mw-first-page__column{grid-column:2;min-inline-size:0}
-.mw-first-page__margin{grid-column:4;min-inline-size:0;padding-block-start:76px;font-size:12px;line-height:1.5;color:var(--muted)}
+.mw-first-page__margin{grid-column:2;min-inline-size:0;margin-block-start:28px;padding-block-start:8px;border-block-start:1px solid var(--line);font-size:12px;line-height:1.5;color:var(--muted)}
 .mw-first-page__meta{display:flex;align-items:center;gap:4px;min-block-size:28px;font-size:12px;color:var(--muted)}
 .mw-first-page__meta>span:first-child{min-inline-size:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .mw-first-page__grow{flex:1}
@@ -287,7 +288,11 @@ export const FIRST_PAGE_STYLES = `
 .mw-first-page__step>b{max-inline-size:100%;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-first-page__step>span{max-inline-size:100%;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-first-page__step .mw-btn{margin-block-start:8px}
-.mw-first-page__margin-head{display:flex;align-items:baseline;gap:8px;min-block-size:24px;font-weight:600}
+.mw-first-page__margin-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-block-size:32px;font-weight:600;list-style:none;border-radius:6px;cursor:pointer}
+.mw-first-page__margin-head::-webkit-details-marker{display:none}
+.mw-first-page__margin-head svg{inline-size:14px;block-size:14px;transition:rotate var(--dur-hover) var(--ease-quint)}
+.mw-first-page__margin details[open]>.mw-first-page__margin-head svg{rotate:180deg}
+.mw-first-page__margin-head small[data-more]{color:var(--ink-soft)}
 .mw-first-page__margin-head small{font-size:12px;font-weight:400;color:var(--faint)}
 .mw-first-page__source{display:grid;grid-template-columns:10px 14px minmax(0,1fr) auto;align-items:center;gap:6px;min-block-size:26px}
 .mw-first-page__source>svg{inline-size:14px;block-size:14px}
@@ -303,11 +308,7 @@ button.mw-first-page__source-name{appearance:none;border:0;padding:0;background:
 .mw-first-page__add{margin-block-start:12px;padding-block-start:10px;border-block-start:1px solid var(--line);line-height:1.6}
 .mw-first-page__all{display:flex;align-items:center;gap:8px;margin-block-start:12px;color:var(--ink-soft)}
 .mw-first-page kbd{font:inherit;font-size:11px;padding:0 5px;border-radius:5px;background:var(--control-fill);color:var(--muted)}
-@media (max-width:760px),(pointer:coarse){button.mw-first-page__source-name,.mw-first-page__link{min-block-size:44px}}
-@container (max-width:980px){
-  .mw-first-page__grid{grid-template-columns:minmax(0,1fr) minmax(0,640px) minmax(0,1fr)}
-  .mw-first-page__margin{grid-column:2;margin-block-start:28px;padding-block-start:14px;border-block-start:1px solid var(--line)}
-}
+@media (max-width:760px),(pointer:coarse){button.mw-first-page__source-name,.mw-first-page__link,.mw-first-page__margin-head{min-block-size:44px}}
 @container (max-width:560px){
   .mw-first-page h1{font-size:24px}
   .mw-first-page__lede{font-size:15px}

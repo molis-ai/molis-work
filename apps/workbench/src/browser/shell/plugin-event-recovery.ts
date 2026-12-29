@@ -181,6 +181,7 @@ async function loadRecoveryEvents(c: EventRecoveryCtx, reselect = false) {
     const before = c.rows.length;
     c.rows = body.pending || [];
     paintEventRecoveryLists(c.root, c.rows, body.history || []);
+    c.root.toggleAttribute("data-empty", !c.rows.length && !body.history?.length && !c.dlg.open && Date.now() > c.until);
     c.stat.classList.remove("mw-loading");
     c.stat.textContent = c.rows.length
       ? globalThis.t.text("workbench.plugin-event-recovery.some-notifications-need-review-other-plugins-can-continue")
@@ -200,6 +201,7 @@ async function loadRecoveryEvents(c: EventRecoveryCtx, reselect = false) {
       c.stat.classList.remove("mw-loading");
       molisWorkRequest.show(c.stat, cause);
       if (c.dlg.open) showRecoveryMessage(c, cause);
+      c.root.removeAttribute("data-empty");
       c.fresh = false;
       syncRecoveryControls(c);
       revealRecoveryList(c);
@@ -309,6 +311,7 @@ export const createEventRecovery = (host: MarketHost, market: HTMLElement) => {
     if (action) void submitRecoveryDecision(c, action.dataset.pluginEventDecision!);
   });
   life.listen(document, "molis-work:plugin-events-reveal", () => {
+    c.root.removeAttribute("data-empty");
     c.until = Date.now() + 10000;
     if (life.visible) void loadRecoveryEvents(c);
   });

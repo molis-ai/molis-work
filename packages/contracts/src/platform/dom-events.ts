@@ -289,7 +289,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:open-settings-path", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
     detail: "{ href, return_id?, need?, from?, carry? }; return_id only from a plugin frame's host, with from a page's (specs/draft-and-return §2.1)",
-    summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /settings/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.",
+    summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connections and /settings/subscription in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.",
   },
   {
     name: "molis-work:open-settings-section", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
@@ -411,7 +411,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:work-item-changed", kind: "announcement", owner: "mainline-switcher", on: "document",
-    detail: "{ item_id, item_name, previous_id, first_entry, source, other_waiting, items, task_items }",
+    detail: "{ item_id, item_name, previous_id, first_entry, source, other_waiting, sources, items, task_items, behind, turned }",
     summary: "The active work item on this project's mainline changed, or its list/counts refreshed; attention, tab workspace, assistant, work bar, side contents and global search follow it.",
   },
   {
@@ -496,7 +496,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:context-intake", kind: "request", owner: "context-actions", on: "element", bubbles: true,
-    detail: "{ intake_id, id, title, text }",
+    detail: "{ intake_id, id, title, text, receipt? }",
     summary: "A control on a plugin's page (`data-context-intake`) asks to put the object it holds into the creation entry `intake_id`. Sent on the control, or on the surface that holds the plugin's frame; the surface says which plugin and which kind of object it is, and the entry's own provider drafts and makes it.",
   },
   {

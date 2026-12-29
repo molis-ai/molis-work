@@ -5,6 +5,7 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { seedBoard } from "./fixtures/goal-application.js";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -92,6 +93,48 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   await inbox.click("[data-inbox-detail] [data-inbox-open-feed]");
   await original.waitFor(`document.querySelector('[data-feed-detail="${item.item_id}"] h1')?.checkVisibility()`);
   assert.equal(await b.evaluate(label), title, "opening the original names the new tab after the message");
+});
+
+test("Inbox can recreate a task after its creation is undone in the task history", { timeout: 150_000 }, async t => {
+  const project = await inboxProject(t, ["todo"]);
+  if (!project) return;
+  const { b, keys, inboxId, seeded } = project;
+  const { origin, projectId, sessionId, command } = b;
+  const inbox = await pluginFrameBrowser(t, b, inboxId);
+  const todo = await pluginFrameBrowser(t, b, builtinPluginUuid("todo"));
+  const title = seeded[0]![0], key = keys.get(title)!.key;
+  const row = `[data-inbox-row][data-inbox-entry-key="${key}"]`;
+  const control = `[data-inbox-detail="${key}"] [data-context-intake=todo]`;
+  const tasks = () => {
+    const store = openTodoStore(b.homeDirectory, undefined, projectId!);
+    try { return store.list({ actor: "user", actorId: "test" }).filter(item => item.title === title).map(item => item.id); }
+    finally { store.close(); }
+  };
+  const returnToInbox = async () => {
+    await b.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${inboxId}` }, sessionId));
+    await inbox.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+    await inbox.click(row);
+    await inbox.waitFor(`document.querySelector('${control} [data-context-create]')?.checkVisibility()`);
+  };
+  const create = async () => {
+    await inbox.click(control);
+    await inbox.waitFor(`document.querySelector('${control} [data-context-created]')?.checkVisibility()`);
+    const ids = tasks();
+    assert.equal(ids.length, 1);
+    return ids[0];
+  };
+  await returnToInbox();
+  const first = await create();
+  await inbox.click(control);
+  await todo.waitFor("document.querySelector('[data-todo-history-fold]')?.checkVisibility()");
+  assert.deepEqual(tasks(), [first], "viewing opens the original task");
+  await todo.click("[data-todo-history-fold] > summary");
+  await todo.click("[data-todo-revert]");
+  await todo.waitFor("document.querySelector('[data-todo-stage-workspace]').hidden");
+  assert.deepEqual(tasks(), []);
+  await returnToInbox();
+  assert.deepEqual(tasks(), [], "reloading the source never recreates it");
+  assert.notEqual(await create(), first);
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {

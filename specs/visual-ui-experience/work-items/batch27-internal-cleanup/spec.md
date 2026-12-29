@@ -4,7 +4,7 @@
 
 这是[第 27 批第 5 项](../../../post-anticorruption-roadmap/reference/batches/27.md#batch-27-item-5)的内部清理片，基点 `afb6cdb5c`；不代表 N19、R4 或 27-5 整项完成。目标是交付一处已核实的测试导入清理，维持现有产品行为；没有界面定样或本人验收项。前置沿第 02／07 批结果，本片直接依赖第 02 批 C9 已移除宿主导出；统筹已认领 #1743，同批其他写手不改本片文件。
 
-**R4 直接做。** [BL-944](../../../backlog/BL-944.md)指向一条已退役的宿主导入。[Coding Goal 上下文测试](../../../../tests/coding-goal-context-http.test.ts)只在 import 中出现 `filesOutputsRefresh`，[宿主入口](../../../../apps/local-host/src/index.ts)已经没有这个导出。只删该绑定；同一行其余四个具名导入及下一行保留，加载的宿主模块、测试路径和断言均相同。RAC-438 的嵌套目录扫描及其他宿主出口不在本片范围。
+**R4 直接做。** [BL-944](../../../../docs/backlog-removed.md)指向一条已退役的宿主导入。[Coding Goal 上下文测试](../../../../tests/coding-goal-context-http.test.ts)只在 import 中出现 `filesOutputsRefresh`，[宿主入口](../../../../apps/local-host/src/index.ts)已经没有这个导出。只删该绑定；同一行其余四个具名导入及下一行保留，加载的宿主模块、测试路径和断言均相同。RAC-438 的嵌套目录扫描及其他宿主出口不在本片范围。
 
 **N19 保留待决。** [审查台账 N19](../../../../docs/reviews/adversarial-review-2026-11-01.md)点名的两个 `dom.ts` 包内 helper 都是 `(L, text) => L(text)`。Shelf 有 12 个调用（`bar.ts`、`confirm.ts`、`run.ts`），Workflows 有 16 个（`flow.ts`、`handoff.ts`、`link.ts`、`popover.ts`、`run.ts`、`state.ts`、`step.ts`）。每处仍由 Host 译器按原路径显示动态标签、原因或返回文字；页面自身文案用稳定键。Shelf RAC-164（已移除路径 `tests/shelf-client-bundle.test.ts`）、Workflows RAC-156（已移除路径 `tests/workflows-client-bundle.test.ts`）精确断言 `said` 的定义是各自浏览器源码唯一一处非字面量 `L(...)`，且 [Workflows 的开发要求](../../../../plugins/native/workflows/README.md#development-requirements)记录了此区分。内联虽能保留传参、求值和外层转义，但会破坏现有断言；`state.ts` 的两处还必须先取出 `page.L`，在原分支无接收者地调用。统筹裁定本片保留原写法。若后续要内联，先决定如何继续查证稳定键和动态来源，获准调整这两份断言及相关文档后再做；不通过改名或别名绕过检查。本片不写插件源码、README、词典、公共出口、门禁或 CI。
 

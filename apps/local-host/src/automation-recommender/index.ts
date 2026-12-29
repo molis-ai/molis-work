@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -360,8 +360,7 @@ export class AutomationRecommender {
       return [entry.workspace_id, entry.workspace, entry.path, dependencies.get(key), projectDocuments.get(key)];
     }));
     const wording = port.wording();
-    const memoryKey = (candidate: AutomationCandidate) => createHash("sha256")
-      .update(JSON.stringify([fitKey(candidate), candidate.title, candidate.purpose, project, wording])).digest("hex");
+    const memoryKey = (candidate: AutomationCandidate) => sha256Json([fitKey(candidate), candidate.title, candidate.purpose, project, wording]);
     const ask: AutomationCandidate[] = [], skipped: AutomationCandidate[] = [];
     for (const candidate of judged) {
       const known = this.#fits.get(memoryKey(candidate));

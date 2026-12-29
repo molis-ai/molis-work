@@ -953,6 +953,22 @@ test("a helper reads its own earlier steps back by the entry of their round, and
   assert.deepEqual(w.failures, []);
 });
 
+test("the app is killed as it closes on a helper at work, after any of its writes: no step reads as under way with nobody at it, and the conversation goes on by itself or is the person's to have go on", { timeout: 120_000 }, async t => {
+  let write = 1;
+  for (let killed = true; killed; write++) await t.test(`write ${write}`, async t => {
+    const held = Promise.withResolvers<void>();
+    t.after(() => held.resolve());
+    const w = await world(t, { parent: [() => step, () => toHelper("March"), () => "Handed out.", ...finishes()], part: [async () => { await held.promise; return "March is right."; }] });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.seen.part.length, "it at work");
+    killed = await w.kill(write);
+    const { boards } = w.adapter.collaboration!, steps = await boards!.read(boards!.handouts.session(w.session.session_id)!.board!);
+    assert.notEqual(steps.find(one => one.node_id === "figures.March")!.state, "running");
+    await until(async () => (await w.rounds())[1]?.ended_at || (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state === "waiting-person", "a way on");
+  });
+  assert.ok(write > 3, "it writes more than once as it closes");
+});
+
 test("the app is closed while helpers are at work: once it is open again the conversation goes on by itself, once, told that they did not get done, and the person is told when it is done", { timeout: 90_000 }, async t => {
   const helper = (key: string) => () => ({ name: "delegate-work", input: { subagent: { instruction: `CHECK_THE_FIGURES ${key}`, idempotencyKey: key, background: true } } });
   // What each of the two helpers is at as the app closes.

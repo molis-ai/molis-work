@@ -16,7 +16,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
-import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { assistantReviewDisplay, projectAssistantReview } from "../horizontal/assistant/dist/assistant-present.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 
 installHostUiText();

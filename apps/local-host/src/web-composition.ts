@@ -8,7 +8,7 @@ import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
-import type { AssistantService } from "./assistant/assistant-service.js";
+import type { AssistantService } from "@molis-ai/molis-work-service-assistant";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";

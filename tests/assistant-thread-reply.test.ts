@@ -12,8 +12,8 @@ import { createDesktopWebCore, withMolisWorkProjectCatalog as withCatalog } from
 import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { AssistantThreads } from "../apps/local-host/dist/assistant/assistant-threads.js";
-import { threadReplyMaterials } from "../apps/local-host/dist/assistant/assistant-threads.js";
+import { AssistantThreads } from "../horizontal/assistant/dist/assistant-threads.js";
+import { threadReplyMaterials } from "../horizontal/assistant/dist/assistant-threads.js";
 import { reply as fixtureReply } from "./fixtures/fixture-replies.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";

@@ -6,9 +6,7 @@ import { openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-
 import { ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
 import { ledgerDatabase } from "../home-stores.js";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
-import type { OpenRelationsLedger } from "./assistant-relations.js";
-import { ASSISTANT_STORE_NAME, AssistantStore, databaseFile } from "./assistant-store.js";
-import { ASSISTANT_HOME_TABLES } from "./assistant-tables.js";
+import { type OpenRelationsLedger, ASSISTANT_STORE_NAME, AssistantStore, databaseFile, ASSISTANT_HOME_TABLES } from "@molis-ai/molis-work-service-assistant";
 
 /** Its tables are part of the store's baseline (`ASSISTANT_STORE_BASELINE`). */
 export const relationsLedger: OpenRelationsLedger = (db, options) => createContextLedger(ledgerDatabase(db), options);

@@ -1295,13 +1295,6 @@
       "operation": "query",
       "action": {
         "title": "Notes made each day",
-        "title_text": {
-          "key": "notes.action.presentation-daily.title"
-        },
-        "description": "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.",
-        "description_text": {
-          "key": "notes.action.presentation-daily.description"
-        },
         "kind": "query",
         "scope": "project",
         "effect": "read",
@@ -1310,6 +1303,7 @@
           "user",
           "plugin"
         ],
+        "description": "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.",
         "permissions": [
           "storage:private"
         ],
@@ -1321,23 +1315,6 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "subject": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "id": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "kind",
-                "id"
-              ]
-            },
             "choice": {
               "type": "string",
               "minLength": 1
@@ -1768,6 +1745,12 @@
               }
             }
           }
+        },
+        "title_text": {
+          "key": "notes.action.presentation-daily.title"
+        },
+        "description_text": {
+          "key": "notes.action.presentation-daily.description"
         }
       }
     },

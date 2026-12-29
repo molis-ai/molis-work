@@ -8,6 +8,7 @@ import {
   defineDirectoryListAction,
   defineGoalCheckAction,
   definePlacementRelationAction,
+  definePresentationBlockAction,
   defineResumeSummaryAction,
   defineSettingsActions,
   defineSubjectContextAction,
@@ -108,6 +109,7 @@ const actions = localizeManifestActions([
     output_schema: noteListOutput,
   }), { list: "items", id: "id", title: "title" }),
   defineDirectoryListAction(id("directory.list"), ["storage:private"]),
+  definePresentationBlockAction(id("presentation.daily"), "series", "Notes made each day", ["storage:private"]),
   {
     ...notesReadAction,
     action: {
@@ -302,6 +304,7 @@ const actions = localizeManifestActions([
   [id("results.publish")]: ["notes.action.results-publish.title", "notes.action.results-publish.description"],
   [id("results.preview")]: ["notes.action.results-preview.title", "notes.action.results-preview.description"],
   [id("notes.list")]: ["notes.action.list.title", "notes.action.list.description"],
+  [id("presentation.daily")]: ["notes.action.presentation-daily.title", "notes.action.presentation-daily.description"],
   [id("notes.read")]: ["notes.action.read-note.title", "notes.action.read-note.description"],
   [id("notes.create")]: ["notes.start.title", "notes.start.hint"],
   [id("notes.from-file")]: ["notes.action.notes-from-file.title", "notes.action.notes-from-file.description"],
@@ -443,6 +446,10 @@ const manifest = parsePluginManifest({
       },
     ],
     locales: { default: "en", text_prefix: "notes", available: ["en", "zh", "ja"] },
+  },
+  presentation: {
+    objects: [],
+    blocks: [{ id: "daily", title: { key: "notes.presentation.daily" }, gives: "series", capability_id: id("presentation.daily"), look: "columns" }],
   },
   actions,
   routes: [{ route_id: id("helper.say"), method: "POST", path: "/helper/say" }],

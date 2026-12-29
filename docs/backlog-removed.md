@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-segmented-compaction | 已实现 | 2026-12-28，旧对话按事情分段压缩随换包 [#4577](https://github.com/molis-ai/molis-work/pull/4577) 换上（[决定 131](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-131)）；对比脚本和三次成绩在 [long-conversations](../scripts/evaluation/long-conversations/README.md)。 |
 | BL-b118-3-acceptance | 委托验收通过 | 2026-12-27，[首次设置给出目录和默认位置提示，首个编程任务在所选文件夹落盘](qa/2026-12-27/eighth-pass.md)。 |
 | BL-b36-roles-acceptance | 委托验收通过 | 2026-12-27，[角色停用与撤销、原件变更与项目跟随、助理和 Coding 选角](qa/2026-12-27/eighth-pass.md)。 |
 | BL-directory-group-tools-acceptance | 委托验收通过 | 2026-12-27，[订阅读到下一条前保持原文，保留历史可查，收件箱搜索和窄窗返回](qa/2026-12-27/eighth-pass.md)。 |

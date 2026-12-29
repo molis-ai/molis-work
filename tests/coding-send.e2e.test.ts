@@ -375,6 +375,7 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   await frame.waitFor("Boolean([...document.querySelectorAll('.coding-turn[data-kind=assistant][data-streamed]')].find(n => n.textContent.includes('第一段流式回复内容')))", 60_000);
   releaseStream();
   await frame.waitFor("Boolean(document.querySelector('[data-run]:not([data-live])')) && !document.querySelector('.coding-turn[data-kind=assistant].is-writing')", 60_000);
+  assert.equal(await frame.evaluate("!!document.querySelector('.coding-turn .mw-fresh, .coding-turn[data-kind=user][data-streamed]')"), false, "completion settles the last frame immediately");
   assert.match(await frame.evaluate<string>("[...document.querySelectorAll('.coding-turn[data-kind=assistant]')].map(n => n.textContent).join('\\n')"), /最终完整回复内容。/u);
 
   // Newly sent >300px user message stays unfolded while the user stays in this session.

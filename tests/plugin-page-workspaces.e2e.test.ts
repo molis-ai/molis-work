@@ -116,6 +116,7 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   // Wait for the client to mount the workspace before pressing the projects circle.
   await other.click("[data-bar-menu=projects]");
   await other.wait("document.querySelector('[data-project-panel]')?.checkVisibility()");
+  await other.click("[data-project-more]");
   await other.click("[data-project-panel] [data-directory-open=project-settings]");
   await other.wait("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
   await other.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");

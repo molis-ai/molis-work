@@ -294,7 +294,7 @@ export interface AgentTurnView {
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
-/** What happened to a round's working snapshot during a `compaction` step, so each page words it from `common.agent.compaction.*` (decision 97). */
+/** What came of a `compaction` step, which writes summaries of a round's earlier work, so each page words it from `common.agent.compaction.*` (decision 97). */
 export type AgentCompactionOutcome = "started" | "updated" | "skipped" | "cancelled" | "failed";
 
 export interface AgentCompactionActivity {
@@ -416,7 +416,7 @@ export interface AgentToolActivity {
    */
   ended_by?: AgentToolActivityEnd;
   /**
-   * With `name: "compaction"`: structured facts of the working snapshot update so pages word it in the viewer's language
+   * With `name: "compaction"`: structured facts of that compaction so pages word it in the viewer's language
    * from `common.agent.compaction.*` (decision 97), never pre-localized into `target`, `summary` or `output`.
    */
   compaction?: AgentCompactionActivity;

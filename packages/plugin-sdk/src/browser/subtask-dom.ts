@@ -193,10 +193,10 @@ const htmlOf = (content: MwSubtaskContent, document: Document) => "text" in cont
   ? `<p class="mw-subtask__plain">${escapeHtml(content.text)}</p>` : contentHtml(content.html, document);
 
 /** Keep unchanged controls and text nodes; rich content gets the existing content filter before the stream patcher. */
-export function patch(node: HTMLElement, html: string, stream = false) {
+export function patch(node: HTMLElement, html: string, reveal?: boolean) {
   const template = node.ownerDocument.createElement("template"); template.innerHTML = html;
   if (node.innerHTML === template.innerHTML) return;
-  if (stream && window.molisStreamText) { window.molisStreamText(node, html); return; }
+  if (reveal !== undefined && window.molisStreamText) { window.molisStreamText(node, html, { reveal }); return; }
   // Compare parsed nodes: DOM serialization adds empty values to the renderer's boolean attributes.
   // Keep equal siblings too, so a new task title does not replace its unchanged Back and Close buttons.
   const current = Array.from(node.childNodes), incoming = Array.from(template.content.childNodes);
@@ -214,13 +214,13 @@ function textChild(parent: HTMLElement, className: string, text: string | undefi
   if (child.textContent !== text) child.textContent = text;
 }
 
-function messageNode(document: Document, message: MwSubtaskMessage, existing?: HTMLElement): HTMLElement {
+function messageNode(document: Document, message: MwSubtaskMessage, reveal: boolean, existing?: HTMLElement): HTMLElement {
   const node = existing ?? document.createElement("article"); node.className = "mw-subtask__message";
   node.dataset.subtaskMessage = message.id; node.dataset.role = message.role;
   let words = node.querySelector<HTMLElement>(".mw-subtask__words");
   if (!words) { words = document.createElement("div"); words.className = "mw-subtask__words"; words.translate = false; node.append(words); }
   textChild(node, "mw-subtask__who", message.name, words);
-  patch(words, htmlOf(message.content, document), true);
+  patch(words, htmlOf(message.content, document), reveal);
   textChild(node, "mw-subtask__receipt", message.receipt);
   return node;
 }
@@ -237,7 +237,7 @@ function detailNode(document: Document, detail: MwSubtaskDetail, open: boolean, 
     if (node.open !== open) node.open = open;
   }
   const body = node.querySelector<HTMLElement>(".mw-subtask__detail-body")!;
-  if (!body.hasAttribute("data-subtask-owner-mounted")) patch(body, htmlOf(detail.content, document), true);
+  if (!body.hasAttribute("data-subtask-owner-mounted")) patch(body, htmlOf(detail.content, document), false);
   patch(node.querySelector<HTMLElement>(".mw-subtask__answers")!, (detail.actions ?? []).map(subtaskAction).join(""));
   return node;
 }
@@ -295,7 +295,9 @@ export function subtaskDom(root: HTMLElement, labels: () => MwSubtaskConversatio
     const offset = anchor?.getBoundingClientRect().top;
     patch(find("head"), subtaskHeader(view, words)); patch(find("context"), subtaskContext(view));
     patch(find("intro"), subtaskIntroduction(view));
-    keyed(messages, view.messages, "data-subtask-message", (message, old) => messageNode(root.ownerDocument, message, old));
+    const live = !first && view.running && view.status.state === "running" ? view.messages.at(-1) : undefined;
+    keyed(messages, view.messages, "data-subtask-message", (message, old) =>
+      messageNode(root.ownerDocument, message, message === live && message.role === "assistant", old));
     keyed(details, view.details ?? [], "data-subtask-detail", (detail, old) => detailNode(root.ownerDocument, detail, expanded.get(detail.id) ?? Boolean(detail.expanded), old));
     for (const body of mounts.keys()) if (!details.contains(body)) release(body);
     for (const node of Array.from(details.querySelectorAll<HTMLElement>("[data-subtask-detail]"))) {
@@ -306,7 +308,7 @@ export function subtaskDom(root: HTMLElement, labels: () => MwSubtaskConversatio
       if (!mounted && mount) {
         const handle = mount(body, view, detail);
         if (handle) { mounted = { key, handle }; mounts.set(body, mounted); body.setAttribute("data-subtask-owner-mounted", ""); }
-        else patch(body, htmlOf(detail.content, root.ownerDocument), true);
+        else patch(body, htmlOf(detail.content, root.ownerDocument), false);
       }
       mounted?.handle.update?.(view, detail);
     }

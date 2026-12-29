@@ -413,6 +413,32 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
   assert.equal((await browser.web.get<{ material: Material }>(`${library}/materials/${first.id}`)).material.revision, first.revision);
 });
 
+test("D6 Cognia a draft survives a reload and merges with a later rename and line", { timeout: 90_000 }, async t => {
+  const { browser, library, create, enter } = await libraryPage(t);
+  const item = await create("Ferry"), title = "新时刻表\nWinter", next = "First departure at 6";
+  let frame = await enter();
+  await frame.waitFor(visible(row(item)));
+  await frame.click(row(item));
+  await frame.waitFor(shown(item));
+  await frame.click(edit);
+  await frame.waitFor(visible(body));
+  await frame.evaluate(`document.querySelector('${body}').select()`);
+  await frame.frameCommand("Input.insertText", { text: next });
+  await frame.waitFor("JSON.parse(document.querySelector('[data-assistant-context]').dataset.assistantContext).draft_kept === true");
+  const path = library + "/materials/" + item.id;
+  const { material: updated } = await browser.web.post<{ material: Material }>(path + "/update", { title, body: item.body + "\nLast at 9" });
+  frame = await enter();
+  await frame.waitFor(`${visible(row(item))} || ${visible(edit)}`);
+  if (!await frame.evaluate(visible(edit))) await frame.click(row(item));
+  await frame.waitFor(shown(updated));
+  await frame.click(edit);
+  await frame.waitFor(`document.querySelector('${body}')?.value === ${JSON.stringify(next)} && !document.querySelector('[data-cognia-save]').disabled`);
+  await frame.click("[data-cognia-save]");
+  await frame.waitFor(shown({ ...updated, revision: updated.revision + 1 }));
+  const saved = (await browser.web.get<{ material: Material }>(path)).material;
+  assert.deepEqual([saved.title, saved.body], [title, next + "\nLast at 9"]);
+});
+
 test("a sheet being written on is never taken by a read under way, saves once however often it is asked, and goes on with the words typed meanwhile", { timeout: 90_000 }, async t => {
   const { browser, library, create, enter } = await libraryPage(t);
   const slow = await create("Hillside");

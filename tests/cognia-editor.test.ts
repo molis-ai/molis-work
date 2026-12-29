@@ -95,7 +95,7 @@ function mount(t: TestContext) {
     },
   };
   const gate = Promise.withResolvers<void>();
-  let hold = true, fail = false;
+  let hold = true, fail = false, readStatus = 0;
   const writes: Material[] = [];
   const page = {
     root, seq: 0, outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
@@ -108,6 +108,7 @@ function mount(t: TestContext) {
       if (key.startsWith("?")) return store.workspacePage({}, {});
       if (key.startsWith("/rechecks")) return store.rechecks({}, {});
       const id = key.split("/")[2]?.split("?")[0];
+      if (readStatus && key.includes("?revision=")) throw Object.assign(new Error("Cannot read earlier version"), { status: readStatus });
       if (!input) return store.detail(id!, Number(key.split("?revision=")[1]) || undefined);
       if (fail) { fail = false; throw new Error("Save failed"); }
       const result = id ? await boundActions.invoke(cogniaActions.updateMaterial, { ...input, id }) : await boundActions.invoke(cogniaActions.createMaterial, input);
@@ -121,7 +122,8 @@ function mount(t: TestContext) {
   editor.installEditor(page);
   const field = (key: string) => sheet.querySelector("[name=" + key + "]")!;
   return {
-    store, writes, errors, retries, toast, reload, button,
+    store, writes, errors, retries, toast, reload, button, drafts: () => [...local.values()],
+    refuseVersion(status: number) { readStatus = status; },
     async open(id?: string) { page.cur = id ? store.detail(id) : null; await editor.openEditor(page, page.cur?.material ?? null); await settle(); },
     read: (key: string) => field(key)?.value,
     write(key: string, value: string) { field(key).value = value; field(key).dispatchEvent(new Event("input", { bubbles: true })); },
@@ -234,4 +236,98 @@ test("Cognia retries only the failed editor with its latest words", async t => {
   await settle();
   assert.equal(p.store.read(other.id).body, "Keep");
   assert.equal(p.read("body"), "Unsent");
+});
+
+for (const change of ["no other edit", "after saving", "before saving", "before the draft was saved"]) {
+  test("D6 Cognia reload merges on the words read, " + change, async t => {
+    const p = mount(t);
+    const { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+    const title = "A  new title\r\n" + "二".repeat(350);
+    await p.open(id);
+    if (change === "before the draft was saved") {
+      p.write("body", "Sent\nMore");
+      p.store.updateMaterial(id, { title, body: "Start\nElsewhere" });
+    } else {
+      p.write("body", "Sent");
+      if (change === "before saving") p.store.updateMaterial(id, { title, body: "Start\nElsewhere" });
+      await p.save();
+      p.write("body", "Sent\nMore");
+      await p.release();
+      if (change === "after saving") p.store.updateMaterial(id, { title, body: "Sent\nElsewhere" });
+    }
+    const saved = p.store.read(id);
+    p.reload();
+    await p.open(id);
+    assert.equal(p.read("body"), "Sent\nMore");
+    assert.deepEqual(p.store.read(id), saved, "opening the draft cannot change the material");
+    await p.save();
+    await p.release();
+    const current = p.store.read(id);
+    assert.equal(current.body, change === "no other edit" ? "Sent\nMore" : "Sent\nMore\nElsewhere");
+    assert.equal(current.title, change === "no other edit" ? "Original" : title);
+    assert.deepEqual(p.drafts(), []);
+    assert.deepEqual(p.errors, []);
+  });
+}
+
+test("D6 Cognia retries only the missing version without sending the recovered text", async t => {
+  const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+  await p.open(id);
+  p.write("body", "Draft");
+  p.reload();
+  const current = p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
+  p.refuseVersion(503);
+  await p.open(id);
+  assert.equal(p.read("body"), "Draft");
+  assert.equal(p.button.disabled, true);
+  assert.equal(p.retries.length, 1);
+  p.write("body", "Draft continued");
+  p.refuseVersion(403);
+  p.retries[0]!();
+  await settle();
+  assert.equal(p.button.disabled, true);
+  assert.equal(p.read("body"), "Draft continued");
+  assert.deepEqual(p.store.read(id), current);
+  p.refuseVersion(0);
+  p.retries.at(-1)!();
+  await settle();
+  assert.equal(p.button.disabled, false);
+  assert.equal(p.writes.length, 0);
+  await p.save();
+  await p.release();
+  assert.equal(p.store.read(id).body, "Draft continued\nElsewhere");
+  assert.equal(p.store.read(id).title, "Renamed");
+  assert.deepEqual(p.drafts(), []);
+});
+
+test("D6 Cognia returning to the same page after an edit elsewhere preserves both versions", async t => {
+  const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+  await p.open(id);
+  p.write("body", "Draft");
+  p.leave();
+  p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
+  await p.open(id);
+  assert.equal(p.read("body"), "Draft");
+  await p.save();
+  await p.release();
+  assert.equal(p.store.read(id).body, "Draft\nElsewhere");
+  assert.equal(p.store.read(id).title, "Renamed");
+  assert.deepEqual(p.drafts(), []);
+});
+
+test("D6 Cognia discarding or returning to the starting text drops both draft and comparison basis", async t => {
+  const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+  await p.open(id);
+  p.write("body", "Draft");
+  p.write("body", "Start");
+  await settle();
+  assert.deepEqual(p.drafts(), []);
+  p.write("body", "Draft");
+  p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
+  await p.save();
+  p.write("body", "Draft continued");
+  await p.release();
+  await p.discard();
+  await settle();
+  assert.deepEqual(p.drafts(), []);
 });

@@ -61,6 +61,8 @@ export interface Editing {
   base: Words;
   left?: Words;
   saving: boolean;
+  /** Until the draft's earlier version is known, editing can continue but saving would merge against the wrong text. */
+  restoring?: boolean;
   /** Re-entered New while its previous submission was still waiting. */
   reopenedNew?: boolean;
   follow(): void;

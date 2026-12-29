@@ -131,6 +131,7 @@ async function openPage(t: TestContext, setup?: NonNullable<MolisWorkSettingsVie
   const origin = `http://127.0.0.1:${address.port}`;
   context = await harness.context();
   const page = await context.page(), exceptions: unknown[] = [];
+  t.after(() => assert.deepEqual(exceptions, []));
   stopExceptions = harness.on("Runtime.exceptionThrown", (event, sessionId) => { if (!sessionId || sessionId === page.sessionId) exceptions.push(event); });
   await page.command("Runtime.enable");
   await page.viewport(1440, 960);
@@ -144,7 +145,7 @@ async function openPage(t: TestContext, setup?: NonNullable<MolisWorkSettingsVie
     receive = request => { clearTimeout(timer); resolve(request); };
   });
   const answer = (request: Held, body: unknown, status = 200) => { request.response.writeHead(status, { "content-type": "application/json" }); request.response.end(JSON.stringify(body)); };
-  return { page, origin, open, next, answer, holdRefresh, reads, usages, rows, cards, slots, exceptions, pending: () => held.length, setLocale: (value: typeof locale) => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
+  return { page, origin, open, next, answer, holdRefresh, reads, usages, rows, cards, slots, pending: () => held.length, setLocale: (value: typeof locale) => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
 }
 
 const text = (page: ChromePage, expression: string) => page.evaluate<string>(`((${expression})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
@@ -156,7 +157,7 @@ const words = (id: string) => `document.querySelector('${line(id)} [data-line-wo
 
 test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the page and an account's four rows read who uses it once; 换账号 moves those uses and keeps the account", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, reads, usages, exceptions } = browser;
+  const { page, open, next, answer, reads, usages } = browser;
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("gitlab");
   // ASC-73: a line for each account, the service's own part in one dialog, and the services with no account waiting under the box.
@@ -218,12 +219,11 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   const outcome = `document.querySelector('${row(HOME)} [data-connection-result]')`;
   await page.wait(`${outcome}?.textContent.includes('无需切换')`);
   assert.equal(await page.evaluate(`${outcome}.textContent`), word("zh", NOTHING_TO_SWITCH) + word("zh", ORIGINAL_STAYS));
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-74 ASC-77: a switch with places it could not check or plugins that failed says so; a failed switch reads the uses again", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, reads, usages, exceptions } = browser;
+  const { page, open, next, answer, reads, usages } = browser;
   await open("gitlab");
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.dataset.loaded && document.querySelector('[data-connection-usages="${HOME}"]')?.dataset.loaded`);
   // The read before the switch could not check Feed; the switch moved 2 places and one plugin failed as a whole.
@@ -247,12 +247,11 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '订阅来源 · molis'`);
   const after = reads.slice(before);
   assert.ok(after.filter(id => id === WORK).length >= 2 && after.includes(HOME), `the switch's own read, then both accounts again: ${after}`);
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-74 ASC-77: after a new login takes over the old account's uses, both accounts read who uses them again", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, usages, exceptions } = browser;
+  const { page, open, next, answer, usages } = browser;
   const three = [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }];
   usages.set(WORK, { usages: three, issues: [] });
   await open("gitlab");
@@ -270,12 +269,11 @@ test("ASC-74 ASC-77: after a new login takes over the old account's uses, both a
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1", "slot:1"], refused: [] }], failed: [] });
   await page.wait(`document.querySelector('${row(HOME)} [data-connection-result]')?.textContent.includes('已切换全部 3 处')`);
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '当前没有使用位置' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent.includes('等 3 处')`);
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-74: a connection whose service left the catalog reads who uses it when its part opens", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, rows, usages, reads, exceptions } = browser;
+  const { page, open, rows, usages, reads } = browser;
   rows.push(account(ORPHAN, "retired-service", "旧服务", "yijun-old", "oauth"));
   usages.set(ORPHAN, { usages: [{ usage_id: "feed:9", title: "订阅来源 · 旧", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("notion");
@@ -286,12 +284,11 @@ test("ASC-74: a connection whose service left the catalog reads who uses it when
   await page.click(`${line(ORPHAN)} [data-line-act="detail"]`);
   await page.wait(`document.querySelector('[data-connector-orphan="${ORPHAN}"]').open && document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === '订阅来源 · 旧'`);
   assert.equal(reads.filter(id => id === ORPHAN).length, 1);
-  assert.deepEqual(exceptions, []);
 });
 
 test("124-2: a line says what happened and has the one action beside it; 「⋯」 says who uses it, and removing says what stops first", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, rows, usages, exceptions } = browser;
+  const { page, open, next, answer, rows, usages } = browser;
   // Just now: a line names the hour only on the same day, and "90 minutes ago" is yesterday early in the morning.
   const at = new Date().toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
@@ -358,12 +355,11 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   await page.click(`[data-connection-check="${HOME}"]`);
   answer(await next(), { error: "登录过期了", code: "connector.api.authorization" }, 401);
   await page.wait(`document.querySelector('${line(HOME)}').classList.contains('is-needed')`);
-  assert.deepEqual(exceptions, []);
 });
 
 test("124-2: a line identifies a long account when removing it and offers no pause for one already off", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, rows, exceptions, setLocale } = browser;
+  const { page, open, rows, setLocale } = browser;
   const login = "account-" + "w".repeat(78);
   rows[0] = { ...rows[0]!, account_label: login, enabled: false };
   const shots = reviewEvidenceUrl("connections-page/");
@@ -383,12 +379,11 @@ test("124-2: a line identifies a long account when removing it and offers no pau
       await page.screenshot(fileURLToPath(new URL(`remove-account-${locale}-390.png`, shots)));
     }
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-80: a manual check supersedes a scheduled retry for the same account", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, exceptions } = browser;
+  const { page, open, next, answer } = browser;
   await open("gitlab");
   const selector = `[data-connection-check="${WORK}"]`;
   const button = `document.querySelector('${selector}')`;
@@ -415,7 +410,6 @@ test("ASC-80: a manual check supersedes a scheduled retry for the same account",
   answer(second, { account: "yijun-work", checked_at: new Date().toISOString() });
   await page.wait(`!${button}.disabled`);
   assert.equal(await page.evaluate("window.flushCheck()"), 2);
-  assert.deepEqual(exceptions, []);
 });
 
 test("the local program request keeps its submitted key and isolation choice until the result arrives", { timeout: 90_000 }, async t => {
@@ -425,7 +419,7 @@ test("the local program request keeps its submitted key and isolation choice unt
       local_setup: { source: { kind: "executable", executable: "/fixture/program" }, args: [], cwd: "/fixture", environment_names: ["SERVICE_KEY"] } },
   };
   const browser = await openPage(t, setup); if (!browser) return;
-  const { page, origin, next, answer, holdRefresh, pending, exceptions } = browser;
+  const { page, origin, next, answer, holdRefresh, pending } = browser;
   await page.command("Page.navigate", { url: origin + "/settings/connections?setup=" + AUTHORIZATION });
   await page.wait("document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1'");
   const form = "[data-connector-local]", key = "[data-local-secret]", isolation = "[data-local-isolated]";
@@ -457,12 +451,11 @@ test("the local program request keeps its submitted key and isolation choice unt
   refresh.release();
   await page.wait(`!document.querySelector('${form}')`);
   assert.equal(pending(), 0);
-  assert.deepEqual(exceptions, []);
 });
 
 test("a local program's line says how far it reaches; letting it out of the isolation says what that means first, putting it back does not ask", { timeout: 120_000 }, async t => {
   const opened = await openPage(t); if (!opened) return;
-  const { page, open, next, answer, rows, exceptions, setLocale } = opened, own = line(KEY), shots = reviewEvidenceUrl("connections-page/");
+  const { page, open, next, answer, rows, setLocale } = opened, own = line(KEY), shots = reviewEvidenceUrl("connections-page/");
   const program = (isolated: boolean) => ({ ...account(KEY, "mcp-bearer", "本机笔记", null, "token"), auth_method: "mcp" as const, local_program: { isolated } });
   rows.push(program(true));
   await open("mcp-bearer");
@@ -505,12 +498,11 @@ test("a local program's line says how far it reaches; letting it out of the isol
     await page.click(`${own} [data-line-act="free"]`);
     await page.screenshot(fileURLToPath(new URL("local-program-free-en-dark-390.png", shots)));
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("the shipped WeCom card identifies the business account in search, app credentials and plugin settings", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, cards, slots, setLocale, exceptions } = browser;
+  const { page, open, cards, slots, setLocale } = browser;
   slots.push({ install_id: "fixture", plugin_id: "fixture", plugin_name: "Directory", slot_id: "people",
     service_id: "wechat", reason: "Look up members", connection_id: null, tenant: false });
   const declarations = builtinIntegrationDeclarations(), shots = reviewEvidenceUrl("connections-page/");
@@ -553,7 +545,6 @@ test("the shipped WeCom card identifies the business account in search, app cred
       assert.equal(await text(page, `${slot}.querySelector('[data-connector-mark]')`), "WE");
     }
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("workbench settings show the Host directory and remember which account the project plugin uses", { timeout: 120_000 }, async t => {
@@ -651,7 +642,7 @@ test("saved model keys stay in personal settings, including when no provider has
 
 test("the service directory includes existing accounts and all setup paths, filters in place and returns to the chosen service", { timeout: 90_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, cards, exceptions } = browser;
+  const { page, open, cards } = browser;
   cards.push({ ...notion, connector_id: "monday", title: "monday.com", summary: "项目看板", capabilities: [{ label: "查询里程碑", fulfillment: "live" }] });
   await open("");
   const visible = "[...document.querySelectorAll('[data-box-pick]')].filter(button => button.checkVisibility()).map(button => button.dataset.boxPick).sort()";
@@ -700,12 +691,11 @@ test("the service directory includes existing accounts and all setup paths, filt
   await page.click("[data-box-clear]");
   assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-box-input]') && !document.activeElement.value"), true);
   assert.deepEqual(await page.evaluate(visible), expected);
-  assert.deepEqual(exceptions, []);
 });
 
 test("plugin accounts can open setup, change, recover from a rejected change and clear the saved choice", { timeout: 90_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, slots, rows, next, answer, usages, reads, exceptions } = browser;
+  const { page, open, slots, rows, next, answer, usages, reads } = browser;
   const target = { install_id: "install-review", plugin_id: "review", slot_id: "repository", service_id: "gitlab" };
   slots.push({ ...target, plugin_name: "评审", reason: "读取合并请求", connection_id: WORK, tenant: false },
     { ...target, slot_id: "notes", service_id: "notion", plugin_name: "评审", reason: "查阅笔记", connection_id: null, tenant: false });
@@ -772,12 +762,11 @@ test("plugin accounts can open setup, change, recover from a rejected change and
   assert.equal(await page.evaluate(`${picker}.value`), HOME);
   assert.equal(await page.evaluate(`${picker}.options[1].disabled`), true);
   assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), false);
-  assert.deepEqual(exceptions, []);
 });
 
 test("124-2: the box finds a service by name, asks an address for its header and waits, marks a refused value and keeps what was typed", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, rows, exceptions } = browser;
+  const { page, open, next, answer, rows } = browser;
   await open("notion");
   const box = "[data-connection-box]", below = (name: string) => `document.querySelector('${box} [data-box-${name}]')`;
   await page.fill(`${box} [data-box-input]`, "微信");
@@ -850,12 +839,11 @@ test("124-2: the box finds a service by name, asks an address for its header and
   answer(saved, { connection: rows.at(-1) });
   const kept = JSON.parse((await next()).body) as Record<string, string>;
   assert.deepEqual([kept.connection_id, kept.expected_revision, kept.authentication, kept.display_name], [KEY, `rev-${KEY.slice(0, 4)}`, "bearer", "mcp.riverside.example"]);
-  assert.deepEqual(exceptions, []);
 });
 
 test("a typed MCP address keeps its submitted header and waits together until the attempt finishes", { timeout: 90_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, pending, exceptions, holdRefresh, rows } = browser;
+  const { page, open, next, answer, pending, holdRefresh, rows } = browser;
   await open("");
   const root = "[data-connection-box]", address = root + " [data-box-input]", area = root + " [data-box-mcp]";
   const field = (name: string) => area + ' [data-protocol-field="' + name + '"]';
@@ -891,12 +879,11 @@ test("a typed MCP address keeps its submitted header and waits together until th
   await page.wait(`document.querySelector('${line(KEY)}')`);
   assert.deepEqual(await controls(), Array(6).fill(false));
   assert.equal(pending(), 0);
-  assert.deepEqual(exceptions, []);
 });
 
 test("124-2: the search source changes in its sentence; one without a key asks for it there and the old one stays until it works", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, setSearch, rows, cards, exceptions } = browser;
+  const { page, open, next, answer, setSearch, rows, cards } = browser;
   const help = "Tavily 通过查询用量验证密钥，验证时不执行搜索。";
   cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined, auth_help: help });
   const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready" } as const, brave = { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave", state: "ready" } as const;
@@ -957,12 +944,11 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索已切换为 Tavily。'))");
   await page.wait(`!${engine}.disabled`);
   assert.equal(await page.evaluate(`${engine}.selectedOptions[0].textContent`), "DuckDuckGo", "the browser's own search engine is still filled in");
-  assert.deepEqual(exceptions, []);
 });
 
 test("saving a web search key once survives a second submit and a failed source change", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, setSearch, cards, exceptions, pending, setLocale } = browser;
+  const { page, open, next, answer, setSearch, cards, pending, setLocale } = browser;
   cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "Web search", card: undefined });
   setSearch({ default_source: "builtin:anysearch", default_unusable: false, last_use: null, sources: [
     { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready", is_default: true },
@@ -1006,12 +992,11 @@ test("saving a web search key once survives a second submit and a failed source 
     await page.wait(`!${pick}.disabled && ${pick}.value === '${KEY}'`);
     assert.equal(pending(), 0);
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-54 web search reports the current account from the reply, including later changes in another window", { timeout: 60_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, setSearch, pending, setLocale, exceptions } = browser;
+  const { page, open, next, answer, setSearch, pending, setLocale } = browser;
   const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready", is_default: true } as const;
   const requested = { source_id: WORK, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: false } as const;
   const other = { source_id: HOME, kind: "connection", service_id: "tavily", title: "Tavily", account_label: "Design", state: "ready", is_default: true } as const;
@@ -1046,12 +1031,11 @@ test("ASC-54 web search reports the current account from the reply, including la
     assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-web-search-key=brave-search] input')"), true);
     assert.equal(pending(), 0);
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("the built-in search that ran out of its free quota stops saying so as soon as another source is chosen", { timeout: 60_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, setSearch, exceptions } = browser;
+  const { page, open, next, answer, setSearch } = browser;
   setSearch({ default_source: "builtin:anysearch", default_unusable: true, last_use: null, sources: [
     { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "quota_exhausted", refused_at: new Date().toISOString(), is_default: true },
     { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: false }] });
@@ -1071,13 +1055,12 @@ test("the built-in search that ran out of its free quota stops saying so as soon
   await page.wait(`!${pick}.disabled && ${pick}.value === '${HOME}'`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search"));
-  assert.deepEqual(exceptions, []);
 });
 
 // RAR-07 also verifies returning from the OAuth tab before the next real click.
 test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothing; a key is checked before it is saved", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, rows, origin, exceptions, pending } = browser;
+  const { page, open, next, answer, rows, origin, pending } = browser;
   await open("gitlab");
   // One more account: the login is behind 再加一个账号.
   await page.click("[data-connector-item='gitlab'] [data-connector-add] > summary");
@@ -1150,12 +1133,11 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
   await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥验证通过，已保存。'))");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), true);
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, said under its field in both languages, themes and three widths", { timeout: 180_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, rows, setLocale, exceptions } = browser;
+  const { page, open, next, answer, rows, setLocale } = browser;
   rows.push(account(KEY, "wechat", "微信", null, "token"));
   const shots = reviewEvidenceUrl("connections-page/"); await mkdir(shots, { recursive: true });
   const replace = `[data-connection-replace="${KEY}"]`, form = `document.querySelector('${replace}')`;
@@ -1197,12 +1179,11 @@ test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, sa
       }
     }
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-80 ASC-81: saving an earlier key keeps later edits until the person submits them", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, holdRefresh, setLocale, rows, pending, exceptions } = browser;
+  const { page, open, next, answer, holdRefresh, setLocale, rows, pending } = browser;
   for (const replacing of [false, true]) for (const duringRead of [false, true]) {
     const locale = replacing ? "ja" : duringRead ? "en" : "zh";
     setLocale(locale);
@@ -1246,7 +1227,6 @@ test("ASC-80 ASC-81: saving an earlier key keeps later edits until the person su
     answer(second, { connection: item, verification: { available: true } });
     await page.wait(`Boolean(document.querySelector('${line(KEY)}')) && !${shown("wechat")}`);
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-78: a one-time sign-in keeps its real outcome when refreshing the page fails", { timeout: 120_000 }, async t => {
@@ -1256,7 +1236,7 @@ test("ASC-78: a one-time sign-in keeps its real outcome when refreshing the page
       setup: { service_id: "gitlab", method: "oauth", display_name: "Office" },
     };
     const browser = await openPage(t, setup); if (!browser) return;
-    const { page, origin, next, answer, exceptions } = browser;
+    const { page, origin, next, answer } = browser;
     await page.command("Page.navigate", { url: origin + "/settings/connections?setup=" + AUTHORIZATION });
     const poll = await next();
     assert.equal(poll.url, `/api/settings/connectors/authorizations/${AUTHORIZATION}`);
@@ -1290,7 +1270,6 @@ test("ASC-78: a one-time sign-in keeps its real outcome when refreshing the page
     assert.ok(feedback.includes(word("zh", success
       ? "workbench.settings-connector-request.connection-saved-check-use-its-capabilities-verify-what"
       : "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check")));
-    assert.deepEqual(exceptions, []);
   }
 });
 
@@ -1298,7 +1277,7 @@ test("ASC-80: a completed one-time key request cannot send later edits", { timeo
   const setup = { id: AUTHORIZATION, status: "prepared", connection_id: KEY, expires_at: Date.now() + 300_000,
     setup: { service_id: "wechat", method: "token", display_name: "Office" } } as const;
   const browser = await openPage(t, setup); if (!browser) return;
-  const { page, open, next, answer, pending, exceptions } = browser;
+  const { page, open, next, answer, pending } = browser;
   await open("wechat");
   const form = '[data-connector-auth="wechat"]', field = `${form} input[type=password]`;
   await page.fill(`${form} input[type=text]`, "ww-fixture");
@@ -1312,12 +1291,11 @@ test("ASC-80: a completed one-time key request cannot send later edits", { timeo
   assert.equal(await page.evaluate(`document.querySelector('${field}').value`), "fixture-after");
   assert.equal(await page.evaluate(`[...document.querySelectorAll('${form} button[type=submit], [data-setup-cancel]')].some(button => button.checkVisibility() && !button.disabled)`), false);
   assert.equal(pending(), 0);
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-80 ASC-81: a late rate limit cannot submit an edited key or a replacement from a closed form", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, rows, exceptions } = browser;
+  const { page, open, next, answer, rows } = browser;
   const limited = (request: Held) => answer(request, {
     code: "connector.check.rate_limited", saved: false, details: { retry_at: new Date(Date.now() + 45_000).toISOString() },
   }, 429);
@@ -1381,12 +1359,11 @@ test("ASC-80 ASC-81: a late rate limit cannot submit an edited key or a replacem
       assert.equal(await page.evaluate(`document.querySelector('${field}').value`), action === "edit" || action === "refused" ? "fixture-second" : "fixture-first");
     }
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-76 editing a connection name during save or refresh keeps the later name until the next submit", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, holdRefresh, pending, setLocale, rows, exceptions } = browser;
+  const { page, open, next, answer, holdRefresh, pending, setLocale, rows } = browser;
   const form = `[data-connection-rename="${WORK}"]`, name = form + " input", save = form + " button";
   for (const locale of ["zh", "en", "ja"] as const) {
     setLocale(locale);
@@ -1415,12 +1392,11 @@ test("ASC-76 editing a connection name during save or refresh keeps the later na
     answer(second, { connection: rows[0] });
     await page.wait(`!document.querySelector('${save}').disabled && document.querySelector('${name}').defaultValue === 'Work · 设计'`);
   }
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings stay as a draft in this window, never a secret", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, exceptions } = browser;
+  const { page, open } = browser;
   await open("gitlab");
   const advanced = "document.querySelector('[data-connector-detail=gitlab] [data-connector-advanced]')";
   assert.equal(await page.evaluate(`${advanced}.open`), false, "folded until asked for");
@@ -1448,12 +1424,11 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   assert.equal(await page.evaluate("document.querySelector(\"[data-connector-detail=gitlab] [data-connector-advanced] [data-protocol-field='setting:base_url']\").value"), "https://gitlab.example.test/group");
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(secret)}).value`), "");
   assert.equal(await page.evaluate(draft), null, "the note goes once taken up");
-  assert.deepEqual(exceptions, []);
 });
 
 test("ASC-73 ASC-79: the page in both languages, themes and four widths: names on one line, results boxed, nothing wider than the window", { timeout: 180_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, setLocale, exceptions } = browser;
+  const { page, open, next, answer, setLocale } = browser;
   const shots = reviewEvidenceUrl("connections-page/"); await mkdir(shots, { recursive: true });
   for (const locale of ["zh", "en"] as const) {
     setLocale(locale);
@@ -1489,7 +1464,6 @@ test("ASC-73 ASC-79: the page in both languages, themes and four widths: names o
   const outcome = `document.querySelector('${row(WORK)} [data-connection-result]')`;
   await page.wait(`${outcome}?.textContent.includes('nothing to switch')`);
   assert.equal(await page.evaluate(`${outcome}.textContent`), `${word("en", NOTHING_TO_SWITCH)} ${word("en", ORIGINAL_STAYS)}`);
-  assert.deepEqual(exceptions, []);
 });
 
 // The step progress's styles reach a page once, with the model settings' sheet that both sheets carry; the connections page's own sheet
@@ -1505,7 +1479,7 @@ test("ASC-78: the step progress's styles are in each settings sheet once, and th
 
 test("ASC-59 ASC-79: removing the old connection after signing in again requires confirmation and can be cancelled", { timeout: 90_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, rows, cards, next, answer, pending, exceptions } = browser;
+  const { page, open, rows, cards, next, answer, pending } = browser;
   const service = "room-tools", endpoint = "https://rooms.example/mcp";
   cards.push({ ...mcp, connector_id: service, title: "Room tools", declared_by: { plugin_id: "rooms", title: "Rooms" },
     method_options: [{ ...mcp.method_options[0], login_ready: true, mcp: { endpoint, client_registration: "dynamic" } }] });
@@ -1544,12 +1518,11 @@ test("ASC-59 ASC-79: removing the old connection after signing in again requires
   answer(removed, {});
   await page.wait(`!document.querySelector('${line(ORPHAN)}') && document.querySelector('${line(KEY)}')`);
   assert.equal(pending(), 0);
-  assert.deepEqual(exceptions, []);
 });
 
 test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 60_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, rows, next, answer, origin, exceptions } = browser;
+  const { page, open, rows, next, answer, origin } = browser;
   await open("gitlab");
   await page.click("[data-connector-item='gitlab'] [data-connector-add] > summary");
   await page.click("[data-connector-item='gitlab'] [data-connector-add] [data-protocol-start='oauth']");
@@ -1578,5 +1551,4 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   answer(remove, {});
   await page.wait(`!document.querySelector('${row(KEY)}')`);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-row]')].map(node => node.dataset.connectionRow).sort()"), [WORK, HOME]);
-  assert.deepEqual(exceptions, []);
 });

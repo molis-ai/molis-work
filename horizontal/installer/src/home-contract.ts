@@ -153,7 +153,7 @@ export interface TextMutation {
 
 // ── Launcher generation (S-78, S-account-environment-isolation) ──────────────
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 

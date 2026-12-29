@@ -503,7 +503,8 @@ test("needs_repair rejects restart and points to the configuration-writing insta
     assert.equal(restart.status, "conflict");
     assert.equal(restart.next_action, "service_install");
     assert.deepEqual(restart.changes, []);
-    const repairArgs = { action: "restart", command: "molis-work service install --confirm" };
+    const home = item.manager.homeDirectory;
+    const repairArgs = { action: "restart", command: `'${join(home, "bin", "molis-work")}' service install --home '${home}' --confirm` };
     assert.equal(restart.message, zh("workbench.installer.error.repair-first", repairArgs));
     await assert.rejects(
       () => item.manager.confirm({ plan_id: restart.plan_id, decision: "confirmed" }),

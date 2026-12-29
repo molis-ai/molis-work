@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { MolisWorkWebServiceDetection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, type ConfirmationAuthority } from "./errors.js";
+import { LAUNCHER_NAMES, shellQuote } from "./home-contract.js";
 import type { InstallerHost } from "./installer-host.js";
 import { serializeRuntimeConfirmation } from "./runtime-integration-planner.js";
 import { WebServiceOperations, WebServiceProcess } from "./web-service-operations.js";
@@ -74,6 +76,12 @@ function confirmationFor(action: MolisWorkWebServiceAction, detection: MolisWork
   return readWorkbenchText(action === "start" ? "workbench.installer.service.confirm-start" : action === "stop" ? "workbench.installer.service.confirm-stop" : "workbench.installer.service.confirm-restart");
 }
 
+export function serviceRepairWords(action: "start" | "restart", home: string) {
+  const cli = join(home, "bin", LAUNCHER_NAMES.cli);
+  const command = `${shellQuote(cli)} service install --home ${shellQuote(home)} --confirm`;
+  return { key: "workbench.installer.error.repair-first", args: { action, command } };
+}
+
 function planMessage(action: MolisWorkWebServiceAction, status: MolisWorkWebServicePlan["status"], detection: MolisWorkWebServiceDetection, words: ActionErrorText): string {
   if (status === "unsupported" || status === "conflict") return readWorkbenchText(words.key, undefined, words.args && textArgs(words.args));
   if (status === "no_change") return readWorkbenchText("workbench.installer.service.no-change", undefined, textArgs({ detail: detection.message }));
@@ -134,9 +142,7 @@ export class MolisWorkWebServiceManager {
     const status = await this.statusFor(action, check);
     const operation = serviceOperation(action, detection);
     const repairFirst = status === "conflict" && detection.state === "needs_repair" && (action === "start" || action === "restart");
-    const planWords = repairFirst
-      ? { key: "workbench.installer.error.repair-first", args: { action, command: "molis-work service install --confirm" } }
-      : words;
+    const planWords = repairFirst ? serviceRepairWords(action, this.homeDirectory) : words;
     const plan: MolisWorkWebServicePlan = {
       plan_id: `web-service-plan-${randomUUID()}`,
       action, status, next_action: repairFirst ? "service_install" : null, detection,

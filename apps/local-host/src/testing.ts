@@ -162,7 +162,7 @@ export { developInPrivateHost, createPrivateDevelopmentHost } from "./local-plug
 export { createLocalOnboardingHttp } from "./web-project-pages.js";
 export { handleLocalProjectReferenceHttp } from "./web-project-platform-routes.js";
 export { readProjectReference } from "./artifact-document-import.js";
-export { printUninstallPlan, runV1Cli } from "./cli-host.js";
+export { printServicePlan, printUninstallPlan, runV1Cli } from "./cli-host.js";
 export { startOfToday } from "@molis-ai/molis-work-service-assistant";
 export { codeIntelligenceConfig, composeAgentHost, workspaceRefFor, type AgentHostComposition } from "./agent-host-composition.js";
 export { QUESTION_CARD_TYPES, hostReferenceKinds, referenceKindsPort } from "./agent-question-surfaces.js";

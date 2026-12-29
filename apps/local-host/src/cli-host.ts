@@ -190,13 +190,12 @@ function printInstallResult(result: MolisWorkHomeInstallResult): void {
   }
 }
 
-function printServicePlan(plan: MolisWorkWebServicePlan): void {
+export function printServicePlan(plan: MolisWorkWebServicePlan): void {
   printCliLine(plan.message);
   printCliLine(cliText("workbench.cli.field-status", { status: plan.status }));
   printCliLine(`LaunchAgent: ${plan.detection.plist_path}`);
   printCliLine(cliText("workbench.cli.field-command", { command: displayCommand(plan.detection.command) }));
   printCliLine(cliText("workbench.cli.field-logs", { stdout: plan.detection.stdout_log, stderr: plan.detection.stderr_log }));
-  if (plan.next_action === "service_install") printCliLine(cliText("workbench.cli.service-next"));
   for (const change of plan.changes) printCliLine(`- ${change.operation}: ${change.target}`);
   if (plan.status === "ready") printCliLine(cliText("workbench.cli.confirm-with-cmd", { command: plan.confirmation }));
 }

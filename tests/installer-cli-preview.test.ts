@@ -1,13 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { printUninstallPlan, withCliText } from "@molis-ai/molis-work-app-local-host/testing";
+import { printServicePlan, printUninstallPlan, withCliText } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MolisWorkUninstallPlan } from "@molis-ai/molis-work-service-installer";
+import { serviceRepairWords } from "@molis-ai/molis-work-service-installer/testing";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const home = `/Example/Lee's "Notes" $drafts`;
 
 for (const locale of ["zh", "en", "ja"]) {
   const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  for (const action of ["start", "restart"] as const) {
+    test(`repair advice keeps the chosen Home in a single copyable command (${locale}, ${action})`, t => {
+      const lines: string[] = [];
+      t.mock.method(console, "log", (line: string) => lines.push(...line.split("\n")));
+      const words = serviceRepairWords(action, home);
+      withCliText(text, () => printServicePlan({
+        plan_id: "plan", action, status: "conflict", next_action: "service_install", changes: [], confirmation: "",
+        message: text(words.key, words.args),
+        detection: {
+          provider: "macos-launchagent", state: "needs_repair", supported: true, owned: true, running: false,
+          label: "job", plist_path: "job.plist", stdout_log: "out.log", stderr_log: "err.log", message: "",
+          command: [home + "/bin/molis-work-web", "--home", home],
+        },
+      }));
+      const expected = `'/Example/Lee'"'"'s "Notes" $drafts/bin/molis-work' service install --home '/Example/Lee'"'"'s "Notes" $drafts' --confirm`;
+      assert.deepEqual(lines.filter(line => line.includes("service install")), [expected]);
+    });
+  }
   for (const purge of [false, true]) {
     test(`uninstall preview distinguishes unavailable projects from a confirmed count of zero (${locale}, purge=${purge})`, t => {
       const lines: string[] = [];

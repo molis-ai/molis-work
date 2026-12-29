@@ -1,6 +1,6 @@
 {
-  "revision": "baa364764b8b76b374bd408b63fd9fe455a8f54a",
-  "generatedAt": "2026-12-29T20:09:50Z",
+  "revision": "66b5c350abab49501b3f1e4a97a78171a491cc6f",
+  "generatedAt": "2026-12-29T20:16:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -9077,7 +9077,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/baa364764b8b76b374bd408b63fd9fe455a8f54a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/66b5c350abab49501b3f1e4a97a78171a491cc6f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10150,14 +10150,6 @@
     {
       "number": 4652,
       "title": "讨论让决定和原话靠近，收起同一分钟连续发言的重复标记"
-    },
-    {
-      "number": 4654,
-      "title": "灵光右栏合并标题和项目归属，把头脑风暴、转为放在底部"
-    },
-    {
-      "number": 4655,
-      "title": "编程会话移到右栏后就地输入，保留会话与草稿"
     },
     {
       "number": 4656,

@@ -238,7 +238,7 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
 // A second window changes the same layout before the first learns the result of its save.
 async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflict" | "title") {
   await b.evaluate(`(() => {
-    const send = window.fetch, previous = document.activeElement.value;
+    const send = window.fetch;
     const mode = "${mode}";
     window.requests = [];
     let first = true;
@@ -249,17 +249,18 @@ async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflic
       if (!first || data.layout?.change !== "save") return send(url, init);
       first = false;
       if (mode !== "not-sent" && !(await send(url, init)).ok) throw new Error("First edit failed");
-      const blocks = data.layout.layout.blocks, block = blocks.find(row => row.kind === "text");
+      // The other window edits its own read, even when our edit has already reached the Host.
+      const other = layout => send(url, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), "x-molis-work-idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ layout }) });
+      const { layout: reviewed_layout } = await (await other({ change: "read" })).json();
+      const layout = structuredClone(reviewed_layout);
+      const blocks = layout.blocks, block = blocks.find(row => row.kind === "text");
       if (mode === "title") block.body = "别处的正文";
       else {
-        if (mode === "not-sent") block.body = previous;
         if (mode === "conflict") block.body = "另一处编辑的正文";
         block.name = "另一处改的标题 " + mode;
         blocks.push({ kind: "text", id: crypto.randomUUID(), name: "新文本块", body: mode });
       }
-      const headers = new Headers(init.headers);
-      headers.set("x-molis-work-idempotency-key", crypto.randomUUID());
-      window.otherSaved = (await send(url, { ...init, headers, body: JSON.stringify(data) })).ok;
+      window.otherSaved = (await other({ change: "save", layout, reviewed_layout })).ok;
       throw new TypeError("Lost reply");
     };
   })()`);

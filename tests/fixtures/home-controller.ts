@@ -176,6 +176,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
     pluginsChanged: () => doc.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: {} })),
+    pressDone: () => { const button = new Node(); button.dataset.homeControl = "layout:done"; root.send("pointerdown", button); },
     receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, replacements, refresh, write, status, calls, html, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };

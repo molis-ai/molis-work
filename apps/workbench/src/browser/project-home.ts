@@ -871,8 +871,8 @@ export function mountHome(host: HomeHost) {
   // under the press. The change waits for the press to end, and is made before what the press asks for.
   let pressing: (() => void)[] | null = null;
   const pressed = () => { const held = pressing; pressing = null; for (const step of held ?? []) step(); };
-  groups.addEventListener("pointerdown", () => { pressing ??= []; }, { capture: true, signal: life.signal });
-  groups.addEventListener("click", pressed, { capture: true, signal: life.signal });
+  root.addEventListener("pointerdown", () => { pressing ??= []; }, { capture: true, signal: life.signal });
+  root.addEventListener("click", pressed, { capture: true, signal: life.signal });
   for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { if (pressing) setTimeout(pressed); }, { capture: true, signal: life.signal });
   groups.addEventListener("change", event => {
     const { target } = event;

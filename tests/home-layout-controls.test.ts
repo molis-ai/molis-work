@@ -10,6 +10,23 @@ const layout = (a = "first", b = "second"): HomeLayout => ({
 const offline = async () => { throw new Error("Offline"); };
 const changed = "After  clicking\nもう一度";
 
+test("a fast rejection on blur keeps Done under the pointer and the text available for retry", async t => {
+  const view = await homeController(t, "en", layout());
+  view.source.save = offline;
+  view.pressDone();
+  view.write("A", changed);
+  await setImmediate();
+  assert.deepEqual(view.calls, [], "a redraw here would remove the pressed button");
+  view.click("layout:done");
+  await setImmediate();
+  assert.ok(!view.html().includes('data-home-control="layout:done"'));
+  assert.ok(view.html().includes(changed));
+  view.source.save = async () => {};
+  view.click("layout:retry"); await setImmediate();
+  assert.deepEqual(view.calls, ["save", "read", "save"]);
+  assert.equal(view.saved()[0]?.body, changed);
+});
+
 async function uncertain(t: TestContext, locale = "en") {
   const view = await homeController(t, locale, layout());
   view.source.save = offline;

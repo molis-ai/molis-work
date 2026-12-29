@@ -1,9 +1,9 @@
 {
-  "revision": "e95ccedd1eeb64b07fc6f85174bc0ca2186aac50",
-  "generatedAt": "2026-12-29T02:46:33Z",
+  "revision": "962773ee29c42e6c404db536f5c8b16ca3936d09",
+  "generatedAt": "2026-12-29T03:07:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
+    "active": 4,
     "next": 4,
     "ready": 2,
     "design": 0,
@@ -15,8 +15,7 @@
       "114-2",
       "115-3",
       "116-4",
-      "117-2",
-      "121-3"
+      "117-2"
     ],
     "next": [
       "114-4",
@@ -7179,20 +7178,18 @@
       "batch": "121",
       "title": "自定义首页与按需组合跨插件界面",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4313",
         "4476"
       ],
-      "openPrs": [
-        "4476"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4476 lane/121-3-page。此前已做：presentation.blocks 声明、校验、读取与画法，报名表、图片、示例插件接上。剩余：首页自由版面与本人内容、进行中的对话、插件自绘位置、助理排与助理画、工作卡。",
+      "who": "",
+      "note": "首页自由版面、本人内容、进行中的对话、助理排与画、工作卡、同步、插件自绘位置都已做。剩本人验收。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8489,7 +8486,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-2、121-3",
+      "condition": "等 114-2",
       "group": "next",
       "prs": [],
       "openPrs": [],
@@ -8497,8 +8494,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-2",
-        "121-3"
+        "114-2"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8980,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e95ccedd1eeb64b07fc6f85174bc0ca2186aac50/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/962773ee29c42e6c404db536f5c8b16ca3936d09/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9230,7 +9226,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 121-3、114-8 等 3 项",
+      "condition": "等 114-8、73-B",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9238,7 +9234,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "121-3",
         "114-8",
         "73-B"
       ],
@@ -9390,7 +9385,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-4、116-5 等 11 项",
+      "condition": "等 116-4、116-5 等 10 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9406,7 +9401,6 @@
         "117-7",
         "117-8",
         "120-4",
-        "121-3",
         "122-3",
         "115-13"
       ],
@@ -9492,7 +9486,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 48 项",
+      "condition": "等 57、73-B 等 47 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9541,7 +9535,6 @@
         "120-4",
         "120-5",
         "120-6",
-        "121-3",
         "121-4",
         "121-5",
         "122-3",
@@ -10132,10 +10125,6 @@
       "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
     },
     {
-      "number": 4546,
-      "title": "contracts 精简，五个插件的列表写法合到 SDK，审查 Skill 增加逐层对照"
-    },
-    {
       "number": 4547,
       "title": "122-3 ⑤：个人空间看到已加入项目的事项，处理时回原项目"
     },
@@ -10156,24 +10145,8 @@
       "title": "按账号状态提供订阅和同步的恢复入口"
     },
     {
-      "number": 4559,
-      "title": "减少插件和登录页资源，按当前语言显示订阅和收件箱来源"
-    },
-    {
-      "number": 4560,
-      "title": "插件市场优先展示可发现的内容，收起空历史"
-    },
-    {
-      "number": 4561,
-      "title": "让插件页输入框、提问和回执共享输入法保护实现"
-    },
-    {
       "number": 4562,
       "title": "项目选择页复用运行指示器，移除重复加载的选项样式"
-    },
-    {
-      "number": 4563,
-      "title": "决定 131：两处改成现在的做法，记下新旧对比的结果"
     },
     {
       "number": 4564,
@@ -10222,6 +10195,14 @@
     {
       "number": 4575,
       "title": "统一工作台中文引号，简化密钥未使用提示"
+    },
+    {
+      "number": 4576,
+      "title": "搜索来源的对象种类名跟着界面语言显示"
+    },
+    {
+      "number": 4577,
+      "title": "换包到 Prologue aa92d8fc3c：旧对话按事情分段压缩"
     }
   ]
 }

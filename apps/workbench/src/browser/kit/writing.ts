@@ -253,6 +253,7 @@ export function editorTurns(
   async function saveCase(w: Workshop): Promise<void> {
     const form = w.caseForm;
     if (!form || w.savingCase || w.saving) return;
+    w.unfinishedCase = false;
     w.caseErrors = {};
     for (const key of ["title", "task", "expected"] as const) if (!form[key]?.trim()) w.caseErrors[key] = readText("workbench.skill-improve.case-error-empty");
     if (Object.keys(w.caseErrors).length) return draw("sk-case");
@@ -308,9 +309,13 @@ export function editorTurns(
     if (name === "sk-compare") { w.compare = value as Workshop["compare"]; return draw("sk-side"); }
     if (name === "sk-out" && value) { const [consumer, side] = value.split(":"); w.out = { consumer: consumer!, side: side as "editing" }; w.compare = "out"; w.side = w.tab = "compare"; return draw("sk-side"); }
     if (name === "sk-run" && value) return replay(w, value);
+    if ((name === "sk-save" || name === "sk-case-edit") && !w.savingCase && caseFormDirty(w)) {
+      w.side = w.tab = "try"; w.unfinishedCase = true;
+      return draw("sk-case");
+    }
     if (name === "sk-case-add") { w.caseForm = { title: "", task: "", expected: "" }; w.caseErrors = {}; return draw("sk-case"); }
     if (name === "sk-case-edit" && value) { const known = w.cases.find(item => item.case_id === value); if (known) { w.caseForm = { ...known }; w.caseErrors = {}; } return draw("sk-case"); }
-    if (name === "sk-case-cancel") { w.caseForm = undefined; return draw("sk-side"); }
+    if (name === "sk-case-cancel") { w.caseForm = undefined; w.unfinishedCase = false; return draw("sk-side"); }
     if (name === "sk-case-remove" && value) return dropCase(w, value);
     if (name === "sk-save") return saveWorkshop(c, w);
   }
@@ -426,7 +431,13 @@ function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void
     if (target.dataset?.auField) { if (!(event as InputEvent).isComposing) edit.typedField(w, target); }
     else if (target.dataset?.skPlaceholder) { if (!(event as InputEvent).isComposing) edit.typedPlaceholder(w, target as HTMLInputElement); }
     else if (target.dataset?.skAskInput !== undefined) w.ask = target.value;
-    else if (target.dataset?.skCase && w.caseForm) w.caseForm[target.dataset.skCase as "title"] = target.value;
+    else if (target.dataset?.skCase && w.caseForm) {
+      w.caseForm[target.dataset.skCase as "title"] = target.value;
+      if (w.unfinishedCase && !caseFormDirty(w)) {
+        w.unfinishedCase = false;
+        root.querySelector("[data-sk-unfinished]")?.remove();
+      }
+    }
   });
   root.addEventListener("compositionend", event => {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement, w = view.workshop;
@@ -450,8 +461,13 @@ function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void
 }
 
 const hasText = (value?: string) => Boolean(value?.trim());
-const caseFormDirty = (w: Workshop) =>
-  Boolean(w.caseForm && (hasText(w.caseForm.title) || hasText(w.caseForm.task) || hasText(w.caseForm.expected) || hasText(w.caseForm.material)));
+function caseFormDirty(w: Workshop): boolean {
+  const form = w.caseForm;
+  if (!form) return false;
+  const previous = w.cases.find(item => item.case_id === form.case_id);
+  if (!previous) return hasText(form.title) || hasText(form.task) || hasText(form.expected) || hasText(form.material);
+  return JSON.stringify(caseFieldsOf(form)) !== JSON.stringify(caseFieldsOf(previous));
+}
 const workshopDirty = (w: Workshop) =>
   JSON.stringify(sentFields(w.opened)) !== JSON.stringify(sentFields(w.fields))
   || hasText(w.ask) || Object.keys(w.replacements).length > 0 || w.cases.some(item => item.local) || caseFormDirty(w);

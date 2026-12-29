@@ -12280,6 +12280,7 @@
     "workbench.skill-improve.case-expected": "期待する結果",
     "workbench.skill-improve.case-material": "資料（任意）",
     "workbench.skill-improve.case-save": "保存",
+    "workbench.skill-improve.case-unfinished": "先に編集中の例を保存するか、編集をキャンセルしてください。",
     "workbench.skill-improve.case-task": "テストする作業",
     "workbench.skill-improve.case-title": "名前",
     "workbench.skill-improve.cases": "テスト例",

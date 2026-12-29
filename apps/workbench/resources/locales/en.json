@@ -13542,6 +13542,7 @@
     "workbench.skill-improve.case-expected": "Expected result",
     "workbench.skill-improve.case-material": "Material (optional)",
     "workbench.skill-improve.case-save": "Save",
+    "workbench.skill-improve.case-unfinished": "Save or cancel the example you’re editing first.",
     "workbench.skill-improve.case-task": "Test task",
     "workbench.skill-improve.case-title": "Name",
     "workbench.skill-improve.cases": "Test examples",

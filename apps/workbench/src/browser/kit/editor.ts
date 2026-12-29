@@ -129,6 +129,7 @@ export interface Workshop {
   running?: string;
   runFailure?: KitFailure;
   caseForm?: CaseForm;
+  unfinishedCase?: boolean;
   savingCase?: boolean;
   caseErrors: Partial<Record<keyof SkillCaseFields, string | KitFailure>>;
   saving?: boolean;
@@ -529,12 +530,12 @@ function caseFormMarkup(w: Workshop): string {
   const form = w.caseForm!, errors = w.caseErrors;
   const row = (name: "title" | "task" | "material" | "expected", rows: number) => {
     const id = `sk-case-${name}`, error = errors[name];
-    const common = `id="${id}" data-sk-case="${name}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
+    const common = `id="${id}" data-sk-case="${name}"${w.saving ? " disabled" : ""}${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
     return `<div class="mw-field au-field"><label class="mw-field__label" for="${id}">${esc(readText(CASE_WORD[name]))}</label>${rows ? `<textarea class="mw-textarea" data-slot="textarea" rows="${rows}" ${common}>${esc(form[name] ?? "")}</textarea>`
       : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${typeof error === "string" ? esc(error) : ""}</p>` : ""}</div>`;
   };
   return `<form class="sk-case-form" data-sk-case-form>${row("title", 0)}${row("task", 3)}${row("material", 3)}${row("expected", 5)}
-    <div class="au-actions">${button(readText("workbench.skill-improve.case-save"), { variant: "primary", type: "submit", disabled: w.savingCase })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel"), disabled: w.savingCase })}</div></form>`;
+    <div class="au-actions">${button(readText("workbench.skill-improve.case-save"), { variant: "primary", type: "submit", disabled: w.savingCase || w.saving })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel"), disabled: w.savingCase || w.saving })}</div></form>`;
 }
 
 function tryPanel(w: Workshop): string {
@@ -588,7 +589,8 @@ export function workshopMarkup(w: Workshop): string {
   const warning = w.fieldsTruncated ? renderAlert({ title: readText("workbench.skill-improve.answer-truncated"), tone: "warning" }) : "";
   const editorHtml = `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, disabled, w.scope)}</div>`;
   const failed = w.saveFailure ? renderAlert({ title: w.saveFailure.title ?? readText("workbench.skill-improve.save-failed"), tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
-  const bar = `<div class="sk-work__bar" data-sk-bar>${failed}${renderSaveBar({ primary: button(readText("workbench.skill-improve.save"), { variant: "primary", icon: "check", attrs: act("sk-save"), disabled: busy }),
+  const unfinished = w.unfinishedCase ? `<p class="mw-field__error" data-sk-unfinished role="alert">${esc(readText("workbench.skill-improve.case-unfinished"))}</p>` : "";
+  const bar = `<div class="sk-work__bar" data-sk-bar>${failed}${unfinished}${renderSaveBar({ primary: button(readText("workbench.skill-improve.save"), { variant: "primary", icon: "check", attrs: act("sk-save"), disabled: busy }),
     actions: button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-close"), disabled: Boolean(w.saving) }), status: status.text, ...(status.state ? { state: status.state } : {}) })}</div>`;
   const narrow = renderTabs({ label: readText("workbench.skill-improve.work-label"), className: "sk-narrow-tabs", tabs: (["edit", "try", "compare"] as const).map(value => (
     { id: value, label: readText(TAB_WORD[value]), selected: w.tab === value, attrs: { id: `sk-tab-${value}`, ...act("sk-tab", value) } })) });

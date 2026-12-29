@@ -241,3 +241,59 @@ test("An example saved after a partial Skill save replaces its local row without
   assert.equal(ui.requests.length, 4, "no local case left to submit a second time");
   await saveAgain;
 });
+
+test("Saving a Skill with an unfinished example returns to its fields without submitting either one", async () => {
+  const ui = await existingSkill(), { workshop } = ui;
+  workshop.tab = "edit";
+  workshop.side = "compare";
+  const saving = ui.writing.run("sk-save");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ui.requests.length, 0);
+  await saving;
+  assert.equal(workshop.tab, "try");
+  assert.equal(workshop.side, "try");
+  assert.deepEqual(structuredClone(workshop.caseForm), example);
+  await ui.click("sk-case-cancel");
+  const retry = ui.writing.run("sk-save");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ui.requests.length, 1);
+  assert.ok(ui.requests[0]!.path.endsWith("/authored/save"));
+  ui.requests[0]!.answer.resolve({ skill_id: "first" });
+  await retry;
+  assert.equal(ui.view.workshop, undefined);
+});
+
+test("Changing to another example does not replace the current example's unsaved text", async () => {
+  const ui = await existingSkill();
+  ui.workshop.cases.push({ case_id: "other", ...example, task: "Other" });
+  await ui.click("sk-case-edit", "other");
+  assert.equal(ui.workshop.caseForm?.task, example.task);
+  await ui.click("sk-case-cancel");
+  await ui.click("sk-case-edit", "other");
+  assert.equal(ui.workshop.caseForm?.task, "Other");
+  assert.deepEqual(ui.requests, []);
+});
+
+test("Blank or reverted examples leave the Skill ready to save without writing an example", async () => {
+  for (const edit of [false, true]) {
+    const ui = await existingSkill();
+    await ui.click("sk-case-cancel");
+    if (edit) {
+      ui.workshop.cases.push({ case_id: "same", ...example });
+      await ui.click("sk-case-edit", "same");
+      ui.workshop.caseForm!.task = "Changed";
+      ui.workshop.caseForm!.task = example.task;
+    } else {
+      await ui.click("sk-case-add");
+      ui.workshop.caseForm!.expected = "  ";
+    }
+    const saving = ui.writing.run("sk-save");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.requests.length, 1);
+    assert.ok(ui.requests[0]!.path.endsWith("/authored/save"));
+    ui.requests[0]!.answer.resolve({ skill_id: "first" });
+    await saving;
+    assert.equal(ui.view.workshop, undefined);
+    assert.equal(ui.requests.length, 1);
+  }
+});

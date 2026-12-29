@@ -12410,6 +12410,7 @@
     "workbench.skill-improve.case-expected": "预期结果",
     "workbench.skill-improve.case-material": "参考材料（可选）",
     "workbench.skill-improve.case-save": "保存示例",
+    "workbench.skill-improve.case-unfinished": "请先保存或取消正在编辑的示例。",
     "workbench.skill-improve.case-task": "测试任务",
     "workbench.skill-improve.case-title": "名称",
     "workbench.skill-improve.cases": "测试示例",

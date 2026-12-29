@@ -25,7 +25,6 @@ import { documentImports, readArtifactImportBody } from "./artifact-document-imp
 import { receiveFile } from "./received-file.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-operations.js";
-import { artifactHandoffExecutors } from "./work-executor.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -364,15 +363,12 @@ export function createLocalArtifactHttp() {
       // 「交给插件作为输入」 (2026-10-04): the input ports of running plugins that take a usable version's type.
       const pluginInputs = reference && route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? (await context.actions.invoke(artifactsActions.pluginInputs, { reference }).catch(() => ({ inputs: [] }))).inputs : [];
-      const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
-        ? await artifactHandoffExecutors(context.actions, { homeDirectory: context.homeDirectory, projectId: context.projectId })
-        : [];
       response.writeHead(view.requested && !view.selected ? 404 : 200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",
       });
       const display = selected?.unavailable_reason ? { ...view, selected: { ...selected, unavailable_reason: artifactReasonText(selected) } } : view;
-      response.end(artifactWorkbench.fragments({ view: display, routePrefix: context.routePrefix, primitives, presentation, importedDocumentWarnings, ...(links ? { links } : {}), ...(attachTarget ? {} : { attachTarget }), continuers, handoffExecutors, pluginInputs,
+      response.end(artifactWorkbench.fragments({ view: display, routePrefix: context.routePrefix, primitives, presentation, importedDocumentWarnings, ...(links ? { links } : {}), ...(attachTarget ? {} : { attachTarget }), continuers, pluginInputs,
         languagePreview, typeTitle: version => words(version)?.title }, compact ? "frame-block" : "detail", currentLocale()));
       return true;
     } catch (error) {

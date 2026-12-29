@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pageText } from "./fixtures/page-text.js";
 import type { HomeLayoutState, HomePiece } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { BAR_FIELD, sayBelow, sendBelow } from "./fixtures/home-box.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -111,13 +113,12 @@ test("what a person made on the home outlives a save that fails, a page that is 
 
   // A block the assistant finishes while the person looks elsewhere is there when they come back; what they wrote for it survives a new width.
   await b.click('[data-home-control="add:page"]');
-  await b.waitFor("document.querySelector('[data-home-draw]')");
-  const drawn = await b.evaluate("document.querySelector('[data-home-draw]').dataset.homeDraw") as string;
-  await field(`[data-home-draw="${drawn}"]`, "倒数三天");
+  await sayBelow(b, pageText("zh")("workbench.home.draw.this"), "倒数三天");
+  const drawn = await b.evaluate("document.querySelector('.home-draw').closest('[data-home-cell]').dataset.homeCell") as string;
   await b.click(`[data-home-control="cell:set:${drawn}:width:3"]`);
   await b.waitFor(`document.querySelector('[data-home-cell="${drawn}"]').dataset.homeWidth === "3"`);
-  assert.equal(await b.evaluate(`document.querySelector('[data-home-draw="${drawn}"]').value`), "倒数三天");
-  await b.click(`[data-home-control="ask:draw:${drawn}"]`);
+  assert.equal(await b.evaluate(`document.querySelector('${BAR_FIELD}').value`), "倒数三天");
+  await sendBelow(b);
   await b.waitFor("globalThis.answers.length === 1");
   await away(true); await b.evaluate("globalThis.answers[0]()"); await b.waitFor(`!document.querySelector('[data-home-cell]')`); await away(false);
   await b.waitFor(`document.querySelector('[data-home-custom-block="${drawn}"]')`, 15_000);

@@ -33,8 +33,8 @@ export interface DispatchConversation {
   readonly handed_on?: string;
   /** The project or personal space it is in. A hand-out never leaves it. */
   readonly space: string;
-  /** The person put it away, or something else carries it on: nothing is started in it, asked of it or taken from it. */
-  readonly gone?: "archived" | "elsewhere";
+  /** The person put it away: nothing is started in it, asked of it or taken from it. */
+  readonly archived?: true;
   /** The person took it back into the conversation that handed it out. */
   readonly taken_back?: true;
   /** The person's hold: a message of theirs on its way, or their pause or stop. */
@@ -166,8 +166,12 @@ export interface DispatchScene {
   watch(parts: readonly string[], changed: (id: string) => void): () => void;
   /** The words a fact may be quoted from: the person's instruction it was handed out under, and what it was handed. */
   words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[] | Promise<readonly { readonly key: string; readonly text: string }[]>;
-  /** What the person said last for what `parent` is at, and named or attached with it, to go along with each part. Absent: these conversations hand out their Agent's words alone. */
-  original?(parent: DispatchConversation): Promise<AgentHandoutOriginal | undefined>;
+  /**
+   * What the person said last for what `parent` is at, and named or attached with it, to go along with each part. `to`: the plugin that takes the part; what
+   * they let only one plugin have goes to no other, which is refused. `begins`: a round there is to begin with it, which alone takes along what an earlier
+   * message of theirs still owes that plugin. Absent: these conversations hand out their Agent's words alone.
+   */
+  original?(parent: DispatchConversation, to?: string, begins?: "begins"): Promise<AgentHandoutOriginal | undefined>;
   answer(part: DispatchConversation, run: AgentRunRef, answer: Omit<AgentAnswerControl, "kind">, assertCurrent: () => void, from: AgentParentAnswer): Promise<void>;
   /** The latest round the scene knows it has, in the same tick. */
   latestRun(of: DispatchConversation): string | undefined;

@@ -194,7 +194,7 @@ function bindChildReadingsAndFocus(scope: FrameScope, side: boolean, send: (mess
 }
 
 function bindChildMessages(ctx: {
-  port: MessagePort; scope: FrameScope; root: HTMLElement; config: FrameConfig; canTakeCharacterRun: boolean;
+  port: MessagePort; scope: FrameScope; root: HTMLElement; config: FrameConfig;
   refresh: ReturnType<typeof createRefreshHandlers>; updateAppearance: ReturnType<typeof frameAppearance>;
   focus: ReturnType<typeof bindChildReadingsAndFocus>; select: ReturnType<typeof pageSelection>; showPage(): void;
   records: ReturnType<typeof childOpenRecords>; toolbarActions: ReturnType<typeof childToolbarActions>;
@@ -276,7 +276,6 @@ function bindChildMessages(ctx: {
       if (message.of === "storage") ctx.syncStorage(message.area, message.key, message.current);
       console.error(`${message.code}: ${message.message}`);
     } else if (message.type === "toolbar-action") ctx.toolbarActions.receive(message);
-    else if (message.type === "character-run-open" && ctx.canTakeCharacterRun) window.dispatchEvent(new CustomEvent("molis-work:character-run-open", { detail: message.detail }));
     else if (message.type === "dispose") scope.dispose();
   });
 }
@@ -417,22 +416,14 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   });
   const directory = createPageDirectory(host, scope, (itemId, view) => select({ itemId, view, intent: "open" }, undefined, config.recordRow));
   const focus = bindChildReadingsAndFocus(scope, config.side, send);
-  const canTakeCharacterRun = !config.side && !settingsSlot;
   bindChildMessages({
-    port, scope, root, config, canTakeCharacterRun, refresh, updateAppearance, focus, select, showPage: directory.showPage, records, toolbarActions, bridgeCalls, bridgeEvents, undos, syncStorage,
+    port, scope, root, config, refresh, updateAppearance, focus, select, showPage: directory.showPage, records, toolbarActions, bridgeCalls, bridgeEvents, undos, syncStorage,
     setItemTab: tab => { itemTab = tab; }, getItemTab: () => itemTab, setPlaceKey: key => { placeKey = key; }, getPlaceKey: () => placeKey,
     onOwnUrl: (p, h) => { ownPathname = p; ownHash = h; for (const listener of [...ownUrlListeners]) listener({ pathname: ownPathname, hash: ownHash }); },
   });
-  let lastCharacterRunTarget: boolean | undefined;
-  const syncCharacterRunTarget = () => {
-    if (!canTakeCharacterRun) return;
-    const active = !root.hidden && root.hasAttribute("data-character-run-target");
-    if (active === lastCharacterRunTarget) return;
-    lastCharacterRunTarget = active; send({ type: "character-run-target", active });
-  };
   const context = () => send({ type: "context", value: root.hidden ? null : root.getAttribute("data-assistant-context"),
     expanded: root.hidden ? "false" : root.getAttribute("data-expanded") });
-  scope.observe(new MutationObserver(() => { context(); syncCharacterRunTarget(); }), root, { attributes: true, attributeFilter: ["data-assistant-context", "data-expanded", "data-character-run-target", "hidden"] });
+  scope.observe(new MutationObserver(context), root, { attributes: true, attributeFilter: ["data-assistant-context", "data-expanded", "hidden"] });
   bindDocumentClicks(config.origin, scope, wallet.take, send);
   if (!config.module) await new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
@@ -451,7 +442,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   childNavigation(port, scope, config, () => itemTab);
   installAnchoredMenu();
   mountDeclaredHelp(config.side || settingsSlot, root, scope);
-  context(); syncCharacterRunTarget(); send({ type: "ready" });
+  context(); send({ type: "ready" });
 }
 
 async function moduleFactory(url: string): Promise<unknown> {

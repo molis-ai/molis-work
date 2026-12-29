@@ -717,8 +717,8 @@ export interface AgentHandoutInput {
 export interface AgentHandoutOriginal {
   /** Each thing they said for it, oldest first, by what the runtime knows it as: what opened the round, and what they added while it ran. */
   readonly said: ReadonlyArray<{ readonly input_id: string; readonly text: string }>;
-  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. */
-  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text: string; readonly at: string }>;
+  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. `text`: absent where it stays with its owner, and only goes along as the part begins. */
+  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text?: string; readonly at: string }>;
   readonly skills?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly ref: SkillSelection }>;
   /** By title, what they attached that cannot go along: a picture, a file without text, one that may not be read any more. */
   readonly left_out?: readonly string[];

@@ -155,7 +155,7 @@ test("an explicit retry of a failed read on a healthy stream waits for a new sna
   assert.equal(browser.model!.requests.length, requests);
 });
 
-test("a delayed page reply cannot roll the streamed answer back; an executor handover keeps this work and draft", { timeout: 90_000 }, async t => {
+test("a delayed page reply cannot roll the streamed answer back, nor a delayed read the newer one once the stream has ended, and the draft stays", { timeout: 90_000 }, async t => {
   const browser = await replayWork(t);
   if (!browser) return;
   const { evaluate, waitFor, workId } = browser;
@@ -169,7 +169,7 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
       });
       if (path.endsWith(target)) {
         const after = structuredClone(sample);
-        after.work.executor = {kind:"plugin",plugin_id:"desk",title:"新执行方",session_id:"delegated"};
+        after.work.executor = {kind:"plugin",plugin_id:"desk",title:"样例插件",session_id:"delegated"};
         return Promise.resolve(Response.json(after));
       }
       return previous(input, init);
@@ -194,14 +194,14 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
     input.value = "仍在写的补充"; input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     emitFrame({type:'end'});
   })()`);
-  await waitFor("liveConnections === 0 && document.querySelector('[data-assistant-meta]').textContent.includes('新执行方')");
+  await waitFor("liveConnections === 0");
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "仍在写的补充");
-  // The new executor uses ordinary reads. A focus read sent before a reply
+  // Work a plugin carries is read, not streamed. A focus read sent before a reply
   // reaches the page afterwards, with the same work revision and older content.
   await evaluate(`(() => {
     const previous = window.molisWorkUiTransport, target = '/api/assistant/works/' + sample.work.work_id;
     const view = structuredClone(sample);
-    view.work.executor = {kind:"plugin",plugin_id:"desk",title:"新执行方",session_id:"delegated"};
+    view.work.executor = {kind:"plugin",plugin_id:"desk",title:"样例插件",session_id:"delegated"};
     window.molisWorkUiTransport = (input, init) => {
       const path = new URL(input, location.href).pathname;
       if (path.endsWith(target)) {
@@ -210,7 +210,7 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
       }
       if (path.endsWith(target + '/results')) {
         const turn = view.rounds.at(-1).turns.at(-1);
-        turn.text = '执行方刚交回的结果'; turn.html = '<p>' + turn.text + '</p>';
+        turn.text = '插件刚交回的结果'; turn.html = '<p>' + turn.text + '</p>';
         return Promise.resolve(Response.json(view));
       }
       return previous(input, init);
@@ -219,9 +219,9 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
   })()`);
   await waitFor("window.releaseRead");
   await evaluate(`window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
-    work_id:sample.work.work_id, source:{surface:'desk'}, purpose:'reply', message_id:'after-handover', object:{kind:'note',id:'two'}
+    work_id:sample.work.work_id, source:{surface:'desk'}, purpose:'reply', message_id:'after-end', object:{kind:'note',id:'two'}
   } }))`);
-  const latest = "document.querySelector('[data-assistant-thread]').innerText.includes('执行方刚交回的结果')";
+  const latest = "document.querySelector('[data-assistant-thread]').innerText.includes('插件刚交回的结果')";
   await waitFor(latest);
   assert.equal(await evaluate(`new Promise(resolve => {
     const end = performance.now() + 500;

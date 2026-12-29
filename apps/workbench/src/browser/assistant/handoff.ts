@@ -2,9 +2,6 @@ import { requiredHandoffFact, type AssistantHandoffCheck, type AssistantHandoffF
 import { el, workApiPath } from "./stage.js";
 import type { Api, Problem, Put, ReadText, View } from "./types.js";
 
-// Prologue DEFAULT_WORKING_WINDOW.triggerRatio, the point where compaction may start.
-const HANDOFF_WINDOW = 0.75;
-
 export function withdrawnCard(say: ReadText, summary: string) {
   const card = el("article", "assistant-card assistant-card--review");
   card.append(el("strong", "", summary), el("p", "", say("workbench.handoff.withdrawn")));
@@ -103,19 +100,16 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
   };
   const line = (fact: AssistantHandoffFact, brought = false) => handoffLine(say, names, fact, brought);
   const carried = el("details", "mw-disclosure assistant-handoff-carried"), end = el("div", "assistant-handoff-end");
-  // Going on elsewhere is something done to the conversation, so it stands in its own menu; only a conversation that is nearly full says so at its end.
-  const entry = panel.querySelector<HTMLButtonElement>("[data-assistant-handoff]"), open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("workbench.handoff.open"));
-  const reason = el("span", "", say("workbench.handoff.full"));
+  // Going on elsewhere is something done to the conversation, so it stands in its own menu.
+  const entry = panel.querySelector<HTMLButtonElement>("[data-assistant-handoff]");
   const box = el("section", "assistant-handoff");
   box.setAttribute("aria-label", say("workbench.handoff.pick"));
-  let putAway: (() => void) | undefined, wasMax = false, id: string | undefined, active = false, project: string | undefined, stamp = "";
+  let putAway: (() => void) | undefined, wasMax = false, reading = false, id: string | undefined, active = false, project: string | undefined, stamp = "";
   const showChecks = createHandoffChecks(api, say, reload, error, () => id);
   const place = () => {
     const split = active && panel.dataset.layout === "split";
     side.toggleAttribute("data-handoff", split);
-    const full = end.hasAttribute("data-full");
-    open.hidden = reason.hidden = active || !full;
-    end.hidden = !full && (!active || split);
+    end.hidden = !active || split;
     if (!active) { putAway = undefined; box.remove(); return; }
     const target = split ? side : end;
     // The column can be closed on the way in: when the choice moves there, and when the sheet it stands in is maximized.
@@ -130,14 +124,13 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
     layout.observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
     signal?.addEventListener("abort", () => layout.disconnect(), { once: true });
   }
-  const close = () => { const back = putAway; active = false; place(); back?.(); (open.hidden ? panel.querySelector<HTMLElement>("[data-assistant-more]") : open)?.focus({ preventScroll: true }); };
-  open.onclick = () => previewHandoff();
+  const close = () => { const back = putAway; active = false; place(); back?.(); panel.querySelector<HTMLElement>("[data-assistant-more]")?.focus({ preventScroll: true }); };
   entry?.addEventListener("click", () => { void previewHandoff(); }, signal ? { signal } : {});
   async function previewHandoff(changed = false) {
     const source = id;
-    if (!source || !project || open.disabled) return;
+    if (!source || !project || reading) return;
     const route = "/projects/" + encodeURIComponent(project) + "/api/assistant" + workApiPath(source, "/handoff");
-    open.disabled = true;
+    reading = true;
     try {
       const preview = await api<AssistantHandoffPreview>("", "GET", undefined, route);
       if (source !== id) return;
@@ -162,9 +155,8 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       (box.querySelector("input") ?? stay).focus({ preventScroll: true });
       if (box.parentElement === end) box.scrollIntoView({ block: "nearest" });
     } catch (cause) { if (source === id) error(cause); }
-    finally { open.disabled = false; }
+    finally { reading = false; }
   }
-  end.append(reason, open);
   return {
     before(view: View | null, put: Put) {
       if (view?.work.work_id !== id) {
@@ -201,8 +193,6 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       if (!work?.session_id || work.archived || work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || !last) {
         active = false; place(); end.remove(); if (entry) entry.hidden = true; return;
       }
-      const used = last.usage?.context, size = last.model?.window_tokens;
-      end.toggleAttribute("data-full", !!size && !!used && used.coverage !== "unknown" && used.tokens >= size * HANDOFF_WINDOW);
       if (entry) entry.hidden = false;
       place(); put(end);
     },

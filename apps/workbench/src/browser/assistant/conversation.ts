@@ -344,7 +344,8 @@ function renderRoundHeader(
   if (update) { node.setAttribute("aria-label", round.text); node.setAttribute("aria-description", when(round.started_at)); }
   else if (view && view.rounds.indexOf(round) > 0) { const stamp = keyed(node, "data-entry", "time", () => el("p", "assistant-round-time")); setText(stamp, when(round.started_at)); put(stamp); }
   if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
-  else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
+  // The Assistant answers for its own conversation whichever role it follows; a part is that role's.
+  else if (round.character && getWork()?.delegated_by) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
   let carried: HTMLElement | null = null, sourcesChanged = false;
   // The default folder goes without saying, except where the conversation was in another one before.
   const chosen = round.folder?.default && !round.folder.before ? undefined : round.folder;
@@ -638,7 +639,7 @@ export function createConversation(options: Options) {
         const more = [...node.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.dataset.entry === "fold:" + entry.key);
         if (more) put(more);
       }
-      receipts.line(thread, node, put, turn, round, work.executor.kind);
+      receipts.line(thread, node, put, turn, round);
       if (kind === "user" && turn.steer) putTerminal(turn.steer.key);
       if (kind === "assistant") {
         const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {

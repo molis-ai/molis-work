@@ -149,6 +149,26 @@ test('a packaged page keeps public object keys and prototype setters even when o
   }
 });
 
+test('a page and an installed plugin find the same elements after sharing selector prefixes', async () => {
+  const selectors = Array.from({ length: 36 }, (_, i) => `[data-workspace-picked-document-row="${i}"]`);
+  const lookups = selectors.map(s => `find?.(${JSON.stringify(s)})`).join(',');
+  const page = `globalThis.draw = function(find) { return [${lookups}]; };`;
+  const plugin = `export default find => [${lookups}];`;
+  const script = compactClientScript(page), module = compactPluginModule(plugin);
+  const context = {};
+  vm.runInNewContext(script, context);
+  const installed = await import('data:text/javascript;base64,' + Buffer.from(module).toString('base64'));
+  for (const read of [context.draw, installed.default]) {
+    const elements = new Map(selectors.map((selector, index) => [selector, { index }]));
+    assert.deepEqual(Array.from(read(s => elements.get(s))), [...elements.values()]);
+    assert.ok(read(null).every(item => item === undefined));
+  }
+  for (const [source, built] of [[page, script], [plugin, module]]) {
+    const baseline = transformSync(source, { minify: true, target: 'es2022' }).code;
+    assert.ok(Buffer.byteLength(built) < Buffer.byteLength(baseline));
+  }
+});
+
 test('an installed client passes complete dictionary keys and original arguments while sharing their common prefix', async () => {
   const keys = Array.from({ length: 24 }, (_, i) => `sample.documents.confirmation.action-${i}`);
   const labels = keys.map(key => `words?.t(${JSON.stringify(key)}, text)`).join(',');

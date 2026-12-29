@@ -533,7 +533,7 @@ test("standalone empty pages keep their icon, words and action on the window axi
   if (!b) return;
   for (const [name, select, empty, action] of [
     ["jelly", "[data-jelly-tab=notes]", ".jelly-center .mw-empty", "[data-jelly-act=new-note]"],
-    ["diff", "", "[data-companion-content] > .mw-empty", "[data-companion-open=materials]"],
+    ["diff", "", "[data-companion-content] > .mw-empty", ""],
     ["goals", "[data-board-view-tab=canvas]", ".goal-canvas-empty", ""],
     ["artifacts", "", "[data-artifact-list-empty]", ""],
   ] as const) {
@@ -546,6 +546,13 @@ test("standalone empty pages keep their icon, words and action on the window axi
       if (select && frame) await frame.click(select);
       const doc = frame ?? b;
       await doc.waitFor(`document.querySelector('${empty} ${action || "p"}')?.checkVisibility()`);
+      if (name === "diff") {
+        // The single materials action stays in the wide header, outside the centered invitation.
+        assert.ok(await doc.evaluate(`(() => {
+          const buttons = document.querySelectorAll('[data-companion-open=materials]');
+          return buttons.length === 1 && buttons[0].closest('header') && buttons[0].checkVisibility();
+        })()`));
+      }
       const parts = [".mw-empty__mark", ":is(strong,h2)", "p", ...(action ? [action] : [])];
       const check = async (width: number) => {
         const offset = frame ? (await b.evaluate<Edges>(measure(`iframe[data-plugin-frame="${id}"]`))).left : 0;

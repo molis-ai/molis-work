@@ -83,7 +83,6 @@ export const ROLE_CREATION_STYLES = `
   .settings-content > .roles-page:has(> .roles-drawer:not([hidden])) { height: 100%; min-height: 220px; }
   .roles-page > .roles-list:has(+ .roles-drawer:not([hidden])) { display: none; }
   .roles-drawer { container: role-editor / size; height: 100%; min-width: 0; }
-  .roles-picker-editor { height: min(680px, 100dvh - 96px); padding: 16px 20px; }
   .roles-drawer[data-role-view] .roles-drawer__head {
     justify-content: start; align-items: center; gap: 8px; padding: 0 0 12px;
   }

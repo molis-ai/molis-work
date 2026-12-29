@@ -30,6 +30,7 @@
     "images.compose.size-placeholder": "留空使用服务商默认，如 1024x1024 或 2K",
     "images.compose.submitting": "正在提交…",
     "images.compose.unconfirmed": "提交结果未确认（系统不会自动重试）。请先刷新生成记录查看任务是否已创建；如未创建，再次点击「生成图片」会沿用原请求，不会重复创建任务。",
+    "images.compose.describe": "先写描述",
     "images.directory.name": "图片",
     "images.directory.summary": "按画面描述生成、管理并下载图片。",
     "images.directory.view-directory": "图片",

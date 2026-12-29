@@ -4,6 +4,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("a plugin's section on the home draws as many rows as the person set, fills up what they took off, and says how many more there are", { timeout: 120_000 }, async t => {
@@ -21,6 +22,13 @@ test("a plugin's section on the home draws as many rows as the person set, fills
   const arrange = (layout: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: { layout: { change: "save", layout: ${JSON.stringify(layout)} } } }).then(() => true)`);
 
   await open(5);
+  const resume = await b.evaluate<{ label: string; titles: string[] }>(`({
+    label: document.querySelector('[data-home-group=next] h2')?.textContent,
+    titles: [...document.querySelectorAll('[data-home-next]')].filter(item => item.checkVisibility()).map(item => item.querySelector('b').textContent),
+  })`);
+  assert.equal(resume.label, pageText("zh")("workbench.home.resume"), "recent work without an attention request is for resuming");
+  assert.equal(resume.titles.length, 3);
+  for (const title of resume.titles) assert.ok(ids.some((_, index) => title === "Thing " + index), title);
   assert.deepEqual(await b.evaluate(links), ["另有 25 件"]);
   await b.click(`${section} [data-home-control="more:plugin:${todo}"]`);
   await b.waitFor(`${rows} === 20`);

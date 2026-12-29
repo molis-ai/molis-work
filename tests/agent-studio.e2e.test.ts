@@ -449,6 +449,53 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(!JSON.stringify(receipts()).includes(end));
 });
 
+test("Studio distinguishes drafts with the same title when selecting and confirming a deletion", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, localHost } = browser;
+  assert.ok(projectId && localHost);
+  await browser.setViewport(1440, 960);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
+  await frame.waitFor("document.querySelector('[data-studio-empty-drafts]')?.checkVisibility()", WAIT_MS);
+  const title = "Studio Notes";
+  const create = async (count: number) => {
+    await frame.click("[data-studio-new-title]");
+    await frame.frameCommand("Input.insertText", { text: title });
+    await frame.click("[data-studio-create]");
+    await frame.waitFor(`document.querySelectorAll('[data-studio-draft-row]').length === ${count} && !document.querySelector('[data-studio-delete]').disabled`, WAIT_MS);
+    return frame.evaluate<string>("document.querySelector('[data-studio-uuid]').textContent");
+  };
+  const rows = () => frame.evaluate<string[]>("[...document.querySelectorAll('[data-studio-draft-row]')].map(row => row.innerText.trim())");
+  const first = await create(1);
+  assert.deepEqual(await rows(), [title]);
+  const second = await create(2);
+  assert.notEqual(first, second);
+  const labels = await rows();
+  const marker = (uuid: string) => first.slice(0, 8) === second.slice(0, 8) ? uuid : uuid.slice(0, 8);
+  for (const uuid of [first, second]) assert.equal(labels.filter(label => label.includes(title) && label.includes(marker(uuid))).length, 1);
+
+  const firstRow = labels.findIndex(label => label.includes(marker(first))) + 1;
+  await frame.click(`[data-studio-draft-row]:nth-child(${firstRow})`);
+  await frame.waitFor(`document.querySelector('[data-studio-title]').innerText.includes('${marker(first)}')`);
+  await frame.click(".as-extra summary");
+  const dialog = "[data-page-dialog=confirm][open]";
+  for (const action of ["button", "submit"]) {
+    await frame.click("[data-studio-delete]");
+    await frame.waitFor(`document.querySelector('${dialog}')?.checkVisibility()`);
+    const message = await frame.evaluate<string>(`document.querySelector('${dialog}').innerText`);
+    assert.ok(message.includes(title) && message.includes(marker(first)) && !message.includes(marker(second)));
+    await frame.click(`${dialog} button[type=${action}]`);
+    await frame.waitFor(`!document.querySelector('${dialog}')`);
+    if (action === "button") assert.deepEqual(await rows(), labels);
+  }
+  await frame.waitFor("document.querySelectorAll('[data-studio-draft-row]').length === 1");
+  assert.deepEqual(await rows(), [title]);
+  const { drafts } = await localHost.homeActionClient().invoke(homePersonCaller(),
+    { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.list" }, {}) as { drafts: StudioDraft[] };
+  assert.deepEqual(drafts.map(draft => [draft.plugin_uuid, draft.title]), [[second, title]]);
+});
+
 test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-09), then installs via real Studio package button & install sheet", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;

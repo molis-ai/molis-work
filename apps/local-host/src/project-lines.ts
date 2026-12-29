@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { matterPlaceOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
+import { otherMatter, matterPlaceOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition, type ActionSubject, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -39,7 +39,7 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   const { path, mainline, issues } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffs, now);
   const nameOf = matterNames(client, mainline.items);
   const [first, ...others] = path.now;
-  const rows: ProjectLineRow[] = others.slice(0, PROJECT_LINE_ROWS - 1).map(step => ({ title: step.title, way: { code: "waiting", reason: step.reason }, open: openOf(matterPlaceOf(step)) }));
+  const rows: ProjectLineRow[] = others.slice(0, PROJECT_LINE_ROWS - 1).flatMap(step => step.title ? [{ title: step.title, way: { code: "waiting", reason: step.reason }, open: openOf(matterPlaceOf(step)) }] : []);
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
   for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, way: step.way, open: openOf(matterPlaceOf(step)) });
@@ -48,13 +48,13 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
     if (title) rows.push({ title, way: { code: "resting" }, open: null });
   }
   // What was settled in a conversation on the way is told there: it carries the words that were approved, a whole command among them.
-  const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), source = first && (first.asks[0]?.origin ?? first.event?.origin);
+  const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), other = first && await nameOf(otherMatter(first.reason)), source = first && (first.asks[0]?.origin ?? first.event?.origin);
   const nothing = !first && !rows.length && !done && !issues.length;
   return {
     // Counted as the head of the line counts: what stopped for them. A day that went by is shown, and is no one waiting.
     read_at: now.toISOString(), waiting: path.now.filter(step => step.asks.length || step.event?.waiting).length, past: done ? { title: done.title, at: done.occurred_at } : null, rows,
-    now: first ? { title: first.title, reason: first.reason, open: openOf(matterPlaceOf(first)), ...(first.reason.code === "arrived" && first.event?.summary ? { said: first.event.summary } : {}),
-      ...(matter && matter !== first.title ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
+    now: first ? { title: first.title || matter || "", reason: first.reason, ...(other ? { other } : {}), open: openOf(matterPlaceOf(first)), ...(first.reason.code === "arrived" && first.event?.summary ? { said: first.event.summary } : {}),
+      ...(matter && first.title && matter !== first.title ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
     ...(issues.length ? { partial: true as const } : {}), ...(nothing ? await aboutOf(client) : {}),
   };
 }

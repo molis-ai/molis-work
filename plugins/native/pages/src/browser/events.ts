@@ -2,12 +2,12 @@ import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { newDocument, openSaveTemplate, openTemplates, templateClick } from "./templates.js";
 import { openVersionDiff, openWordExport } from "./versions.js";
 import { clearPicked, closeCreate, closeMore, closeMove, loadGoals, openMove, pickedRecords, reportFocus, toggleCreate, toggleMore, togglePicked } from "./context.js";
-import { assertReadable, closeEditor, createPage, draftOf, exportDocument, loadList, openDocument, persist, printDocument, publishPage, queueSave, readDocuments, remember, saveOpen, storeDocument, toggleStar } from "./document.js";
+import { assertReadable, closeEditor, createPage, draftOf, exportDocument, loadList, openDocument, persist, printDocument, publishPage, queueSave, readDocuments, remember, saveOpen, setCreationToken, storeDocument, toggleStar } from "./document.js";
 import { deleteDocument, leaveDocument } from "./leaving.js";
 import { ask, askName, clearListNote, noteFailure } from "./notes.js";
 import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
-import { stop } from "./dom.js";
+import { statusOf, stop } from "./dom.js";
 import type { DocumentAnswer, PagesRecord } from "./dom.js";
 import type { PagesRemovedFolder } from "../contract.js";
 import type { ContextActionChosen } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -296,12 +296,25 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     await printDocument(page);
     return;
   }
-  if (hit("[data-pages-delete]") && page.sel) {
+  const discard = hit("[data-stage-discard-new]");
+  if ((discard || hit("[data-pages-delete]")) && page.sel) {
     closeMore(page);
     const id = page.sel.id;
-    const ok = await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => deleteDocument(page, id));
+    const token = page.creationToken;
+    if (discard && !token) return;
+    const ok = discard
+      ? await ask(page, uiText.text("pages.doc.discard-confirm"), uiText.text("pages.action.delete"), async () => {
+          if (page.sel?.id !== id || page.creationToken !== token) throw new Error(uiText.text("pages.error.discard-conflict"));
+          try {
+            await page.api("POST", pageTail(id, "/discard"), { creation_token: token });
+          } catch (error) {
+            if (statusOf(error) === 409 && page.creationToken === token) setCreationToken(page);
+            throw error;
+          }
+        })
+      : await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => deleteDocument(page, id));
     if (!ok) return;
-    closeEditor(page);
+    if (page.sel?.id === id) closeEditor(page);
     await readDocuments(page, [id]);
   }
 }

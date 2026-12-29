@@ -164,14 +164,15 @@ ${args}
     running: boolean,
     command: string[],
     words: ActionErrorText,
-  ): { detection: MolisWorkWebServiceDetection; words: ActionErrorText } {
+    needsStop = running,
+  ): { detection: MolisWorkWebServiceDetection; words: ActionErrorText; needsStop: boolean } {
     const detection = {
       provider: supported ? "macos-launchagent" : "unsupported",
       state, supported, owned, running, label: SERVICE_LABEL,
       plist_path: this.plistPath, command, stdout_log: this.stdoutLog, stderr_log: this.stderrLog,
       message: readWorkbenchText(words.key, undefined, words.args && textArgs(words.args)),
     } satisfies MolisWorkWebServiceDetection;
-    return { detection, words };
+    return { detection, words, needsStop };
   }
 }
 
@@ -269,8 +270,10 @@ export async function detectWebService(environment: WebServiceEnvironment) {
   }
   if (!running) {
     if (await environment.portCheck()) return environment.detection("conflict", true, true, false, command, environment.portsBusy);
-    return environment.detection("stopped", true, true, false, command, status.code === 0
-      ? { key: "workbench.installer.error.service-not-running" } : { key: "workbench.installer.service-stopped" });
+    // KeepAlive can still restart a loaded job between processes. An explicit stop must unload it.
+    const loaded = status.code === 0;
+    return environment.detection("stopped", true, true, false, command, loaded
+      ? { key: "workbench.installer.error.service-not-running" } : { key: "workbench.installer.service-stopped" }, loaded);
   }
   if (!healthyOwnedInstance && await environment.portCheck()) return environment.detection("conflict", true, true, true, command, environment.portsBusy);
   return healthyOwnedInstance

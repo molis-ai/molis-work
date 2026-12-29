@@ -220,6 +220,44 @@ test("a loaded LaunchAgent whose process crashed is not reported as running", as
   }
 });
 
+test("stopping an owned job awaiting respawn unloads it once and keeps its next login configuration", async t => {
+  const item = await fixture();
+  t.after(() => rm(item.directory, { recursive: true, force: true }));
+  const install = await item.manager.prepare("install");
+  await item.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
+  const plist = await readFile(item.manager.plistPath);
+  const receipt = await readFile(item.manager.receiptPath);
+  item.setPrintOutput("state = spawn scheduled\nactive count = 0\nlast exit code = 127\n");
+  item.commands.length = 0;
+
+  const preview = await item.manager.prepare("stop");
+  assert.equal(preview.detection.running, false);
+  assert.equal(preview.status, "ready");
+  assert.deepEqual(preview.changes, [{ operation: "stop", target: preview.detection.label }]);
+  const cancel = await item.manager.confirmFromWeb({ plan_id: preview.plan_id, decision: "declined" }, 4242);
+  assert.equal(cancel.result.status, "declined");
+  assert.equal(item.isLoaded(), true);
+  assert.equal(item.commands.some(command => command[1] !== "print"), false);
+
+  const stop = await item.manager.prepare("stop");
+  item.setBootoutTransitionPrintCount(2);
+  const stopped = await item.manager.confirm({ plan_id: stop.plan_id, decision: "confirmed" });
+  assert.equal(stopped.status, "stopped");
+  assert.equal(stopped.detection.message, zh("workbench.installer.service-stopped"));
+  assert.equal(item.isLoaded(), false);
+  const again = await item.manager.prepare("stop");
+  assert.equal(again.status, "no_change");
+  assert.equal((await item.manager.confirm({ plan_id: again.plan_id, decision: "confirmed" })).status, "unchanged");
+  assert.deepEqual(item.commands.filter(command => command[1] !== "print"), [["/bin/launchctl", "bootout", "gui/501/com.molis.work.web"]]);
+  assert.deepEqual(await readFile(item.manager.plistPath), plist);
+  assert.deepEqual(await readFile(item.manager.receiptPath), receipt);
+
+  const beforeReload = await item.manager.prepare("stop");
+  item.setLoaded(true);
+  await assert.rejects(item.manager.confirm({ plan_id: beforeReload.plan_id, decision: "confirmed" }), { code: "installer.service.plan_stale" });
+  assert.equal(item.isLoaded(), true);
+});
+
 test("start waits for the Web health endpoint and never reports a process-only success", async () => {
   const delayed = await fixture();
   try {

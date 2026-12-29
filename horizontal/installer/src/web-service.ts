@@ -23,7 +23,7 @@ import {
 
 function planStatus(
   action: MolisWorkWebServiceAction,
-  detection: MolisWorkWebServiceDetection,
+  { detection, needsStop }: Awaited<ReturnType<typeof detectWebService>>,
   managedArtifactsAbsent: boolean,
 ): MolisWorkWebServicePlan["status"] {
   if (!detection.supported) return "unsupported";
@@ -44,7 +44,7 @@ function planStatus(
     if (detection.state === "absent" || detection.state === "needs_repair") return "conflict";
     return detection.state === "running" ? "no_change" : "ready";
   }
-  if (action === "stop") return detection.running ? "ready" : "no_change";
+  if (action === "stop") return needsStop ? "ready" : "no_change";
   if (action === "restart") return detection.state === "needs_repair" ? "conflict" : detection.owned ? "ready" : "conflict";
   return detection.state === "absent" ? "no_change" : detection.owned ? "ready" : "conflict";
 }
@@ -120,16 +120,18 @@ export class MolisWorkWebServiceManager {
 
   async detect(): Promise<MolisWorkWebServiceDetection> { return (await detectWebService(this.environment)).detection; }
 
-  private async statusFor(action: MolisWorkWebServiceAction, detection: MolisWorkWebServiceDetection) {
+  private async statusFor(action: MolisWorkWebServiceAction, check: Awaited<ReturnType<typeof detectWebService>>) {
+    const { detection } = check;
     const managedArtifactsAbsent = action === "remove" && detection.state === "conflict" && !detection.owned
       && await readTextOrNull(this.plistPath) == null && await readTextOrNull(this.receiptPath) == null;
-    return planStatus(action, detection, managedArtifactsAbsent);
+    return planStatus(action, check, managedArtifactsAbsent);
   }
 
   async prepare(action: MolisWorkWebServiceAction): Promise<MolisWorkWebServicePlan> {
-    const { detection, words } = await detectWebService(this.environment);
+    const check = await detectWebService(this.environment);
+    const { detection, words } = check;
     const expectedPlist = this.environment.plistSource();
-    const status = await this.statusFor(action, detection);
+    const status = await this.statusFor(action, check);
     const operation = serviceOperation(action, detection);
     const repairFirst = status === "conflict" && detection.state === "needs_repair" && (action === "start" || action === "restart");
     const planWords = repairFirst
@@ -224,10 +226,11 @@ export class MolisWorkWebServiceManager {
       return { status: "declined", action: prepared.publicPlan.action, detection: await this.detect(), message: readWorkbenchText("workbench.installer.service.declined") };
     }
     if (prepared.publicPlan.status === "no_change") {
-      const detection = await this.detect();
+      const check = await detectWebService(this.environment);
+      const { detection } = check;
       const { action, status } = prepared.publicPlan;
       authority.current();
-      const current = await this.statusFor(action, detection);
+      const current = await this.statusFor(action, check);
       authority.current();
       if (current !== status) throw installerErrors["installer.service.plan_stale"]("Service state changed after preview", { key: "workbench.installer.error.service-plan-stale" });
       return { status: "unchanged", action, detection, message: planMessage(action, status, detection, prepared.words) };

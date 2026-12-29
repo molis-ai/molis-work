@@ -32,6 +32,8 @@ export interface AskingPort {
   pressed(blockId: string): boolean;
   /** A suggestion stands on the page and may hold figures nobody has read yet. */
   proposed(): void;
+  /** Nothing came of what the person said, for the page or for one block: their words go back to where they wrote them. */
+  returned(request: string, blockId?: string): void;
   /** Something under a drawn block asks for an answer: it is brought into view. */
   asks(blockId: string): void;
 }
@@ -43,7 +45,7 @@ export function createAsking(port: AskingPort) {
   const cards = new Map<string, { card: HomeActionCard; running: boolean; failed?: string; settle(result: { output: unknown } | { error: unknown }): void }>();
   /** What was run and may have been done all the same: said beside the block, and never offered again as if it had not been. */
   const unsure = new Map<string, string>();
-  let arranging: { request: string; abort: AbortController } | null = null, trouble: { request: string; reason: string; fault?: string } | null = null;
+  let arranging: { request: string; abort: AbortController } | null = null, trouble: { reason: string; fault?: string } | null = null;
   // The answer is kept, not a page made of it: the person may go on arranging meanwhile, and what they did stays.
   // Asked again while a suggestion stands, the new answer goes on from what is on the page.
   let suggested: { answers: { answer: HomeArrangement; places: Places }[]; left: ProposedChange[]; log?: ChoiceLog } | null = null;
@@ -72,10 +74,10 @@ export function createAsking(port: AskingPort) {
       // The person may have answered the one that stood meanwhile; then this one starts from the page as it is.
       const kept = standing && suggested === standing ? standing : null;
       suggested = { answers: [...kept?.answers ?? [], { answer, places }], left: kept?.left ?? [] };
-      if (!proposal()) { suggested = null; trouble = { request, reason: answer.why }; } else { kept?.log?.dismissed(); listed(); }
+      if (!proposal()) { suggested = null; trouble = { reason: answer.why }; port.returned(request); } else { kept?.log?.dismissed(); listed(); }
     } catch (error) {
       if (arranging !== mine || mine.abort.signal.aborted || life.signal.aborted) return;
-      trouble = { request, reason: port.reason(error), fault: port.fault(error) };
+      trouble = { reason: port.reason(error), fault: port.fault(error) }; port.returned(request);
     } finally { if (arranging === mine) { arranging = null; port.redraw(); if (suggested) port.proposed(); } }
   }
 
@@ -92,6 +94,7 @@ export function createAsking(port: AskingPort) {
     } catch (error) {
       if (drawings.get(blockId) !== mine || life.signal.aborted) return;
       if (mine.abort.signal.aborted) drawings.delete(blockId); else drawings.set(blockId, { ...mine, state: "failed", reason: port.reason(error), fault: port.fault(error) });
+      if (!problem) port.returned(request, blockId);
     }
     port.redraw();
   }
@@ -112,7 +115,7 @@ export function createAsking(port: AskingPort) {
     card: (blockId: string) => cards.get(blockId),
     unsure: (blockId: string) => unsure.get(blockId),
     arrange, draw,
-    stop(blockId?: string) { if (blockId) { drawings.get(blockId)?.abort.abort(); } else { arranging?.abort.abort(); arranging = null; } port.redraw(); },
+    stop(blockId?: string) { if (blockId) { drawings.get(blockId)?.abort.abort(); } else if (arranging) { const { request, abort } = arranging; abort.abort(); arranging = null; port.returned(request); } port.redraw(); },
     /** Leaves one change out of the suggestion; the last one leaves nothing to agree to. */
     leaveOut(index: number) {
       const change = proposal()?.changes[index];

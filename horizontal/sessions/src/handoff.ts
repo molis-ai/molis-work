@@ -103,10 +103,14 @@ export class SessionHandoffs {
     return this.store.handoff(input.handoff_id)!;
   }
 
-  /** What the Assistant or a plugin starts with, for the one start this handoff waits for; any other start of it is refused. */
-  async brief(input: { handoff_id: string; request_id: string; to: ExternalSessionHandoffReceiver }, caller: SessionsCaller): Promise<{ session_key: string; project_id: string | null; title: string; carried: string[]; conversation: string | null }> {
+  /**
+   * What the Assistant starts with, for the one start this handoff waits for; any other start of it is refused. `work_id`: the work it became, which asks
+   * once more for the plugin the person chose, as that is given its part; the start may not be settled yet by then.
+   */
+  async brief(input: { handoff_id: string; request_id: string; to: ExternalSessionHandoffReceiver; work_id?: string }, caller: SessionsCaller): Promise<{ session_key: string; project_id: string | null; title: string; carried: string[]; conversation: string | null }> {
     const handoff = this.of(input, caller), { to } = handoff;
-    if (handoff.stage !== "ready" || handoff.request_id !== input.request_id || to.kind === "tool" || to.kind !== input.to.kind || to.kind === "plugin" && to.plugin_id !== (input.to as { plugin_id?: string }).plugin_id) throw changed();
+    const taken = handoff.stage === "taken" && input.work_id !== undefined && handoff.target?.id === input.work_id;
+    if (handoff.stage !== "ready" && !taken || handoff.request_id !== input.request_id || to.kind === "tool" || to.kind !== input.to.kind || to.kind === "plugin" && to.plugin_id !== (input.to as { plugin_id?: string }).plugin_id) throw changed();
     const { session, tool } = await this.control.checked(handoff.session_key, caller);
     let conversation = handoff.whole ? "" : null;
     if (handoff.whole) for await (const page of this.conversation(handoff.session_key, caller)) conversation += `${page}\n`;

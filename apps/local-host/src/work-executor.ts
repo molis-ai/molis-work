@@ -1,12 +1,11 @@
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { assistantFailureWords, assistantErrors } from "./assistant/assistant-errors.js";
+import { assistantErrors } from "./assistant/assistant-errors.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionView, type BoundActionClient, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "./entry-user-action.js";
 import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
@@ -118,9 +117,6 @@ export class WorkExecutor {
     return { workspace: found ?? null, mcp: { chosen: read.mcp_tools ?? [], servers: state.mcp ?? [] } };
   }
 
-  /** Change the session's next-round mode where the executor keeps it, so its page shows the same choice. */
-  async setMode(sessionId: string, mode: string): Promise<void> { await this.call("session.update", { session_id: sessionId, mode }); }
-
   /**
    * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
    * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
@@ -150,7 +146,7 @@ export type ExecutorRunControl = DistributiveOmit<WorkExecutorRunControl, "sessi
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/** Partition scope for sharing `offerExecutors` availability conclusions without eagerly starting deferred plugins (BL-1034). */
+/** The Home and partition what an executor said is kept for, so that it need not be started to be asked again (BL-1034). */
 export interface ExecutorOfferScope {
   readonly homeDirectory: string;
   readonly projectId: string;
@@ -193,7 +189,7 @@ function dropObservedHome(home: string): void {
 }
 
 /**
- * Invalidate cached `offerExecutors` state observations for a Home (or one project in it) whenever
+ * Forget what executors said (`knownExecutors`) for a Home (or one project in it) whenever
  * state-affecting host settings change (model providers, workspace directories, permissions, consents,
  * or connections/sync) so previously failed executors recover without waiting for a plugin reload (BL-1034).
  */
@@ -268,7 +264,7 @@ function observedExecutorOffers(scope: ExecutorOfferScope): ReadonlyMap<string, 
 
 /**
  * Each provider that carries work, with what its own `state` says now, or why it cannot be used: `blocked` before it was asked. What was
- * read is kept for reads that must not start a plugin (`artifactHandoffExecutors`) or need not ask again (`knownExecutors`).
+ * read is kept for reads that need not ask again (`knownExecutors`).
  */
 async function readExecutors(actions: BoundActionClient, scope?: ExecutorOfferScope) {
   const pluginRevBefore = pluginManifestRevision;
@@ -287,33 +283,11 @@ async function readExecutors(actions: BoundActionClient, scope?: ExecutorOfferSc
   return rows;
 }
 
-/** What the person can pick from here: each provider that carries a work, with the ways it offers, or why it cannot be used now. */
-export async function offerExecutors(actions: BoundActionClient, scope?: ExecutorOfferScope): Promise<AssistantExecutorOffer[]> {
-  return (await readExecutors(actions, scope)).map(({ provider, state, problem }) => ({ plugin_id: provider.plugin_id, title: provider.title, session_kind: provider.session_kind,
-    capability_ids: { "session.update": provider.roles["session.update"].capability_id, "run.start": provider.roles["run.start"].capability_id },
-    ...(state ? { modes: state.modes.map(({ id, title }) => ({ id, title })), default_mode: state.default_mode } : { modes: [], default_mode: "", problem: assistantFailureWords(problem) }) }));
-}
-
 /** The state recorded for this very installation while nothing it says could have changed: null for one that could not be read, undefined for none. */
 const recordedState = (observed: ReadonlyMap<string, ExecutorObservation> | undefined, provider: ExecutorProvider): WorkExecutorState | null | undefined => {
   const row = observed?.get(provider.provider_id);
   return row && row.plugin_id === provider.plugin_id && row.install_id === installIdOf(provider) ? row.state : undefined;
 };
-
-/**
- * Project executors the Artifact detail page may offer without eagerly starting deferred plugins (129-1, BL-1034):
- * discovers protocol providers, drops any unavailable role, and reuses any live `offerExecutors` status-read
- * conclusion recorded for the same partition and installation.
- */
-export async function artifactHandoffExecutors(
-  actions: BoundActionClient,
-  scope?: ExecutorOfferScope,
-): Promise<Array<{ plugin_id: string; title: string }>> {
-  const observations = scope ? observedExecutorOffers(scope) : undefined;
-  return executorProviders(await actions.discover().catch(() => []))
-    .filter(provider => !blockedRole(provider) && recordedState(observations, provider) !== null)
-    .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }));
-}
 
 /** Every provider with its state: as recorded while nothing it says could have changed, and read anew when any is not. One that could not be read says nothing: it is asked again. `null`: it cannot be used now; with `why`, for what reason is asked anew. */
 export async function knownExecutors(actions: BoundActionClient, scope: ExecutorOfferScope, why = false): Promise<Array<{ provider: ExecutorProvider; state?: WorkExecutorState | null; problem?: unknown }>> {

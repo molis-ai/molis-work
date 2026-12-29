@@ -520,7 +520,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const drawn = cells.map(({ block, content }) => cellHtml(block, blocks, content, look)).join("");
   const isOwn = cells.some(({ block }) => isTheirs(block));
   const body = view.cells.editing
-    ? editBar({ canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved), undone: Boolean(view.undone), asking: view.asking ?? { request: "", busy: false },
+    ? editBar({ canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved), undone: Boolean(view.undone), asking: view.asking ?? { busy: false },
       ...(proposal ? { proposal: { why: proposal.why, changes: proposal.changes.map(change => change.kind === "moved" ? layoutWord(CHANGE_KEYS.moved) : layoutWord(CHANGE_KEYS[change.kind], { name: content(proposal.blocks.find(block => block.id === change.id)!).title })) } } : {}) }) + drawn
       + (proposal ? "" : addPanel({ offers: view.add?.offers ?? null, views: data.views ?? [], picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
         hidden: blocks.filter(block => block.hidden && block.kind !== "kept").map(block => ({ id: block.id, title: content(block).title })) }))

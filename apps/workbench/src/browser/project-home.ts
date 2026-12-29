@@ -19,6 +19,7 @@ import { troubleHtml } from "./home/pieces.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
 import { createAsking } from "./home/asking.js";
+import { createAskingBox, ideasFor, type AskingTarget } from "./home/asking-box.js";
 import type { CircleRecorder } from "./work-circle-log.js";
 import { createKeptCards } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
@@ -461,9 +462,8 @@ export function mountHome(host: HomeHost) {
   /** What went wrong, by the name it has on the page, for the words and the way on the Host gives it. */
   const faults = new Map<string, unknown>();
   const faultOf = (error: unknown) => { const name = String(++turns); faults.set(name, error); return name; };
-  // What the person wrote for the assistant and has not sent: drawing the page again does not take it away.
+  // What the person wrote for the assistant and has not sent, for the page and for each drawn block.
   const requests = new Map<string, string>();
-  let wish = "";
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
   let going = goingTasks(attentionStore().read().tasks?.tasks);
   // Let the first account check reach the Host before the overview starts reading every source.
@@ -496,8 +496,8 @@ export function mountHome(host: HomeHost) {
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved), undone, sourcesOpen,
       cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
-        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, request: id => requests.get(id) },
-      asking: { request: asking.arranging() ?? (wish || asking.trouble()?.request || ""), busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
+        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
+      asking: { busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
     standings = page.standings; keepFocus(groups, () => keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup))); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
@@ -514,6 +514,7 @@ export function mountHome(host: HomeHost) {
     const customizeButton = root.querySelector<HTMLElement>('[data-home-control="adjust"]');
     if (customizeButton) customizeButton.hidden = editing || !page.customizable;
     groups.classList.toggle("is-editing", editing);
+    box.sync();
   }
   /** A block somebody was sent here to see: shown once it is on the page. */
   let sought: string | null = null;
@@ -650,11 +651,6 @@ export function mountHome(host: HomeHost) {
     if (field && groups.contains(field) && (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value !== field.defaultValue
       && field.matches("[data-home-cell-body], [data-home-cell-name], [data-home-cell-caption]")) fieldChanged(field);
   }
-  groups.addEventListener("input", event => {
-    const field = event.target;
-    if (field instanceof HTMLTextAreaElement && field.dataset.homeDraw) requests.set(field.dataset.homeDraw, field.value);
-    else if (field instanceof HTMLInputElement && field.matches("[data-home-ask]")) wish = field.value;
-  });
   // Pressing a control takes the focus from a field, which then says what was typed; drawing the page there and then would take the control from
   // under the press. The change waits for the press to end, and is made before what the press asks for.
   let pressing: (() => void)[] | null = null;
@@ -705,13 +701,42 @@ export function mountHome(host: HomeHost) {
     return offer.of ? objectsHere(offer).map(about => ({ offer, looks, about, name: `${name} · ${about.label}` })) : [{ offer, looks, name }];
   });
   const why = (error: unknown, fallback: string) => { const line = document.createElement("span"); molisWorkRequest.show(line, error, homeWord(fallback)); return line.textContent ?? ""; };
+  // Said in the workbench's input: about the page, or about the drawn block whose tools are open.
+  const box = createAskingBox({
+    root, visible,
+    words: key => requests.get(key) ?? "",
+    keep(key, words) { if (words) requests.set(key, words); else requests.delete(key); },
+    send(key, words) { requests.delete(key); if (key === "arrange") void asking.arrange(words); else void asking.draw(key.slice("draw:".length), words); },
+    stop: key => asking.stop(key === "arrange" ? undefined : key.slice("draw:".length)),
+    target(): AskingTarget | null {
+      if (!editing || !shared[0]) return null;
+      const open = openCell === null ? undefined : blocks().find(block => block.id === openCell), piece = open?.kind === "piece" ? shared[0].pieces?.[open.piece_id]?.content : undefined;
+      if (open && piece?.kind === "page") {
+        const label = homeWord(piece.html ? "workbench.home.draw.change" : "workbench.home.draw.what");
+        return { key: "draw:" + open.id, name: open.name || homeWord("workbench.home.draw.this"), icon: "sparkles", label, placeholder: homeWord(piece.html ? "workbench.home.draw.change-hint" : "workbench.home.draw.what-hint"), ideas: [], running: asking.drawing(open.id)?.state === "making" };
+      }
+      const suggested = asking.proposal();
+      return { key: "arrange", name: homeWord("workbench.home.layout.title"), icon: "home", label: homeWord(suggested ? "workbench.home.ask.more" : "workbench.home.ask.label"),
+        // A phone has no room for the second half, and says it on the page itself.
+        placeholder: homeWord(suggested ? "workbench.home.ask.more-hint" : innerWidth <= 600 ? "workbench.home.ask.label" : "workbench.home.ask.hint"), ideas: ideasFor(standings(), suggested?.changes.map(change => change.id)), running: asking.arranging() !== null };
+    },
+  });
+  /** The suggestion is at the top of the page and the words were written at the bottom: the page goes there, and so does whoever has nothing more to say. */
+  function showProposal() {
+    const bar = groups.querySelector<HTMLElement>(".home-edit.is-proposal");
+    if (!bar || !visible()) return;
+    bar.scrollIntoView({ block: "nearest" });
+    if (box.resting()) bar.querySelector<HTMLElement>('[data-home-control="ask:agree"]')?.focus({ preventScroll: true });
+  }
   const asking = createAsking({
     records: () => host.records?.(),
     read: (body, signal) => host.read("", body, signal), blocks, places: () => placesOf(standings(), offered()), data: () => homePageData(shared[0]), redraw: () => redraw(),
     content: id => { const block = blocks().find(held => held.id === id); return block?.kind === "piece" ? shared[0]?.pieces?.[block.piece_id]?.content : undefined; },
-    put(id, content, name) { requests.delete(id); const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
+    put(id, content, name) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
     save: next => edit({ kind: "all", blocks: proposedLayout(next, []).blocks }, '[data-home-control="layout:undo"]'),
-    reason: error => why(error, "workbench.home.ask.failed"), fault: faultOf, proposed: () => void readFigures(),
+    reason: error => why(error, "workbench.home.ask.failed"), fault: faultOf,
+    proposed() { void readFigures(); showProposal(); },
+    returned: (request, blockId) => box.giveBack(blockId ? "draw:" + blockId : "arrange", request),
     asks: id => groups.querySelector(`[data-home-asked="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }),
     // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
     pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); return frame !== null && document.activeElement === frame && navigator.userActivation?.isActive !== false; },
@@ -738,15 +763,9 @@ export function mountHome(host: HomeHost) {
     const press = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-home-asked] [data-ix-action]") : null;
     if (press && event.isTrusted) void asking.decide(press.closest<HTMLElement>("[data-home-asked]")!.dataset.homeAsked!, press.dataset.ixAction === "run");
   });
-  groups.addEventListener("keydown", event => {
-    if (event.target instanceof HTMLElement && event.key === "Enter" && !event.isComposing && event.target.matches("[data-home-ask]")) { event.preventDefault(); askFor("ask:arrange"); }
-  });
   function askFor(key: string): void {
     const [, verb, first = ""] = decoded(key);
-    const said = (field: string) => groups.querySelector<HTMLInputElement | HTMLTextAreaElement>(field)?.value.trim() ?? "";
-    if (verb === "arrange") { const request = said("[data-home-ask]"); if (request) { wish = ""; void asking.arrange(request); } else groups.querySelector<HTMLElement>("[data-home-ask]")?.focus(); }
-    else if (verb === "draw") { const field = `[data-home-draw="${CSS.escape(first)}"]`, request = said(field); if (request) void asking.draw(first, request); else groups.querySelector<HTMLElement>(field)?.focus(); }
-    else if (verb === "stop") asking.stop(first || undefined);
+    if (verb === "stop") asking.stop(first || undefined);
     else if (verb === "leave") asking.leaveOut(Number(first));
     else if (verb === "agree") asking.agree();
     else if (verb === "drop") asking.drop();
@@ -800,7 +819,7 @@ export function mountHome(host: HomeHost) {
     if (key === "add:page") {
       const piece_id = crypto.randomUUID(), block: HomeBlock = { id: crypto.randomUUID(), kind: "piece", piece_id };
       own.quiet(); addAll([block], null, [{ piece_id, content: { kind: "page", html: "", css: "", js: "", asked: "" } }]);
-      groups.querySelector<HTMLElement>(`[data-home-draw="${CSS.escape(block.id)}"]`)?.focus({ preventScroll: true }); return;
+      box.focus(); return;
     }
     if (key.startsWith("cell:open:")) { own.flush(); const id = decoded(key)[2]!; openCell = openCell === id ? null : id; redraw(); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); return; }
     if (key.startsWith("add:")) return addOffered(key);
@@ -855,7 +874,7 @@ export function mountHome(host: HomeHost) {
     show(block: string) { sought = block; reveal(); },
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
-      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); asking.dispose(); cards.dispose(); for (const release of releases) release();
+      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); for (const release of releases) release();
       unwatch(); primary.stop(); shown = false; cancel(true);
     },
   };

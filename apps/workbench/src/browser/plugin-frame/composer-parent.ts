@@ -152,7 +152,7 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
       receiver: receiverOf(raw.receiver), delivery: deliveryOf(raw.delivery),
       pause: pause ? { label: text(pause.label), title: text(pause.title), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
       stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, excerpts: raw.excerpts as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"], ...(flag(raw.held) ? { held: true } : {}),
-      controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
+      controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip), suggestions: list(raw.suggestions).map(text),
       ...(next ? { newDraftOnSend: { restore: text(next.restore), returnToDraft: text(next.returnToDraft), checking: text(next.checking) } } : {}),
       attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
       near: near ? { kind: text(near.kind), id: text(near.id) } as ComposerSnapshot["near"] : null,
@@ -260,6 +260,7 @@ function buildReceiverOptions(
     near: () => { const near = now().near; return near ? { ...near, plugin_id: pluginId } : null; },
     get commandMenu() { return now().commandMenu ?? undefined; },
     chip: () => { const chip = now().chip; return chip ? { ...chip, remove: { label: chip.remove.label, run: () => act(mine, "chip", "") } } : null; },
+    suggestions: () => now().suggestions,
     required: () => { const req = now().required; return req && typeof req !== "string" ? { ...req, run: () => act(mine, "required", "") } : req; },
     notice: () => { const line = now().notice; return line ? { text: line.text, tone: line.tone, ...(line.icon ? { icon: line.icon as PluginIconName } : {}), ...(line.action ? { action: { label: line.action.label, run: () => act(mine, "notice", "") } } : {}), ...(line.action && line.also ? { also: { label: line.also.label, run: () => act(mine, "notice", "also") } } : {}) } : null; },
     submit: (input, _signal, acknowledge) => call(mine, "submit", input, undefined, acknowledge).then(value => outcomeOf(value, key => call(mine, "check", key))),
@@ -320,7 +321,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     bound.setRunning(snapshot.running); bound.hold(snapshot.hold);
     if (field && field.placeholder !== snapshot.placeholder) field.placeholder = snapshot.placeholder;
     const drawn = JSON.stringify([snapshot.labels, snapshot.attachments?.pictures, snapshot.receiver, snapshot.delivery, snapshot.pause, snapshot.controls, snapshot.commands, snapshot.commandMenu]);
-    const lines = JSON.stringify([snapshot.notice, snapshot.required, snapshot.chip]);
+    const lines = JSON.stringify([snapshot.notice, snapshot.required, snapshot.chip, snapshot.suggestions]);
     if (drawn !== shown) { shown = drawn; lit = lines; retitle?.(); bound.refresh(); }
     else if (lines !== lit) { lit = lines; bound.refresh("lines"); }
   };

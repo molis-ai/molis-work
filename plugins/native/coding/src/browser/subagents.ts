@@ -57,6 +57,7 @@ export interface SubagentPorts extends PagePorts {
 }
 
 export interface SubagentGroups {
+  needsRead(group: SubagentGroup): boolean;
   update(id: string, groups: readonly SubagentGroup[]): void;
 }
 
@@ -69,8 +70,6 @@ interface Panel {
   readonly stateText: (state: string) => string;
   /** Draws the panel again from the last groups. */
   readonly redraw: () => void;
-  /** The next `update` draws even when nothing it shows changed. */
-  readonly stale: () => void;
 }
 
 const draftKey = (id: string) => "coding-subagent-feedback:" + location.pathname + ":" + id;
@@ -128,7 +127,6 @@ const compareView = (panel: Panel, all: readonly Child[]) => {
   head.className = "coding-compare-head";
   head.append(el("strong", text("coding.sub.compare")), button(panel, text("coding.sub.compare-clear"), () => {
     compare.length = 0;
-    panel.stale();
     panel.redraw();
   }));
   view.append(head, ...compare.flatMap(id => all.filter(child => child.subagent_id === id).map(child => column(panel, child))));
@@ -150,7 +148,6 @@ const compareToggle = (panel: Panel, child: Child) => {
     } else if (!box.checked && at >= 0) {
       compare.splice(at, 1);
     }
-    panel.stale();
     panel.redraw();
   });
   pick.append(box, el("span", text("coding.sub.compare-add")));
@@ -172,7 +169,7 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
   const { ports, pending } = panel, { lifetime, api, current, status, refresh } = ports;
   if (pending.has(child.subagent_id)) return;
   pending.add(child.subagent_id);
-  panel.stale();
+  panel.redraw();
   try {
     const payload = action === "extend-budget"
       ? { action, extend_attempts: 3, request_id: crypto.randomUUID(), child_run: child.child_run }
@@ -186,14 +183,17 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
     if (action === "needs-work" && child.task) await ports.prepareRework(id, group.run_id, child, notes);
     if (current() === id) {
       status(action === "needs-work" ? child.task ? text("coding.sub.rework-saved") : text("coding.rework.task-unavailable") : action === "stop" ? text("coding.sub.stop-asked") : action === "extend-budget" ? text("coding.card.budget-extended") : action === "retry" ? text("coding.card.retry-asked") : text("coding.sub.verdict-saved"));
-      await refresh();
     }
   } catch (error) {
-    if (!lifetime.alive) return;
-    if (current() === id) status({ error });
+    if (lifetime.alive && current() === id) status({ error });
   } finally {
-    pending.delete(child.subagent_id);
-    panel.stale();
+    // The Host may have applied the command even if its reply was lost. Re-read, never resend.
+    try {
+      if (lifetime.alive && current() === id) await refresh();
+    } finally {
+      pending.delete(child.subagent_id);
+      if (lifetime.alive && current() === id) panel.redraw();
+    }
   }
 };
 
@@ -293,7 +293,7 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   const compare: string[] = [], pending = new Set<string>();
   // A finished subtask is only said to have ended, with its result still to be looked at.
   const stateText = (state: string) => state === "completed" ? text("coding.sub.state.completed") : runStateText(state);
-  const panel: Panel = { ports, region, compare, pending, stateText, redraw: () => update(lastId, lastGroups), stale: () => { key = ""; } };
+  const panel: Panel = { ports, region, compare, pending, stateText, redraw: () => update(lastId, lastGroups) };
   const update = (id: string, groups: readonly SubagentGroup[]) => {
     lastGroups = groups;
     lastId = id;
@@ -324,7 +324,12 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
     node.focus({ preventScroll: true });
     if (selection) node.setSelectionRange(selection[0], selection[1]);
   };
-  return { update };
+  // A command can outlive a failed refresh. Invalidate the actual displayed group until a read replaces it.
+  const stale = new WeakSet<SubagentGroup>();
+  return { update, needsRead(group) {
+    if (group.children.some(child => pending.has(child.subagent_id))) stale.add(group);
+    return stale.has(group) || !!group.error || group.children.some(child => child.state === "running" || child.state === "reconcile-required");
+  } };
 }
 
 // Merged from browser/subtask-words.ts

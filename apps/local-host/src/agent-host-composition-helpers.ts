@@ -297,21 +297,21 @@ export function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<Ho
 /**
  * Who starts a round of a plugin's conversation, which says whether it may use the side panel: the person's own action, who is then there to
  * watch; or a job of the plugin's, whatever its name, which gets the panel only as the platform has that session go on (`roundPanel`). Nobody
- * for a request handed over on a schedule (`unwatched`), an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
+ * for an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
  * `roundGetsSidePanel`.
  */
-export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined, unwatched: boolean): "person" | "job" | undefined {
+export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined): "person" | "job" | undefined {
   if (!invocation) return undefined;
   if ("job" in invocation) return "job";
-  return isDirectHuman(invocation.caller) && !unwatched ? "person" : undefined;
+  return isDirectHuman(invocation.caller) ? "person" : undefined;
 }
 
 /**
  * Whether nobody is there where a plugin has a round start: on a schedule, in its own job, outside every call, or in a call that neither the person nor an AI
  * makes. What an AI starts is as the round behind it was, which comes with the work (`setOffByItself`).
  */
-export function nobodyThere(invocation: Parameters<typeof startedBy>[0], unwatched: boolean): boolean {
-  if (unwatched || !invocation || "job" in invocation) return true;
+export function nobodyThere(invocation: Parameters<typeof startedBy>[0]): boolean {
+  if (!invocation || "job" in invocation) return true;
   const { caller } = invocation;
   return caller.principal.kind !== "human" && caller.audience !== "agent" && setOffByPluginPage(caller) === undefined;
 }

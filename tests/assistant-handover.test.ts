@@ -284,6 +284,23 @@ for (const [again, able] of [[false, true], [true, true], [false, false]]) test(
   assert.match(stuck.join(), able ? /handout-looks/u : /handout-role.*Workshop/u, "and so is the person, with why");
 });
 
+test("what is to be handed over later is asked about apart: a no to it is none to handing over now, several folders are still asked about then, and nobody unknown is set down", { timeout: 90_000 }, async t => {
+  const then: string[][] = [], refused: string[] = [];
+  let id = "";
+  const ahead = async (wanted: string[]) => then.push(await (await b.service.delegations.letAhead(id, { title: "每周改一次", brief: "再改一次" }, wanted))());
+  const b = await bench(t, { assistant: [async () => { await ahead([MAKER]); return HAND; }, () => "交出去了。", () => "收到。",
+    async () => { await ahead([MAKER, "personal:editor"]); b.taker.folders.push({ workspace_id: "docs", name: "docs" } as never); await ahead([MAKER]); await b.service.delegations.letAhead(id, { title: "x", brief: "x" }, ["plugin:nobody/one"]).catch((error: { code: string }) => refused.push(error.code)); return "设好了。"; }], maker: [() => "改好了。"] });
+  id = await b.say("以后每周改一次，现在先改一次");
+  const answer = async (decision: "approve" | "reject", more: object = {}) => { const card = await b.card(id), [review] = (await b.read(id)).reviews; await b.service.outcomes.decide(id, { review_id: review!.review_id, version: review!.version, decision, ...more } as never); return [review!, card] as const; };
+  const [first] = await answer("reject");
+  await until(async () => { const [review] = (await b.read(id)).reviews; return review && review.review_id !== first.review_id ? true : undefined; }, "asked again, for now");
+  await answer("approve", { remember: "permanent" });
+  await b.ended(id, 2);
+  await b.say("设每周的", id);
+  await b.ended(id, 3);
+  assert.deepEqual([then, refused, (await b.read(id)).delegated?.length], [[["Workshop"], [], ["Workshop"]], ["agent.handout_unknown"], 1]);
+});
+
 test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {
   let part = "";
   const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"], maker: [() => "蓝色好了。", () => "深蓝好了。"] });
@@ -441,20 +458,17 @@ test("the person hears that it is done once nothing it handed out is still to co
   assert.deepEqual(told, [`${id}:${rounds[1]!.run_id}:completed`]);
 });
 
-test("a part the person takes back, or gives to somebody else, is not called back", { timeout: 90_000 }, async t => {
-  for (const how of ["taken back", "given to the Assistant"] as const) await t.test(how, async t => {
-    let refused = "";
-    const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", said => FOLLOW(said), said => { refused = /handout_\w+/u.exec(said.slice(-600))?.[0] ?? ""; return "那我自己来。"; }], maker: [() => "蓝色好了。"] });
-    const id = await b.say("把按钮改成蓝色");
-    await b.allow(id);
-    await b.ended(id, 2);
-    const { work_id } = (await b.part(id))!;
-    if (how === "taken back") await b.service.takeBack(work_id, { subtask: await binding(b, work_id), request_id: randomUUID() });
-    else await b.service.dispatcher.handover(work_id, { to: { kind: "assistant" } });
-    await b.say("再改改", id);
-    await b.ended(id, 3);
-    assert.deepEqual([refused.startsWith("handout_"), b.taker.started.length], [true, 1]);
-  });
+test("a part the person takes back is not called back", { timeout: 90_000 }, async t => {
+  let refused = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", said => FOLLOW(said), said => { refused = /handout_\w+/u.exec(said.slice(-600))?.[0] ?? ""; return "那我自己来。"; }], maker: [() => "蓝色好了。"] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  const { work_id } = (await b.part(id))!;
+  await b.service.takeBack(work_id, { subtask: await binding(b, work_id), request_id: randomUUID() });
+  await b.say("再改改", id);
+  await b.ended(id, 3);
+  assert.deepEqual([refused.startsWith("handout_"), b.taker.started.length], [true, 1]);
 });
 
 test("stopping only the reply loses nothing that was handed over: it comes back and the work goes on with it", { timeout: 90_000 }, async t => {
@@ -493,27 +507,19 @@ for (const whole of [false, true]) test(`a part that waits for something of its 
   await b.ended(id, 2);
 });
 
-for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`a plugin that was turned off holds nothing up once what ${whose} is over there: the conversation is stopped, put away and closed with its project`, { timeout: 90_000 }, async t => {
-  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+test("a plugin that was turned off holds nothing up once what the Assistant's AI handed over is over there: the conversation is stopped, put away and closed with its project", { timeout: 90_000 }, async t => {
+  const replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
   t.after(() => reply.resolve());
-  const b = await bench(t, { assistant: [...given ? [] : [() => HAND, () => "交出去了。", () => "收到。"], async () => { replying.resolve(); await reply.promise; return "太晚了。"; }], maker: [() => "蓝色好了。"] });
-  let id: string;
-  if (given) {
-    id = (await b.service.send({ text: "PAINT_THE_BUTTON 蓝色", request_id: randomUUID(), executor: { kind: "plugin", plugin_id: TAKER } }, { project_ref: PROJECT })).work.work_id;
-    await b.ended(id, 1);
-  } else {
-    id = await b.say("把按钮改成蓝色");
-    await b.allow(id);
-    await b.ended(id, 2);
-  }
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", async () => { replying.resolve(); await reply.promise; return "太晚了。"; }], maker: [() => "蓝色好了。"] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
   b.taker.on = false;
-  if (!given) {
-    void b.say("再写一段长的", id).catch(() => {});
-    await replying.promise;
-    await b.service.control(id, { kind: "stop" });
-    await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the stopped reply");
-    assert.equal((await b.part(id))!.state, "completed", "what was done there stands");
-  }
+  void b.say("再写一段长的", id).catch(() => {});
+  await replying.promise;
+  await b.service.control(id, { kind: "stop" });
+  await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the stopped reply");
+  assert.equal((await b.part(id))!.state, "completed", "what was done there stands");
   await b.service.archive(id, true);
   await b.service.closeForProjectDeletion(id);
 });
@@ -531,14 +537,17 @@ test("a part still going on when its plugin cannot be reached any more does not 
   await b.service.closeForProjectDeletion(id);
 });
 
-test("work a plugin has that the person lets begin nothing any more is stopped all the same", { timeout: 90_000 }, async t => {
+test("a part a plugin has that the person lets begin nothing any more is stopped all the same", { timeout: 90_000 }, async t => {
   const running = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const b = await bench(t, { assistant: [], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
-  const id = (await b.service.send({ text: "PAINT_THE_BUTTON 蓝色", request_id: randomUUID(), executor: { kind: "plugin", plugin_id: TAKER } }, { project_ref: PROJECT })).work.work_id;
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
+  const above = await b.say("把按钮改成蓝色");
+  await b.allow(above);
   await running.promise;
+  await b.ended(above, 1);
+  const { work_id: id } = (await b.part(above))!;
   b.taker.begins = false;
-  await b.service.control(id, { kind: "stop" });
+  await b.service.control(id, { kind: "stop", request_id: randomUUID(), subtask: await binding(b, id) });
   await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the round to be stopped");
   await assert.rejects(b.service.send({ text: "再来", work_id: id, request_id: randomUUID() }, { project_ref: PROJECT }), { code: "assistant.executor_unavailable" }, "and no other is begun");
 });

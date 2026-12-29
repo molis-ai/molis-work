@@ -118,13 +118,11 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
     f.db.prepare("UPDATE assistant_requests SET result = json_set(result, '$.work.character', json(?)) WHERE work_id = ?").run(old, id);
     const before = await f.service.read(id);
     assert.equal(before.work.character, undefined);
-    assert.equal(before.work.character_selection_required, true);
     assert.equal(before.rounds[0]?.character, undefined);
     assert.equal(before.rounds[0]?.text, "保留这一轮");
     const receipt = f.store.requests.read("web-user", "legacy-first");
     assert.equal(receipt.state, "sent");
     assert.equal(receipt.result.work.character, undefined);
-    assert.equal(receipt.result.work.character_selection_required, true);
     const calls = f.requests.length;
     await assert.rejects(f.service.send({ work_id: id, request_id: "legacy-refused", text: "下一轮原话" }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.text_key === "workbench.assistant.error.character-unavailable");
@@ -132,12 +130,12 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
     assert.equal((await f.service.read(id)).work.draft, "下一轮原话");
     const resumed = await f.service.send({ work_id: id, request_id: "legacy-cleared", text: "下一轮原话", character: null }, {});
     assert.equal(resumed.work.work_id, id);
-    assert.equal(resumed.work.character_selection_required, undefined);
+    assert.equal(resumed.work.character, undefined);
     await until(async () => { const view = await f.service.read(id); return view.rounds.length === 2 && view.work.state === "completed"; }, "resumed round");
 
     const incomplete = JSON.stringify({ ref: editorRef, title: editorChoice.title });
     f.db.prepare("UPDATE assistant_works SET body = json_set(body, '$.character', json(?)) WHERE work_id = ?").run(incomplete, id);
-    assert.equal((await f.service.read(id)).work.character_selection_required, true);
+    assert.equal((await f.service.read(id)).work.character, undefined);
     const corrected = await f.service.send({ work_id: id, request_id: "legacy-reselected", text: "还是请原来的编辑", character: editorRef }, {});
     assert.deepEqual(corrected.work.character, editorChoice);
     const last = await until(async () => {

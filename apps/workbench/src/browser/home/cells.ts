@@ -108,8 +108,8 @@ export interface EditBarView {
   canUndo: boolean; custom: boolean; hiddenRows: number; unsaved: boolean;
   /** The last step was taken back, so the way back from here is forward. */
   undone: boolean;
-  /** Asking for an arrangement: what was said while it is thought about, what came of it, and the suggestion that stands on the page. */
-  asking: { request: string; busy: boolean; trouble?: string; fault?: string };
+  /** Asking for an arrangement, which is said in the workbench's input: that it is thought about, or why nothing came of it. */
+  asking: { busy: boolean; trouble?: string; fault?: string };
   proposal?: { why: string; changes: readonly string[] };
 }
 
@@ -119,13 +119,12 @@ const proposalBar = ({ why, changes }: NonNullable<EditBarView["proposal"]>): st
     `<span class="home-ask__change">${e(change)}<button type="button" data-home-control="ask:leave:${index}" aria-label="${e(word("workbench.home.ask.leave-out", { name: change }))}">${icon("x")}</button></span>`).join("")}</div><div class="home-edit__acts">${
     control(word("workbench.home.ask.drop"), "ask:drop")}${renderButton({ label: word("workbench.home.ask.agree"), variant: "primary", size: "sm", attrs: { "data-home-control": "ask:agree" } })}</div></div>`;
 
-const askLine = ({ request, busy, trouble, fault }: EditBarView["asking"], goesOn = false): string => `<div class="home-ask" data-home-cell="ask"><input class="mw-input" data-home-ask value="${e(request)}" aria-label="${e(word(goesOn ? "workbench.home.ask.more" : "workbench.home.ask.label"))}" placeholder="${e(word(goesOn ? "workbench.home.ask.more-hint" : "workbench.home.ask.hint"))}"${busy ? " readonly" : ""}>${
-  busy ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.ask.busy"))}</span>${control(word("workbench.home.ask.stop"), "ask:stop")}`
-    : renderButton({ label: word("workbench.home.ask.do"), variant: "secondary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:arrange" } })}${trouble ? troubleHtml(trouble, fault) : ""}</div>`;
+const askLine = ({ busy, trouble, fault }: EditBarView["asking"]): string => busy || trouble ? `<div class="home-ask" data-home-cell="ask">${
+  busy ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.ask.busy"))}</span>${control(word("workbench.home.ask.stop"), "ask:stop")}` : ""}${trouble ? troubleHtml(trouble, fault) : ""}</div>` : "";
 
 /** The line over the page while it is being customized: how to, what went wrong, the ways back, and asking for an arrangement. */
 export function editBar(state: EditBarView): string {
-  if (state.proposal) return proposalBar(state.proposal) + askLine(state.asking, true);
+  if (state.proposal) return proposalBar(state.proposal) + askLine(state.asking);
   const said = state.unsaved ? `<span role="alert">${e(word("workbench.home.edit.unsaved"))}</span>${control(word("workbench.home.edit.save-again"), "layout:save-again")}` : `<span class="home-edit__how">${e(word("workbench.home.edit.how"))}</span><span class="home-edit__how is-narrow">${e(word("workbench.home.edit.how-narrow"))}</span>`;
   return `<div class="home-edit" data-home-cell="edit-bar" role="toolbar" aria-label="${e(word("workbench.home.layout.title"))}"><div class="home-edit__said">${said}</div><div class="home-edit__acts">${
     state.hiddenRows ? control(word("workbench.home.layout.restore-hidden-rows", { count: state.hiddenRows }), "layout:row-reset-hidden") : ""}${

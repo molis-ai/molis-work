@@ -14,8 +14,8 @@ import { callerMayNot, hasLapsed, type JudgmentAsked } from "./waiting-judgments
 /** Where Feed asks a judgment: a message a capture rule matched. Each capture rule is a slot of its own. */
 export const feedCaptureUse: JudgmentUse = {
   use_id: FEED_CAPTURE_USE_ID, title_text: { key: "feed.capture.title" }, title: "Capture rules",
-  description: "Evaluate messages matching capture rules; suggest actions or admit them to Inbox.",
-  trigger: "A source produces or updates a message, or the user processes existing messages", subject_kinds: ["feed_item"],
+  description: "Evaluate messages matching capture rules; suggest actions or admit them to Inbox.", description_text: { key: "feed.capture.description" },
+  trigger: "A source produces or updates a message, or the user processes existing messages", trigger_text: { key: "feed.capture.trigger" }, subject_kinds: ["feed_item"],
   options: [
     { key: INBOX_ADMIT_OPTION_ID, title: "Add to Inbox", title_text: { key: "feed.item.offer.inbox" } },
     { key: FEED_OPEN_OPTION_ID, title: "Open", title_text: { key: "feed.capture.option.open" } },

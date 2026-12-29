@@ -24,7 +24,7 @@ import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretSt
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
-  checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, type PartitionDeclarationFields,
+  checkOverviewRow, overviewColumns, overviewRows, parsePluginManifest, type PartitionDeclarationFields,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { observed } from "./fixtures/observation-block.js";
@@ -270,9 +270,6 @@ test("UPP-34 one overview row check: what the SDK refuses to write is what the p
     assert.throws(() => overviewColumns(kind as "task", row as never), { code: "actions.input_invalid" }, why);
   }
   assert.ok("columns" in checkOverviewRow("event", { ...base, starts_at: at, time_zone: "Asia/Shanghai" }), "valid IANA time zone");
-  const windowBase = new Date("2026-11-24T00:00:00.000Z");
-  assert.equal(overviewEventWindowEnd(windowBase, {}), null);
-  assert.equal(overviewEventWindowEnd(windowBase, { event_window_days: 120 })?.toISOString(), "2027-03-24T00:00:00.000Z");
 });
 
 const TODO_PLUGIN = "6ba4e034-a3f6-4c95-ba01-e127a550907a";

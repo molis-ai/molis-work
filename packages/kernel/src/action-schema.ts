@@ -399,15 +399,15 @@ export function actionSchemaAccepts(target: ActionSchema, source: ActionSchema):
 }
 
 function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boolean {
-  if (same(target, source) || Object.keys(target).length === 0) return true;
+  if (isDeepStrictEqual(target, source) || Object.keys(target).length === 0) return true;
   const supported = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "const", "$schema", "description", "title", "default", "examples"]);
   if ([...Object.keys(target), ...Object.keys(source)].some(k => !supported.has(k))) return false;
   const targetTypes = Array.isArray(target.type) ? target.type : [target.type];
   const sourceTypes = Array.isArray(source.type) ? source.type : [source.type];
   if (sourceTypes.some(t => !targetTypes.includes(t) && !(t === "integer" && targetTypes.includes("number")))) return false;
   const values = "const" in source ? [source.const] : Array.isArray(source.enum) ? source.enum : undefined;
-  if ("const" in target && (!values || values.some(v => !same(v, target.const)))) return false;
-  if (Array.isArray(target.enum) && (!values || values.some(v => !(target.enum as unknown[]).some(t => same(v, t))))) return false;
+  if ("const" in target && (!values || values.some(v => !isDeepStrictEqual(v, target.const)))) return false;
+  if (Array.isArray(target.enum) && (!values || values.some(v => !(target.enum as unknown[]).some(t => isDeepStrictEqual(v, t))))) return false;
   if (sourceTypes.includes("object")) {
     const targetProps = record(target.properties), sourceProps = record(source.properties);
     const required = Array.isArray(target.required) ? target.required : [];
@@ -425,10 +425,3 @@ function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boole
 }
 
 function record(v: unknown): Record<string, unknown> { return isRecord(v) ? v : {}; }
-function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => same(v, b[i]));
-  if (!isRecord(a) || !isRecord(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && same(a[k], b[k]));
-}

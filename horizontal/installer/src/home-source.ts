@@ -1,3 +1,4 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
@@ -357,7 +358,7 @@ export async function computeSourceContentDigest(
     for (const nested of dependency.nests ?? []) await visit(nested);
   };
   for (const dependency of runtimeDependencies) await visit(dependency);
-  return createHash("sha256").update(JSON.stringify({ root_digest: rootDigest, dependencies })).digest("hex");
+  return sha256Json({ root_digest: rootDigest, dependencies });
 }
 
 /** The name `safeReleaseName` gives a release directory. */

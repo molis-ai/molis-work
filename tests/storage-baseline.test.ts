@@ -313,7 +313,7 @@ test("B103-02 RAR-02 another connection's commit, space change, or structure cha
 });
 
 test("RAC-427 platform env prefix, project database filename and security directory path stay on Molis Work names", async (t) => {
-  const { PROJECT_DATABASE_FILENAME, readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, resolveProjectDatabaseFile, runWithMolisWorkHome } = await import("@molis-ai/molis-work-storage");
+  const { PROJECT_DATABASE_FILENAME, readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome } = await import("@molis-ai/molis-work-storage");
   const { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -337,7 +337,6 @@ test("RAC-427 platform env prefix, project database filename and security direct
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const leftover = join(dir, "goalboard.db");
   writeFileSync(leftover, "fixture");
-  assert.equal(resolveProjectDatabaseFile(dir), join(dir, PROJECT_DATABASE_FILENAME));
   assert.equal(existsSync(leftover), true);
   assert.equal(existsSync(join(dir, PROJECT_DATABASE_FILENAME)), false);
 });

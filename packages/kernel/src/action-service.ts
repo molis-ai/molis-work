@@ -8,7 +8,7 @@ import { assertCurrentAuthority } from "./action-settlement.js";
 import { CapabilityRegistry, type ActionSelection, type ObserveActionRegistration } from "./capability-registry.js";
 import { createActionServiceState, type ActionServiceEffects, type ActionServiceState, type RegisteredJudgmentUses } from "./action-service-access.js";
 import {
-  discoverActionForProviderCheck, discoverActionForProviderCheckAsync, discoverDirectory, discoverDirectoryAsync,
+  discoverActionForProviderCheckAsync, discoverDirectory, discoverDirectoryAsync,
   discoverOneAction, invokeAction, invokeActionSync, lookupOneActionAsync, prepareActionReview,
 } from "./action-service-execution.js";
 import { registerActionProvider } from "./action-service-registry.js";
@@ -146,11 +146,6 @@ export class ActionService implements ActionClient, ActionRegistryPort {
    * or, when that provider is gone, a row that now has its identity (the first by provider id), so the check says the provider changed
    * instead of "not found". The row is for comparing only, never run in the reference's place.
    */
-  discoverForProviderCheck(context: ActionCallContext, reference: ActionReference): ActionView | undefined {
-    return discoverActionForProviderCheck((c, r) => this.discoverOne(c, r), this.state, context, reference);
-  }
-
-  /** Non-blocking counterpart to `discoverForProviderCheck`. */
   discoverForProviderCheckAsync(context: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
     return discoverActionForProviderCheckAsync((c, r) => this.discoverOneAsync(c, r), this.state, context, reference);
   }

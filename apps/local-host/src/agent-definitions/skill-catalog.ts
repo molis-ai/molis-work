@@ -8,7 +8,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { ObservationSkillStage } from "@molis-ai/molis-work-contracts/services/observation";
 import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillConnectionBinding, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest, type SkillState } from "@molis-ai/molis-work-contracts/services/skills";
-import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { stripSkillFrontmatter, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeConnectorDirectory, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../plugin-scenes.js";
@@ -94,7 +94,7 @@ export function accountQuestion(category: string, accounts: readonly CategoryAcc
   const names = ordered.map(accountName);
   const choices = ordered.map((row, index) => ({ connection_id: row.connection_id,
     label: names.indexOf(names[index]!) === names.lastIndexOf(names[index]!) ? names[index]! : `${names[index]} · ${index + 1}` }));
-  const revision = createHash("sha256").update(JSON.stringify([category, choices])).digest("hex").slice(0, 20);
+  const revision = sha256Json([category, choices]).slice(0, 20);
   return { id: `connection_${revision}`, choices };
 }
 

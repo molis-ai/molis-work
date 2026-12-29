@@ -7,7 +7,7 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type BoundReviewOffer, type ProjectReviewCoverage, type ProjectTrustedDecision, type TrustedReviewCommand, type TrustedReviewLookup, type TrustedReviewRead, type TrustedReviewReference, type TrustedReviewRow } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { currentPluginAction, inPluginInstance, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJson, canonicalJsonText, isRecord, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
 import { readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -377,15 +377,13 @@ async function holdCommand(host: HostActionClients & HostActionDirectory & HostA
   entry.assertCurrent();
   const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
-  const row = rows.find(view => view.capability_id === lookup.action.capability_id
-    && view.provider.provider_id === lookup.action.provider_id && view.action.scope === "project"
+  const row = rows.find(view => isExactAction(view, lookup.action) && view.action.scope === "project"
     && (view.provider.kind === "system" || view.provider.project_id === project.project_id && view.provider.kind === "plugin")
     && view.action.requires_trusted_decision === true);
   if (!row?.action.trusted_decision_request) throw missing();
   const reader = { ...row.action.trusted_decision_request, provider_id: row.provider.provider_id };
   if (row.provider.kind === "system") {
-    const related = rows.find(view => view.capability_id === reader.capability_id
-      && view.provider.provider_id === reader.provider_id && view.provider.kind === "system");
+    const related = rows.find(view => isExactAction(view, reader) && view.provider.kind === "system");
     if (!related) throw missing();
     const owner = { kind: "trusted-decision", scope: "project", project_id: project.project_id, provider_id: row.provider.provider_id } as const;
     const preparedReader = host.prepareActionReview(caller, { ...related, availability: { available: true } },
@@ -398,8 +396,7 @@ async function holdCommand(host: HostActionClients & HostActionDirectory & HostA
       sharedOwner: ["system", reader.provider_id], targetOwner, assertCurrent };
   }
   if (!row.provider.plugin_id || !row.provider.plugin_install_id) throw missing();
-  const related = rows.find(view => view.capability_id === reader.capability_id
-    && view.provider.provider_id === reader.provider_id && view.provider.plugin_install_id === row.provider.plugin_install_id);
+  const related = rows.find(view => isExactAction(view, reader) && view.provider.plugin_install_id === row.provider.plugin_install_id);
   if (!related) throw missing();
   const installations = await host.projectActionInstallations(project), install = installations?.get(row.provider.plugin_install_id);
   if (!install || install.plugin_id !== row.provider.plugin_id || !install.installation_generation || install.state !== "running") throw missing();

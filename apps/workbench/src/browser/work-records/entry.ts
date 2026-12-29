@@ -136,13 +136,13 @@ interface WorkRecordsActions {
   render(): void;
   showError(err: unknown): void;
   loadAll(): Promise<void>;
-  fetchCoverage(): Promise<boolean>;
+  refreshFilter(): void;
   refreshPreview(): Promise<void>;
   updateSettings(patch: WorkRecordsPatch, msg?: string): Promise<void>;
 }
 
 function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
-  const { root, dlg, projects, S, render, showError, loadAll, fetchCoverage, refreshPreview, updateSettings } = ctx;
+  const { root, dlg, projects, S, render, showError, loadAll, refreshFilter, refreshPreview, updateSettings } = ctx;
   const readText = globalThis.t.text;
 
   const cancelPeriod = () => {
@@ -190,7 +190,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const filterBtn = target.closest<HTMLElement>("[data-wr-filter]");
     if (filterBtn?.dataset.wrFilter) {
       S.scopeFilter = filterBtn.dataset.wrFilter as ObservationCoverageScopeFilter;
-      void fetchCoverage().then(current => { if (current && root.isConnected) render(); }).catch(showError);
+      refreshFilter();
       return;
     }
     const stepBtn = target.closest<HTMLElement>("[data-wr-step]");
@@ -205,6 +205,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const act = target.closest<HTMLElement>("[data-wr-act]")?.dataset.wrAct;
     if (!act) return;
     if (act === "reload") { void loadAll(); return; }
+    if (act === "retryCoverage") { refreshFilter(); return; }
     if (act === "cancelPeriod") { cancelPeriod(); return; }
     if (act === "applyPeriod" && S.periodDraft) { void updateSettings({ retention_mode: S.periodDraft }); return; }
     if (act === "pause") { void updateSettings({ paused: true }, readText("workbench.settings-work-records.paused-alert-title")); return; }
@@ -283,7 +284,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     }
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-ver")) {
       S.versionFilter = t.value;
-      void fetchCoverage().then(current => { if (current && root.isConnected) render(); }).catch(showError);
+      refreshFilter();
       return;
     }
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-dlg-range")) { S.dlgRange = t.value as "before" | "span"; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
@@ -351,6 +352,9 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     if (!S.settings || !S.space || !S.coverage) return;
     const focusSelector = panelFocusSelector(panel);
     panel.innerHTML = S.tab === "clean" ? renderCleanTab(S) : S.tab === "space" ? renderSpaceTab(S) : S.tab === "gaps" ? renderGapsTab(S) : renderScopeTab(S);
+    if (S.tab === "gaps" && S.filterRead && S.filterRead !== "pending") {
+      molisWorkRequest.show(panel.querySelector("[data-wr-filter-error]")!, S.filterRead.error, readText("workbench.settings-work-records.load-failed"));
+    }
     if (focusSelector) panel.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
     renderCleanupDialog(dlg, S, projects);
   };
@@ -371,19 +375,28 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   };
 
   const fetchCoverage = async () => {
-    const seq = ++coverageSeq;
+    const seq = ++coverageSeq, filter = S.filterRead;
     try {
       const coverage = await postObservation<ObservationCoverageGetOutput>("coverage", {
         use: "lookback", all_projects: true, scope_filter: S.scopeFilter,
         ...(S.versionFilter !== "all" ? { platform_version: S.versionFilter } : {}),
       });
-      if (seq !== coverageSeq) return false;
+      if (seq !== coverageSeq) return;
       S.coverage = coverage;
-      return true;
-    } catch (err) {
-      if (seq === coverageSeq) throw err;
-      return false;
+      S.filterRead = undefined;
+    } catch (error) {
+      if (seq !== coverageSeq) return;
+      if (!filter) throw error;
+      S.filterRead = { error };
+    } finally {
+      if (filter && seq === coverageSeq && root.isConnected && S.tab === "gaps") render();
     }
+  };
+
+  const refreshFilter = () => {
+    S.filterRead = "pending";
+    render();
+    void fetchCoverage();
   };
 
   const loadAll = async () => {
@@ -462,7 +475,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     }
   };
 
-  bindWorkRecordsEvents({ root, dlg, projects, S, render, showError, loadAll, fetchCoverage, refreshPreview, updateSettings });
+  bindWorkRecordsEvents({ root, dlg, projects, S, render, showError, loadAll, refreshFilter, refreshPreview, updateSettings });
   void loadAll();
   return () => { if (!S.busy) void loadAll(); };
 }

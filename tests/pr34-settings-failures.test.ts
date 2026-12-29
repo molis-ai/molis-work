@@ -948,7 +948,7 @@ function mockMatterDom(t: import("node:test").TestContext) {
   return { noop, provide };
 }
 
-async function recordsSettings(t: import("node:test").TestContext, tab: "clean" | "space") {
+async function recordsSettings(t: import("node:test").TestContext, tab: "clean" | "space" | "gaps") {
   const { provide } = mockMatterDom(t);
   provide(globalThis, { HTMLInputElement: FakeElement, HTMLSelectElement: FakeElement, BroadcastChannel: undefined });
   const { mountWorkRecords } = await import("../apps/workbench/src/browser/work-records/entry.js");
@@ -1043,6 +1043,74 @@ test("the saved space reminder stays on screen if the follow-up request fails", 
   assert.equal(root.querySelector("[data-wr-rem-input]")!.value, "3.5");
   assert.equal(root.querySelector("meter")!.getAttribute("max"), "3500000000");
 });
+
+for (const change of ["filter", "version"]) {
+  test("work record gaps show only a matching response after a failed " + change + " read", async t => {
+    const { root, mountWorkRecords } = await recordsSettings(t, "gaps");
+    const gate = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<void>();
+    const calls: { scope_filter: string; platform_version?: string }[] = [];
+    requestHandler = async (url, init) => {
+      if (url.endsWith("/settings")) return { retention: { mode: "90" }, recording: {}, space_reminder_bytes: null };
+      if (url.endsWith("/preferences/read")) return { values: [] };
+      if (url.endsWith("/space")) return { by_kind: [], by_project: [], total_bytes: 1000 };
+      if (url.endsWith("/coverage")) {
+        const query = init!.body as typeof calls[number];
+        calls.push(query);
+        if (calls.length === 2) await gate.promise;
+        if (calls.length === 3) throw makeError("Cannot load coverage");
+        if (calls.length === 5) await late.promise;
+        const owner = "rows-" + query.scope_filter + "-" + (query.platform_version ?? "all");
+        return { recording: {}, versions: ["A", "B"], gaps: [], entries: [{ kind: "user", state: "not_connected", owner }] };
+      }
+      assert.fail(url);
+    };
+    assert.ok(root instanceof HTMLElement);
+    mountWorkRecords(root);
+    await flush();
+    const panel = root.querySelector("[data-wr-panel]")!;
+    const selected = () => [panel.querySelector('[data-wr-filter][aria-pressed=true]')?.dataset.wrFilter, panel.querySelector("[data-wr-ver]")?.value];
+    const filter = (group: string) => panel.querySelector('[data-wr-filter="' + group + '"]')!.click();
+    const version = (value: string) => {
+      const input = panel.querySelector("[data-wr-ver]")!;
+      input.value = value;
+      input.dispatchEvent(new FakeEvent("change"));
+    };
+    const choose = change === "filter" ? filter : version;
+    const [older, latest, expected]: [string, string, string] = change === "filter" ? ["entry", "plugin", "rows-plugin-all"] : ["A", "B", "rows-all-B"];
+    assert.match(panel.textContent, /rows-all-all/);
+    choose(older);
+    assert.doesNotMatch(panel.textContent, /rows-/);
+    choose(latest);
+    await flush();
+    gate.resolve();
+    await flush();
+    const tab = (value: string) => {
+      const button = doc.createElement("button");
+      button.dataset.wrTab = value;
+      root.append(button);
+      button.click();
+    };
+    tab("space");
+    tab("gaps");
+    assert.deepEqual(selected(), change === "filter" ? ["plugin", "all"] : ["all", "B"]);
+    assert.doesNotMatch(panel.textContent, /rows-/);
+    assert.match(panel.textContent, /Cannot load coverage/);
+    panel.querySelector("[data-wr-act=retryCoverage]")!.click();
+    await flush();
+    assert.equal(calls.length, 4);
+    assert.deepEqual(calls[3], calls[2]);
+    assert.ok(panel.textContent.includes(expected));
+    assert.doesNotMatch(root.textContent, /Cannot load coverage/);
+    choose(older);
+    choose(latest);
+    await flush();
+    late.reject(makeError("Late failure"));
+    await flush();
+    assert.ok(panel.textContent.includes(expected));
+    assert.doesNotMatch(root.textContent, /Late failure/);
+  });
+}
 
 for (const timing of ["during write", "during refresh", "after a failed refresh", "after a refused write"]) {
   test("space reminder keeps later input " + timing + " until the person saves it", async t => {

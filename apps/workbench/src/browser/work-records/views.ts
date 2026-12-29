@@ -29,6 +29,7 @@ export interface WorkRecordsState {
   periodDraft?: ObservationRetentionMode;
   reminderDraft?: { gb: string };
   cleanupDone: ObservationCleanupResult | null;
+  filterRead?: "pending" | { error: unknown };
   scopeFilter: ObservationCoverageScopeFilter;
   versionFilter: string;
   dlgOpen: boolean;
@@ -356,6 +357,16 @@ interface GapRowItem {
 export function renderGapsTab(S: WorkRecordsState): string {
   const readText = globalThis.t.text;
   const cov = S.coverage!, entries = cov.entries, gaps = cov.gaps;
+  const filters: readonly [string, string][] = [
+    ["all", readText("workbench.settings-work-records.filter-all")], ["entry", readText("workbench.settings-work-records.filter-entry")],
+    ["plugin", readText("workbench.settings-work-records.filter-plugin")], ["flow", readText("workbench.settings-work-records.filter-flow")],
+  ];
+  const versions = S.versionFilter !== "all" && !cov.versions.includes(S.versionFilter) ? [S.versionFilter, ...cov.versions] : cov.versions;
+  const verOpts: readonly [string, string][] = [["all", readText("workbench.settings-work-records.ver-all")], ...versions.map((v): [string, string] => [v, v])];
+  const filterBar = `<div class="wr-filter"><div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${esc(readText("workbench.settings-work-records.filter-label"))}">${filters.map(([id, n]) => `<button type="button" class="mw-toggle${S.scopeFilter === id ? " is-current" : ""}" aria-pressed="${S.scopeFilter === id}" data-wr-filter="${id}">${esc(n)}</button>`).join("")}</div>${selectHtml(`data-wr-ver aria-label="${esc(readText("workbench.settings-work-records.ver-label"))}"`, verOpts, S.versionFilter)}</div>`;
+  if (S.filterRead === "pending") return filterBar + `<p role="status">${esc(readText("workbench.settings-work-records.loading"))}</p>`;
+  if (S.filterRead) return filterBar + alertHtml("danger", '<span data-wr-filter-error></span>', "",
+    btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "retryCoverage" } }));
   const attnRows: GapRowItem[] = [];
   gaps.forEach((g, idx) => {
     const k = g.fact === "*" ? undefined : kindById(g.kind);
@@ -392,12 +403,6 @@ export function renderGapsTab(S: WorkRecordsState): string {
   const head = hasExpiredOnly ? alertHtml("info", esc(readText("workbench.settings-work-records.cov-cleared-title")), esc(headSub))
     : attnRows.length > 0 ? alertHtml("warning", esc(readText("workbench.settings-work-records.cov-attn-title", { count: fmtNum(attnRows.length) })), esc(headSub))
     : settingsHtml(settingHtml("wr-cov", readText("workbench.settings-work-records.cov-ok-title"), headSub, statusHtml(readText("workbench.settings-work-records.st-complete"), "done")));
-  const filters: readonly [string, string][] = [
-    ["all", readText("workbench.settings-work-records.filter-all")], ["entry", readText("workbench.settings-work-records.filter-entry")],
-    ["plugin", readText("workbench.settings-work-records.filter-plugin")], ["flow", readText("workbench.settings-work-records.filter-flow")],
-  ];
-  const verOpts: readonly [string, string][] = [["all", readText("workbench.settings-work-records.ver-all")], ...cov.versions.map((v): [string, string] => [v, v])];
-  const filterBar = `<div class="wr-filter"><div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${esc(readText("workbench.settings-work-records.filter-label"))}">${filters.map(([id, n]) => `<button type="button" class="mw-toggle${S.scopeFilter === id ? " is-current" : ""}" aria-pressed="${S.scopeFilter === id}" data-wr-filter="${id}">${esc(n)}</button>`).join("")}</div>${selectHtml(`data-wr-ver aria-label="${esc(readText("workbench.settings-work-records.ver-label"))}"`, verOpts, S.versionFilter)}</div>`;
   const renderGapItem = (row: GapRowItem) => {
     const open = !!S.open[row.key];
     const mark = row.k ? renderKindMark({ icon: row.k.icon, hue: row.k.hue }) : renderKindMark({ icon: "database" });

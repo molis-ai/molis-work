@@ -21,11 +21,11 @@ async function shot(take: () => Promise<{ data: string }>, name: string) {
   await mkdir(EVIDENCE, { recursive: true });
   await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await take()).data, "base64"));
 }
-const LINE = `[data-reading-key="noted"]`, said = (within: string) => `document.querySelector(${JSON.stringify(`${within} ${LINE} summary`)})?.innerText.replace(/\\s+/g," ").trim() ?? null`;
+const LINE = `[data-reading-key="noted"]`, said = (within: string) => `(document.querySelector(${JSON.stringify(`${within} ${LINE} summary`)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
 const high = (within: string) => `document.querySelector(${JSON.stringify(`${within} ${LINE} summary`)}).getBoundingClientRect().height`;
 
 test("the Assistant says under its latest answer what it kept, and it is taken back, brought back and widened there", { timeout: 150_000 }, async t => {
-  const page = await sendBrowser(t, true, ["pages"], { script: [{ name: "remember", input: { text: LONG, said: LONG, kind: "convention" } }, { text: "记住了，这份就照这样写。" }, { text: "好的。" }] });
+  const page = await sendBrowser(t, true, ["pages"], { script: [{ name: "remember", input: { text: LONG, said: LONG, kind: "convention" } }, { text: "记住了，这份就照这样写。" }] });
   if (!page) return;
   const { evaluate, waitFor, click, navigate, command, sessionId } = page as SendBrowser;
   const take = () => command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
@@ -46,6 +46,7 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await shot(take, "assistant-noted");
   await click(`${round} ${LINE} summary`);
   await waitFor(`document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)})?.checkVisibility()`);
+  assert.equal(await evaluate(`(() => { const undo = document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)}).getBoundingClientRect(); return !!document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2)?.closest("[data-memory-noted]"); })()`), true, "what came under it is in view");
   await shot(take, "assistant-noted-open");
   await wide(390); await shot(take, "assistant-noted-open-390"); await wide(1440);
   await click(`${round} [data-memory-noted="undo"]`);
@@ -59,7 +60,7 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await waitFor(`document.querySelector(${JSON.stringify(`${round} .memory-noted`)})?.innerText.includes("适用于所有空间")`);
   const second = await say("好", first.work.work_id);
   await waitWork(page, first.work.work_id, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run_id);
-  await waitFor(`document.querySelector('[data-round="${second.run_id}"]')?.innerText.includes("好的。")`);
+  await waitFor(`document.querySelector('[data-round="${second.run_id}"] .assistant-msg--assistant')?.checkVisibility()`);
   assert.equal(await evaluate(`[...document.querySelectorAll(${JSON.stringify(LINE)})].filter(one => one.checkVisibility()).length`), 0, "their next message takes it away");
 });
 
@@ -84,7 +85,7 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   assert.equal(await frame.evaluate(`document.querySelector("[data-coding-kept]").textContent`), "", "the page holds none of its words");
   await shot(take, "coding-noted");
   await page.click(`${SLOT} ${LINE} summary`);
-  await page.wait(`document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="undo"]`)})?.checkVisibility()`);
+  await page.wait(`(() => { const undo = document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="undo"]`)})?.getBoundingClientRect(); return !!undo?.width && !!document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2)?.closest("[data-memory-noted]"); })()`);
   const [slot, place] = [await page.evaluate<number>(`document.querySelector(${JSON.stringify(SLOT)}).firstElementChild.getBoundingClientRect().height`), await frame.evaluate<number>(`document.querySelector("[data-coding-kept]").getBoundingClientRect().height`)];
   assert.ok(Math.abs(slot - place) <= 1, `the place is as high as what stands on it: ${slot}, ${place}`);
   await shot(take, "coding-noted-open");

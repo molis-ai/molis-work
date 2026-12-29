@@ -23,7 +23,9 @@ export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<
   port.addEventListener("message", (event: MessageEvent<MemoryKeptDown>) => {
     if (event.data.type !== "memory-kept-size") return;
     const element = slots.get(event.data.id);
-    if (element) element.style.height = Math.max(0, event.data.height) + "px";
+    if (!element) return;
+    element.style.height = Math.max(0, event.data.height) + "px";
+    if (event.data.opened) element.scrollIntoView({ block: "nearest" });
   });
   return { show(element, about) {
     if (!scope.alive) return;
@@ -74,10 +76,10 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
       event.stopImmediatePropagation(); event.preventDefault();
       window.molisToast?.(uiText.text(COVER_WORDS[reason]));
     }, { capture: true, signal: lifetime.signal });
-    const tell = () => { if (scope.alive) port.postMessage({ type: "memory-kept-size", id, height: Math.ceil(content.getBoundingClientRect().height) } satisfies MemoryKeptDown); };
-    const observer = new ResizeObserver(tell);
+    const tell = (opened?: true) => { if (scope.alive) port.postMessage({ type: "memory-kept-size", id, height: Math.ceil(content.getBoundingClientRect().height), ...(opened ? { opened } : {}) } satisfies MemoryKeptDown); };
+    const observer = new ResizeObserver(() => tell());
     observer.observe(content); lifetime.own(() => observer.disconnect());
-    return { holder, content, lifetime, line: mountNoted(content, lifetime.signal) };
+    return { holder, content, lifetime, line: mountNoted(content, lifetime.signal, () => tell(true)) };
   };
   const receive = async (message: MemoryKeptUp) => {
     if (!isSafePositiveId(message.id)) return;

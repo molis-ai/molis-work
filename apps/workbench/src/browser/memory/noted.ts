@@ -70,8 +70,10 @@ interface NotedPorts {
   find(changeId: string): MemoryKept | undefined;
   /** Reads what was kept anew, and draws the line again. */
   reload(): Promise<void>;
+  /** The person opened the line: what came under it is brought into view. By itself here, where the line does not scroll with what it stands in. */
+  opened?(): void;
 }
-export function notedAnswers({ post, find, reload: reread }: NotedPorts) {
+export function notedAnswers({ post, find, reload: reread, opened }: NotedPorts) {
   /** The conversation reads again, and whatever else shows memories. */
   const reload = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} })); await reread(); };
   const ask = (path: string, body: object = {}) => post(path, { ...body, operation_id: crypto.randomUUID() });
@@ -91,6 +93,11 @@ export function notedAnswers({ post, find, reload: reread }: NotedPorts) {
     await reload();
   };
   return { takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
+    root.addEventListener("toggle", event => {
+      const line = event.target as HTMLDetailsElement;
+      if (!line.open || !line.closest('[data-reading-key="noted"]')) return;
+      if (opened) opened(); else line.scrollIntoView({ block: "nearest" });
+    }, { signal, capture: true });
     root.addEventListener("click", event => {
       const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-noted]"), change = pressed && find(pressed.dataset.memoryChange!);
       if (!pressed || !change?.memory_id) return;
@@ -106,7 +113,7 @@ export function notedAnswers({ post, find, reload: reread }: NotedPorts) {
  * The line of one plugin's conversation, in a place of the shell's own: read anew each time it is asked for, and when memories change elsewhere on
  * the page. Not read just now, what stands there stays as it was; only a press of the person's own is told that its outcome could not be read back.
  */
-export function mountNoted(place: HTMLElement, signal: AbortSignal): (about: { session: MemorySessionTarget; since: string }) => Promise<void> {
+export function mountNoted(place: HTMLElement, signal: AbortSignal, opened: () => void): (about: { session: MemorySessionTarget; since: string }) => Promise<void> {
   let about: { session: MemorySessionTarget; since: string } | undefined, read: MemoryKeptHere | undefined, asked = 0;
   const draw = () => { if (about && read) paintReading(place, notedLine(keptSince(read.kept, about.since), read.place)); };
   const reread = async () => {
@@ -114,7 +121,7 @@ export function mountNoted(place: HTMLElement, signal: AbortSignal): (about: { s
     const mine = ++asked, found = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since), { signal });
     if (mine === asked && !signal.aborted) { read = found; draw(); }
   };
-  notedAnswers({ reload: () => reread().catch(error => { draw(); throw error; }), find: id => read?.kept.find(one => one.change_id === id),
+  notedAnswers({ opened, reload: () => reread().catch(error => { draw(); throw error; }), find: id => read?.kept.find(one => one.change_id === id),
     post: (path, body) => molisWorkRequest(`${about!.session.project_id ? "/projects/" + encodeURIComponent(about!.session.project_id) : ""}/api/memory${path}`, { body }) }).listen(place, signal);
   document.addEventListener("molis-work:memory-changed", event => { if ((event as CustomEvent<{ from?: string }>).detail?.from === "memory") void reread().catch(() => undefined); }, { signal });
   return async next => {

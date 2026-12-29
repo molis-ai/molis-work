@@ -592,11 +592,12 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
     todoBrowser, NodeStub, host, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads: () => loads };
 }
 
-test("Todo shows the title that Apply will use and unlocks the draft if the write is refused", async () => {
-  const { page, el, state, todoBrowser, shownFailures } = todoBrowserPage();
+test("Todo keeps the submitted title on refusal and removes dismissed suggestions even if reloading fails", async () => {
+  const { page, el, state, todoBrowser, shownFailures, word } = todoBrowserPage();
   const candidate = { candidate_id: "a", title: "Estimate", selected: true, kind: "request", owner: {}, evidence: [], uncertain: [] };
   state.view = "review";
-  state.batches = [{ batch_id: "batch", candidates: [candidate], materials: [], notes: [], reference_only: [], created_at: "2026-12-01" }];
+  const batch = { batch_id: "batch", title: "Plan", revision: 1, candidates: [candidate], materials: [], notes: [], reference_only: [], created_at: "2026-12-01" };
+  state.batches = [batch];
   (page.renderReview as () => void)();
   const get = (selector: string) => { const node = el.reviewEl.querySelectorAll(selector)[0]; assert.ok(node, selector); return node; };
   const edit = () => todoBrowser.runCommand(page, get("[data-todo-candidate-edit-toggle]"));
@@ -617,6 +618,18 @@ test("Todo shows the title that Apply will use and unlocks the draft if the writ
   await submit;
   assert.deepEqual([preview, ...waiting, title().disabled, title().value], ["Estimate", true, true, false, "   "]);
   assert.deepEqual(shownFailures, [refusal]);
+
+  const closing = Promise.withResolvers<void>(), closed = Promise.withResolvers<unknown>(), commands: string[] = [];
+  page.request = (_method: string, path: string) => { commands.push(path); closing.resolve(); return closed.promise; };
+  page.load = async () => { throw new Error("offline"); };
+  const dismiss = todoBrowser.runCommand(page, get("[data-todo-close-batch]"));
+  await closing.promise;
+  const locked = [title().disabled, get("[data-todo-apply]").disabled, get("[data-todo-close-batch]").disabled];
+  closed.resolve({ batch: { ...batch, revision: 2, status: "done" } });
+  await dismiss;
+  assert.deepEqual(commands, ["/organize/batch/close"]);
+  assert.deepEqual([locked, el.reviewEl.querySelectorAll("[data-todo-apply]").length], [[true, true, true], 0]);
+  assert.equal(el.noteText.textContent, word("todo.note.batch-refresh-failed", { result: word("todo.note.put-away", { title: batch.title }) }));
 });
 
 test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async t => {

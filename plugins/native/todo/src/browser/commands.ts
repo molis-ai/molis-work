@@ -6,15 +6,20 @@ import { applyLabel, choiceFor, choiceKey, keptDecisions, showAppliedBatch } fro
 
 const uiText = globalThis.t;
 
-async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[], text: string): Promise<void> {
-  // Review commands always read each choice before submitting it. A redraw may replace the controls while we wait.
-  const choices = decisions.map(decision => page.state.choices.get(choiceKey(batch, decision.candidate_id))!);
-  if (!choices.length || choices.some(choice => choice.submitting)) return;
+async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[] | null, text: string): Promise<void> {
+  // Closing affects every undecided suggestion. Applying a selection only locks those choices.
+  const choices = decisions
+    ? decisions.map(decision => page.state.choices.get(choiceKey(batch, decision.candidate_id))!)
+    : batch.candidates.filter(item => !item.decision).map(item => choiceFor(page, batch, item));
+  if ((decisions && !choices.length) || choices.some(choice => choice.submitting)) return;
   for (const choice of choices) choice.submitting = true;
   page.renderReview();
-  let payload: ApplyPayload;
-  try { payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions }); }
-  catch (error) {
+  const path = `/organize/${encodeURIComponent(batch.batch_id)}`;
+  let payload: ApplyPayload | { batch: TodoBatch };
+  try {
+    payload = decisions ? await page.request<ApplyPayload>("POST", path + "/apply", { decisions })
+      : await page.request<{ batch: TodoBatch }>("POST", path + "/close", {});
+  } catch (error) {
     for (const choice of choices) choice.submitting = false;
     if (page.host.scope.alive) page.renderReview();
     throw error;
@@ -22,9 +27,10 @@ async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDeci
   if (!page.host.scope.alive) return;
   // Keep the person's draft for Undo, never an earlier acceptance of a protected change.
   for (const choice of choices) { choice.submitting = false; choice.accept.clear(); }
+  showAppliedBatch(page, payload.batch);
+  if (!("change_batch_id" in payload)) return showAfterChange(page, text);
   const undo = { batch_id: payload.change_batch_id };
   page.showNote(text, { undo });
-  showAppliedBatch(page, payload.batch);
   try { await page.load(); }
   catch (error) {
     // A later action or an undo can already own the note while the lists are loading.
@@ -101,8 +107,7 @@ const reviewControls: Command = async (page, button) => {
   const batch = batchId ? state.batches.find(entry => entry.batch_id === batchId) : null;
   if (!batch) return false;
   if (data.todoCloseBatch) {
-    await page.request("POST", `/organize/${encodeURIComponent(batch.batch_id)}/close`, {});
-    await showAfterChange(page, uiText.text("todo.note.put-away", { title: batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length }) }));
+    await decide(page, batch, null, uiText.text("todo.note.put-away", { title: batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length }) }));
     return true;
   }
   if (data.todoIgnoreRest) {

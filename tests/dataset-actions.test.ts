@@ -1005,7 +1005,7 @@ for (const failedRead of ["/datasets", "/rows", "/versions"]) {
 
 test("DPRV-04 checking a lost column receipt offline never repeats the committed addition", async t => {
   let writes = 0, checked = false;
-  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+  const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
     const path = new URL(url, "http://localhost").pathname;
     if (path.endsWith("/generate-column") && ++writes === 1) {
       await next();

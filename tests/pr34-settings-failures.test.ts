@@ -664,10 +664,10 @@ for (const [change, older, latest, expected] of [
       if (url.endsWith("/space")) return { by_kind: [], by_project: [], total_bytes: 1000 };
       if (url.endsWith("/coverage")) {
         const query = init!.body as typeof calls[number];
-        calls.push(query);
-        if (calls.length === 2) await gate.promise;
-        if (calls.length === 3) throw makeError("Cannot load coverage");
-        if (calls.length === 5) await late.promise;
+        const number = calls.push(query);
+        if (number === 2) await gate.promise;
+        if (number === 3) throw makeError("Cannot load coverage");
+        if (number === 5) await late.promise;
         const owner = "rows-" + query.scope_filter + "-" + (query.platform_version ?? "all");
         return { recording: {}, versions: ["A", "B"], gaps: [], entries: [{ kind: "user", state: "not_connected", owner }] };
       }

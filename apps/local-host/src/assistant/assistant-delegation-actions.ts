@@ -16,7 +16,7 @@ import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
-import { actionKey } from "../change-undos.js";
+import { actionKey } from "./change-undos.js";
 
 interface Ports {
   readonly host: HostPersonEntry;
@@ -293,7 +293,7 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
   const metadata = await host.inspectPreparedActionMetadata(base, project);
   const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id), permissions));
   const catalog = await host.actionClient(project, false).discover(context);
-  const owners = await assistantActionOwners(host, work, catalog), targets = new CandidateTargets(owners);
+  const installed = await host.projectActionInstallations(project), owners = await assistantActionOwners({ projectActionInstallations: async () => installed, homeActionInstallations: host.homeActionInstallations }, work, catalog), targets = new CandidateTargets(owners);
   const asked = new Map(catalog.map(view => [actionKey(actionReferenceOf(view)), view]));
   const confirmation = store.confirmAlways(work.actor_id);
   const resolve = async (choice: AgentDelegationActionChoice): Promise<CandidateResolution> => {
@@ -327,7 +327,7 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
     };
     let binding: Binding | Refusal;
     if (choice.kind === "objects") {
-      const source = await provider.text();
+      const source = await (view.provider.project_id ? installed : host.homeActionInstallations)?.text({ plugin_id: provider.pluginId, install_id: provider.installId });
       const word = scopeWords(providerTextOwner(view.provider), directoryWordResolver(source?.reader ?? null, caller.locale));
       binding = objectBinding(view, choice, targets, identity, word);
     }

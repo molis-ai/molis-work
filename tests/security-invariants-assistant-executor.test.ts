@@ -13,7 +13,8 @@ import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-exe
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantFailureWords } from "../apps/local-host/dist/assistant/assistant-errors.js";
-import { knownExecutors, WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { knownExecutors } from "../apps/local-host/dist/executor-offers.js";
+import { WorkExecutor } from "../apps/local-host/dist/assistant/work-executor.js";
 
 // S-62 (specs/archive/repository-anti-corruption PG-036, C8-3): the Assistant hands a part to a plugin only by the
 // work-executor protocol and the plugin's id. A look-alike is not an executor; a plugin that is gone, unavailable or short of a role is

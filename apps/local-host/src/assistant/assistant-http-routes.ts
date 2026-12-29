@@ -41,8 +41,8 @@ import { ownerOf, workPartition, workReference } from "./assistant-service-share
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-setting-records.js";
 import { createQuestionDrafts, type AssistantStore } from "./assistant-store.js";
 import { followAssistantWork, readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-stream.js";
-import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.js";
-import { assistantConnectionCard } from "./assistant-work-connections.js";
+import { drawAssistantReply, drawAssistantRounds, assistantCardHtml } from "./assistant-view-html.js";
+import { assistantConnectionCard } from "./assistant-connection-card.js";
 
 export const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
 export const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
@@ -465,7 +465,7 @@ function writeDrawn(ports: AssistantHttpPorts, serviceFor: typeof assistantServi
 
 function drawWork(ports: AssistantHttpPorts, serviceFor: typeof assistantServiceFor, body: unknown) {
   const { service, store } = serviceFor(ports);
-  drawAssistantReply(body, { say: readText, card: card => service.offers.html(card, readText),
+  drawAssistantReply(body, { say: readText, card: card => assistantCardHtml(card, readText, service.offers.timeZone),
     drafts: workId => { try { return questionDrafts(store).read(workId); } catch (error) {
       if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "question_drafts_read_failed", error);
       return {};

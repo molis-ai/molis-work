@@ -1,33 +1,31 @@
-import type { HostActionClients, HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
-import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem, projectReferenceKinds } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner, AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
-import { actionKey, directEligible } from "../change-undos.js";
+import { actionKey, directEligible } from "./change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
-import { declaredAndHeld } from "../permission-host.js";
-import { handedOver } from "../plugin-callers.js";
-import { type WebLocale, dateTimeLocale } from "../web-locale.js";
+import { hostLog, requestDateTimeLocale } from "@molis-ai/molis-work-host-base";
+import { handedOver, declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { extractActionDelegation, isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
-import { runningHomePluginText } from "../running-plugin-text.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
-import { projectReferenceKinds } from "../agent-question-surfaces.js";
 
 const SKILL_LIST = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
 
@@ -98,7 +96,7 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
     && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
-export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: WebLocale; signal?: AbortSignal } = {}): ActionCallContext => ({
+export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: UiLanguageTag; signal?: AbortSignal } = {}): ActionCallContext => ({
   actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
@@ -144,7 +142,7 @@ export function assistantRoundActions(
   dispatched?: (view: ActionView) => void,
   /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
   turn?: PluginContextReader,
-  locale?: WebLocale,
+  locale?: UiLanguageTag,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
   roundSkills: readonly SkillSelection[] = [],
   /** A delegated work's report of what it delivers against the requirements it was handed (absent when it was handed none). */
@@ -234,9 +232,32 @@ export function assistantRoundActions(
 
 /** `beforeEffect`: whether the round still goes on and may act, asked right before anything is kept. */
 type MayChange = (caller: ActionCallContext, view: ActionView, input: unknown, step: AgentActionStep | undefined, beforeEffect: () => Promise<void>) => Promise<void>;
-type RoundActionHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
-  & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check" | "holdsService"> } | undefined }
-  & Partial<Pick<HostActionDirectory & HostHomeParts, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>;
+type ActionMetadata = Omit<ActionView, "availability">;
+
+/** The records of what is installed in one place, observed without starting any of it. */
+interface ActionInstallations {
+  get(installId: string): PluginInstanceRecord | null | undefined;
+  manifest(installId: string): PluginManifest | undefined;
+}
+
+/** Whose installations act in a round: its project's (null when that is not open) and the Home's own. */
+export interface ActionInstallationHost {
+  projectActionInstallations(project: LocalHostProjectReference): Promise<ActionInstallations | null>;
+  readonly homeActionInstallations?: ActionInstallations;
+}
+
+/** What a round's actions take of the Host: its directory, its clients, the holds a proposal takes, and whether the person allows it. */
+export interface RoundActionHost extends Partial<ActionInstallationHost> {
+  inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference): Promise<readonly ActionView[]>;
+  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference): readonly ActionMetadata[];
+  inspectOneActionMetadata?(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference): ActionMetadata | undefined;
+  inspectPreparedActionMetadata?(caller: ActionCallContext, reference?: LocalHostProjectReference): Promise<readonly ActionMetadata[]>;
+  inspectPreparedOneActionMetadata?(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference): Promise<ActionMetadata | undefined>;
+  actionClient(reference: LocalHostProjectReference): ActionClient;
+  prepareActionReview(caller: ActionCallContext, view: ActionView, input: unknown, project?: LocalHostProjectReference, related?: ExactActionReference): AgentActionReviewAuthority;
+  holdMcpTool?(view: ActionView): Promise<{ readonly facts: AgentMcpToolFacts; assertCurrent(): void } | undefined>;
+  readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check" | "holdsService"> } | undefined;
+}
 
 function createRoundActionCatalog(
   localHost: RoundActionHost,
@@ -414,7 +435,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
       const views = originalCatalog.length ? originalCatalog
         : view.action.delegation && view.action.delegation !== "confirmation-only" && view.action.delegation.targets.length
           ? await discover(validate, sessionId) : [];
-      return assistantActionDelegation({ projectActionInstallations: installations, shelf: localHost.shelf },
+      return assistantActionDelegation({ projectActionInstallations: installations, homeActionInstallations: localHost.homeActionInstallations },
         work, view, input, views, confirmationRequired,
         (reader, kind, id) => localHost.prepareActionReview({ ...caller, permissions: reader.action.permissions }, reader,
           { subjects: [{ kind, id }], fields: [] }, reference).assertCurrent);
@@ -484,27 +505,25 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   return output;
 }
 
-type Host = Pick<HostActionDirectory & HostHomeParts, "shelf" | "projectActionInstallations">;
-
 type Owner = { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void };
 
 /** One project installation reader per proposal, independent of the directory discovery that chose the original action. */
-export async function assistantActionOwners(host: Host, work: StoredWork, catalog: readonly ActionView[]) {
+export async function assistantActionOwners(host: ActionInstallationHost, work: StoredWork, catalog: readonly ActionView[]) {
   const project = work.project_ref;
   const records = project && await host.projectActionInstallations(project);
-  const homeText = runningHomePluginText(host);
   const capture = (provider: ActionProvider) => {
     const installId = provider.plugin_install_id;
     if (provider.kind !== "plugin" || !installId || provider.project_id && provider.project_id !== project?.project_id) return undefined;
-    const read = () => provider.project_id ? records?.get(installId) : host.shelf?.installation(installId);
+    const installed = provider.project_id ? records : host.homeActionInstallations;
+    const read = () => installed?.get(installId);
     const original = read();
     if (!original || original.state !== "running" || original.plugin_id !== provider.plugin_id || original.install_id !== installId) return undefined;
     const generation = original.installation_generation;
     return {
       generation,
       pluginId: original.plugin_id,
-      manifest: () => provider.project_id ? records?.manifest(installId) : host.shelf?.manifestOf(original.plugin_id),
-      text: () => (provider.project_id ? records?.text : homeText)?.({ plugin_id: original.plugin_id, install_id: installId }),
+      installId,
+      manifest: () => installed?.manifest(installId),
       assertCurrent() {
         const current = read();
         if (!current || current.state !== "running" || current.install_id !== installId || current.plugin_id !== original.plugin_id
@@ -533,7 +552,7 @@ export async function assistantActionOwners(host: Host, work: StoredWork, catalo
   return { installation, owner };
 }
 
-export async function assistantActionDelegation(host: Host, work: StoredWork, view: ActionView, input: unknown, catalog: readonly ActionView[],
+export async function assistantActionDelegation(host: ActionInstallationHost, work: StoredWork, view: ActionView, input: unknown, catalog: readonly ActionView[],
   confirmationRequired: () => boolean,
   captureReader: (view: ActionView, kind: string, id: string) => () => void): ReturnType<NonNullable<AgentActionReviewAuthority["resolveDelegation"]>> {
   const facts = await assistantActionOwners(host, work, catalog), provider = facts.installation(view.provider);
@@ -608,5 +627,5 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     return { provider_id: provider.provider_id, title: provider.title, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),
       actions: rows.length, reads: rows.filter(view => view.action.effect === "read").length, changes: commands.length,
       readable_kinds: readable, linked_changes: linked.length, searchable, gaps };
-  }).sort((a, b) => b.gaps.length - a.gaps.length || a.title.localeCompare(b.title, dateTimeLocale()));
+  }).sort((a, b) => b.gaps.length - a.gaps.length || a.title.localeCompare(b.title, requestDateTimeLocale()));
 }

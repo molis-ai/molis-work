@@ -2,7 +2,7 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { actionSwitchedOff, serviceSwitchedOff } from "./permission-host.js";
-import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
+import { AGENT_RUN_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
  * Whether a plugin's AI may work in a project now, up or asleep: it is on there, and the person took back neither its leave to start rounds

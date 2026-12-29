@@ -14,7 +14,7 @@ import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import { NEWS, type StoredNotice } from "../notifications/person-notices.js";
+import { NEWS, type StoredNotice } from "@molis-ai/molis-work-service-notifications";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";

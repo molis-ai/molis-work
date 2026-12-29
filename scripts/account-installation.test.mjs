@@ -1,7 +1,7 @@
 // V2U-04/06/07: actual installation Host + actual Auth/D1 + Chrome. Only delivery is an explicit mock.
 import assert from 'node:assert/strict';
 import {channel} from 'node:diagnostics_channel';
-const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason}));
+const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason,page:event.pageId}));
 import http from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {readFileSync,mkdtempSync,mkdirSync,existsSync,rmSync} from 'node:fs';
@@ -155,6 +155,11 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await openEntry(other);
  await page.command('Page.bringToFront');
  await login('+8613800000611',true,other);
+ // It leaves while its tab is still there, so that its word of leaving always arrives: late, it would call off a preparation begun before it.
+ const otherPage=await other.evaluate("performance.getEntriesByType('resource').map(item=>new URL(item.name)).filter(url=>url.pathname==='/api/personal/status').map(url=>url.searchParams.get('page')).find(Boolean)");
+ assert.ok(otherPage,'the page that followed the sign-in is known by its own id');
+ await other.command('Page.navigate',{url:'about:blank'});
+ const leftDeadline=Date.now()+10000;while(!pageEvents.some(item=>item.event==='left'&&item.page===otherPage)){assert.ok(Date.now()<leftDeadline,'a page that is left says so');await new Promise(resolve=>setTimeout(resolve,50));}
  await browser.command('Target.closeTarget',{targetId:other.targetId});
  process.stdout.write('PASS a tab left on the sign-in page follows a sign-in from another tab\n');
  process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin without account menu\n');

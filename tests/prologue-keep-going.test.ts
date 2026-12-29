@@ -17,7 +17,7 @@ import test, { type TestContext } from "node:test";
 
 /**
  * A long piece of work stays in one conversation (decision 118): what a full window gives up is kept by the runtime, a later round opens
- * from there, the person can ask for it at any time, and a step that was reduced can be read back by its call id.
+ * from there, the person can ask for it at any time, and what was reduced can be read back: a round by its entry, a step by its call id.
  */
 const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" };
 const WINDOW = 64_000, compaction = { prompt: "Keep verification results.", window_ratio: 9_000 / WINDOW };
@@ -75,6 +75,8 @@ async function lab(t: TestContext, { asks = false }: { /** The person is asked a
   return { adapter, session, queue, main, sides, facts, held, begin, round, compact: (execution?: Parameters<NonNullable<typeof adapter.conversation>["compact"]>[2]) => adapter.conversation!.compact(session, compaction, execution) };
 }
 const until = async (done: () => unknown) => { for (const deadline = Date.now() + 20_000; !await done();) { if (Date.now() > deadline) throw new Error("timed out"); await new Promise(resolve => setTimeout(resolve, 10)); } };
+/** What one compaction asks for: a stretch and the page on where things stand. */
+const WRITES = 2;
 const reads = (count: number): Step[] => Array.from({ length: count }, (_, n) => ({ name: "read", input: { path: `part-${n + 1}.txt` } }));
 
 test("a later round opens from where the last one compacted to, and reads a reduced step back by its call id", { timeout: 60_000 }, async t => {
@@ -93,6 +95,23 @@ test("a later round opens from where the last one compacted to, and reads a redu
   assert.ok(answered.includes(inside(1)) && answered.includes("untrusted-earlier-result"), "the whole result was read back");
 });
 
+test("a summary names the round it is of, which opens as a list of its steps; another id is answered with how one is written", { timeout: 60_000 }, async t => {
+  const { main, round, compact } = await lab(t);
+  await round("Read every part. 别动数据库。", reads(4), 50_000);
+  assert.deepEqual(await compact(), { status: "compacted" });
+  const sent = main.length;
+  // As a model would go about it: the entry as the summary shows it, then a step of what that lists. No offset is the beginning.
+  await round("What did part 2 say?", [{ name: "read-round-text", input: { id: "r1" } }, { name: "read-round-text", input: { id: "call-2" } }, { name: "read-round-text", input: { id: "r1..r9" } }], 50_000);
+  assert.match(main[sent]!, /earlier in this conversation, round 1: .*?open under entry r1\./u);
+  assert.ok(!main[sent]!.includes(inside(2)));
+  const results = main.slice(sent + 1).map(body => (JSON.parse(body) as { messages: { content: { type: string; content?: unknown }[] }[] }).messages.at(-1)!.content.map(block => JSON.stringify(block.content)).join());
+  const [listed, step, missing] = results as [string, string, string];
+  assert.ok(["别动数据库", "call-1", "call-4", "part-2.txt", "r1 to r2", "untrusted-earlier-result"].every(part => listed.includes(part)), listed);
+  assert.ok(!listed.includes(inside(2)), "what a step gave back is read by itself");
+  assert.ok(step.includes(inside(2)));
+  assert.match(missing, /No range is available for this id\. An earlier round .*r1 to r2/u);
+});
+
 test("compacting now: an idle conversation at once and without a round, a running one before its next model call", { timeout: 60_000 }, async t => {
   const { adapter, session, main, sides, facts, round, compact } = await lab(t);
   assert.deepEqual(await compact(), { status: "nothing" });
@@ -102,8 +121,8 @@ test("compacting now: an idle conversation at once and without a round, a runnin
   assert.deepEqual(await compact(), { status: "compacted" });
   const after = await adapter.readSession(session);
   assert.equal(after.runs.length, runs.length, "no round was started");
-  assert.deepEqual(after.compactions, { calls: 1, tokens: { input: 50, output: 15 }, after_run: runs.at(-1)!.run_id });
-  assert.deepEqual(facts.slice(before).map(fact => [fact.fact, fact.stage, fact.outcome, fact.detail?.input_tokens]), [["agent.usage", "compaction", "succeeded", 50], ["agent.compaction", "ended", "succeeded", undefined]], "what it cost is on record");
+  assert.deepEqual(after.compactions, { calls: WRITES, tokens: { input: WRITES * 50, output: WRITES * 15 }, after_run: runs.at(-1)!.run_id });
+  assert.deepEqual(facts.slice(before).map(fact => [fact.fact, fact.stage, fact.outcome, fact.detail?.input_tokens]), [...Array(WRITES).fill(["agent.usage", "compaction", "succeeded", 50]), ["agent.compaction", "ended", "succeeded", undefined]], "what it cost is on record");
   assert.equal(main.length, sent, "nothing was asked of the round's model");
   await round("Go on.", [], 50_000);
   assert.ok(main.at(-1)!.length < main[sent - 1]!.length / 2);
@@ -113,7 +132,7 @@ test("compacting now: an idle conversation at once and without a round, a runnin
   const from = main.length;
   await round("Read them again.", reads(4), 50_000, n => { if (n === from + 4) asked.push(compact()); });
   assert.deepEqual(await Promise.all(asked), [{ status: "requested" }]);
-  assert.equal(sides.length, 2, "it happened in the running round");
+  assert.equal(sides.length, 2 * WRITES, "it happened in the running round");
   assert.ok(main.at(-1)!.length < main.at(-2)!.length);
 });
 
@@ -124,7 +143,7 @@ test("an idle conversation is compacted by the model the person left it on, whic
   await until(async () => (await adapter.read(ref)).phase === "completed"); await switched;
   assert.equal(JSON.parse(main.at(-1)!).model, "second");
   assert.deepEqual(await compact(), { status: "compacted" });
-  assert.deepEqual(sides.map(body => JSON.parse(body).model), ["second"]);
+  assert.deepEqual(sides.map(body => JSON.parse(body).model), Array(WRITES).fill("second"));
 });
 
 test("an idle compaction that cannot be written leaves the conversation as it was", { timeout: 60_000 }, async t => {
@@ -170,7 +189,7 @@ test("asked while the last answer is being written, the conversation is compacte
   summary.resolve();
   const after = await until(now => now.compactions !== undefined && !now.compacting);
   assert.equal(after.compactions!.after_run, view.ref.run_id);
-  assert.deepEqual([main.length, sides.length], [from + 1, 1], "once, and with no further round");
+  assert.deepEqual([main.length, sides.length], [from + 1, WRITES], "once, and with no further round");
   held.answer = undefined;
   await round("Go on.", [], 50_000);
   assert.ok(main.at(-1)!.includes("Snapshot number 1.") && !main.at(-1)!.includes(inside(1)));
@@ -212,7 +231,7 @@ test("a round that is refused as it starts leaves an ask waiting for it to the i
   const gone = Object.assign(new Error("refused"), { code: "test.refused" });
   await assert.rejects(round("Go on.", [], 50_000, undefined, false, { execution: { beforeStart: async () => { asked ??= compact(); await new Promise(resolve => setTimeout(resolve, 20)); throw gone; } } }), gone);
   assert.deepEqual(await asked, { status: "compacted" });
-  assert.equal((await adapter.readSession(session)).compactions?.calls, 1);
+  assert.equal((await adapter.readSession(session)).compactions?.calls, WRITES);
 });
 
 test("a caller withdrawn before the summary is asked for sends nothing; one withdrawn meanwhile keeps nothing (C-09)", { timeout: 60_000 }, async t => {

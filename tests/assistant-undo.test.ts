@@ -18,7 +18,7 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { actionKey } from "../apps/local-host/dist/change-undos.js";
+import { actionKey } from "../apps/local-host/dist/assistant/change-undos.js";
 import { capabilityStepReader } from "../apps/local-host/dist/action-words.js";
 import { pageText } from "./fixtures/page-text.js";
 import { observeRoundCatalog, roundMaterial, roundParts, roundSourceTexts } from "./fixtures/round-parts.js";

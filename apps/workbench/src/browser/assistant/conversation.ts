@@ -472,10 +472,15 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
   let lastBubble: { id: string; node: HTMLElement } | undefined;
   const drawReply = (bubble: HTMLElement, round: Round, turn: Round["turns"][number], live: boolean, stable?: StableReply) => {
     const html = turn.html ?? "", same = displayed.get(bubble) === html;
+    const reveal = live && (round.phase === "running" || round.phase === "starting") && turn === round.turns.at(-1);
     lastBubble = { node: bubble, id: turn.turn_id };
-    if (bubble.dataset.text === turn.text && same) return false;
+    if (bubble.dataset.text === turn.text && same) {
+      // A final snapshot often repeats the last delta. Settle its ink without rebinding the reply.
+      if (!reveal && bubble.hasAttribute("data-streamed") && bubble.querySelector(".mw-fresh")) window.molisStreamText?.(bubble, html, { grow: growCode });
+      return false;
+    }
     bubble.dataset.text = turn.text;
-    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable }); else bubble.innerHTML = html;
+    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal, grow: growCode, stable }); else bubble.innerHTML = html;
     bindText(bubble); if (round.materials.length) sources.markers(bubble, round); displayed.set(bubble, html);
     return true;
   };
@@ -485,7 +490,7 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
     appendReply(work: AssistantWork, round: Round, stable: StableReply) {
       const last = round.turns.at(-1);
       if (!lastBubble?.node.isConnected || last?.kind !== "assistant" || last.turn_id !== lastBubble.id || lastBubble.node.dataset.replyId !== work.work_id + ":" + round.run_id + ":" + last.turn_id) return false;
-      drawReply(lastBubble.node, round, last, true, stable); return true;
+      drawReply(lastBubble.node, round, last, work.state === "running", stable); return true;
     },
   };
 }

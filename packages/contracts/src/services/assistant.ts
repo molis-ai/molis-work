@@ -9,7 +9,7 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -946,3 +946,10 @@ export interface AssistantReplyDelivery {
 /** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
 export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
   ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });
+
+/** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */
+export interface FormattedReviewField { readonly label: AgentReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
+export type AssistantReviewField =
+  | { readonly label: AgentReviewWords; readonly value: AgentReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string }
+  | FormattedReviewField;
+export interface AssistantReviewDisplay { readonly summary: AgentReviewWords; readonly fields: readonly AssistantReviewField[] }

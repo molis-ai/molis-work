@@ -8,7 +8,7 @@ import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRevi
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
-import { spentUndos, TakingBack, undoOf, type UndoRecord } from "../change-undos.js";
+import { spentUndos, TakingBack, undoOf, type UndoRecord } from "./change-undos.js";
 import { type AssistantStore, type StoredPathNote, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
@@ -24,7 +24,7 @@ import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { answeredNotes, keepMade } from "./assistant-work-line.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { isAccountQuestionId } from "../agent-definitions/skill-catalog.js";
+import { isAccountQuestionId } from "@molis-ai/molis-work-service-connectors";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 // An SDK run's roots are frozen. Never interrupt a new question, a review, or a person's stop to attach a folder.

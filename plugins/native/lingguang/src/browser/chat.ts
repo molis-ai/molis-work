@@ -163,6 +163,7 @@ export function installChat(page: LingguangPage): void {
     if (submit) submit.hidden = true;
     page.showNote("", false);
     const { draft, draftBody } = createDraftCard();
+    let reply = "";
     const asked = messageCard({ role: "user", body });
     waiting = { id: conversationId, cards: [asked, draft] };
     el.messagesEl.append(asked, draft);
@@ -176,7 +177,13 @@ export function installChat(page: LingguangPage): void {
     try {
       const payload = await molisWorkRequest.stream<ConversationPayload | null>(host.pluginRoute(`${api}/conversations/${encodeURIComponent(conversationId)}/messages`), {
         body: { body }, key: attempt.key, signal: controller.signal, scope: page.life,
-        onProgress: progress => { if (typeof progress.text_delta === "string") { draftBody.textContent += progress.text_delta; talk()?.pin(); } },
+        onProgress: progress => {
+          if (typeof progress.text_delta !== "string" || !progress.text_delta) return;
+          reply += progress.text_delta;
+          if (window.molisStreamText) window.molisStreamText(draftBody, reply, { plain: true, reveal: true });
+          else draftBody.textContent = reply;
+          talk()?.pin();
+        },
       });
       if (!payload) throw new Error(uiText.text("lingguang.chat.not-saved"));
       attempt = null;

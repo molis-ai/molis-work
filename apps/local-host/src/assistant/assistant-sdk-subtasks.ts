@@ -22,10 +22,9 @@ import {
   questionReceipt,
   subagentExecution,
   unsupportedFact,
-  verifiedAnswer,
+  verifiedAnswer, waitForSubagent,
 } from "@molis-ai/molis-work-service-agent-host";
 import { checkAssistantOwner, forgetStoppedChild, listChildren } from "./assistant-sdk-children.js";
-import { waitForSubagent } from "../subagent-queue.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { type AssistantServicePorts, conversationOf, ownerOf, sessionRef, workPartition } from "./assistant-service-shared.js";

@@ -8,7 +8,7 @@ import { usesOptions } from "../pagination.js";
 import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
-  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, formList, listFailed,
+  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, formList,
   loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
@@ -104,8 +104,8 @@ const changeCollection = async (page: FormPage, tail: "/publish" | "/close", not
   if (page.sel?.id !== sel.id) return loadList(page);
   bringIn(page, sel, payload.form);
   after?.(sel);
-  await loadList(page);
   showNote(page, note, false);
+  await loadList(page);
 };
 
 const exportFile = async (page: FormPage, tail: string, type: string, format: (file: FormFile) => string) => {
@@ -157,12 +157,13 @@ const COMMANDS: readonly Command[] = [
       if (!await leaveEditing(page)) return;
       const left = page.editRev;
       const payload = await page.request<FormAnswer>("POST", "", {});
-      await loadList(page);
-      if (page.editRev !== left && !await leaveEditing(page)) return;
+      if (page.host.scope.signal.aborted) return;
+      if (page.editRev !== left && !await leaveEditing(page)) return loadList(page);
       setTab(page, "editor");
       fillEditor(page, payload.form);
       page.bench.setAttribute("data-stage-new", "");
       placed({ verb: "created", title: formTitle(payload.form), object: { kind: "form", id: payload.form.id } });
+      await loadList(page);
     },
   },
   {
@@ -176,7 +177,7 @@ const COMMANDS: readonly Command[] = [
         pinned = await page.request<ArtifactPinResult>("POST", formPath(id, "/pin"), {});
       } catch (error) {
         // A lost reply can follow a successful commit. Refresh the directory without replacing any editor input.
-        await loadList(page).catch(() => {});
+        await loadList(page);
         throw error;
       }
       if (page.host.scope.signal.aborted) return;
@@ -293,6 +294,8 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
   if (!row && !command) return;
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
+  const directoryError = page.one("[data-form-directory-error]");
+  if (!page.sel && directoryError) directoryError.hidden = true;
   try {
     if (row) {
       await page.work.choose(current => selectForm(page, row.dataset.formId!, "editor", AbortSignal.any([page.host.scope.signal, current])));
@@ -306,6 +309,12 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
     };
     await (command!.when === "here" ? run() : page.work.press(button, () => command!.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
+    if (!page.sel && directoryError) {
+      showFailure({ host: page.host, note: directoryError, noteScope: "" }, error, {
+        steps: { check_result: () => { directoryError.hidden = true; void loadList(page); } },
+      });
+      return;
+    }
     const failure = error as FormFailure;
     if (failure.code === "form.conflict") page.saveError = failure;
     if (page.saveError) showSaveFailure(page, error);
@@ -327,6 +336,7 @@ function mountFormWorkbench(root: HTMLElement): void {
         <p data-placement-target></p>
       </div>
       <p class="mw-placement-line" data-placement-target></p>
+      <p class="form-status-note" role="alert" data-form-directory-error hidden></p>
       <div data-form-rows></div>
       <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-more hidden>${uiText("form.list.more")}</button>
     </div>
@@ -515,5 +525,5 @@ export function formClient(host: FormClientHost): void {
     reread: () => rereadForm(page) });
   page.tables = createTableLink(page);
   listen(page);
-  void loadList(page).catch((error: unknown) => { if (host.scope.alive && !isAbort(error)) listFailed(page, error); });
+  void loadList(page);
 }

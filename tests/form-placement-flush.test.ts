@@ -4,6 +4,7 @@ import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
@@ -16,6 +17,7 @@ interface Node {
   listeners: Record<string, (event: unknown) => void>;
   classList: { toggle(): void; add(): void; remove(): void; contains(): boolean };
   setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name: string): boolean; removeAttribute(name?: string): void;
+  isConnected: boolean; remove(): void;
   append(...nodes: Node[]): void; replaceChildren(...nodes: Node[]): void;
   querySelector(selector?: string): Node | null; querySelectorAll(selector?: string): Node[];
   closest(selector?: string): Node | null; matches(selector?: string): boolean; contains(): boolean; focus(): void; click(): void; scrollIntoView(): void;
@@ -25,6 +27,7 @@ interface Node {
   readonly lastElementChild: Node;
 }
 function element(): Node {
+  const parts = new Map<string, Node>();
   const node = {
     hidden: false, textContent: "", value: "", className: "", innerHTML: "", disabled: false, inert: false,
     type: "button", checked: false, placeholder: "", title: "", id: "", htmlFor: "", maxLength: 0,
@@ -32,9 +35,13 @@ function element(): Node {
     classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
     setAttribute() {}, getAttribute(_name?: string): string | null { return null; }, removeAttribute() {},
     hasAttribute(name: string) { return this.getAttribute(name) !== null; },
+    isConnected: true, remove() { this.isConnected = false; },
     append(...nodes: Node[]) { node.children.push(...nodes); },
     replaceChildren(...nodes: Node[]) { node.children = nodes.flat(); },
-    querySelector(): Node | null { return element(); },
+    querySelector(selector = ""): Node | null {
+      if (!parts.has(selector)) parts.set(selector, element());
+      return parts.get(selector)!;
+    },
     querySelectorAll(): Node[] { return []; },
     closest(): Node | null { return null; },
     // The form client script asks `event.target.matches(selector)` on change events; like closest/contains, the fake node matches nothing.
@@ -436,6 +443,15 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
   let confirmAnswer = false;
   let confirmCount = 0;
   const posts: string[] = [];
+  const created = { ...formC, id: "f-new", title: "新建表单" };
+  const afterWrite = Promise.withResolvers<void>();
+  const reads: string[] = [];
+  const receipts: unknown[] = [];
+  let createUnknown = false, createdOnce = false, listOffline = false;
+  const readText = pageTextForPacks("zh", packs);
+  const view = createUiFailureView({ createElement: trackedElement, copy: async () => {}, readText, setTimeout, clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
+  let clickRecovery!: (event: { target: unknown }) => void;
+  view.install({ documentElement: { dataset: {} }, addEventListener(_type, listener) { clickRecovery = listener; } });
   class FakeHTMLElement {
     dataset: Record<string, string> = {};
   }
@@ -454,7 +470,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
       },
       window: {
         addEventListener() {},
-        dispatchEvent() {},
+        dispatchEvent(event: CustomEvent) { if (event.type === "molis:placement-result") receipts.push(event.detail); },
         molisAutosave: (_line: unknown, _save: () => Promise<unknown>) => ({
           markDirty() {},
           flush: async () => {},
@@ -466,7 +482,11 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
         const pathname = new URL(url, "http://localhost").pathname;
         if (method === "POST") {
           posts.push(url);
-          if (pathname === "/forms") return { form: { ...formC, id: "f-new", title: "新建表单" } };
+          if (pathname === "/forms") {
+            if (createUnknown) throw Object.assign(new Error(readText("form.error.request")), { recovery: "check_result" });
+            createdOnce = true;
+            return { form: created };
+          }
           if (failSave) throw Object.assign(new Error(pageTextForPacks("zh", packs)("common.error.too-large")), { status: 413, code: "http.too_large", callId: "leave-save-err" });
           return { form: { ...formB, title: String(init?.body?.title ?? formB.title), version: formB.version + 1 } };
         }
@@ -477,11 +497,12 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
         if (pathname === "/forms/f3") {
           return await new Promise(resolve => { readsC.push({ resolve, signal: init?.signal }); });
         }
-        return { items: [formA, formB, formC], next_cursor: null, ai_available: false };
-      }, pageRequest({
-        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
-        readText: pageTextForPacks("zh", packs),
-      }, trackedElement)),
+        if (pathname === "/forms/f-new") return { form: created };
+        reads.push(pathname);
+        if (createdOnce) await afterWrite.promise;
+        if (listOffline) throw Object.assign(new Error(readText("form.list.failed-hint")), { recovery: "retry" });
+        return { items: createdOnce ? [created, formA, formB, formC] : [formA, formB, formC], next_cursor: null, ai_available: false };
+      }, view),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -559,13 +580,53 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     assert.equal(holdReadC.signal?.aborted, false);
     const newBtn = trackedElement();
     newBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-new]" ? newBtn : null;
+    const newPosts = () => posts.filter(url => new URL(url, "http://localhost").pathname === "/forms").length;
+    listOffline = true;
     await bench.listeners.click?.({ target: newBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
     assert.equal(holdReadC.signal?.aborted, true, "create calls unchoose() and cancels pending row read");
-    assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+    assert.equal(parts.get("[data-form-title]")!.value, "新建表单", "a confirmed form opens while its list is still loading");
+    assert.deepEqual(receipts, [{ verb: "created", title: created.title, object: { kind: "form", id: created.id } }]);
+    afterWrite.resolve();
+    await settleMicro();
+    assert.equal(newPosts(), 1);
+    assert.equal(note.hidden, true, "the list read failed, the write did not");
+    const rows = parts.get("[data-form-rows]")!;
+    assert.equal(rows.children[0]?.getAttribute("role"), "alert");
+    assert.equal(parts.get("[data-form-empty]")!.hidden, true);
     holdReadC.resolve({ form: formC });
     await settleMicro();
     assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+
+    // The error is visible on return. The shared recovery control repeats only the directory read.
+    await bench.listeners.click?.({ target: backBtn });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true);
+    const useRecovery = async (button: Node, step: string) => {
+      assert.equal(button.getAttribute("data-molis-failure-step"), step);
+      button.closest = selector => selector === "[data-molis-failure-step]" ? button : null;
+      const start = reads.length;
+      clickRecovery({ target: button });
+      await settleMicro();
+      assert.deepEqual(reads.slice(start), ["/forms"]);
+    };
+    listOffline = false;
+    await useRecovery(rows.children[0]!.querySelector("p")!.children[0]!.children[0]!, "retry");
+    assert.equal(newPosts(), 1);
+    assert.equal(rows.children[0]!.children[0]!.dataset.formId, created.id);
+    createUnknown = true;
+    await bench.listeners.click?.({ target: newBtn });
+    await settleMicro();
+    const directoryError = parts.get("[data-form-directory-error]")!;
+    assert.equal(directoryError.hidden, false);
+    assert.equal(directoryError.textContent.trim(), readText("form.error.request"));
+    assert.equal(receipts.length, 1, "an unconfirmed write produces no success receipt");
+    await useRecovery(directoryError.children[0]!.children[0]!, "check_result");
+    assert.equal(newPosts(), 2, "checking an unknown result does not repeat the write");
+    assert.equal(directoryError.hidden, true);
+    await clickRow(created.id);
+    await settleMicro();
+    assert.equal(title.value, created.title);
 
     // 4. Unmount aborts lifetime -> clears queued saveTimer and disposes autosave controller.
     const disposedBefore = autosaveDisposed;

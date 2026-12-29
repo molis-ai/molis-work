@@ -1,5 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createRecordList, showListFailure, showModelReason, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRecordList, isAbort, showListFailure, showModelReason, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, sameItemOrder } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -276,8 +276,19 @@ const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
   paintModel(page, payload.ai_available === true, payload.ai_unavailable_reason);
 };
 
-export const loadList = (page: FormPage, more = false) =>
-  page.directory.read(() => readList(page, more, page.host.scope.signal));
+/** A refresh failure belongs to the directory. Never report a completed write as failed or retry it with the read. */
+export const loadList = (page: FormPage, more = false) => {
+  const { signal } = page.host.scope;
+  const load = () => page.directory.read(() => readList(page, more, signal));
+  if (more) return load(); // Keep the pages already shown if fetching the next page fails.
+  return load().catch((error: unknown) => {
+    if (signal.aborted || isAbort(error)) return;
+    page.one("[data-form-more]")!.hidden = true;
+    showListFailure(page.rowsEl, error, {
+      empty: page.empty, title: uiText.text("form.list.failed-title"), hint: uiText.text("form.list.failed-hint"), signal, load,
+    });
+  });
+};
 
 const readRecord = async (page: FormPage, id: string, signal: AbortSignal) => {
   try {
@@ -336,11 +347,6 @@ export const paintModel = (page: FormPage, available: boolean, reasonText?: stri
   page.one<HTMLButtonElement>("[data-form-generate-ai]")!.disabled = !page.aiAvailable || Boolean(page.draft?.busy());
   showModelReason(page.one("[data-form-ai-reason]")!, { available, reason: page.aiUnavailableReason || uiText.text("form.ai.no-model"), settingsLabel: uiText.text("form.ai.open-settings") });
 };
-
-// A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
-export const listFailed = (page: FormPage, error: unknown) => showListFailure(page.rowsEl, error, {
-  empty: page.empty, title: uiText.text("form.list.failed-title"), hint: uiText.text("form.list.failed-hint"), signal: page.host.scope.signal, load: () => loadList(page),
-});
 
 // --- Autosave & reread ---
 

@@ -18,140 +18,144 @@ const TAB_WORKSPACE_HEAD = /* @__PURE__ */ (() => `
   body.immersive-workbench .settings-stage { min-width: 0; min-height: 0; background: var(--page); }
   body.immersive-workbench .settings-stage > .settings-content { flex: 1; min-height: 0; }
   body.immersive-workbench .settings-stage :is(.settings-document, .guidance-document, .project-settings-page) { width: 100%; max-width: 760px; margin-inline: 0; padding: 0; }
-  body.immersive-workbench .tab-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--paper); }
-  body.immersive-workbench .tab-strip { flex: 1; min-width: 0; display: flex; align-items: center; height: 32px; min-height: 32px; padding: 4px; gap: 8px; overflow-x: auto; overflow-y: hidden; background: transparent; border: 0; scroll-padding-inline: 12px; }
-  body.immersive-workbench .tab-pane > .tab-strip { flex: none; padding: 4px 32px 4px 8px; background: var(--surface-soft); border-bottom: 1px solid var(--line); }
-  body.immersive-workbench .tab-group { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
-  body.immersive-workbench .tab-group:not([data-tab-group="home"]) { padding-left: 8px; border-left: 1px solid var(--line); }
-  body.immersive-workbench .tab-group-label { appearance: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: var(--weight-control, 500); white-space: nowrap; cursor: pointer; }
-  body.immersive-workbench .tab-group-label::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
-  body.immersive-workbench .tab-group-label svg { width: 12px; height: 12px; transition: transform var(--dur-move) var(--ease-quint); }
-  body.immersive-workbench .tab-group[data-collapsed="true"] .tab-group-label svg { transform: rotate(-90deg); }
-  body.immersive-workbench .tab-group-label:hover { color: var(--ink); background: var(--nav-hover); }
-  body.immersive-workbench .tab-group[data-active="true"] .tab-group-label { color: var(--ink); }
-  body.immersive-workbench .tab-group[data-collapsed="true"] .tab-item { display: none; }
-  body.immersive-workbench .tab-group[data-collapsed="true"][data-active="true"] .tab-group-label { background: var(--nav-active); }
-  body.immersive-workbench .tab-group-pages { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  body.immersive-workbench .tab-item { appearance: none; position: relative; flex: none; max-width: 208px; min-width: 72px; height: 26px; margin: 0; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 400; cursor: pointer; user-select: none; transition: background-color var(--dur-hover), color var(--dur-hover), box-shadow var(--dur-hover); }
-  body.immersive-workbench .tab-item:hover { color: var(--ink); background: var(--nav-hover); }
-  body.immersive-workbench .tab-item.is-active { background: var(--nav-raised); color: var(--ink); font-weight: 400; border-color: var(--control-border); box-shadow: var(--surface-shadow); }
-  body.immersive-workbench .tab-item:focus-visible, body.immersive-workbench .tab-group-label:focus-visible { outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench .tab-item-trigger { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; cursor: pointer; text-align: left; }
-  body.immersive-workbench .tab-item-trigger span { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  body.immersive-workbench .tab-item:has(.tab-item-trigger:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench .tab-item-trigger:focus-visible { outline: none; }
-  body.immersive-workbench .tab-item-close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); display: grid; place-items: center; flex: none; cursor: pointer; }
-  body.immersive-workbench .tab-item-close:hover { background: var(--nav-active); color: var(--ink); }
-  body.immersive-workbench .tab-item-close svg { width: 12px; height: 12px; }
-  @media (hover: hover) and (pointer: fine) {
-    body.immersive-workbench .tab-item:not(.is-active) .tab-item-close { opacity: 0; }
-    body.immersive-workbench .tab-item:hover .tab-item-close, body.immersive-workbench .tab-item:focus-within .tab-item-close { opacity: 1; }
-  }
-  body.immersive-workbench .tab-pane-body { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; container: plugin-stage / inline-size; background: var(--paper); }
-  body.immersive-workbench .tab-pane-body > * { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  body.immersive-workbench .tab-pane-body > .desktop-work-surface:not(.immersive-home) { background: var(--paper); padding: 0; }
-  body.immersive-workbench .tab-pane-body > .immersive-artifact-surface { padding: 8px 24px 32px; }
-  @media (max-width: 760px) {
-    body.immersive-workbench .tab-item { min-width: 0; max-width: 156px; padding: 0 4px 0 8px; }
-  }
+  body.immersive-workbench {
+    & .tab-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--paper); }
+    & .tab-strip { flex: 1; min-width: 0; display: flex; align-items: center; height: 32px; min-height: 32px; padding: 4px; gap: 8px; overflow-x: auto; overflow-y: hidden; background: transparent; border: 0; scroll-padding-inline: 12px; }
+    & .tab-pane > .tab-strip { flex: none; padding: 4px 32px 4px 8px; background: var(--surface-soft); border-bottom: 1px solid var(--line); }
+    & .tab-group { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; }
+    & .tab-group:not([data-tab-group="home"]) { padding-left: 8px; border-left: 1px solid var(--line); }
+    & .tab-group-label { appearance: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: var(--weight-control, 500); white-space: nowrap; cursor: pointer; }
+    & .tab-group-label::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+    & .tab-group-label svg { width: 12px; height: 12px; transition: transform var(--dur-move) var(--ease-quint); }
+    & .tab-group[data-collapsed="true"] .tab-group-label svg { transform: rotate(-90deg); }
+    & .tab-group-label:hover { color: var(--ink); background: var(--nav-hover); }
+    & .tab-group[data-active="true"] .tab-group-label { color: var(--ink); }
+    & .tab-group[data-collapsed="true"] .tab-item { display: none; }
+    & .tab-group[data-collapsed="true"][data-active="true"] .tab-group-label { background: var(--nav-active); }
+    & .tab-group-pages { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    & .tab-item { appearance: none; position: relative; flex: none; max-width: 208px; min-width: 72px; height: 26px; margin: 0; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 400; cursor: pointer; user-select: none; transition: background-color var(--dur-hover), color var(--dur-hover), box-shadow var(--dur-hover); }
+    & .tab-item:hover { color: var(--ink); background: var(--nav-hover); }
+    & .tab-item.is-active { background: var(--nav-raised); color: var(--ink); font-weight: 400; border-color: var(--control-border); box-shadow: var(--surface-shadow); }
+    & .tab-item:focus-visible, & .tab-group-label:focus-visible { outline-offset: var(--focus-stroke-inset); }
+    & .tab-item-trigger { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; cursor: pointer; text-align: left; }
+    & .tab-item-trigger span { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    & .tab-item:has(.tab-item-trigger:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+    & .tab-item-trigger:focus-visible { outline: none; }
+    & .tab-item-close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); display: grid; place-items: center; flex: none; cursor: pointer; }
+    & .tab-item-close:hover { background: var(--nav-active); color: var(--ink); }
+    & .tab-item-close svg { width: 12px; height: 12px; }
+    @media (hover: hover) and (pointer: fine) {
+      & .tab-item:not(.is-active) .tab-item-close { opacity: 0; }
+      & .tab-item:hover .tab-item-close, & .tab-item:focus-within .tab-item-close { opacity: 1; }
+    }
+    & .tab-pane-body { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; container: plugin-stage / inline-size; background: var(--paper); }
+    & .tab-pane-body > * { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+    & .tab-pane-body > .desktop-work-surface:not(.immersive-home) { background: var(--paper); padding: 0; }
+    & .tab-pane-body > .immersive-artifact-surface { padding: 8px 24px 32px; }
+    @media (max-width: 760px) {
+      & .tab-item { min-width: 0; max-width: 156px; padding: 0 4px 0 8px; }
+    }
 
-  body.immersive-workbench .tab-strip { align-items: center; gap: 8px; padding-block: 4px; overflow: hidden; }
-  body.immersive-workbench .tab-scroll { display: flex; align-items: center; flex: 1 1 0%; min-width: 0; gap: 4px; overflow-x: auto; overflow-y: hidden; overflow-clip-margin: 0; position: relative; }
-  body.immersive-workbench [data-tab-scroll-pad] { flex: none; width: 0; height: 1px; overflow: hidden; pointer-events: none; }
-  body.immersive-workbench .tab-group { --group-color: var(--muted); position: relative; gap: 4px; height: 36px; border: 0; }
-  body.immersive-workbench .tab-group[data-tab-group] { --group-color: var(--category-mark); --category-label: var(--text); }
-  body.immersive-workbench .tab-group[data-tab-group]::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--group-color); pointer-events: none; }
-  body.immersive-workbench .tab-group[data-pinned-group]::after { display: none; }
-  body.immersive-workbench .tab-group:not([data-tab-group="home"]) { border-left: 0; padding-left: 0; }
-  body.immersive-workbench .tab-group-label, body.immersive-workbench .tab-group[data-active="true"] .tab-group-label { color: var(--group-color); background: transparent; width: auto; min-width: 18px; height: 32px; padding: 0 8px; justify-content: center; margin: 0; }
-  body.immersive-workbench .tab-group-label::before { display: block; width: 8px; height: 8px; background: var(--group-color); }
-  body.immersive-workbench .tab-group-name { display: inline; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
-  body.immersive-workbench .tab-group-name:empty { display: none; }
-  body.immersive-workbench .tab-group[data-collapsed="true"] .tab-group-label { width: auto; padding-inline: 8px; gap: 8px; background: var(--nav-hover); }
-  body.immersive-workbench .tab-group[data-pinned-group] { gap: 0; }
-  body.immersive-workbench .tab-group-label:hover { background: var(--nav-hover); }
-  body.immersive-workbench .tab-group-pages { gap: 4px; }
-  body.immersive-workbench .tab-item { box-sizing: border-box; flex: 0 0 auto; width: var(--tab-share-width, max-content); min-width: 0; max-width: ${TAB_SHARE_MAX}px; height: 34px; border-radius: 6px; border: 0; gap: 0; padding: 0 8px 0 10px; background: color-mix(in srgb, var(--nav-hover) 55%, var(--nav-bg)); color: var(--ink-soft); }
-  body.immersive-workbench .tab-item-trigger { display: flex; align-items: center; gap: 8px; }
-  body.immersive-workbench .tab-item-trigger .tab-item-icon { width: 14px; height: 14px; flex: none; color: var(--plugin-color, var(--muted)); }
-  body.immersive-workbench .tab-item-trigger .tab-item-name { flex: 1; }
-  body.immersive-workbench .tab-item[data-pinned] { width: 36px; min-width: 36px; max-width: 36px; padding: 0; }
-  body.immersive-workbench .tab-item[data-pinned] .tab-item-trigger { justify-content: center; }
-  body.immersive-workbench .tab-pane-body > .plugin-stage-shell > .mw-empty:only-child {
-    position: absolute; inset-block: 0; overflow: auto;
+    & .tab-strip { align-items: center; gap: 8px; padding-block: 4px; overflow: hidden; }
+    & .tab-scroll { display: flex; align-items: center; flex: 1 1 0%; min-width: 0; gap: 4px; overflow-x: auto; overflow-y: hidden; overflow-clip-margin: 0; position: relative; }
+    & [data-tab-scroll-pad] { flex: none; width: 0; height: 1px; overflow: hidden; pointer-events: none; }
+    & .tab-group { --group-color: var(--muted); position: relative; gap: 4px; height: 36px; border: 0; }
+    & .tab-group[data-tab-group] { --group-color: var(--category-mark); --category-label: var(--text); }
+    & .tab-group[data-tab-group]::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--group-color); pointer-events: none; }
+    & .tab-group[data-pinned-group]::after { display: none; }
+    & .tab-group:not([data-tab-group="home"]) { border-left: 0; padding-left: 0; }
+    & .tab-group-label, & .tab-group[data-active="true"] .tab-group-label { color: var(--group-color); background: transparent; width: auto; min-width: 18px; height: 32px; padding: 0 8px; justify-content: center; margin: 0; }
+    & .tab-group-label::before { display: block; width: 8px; height: 8px; background: var(--group-color); }
+    & .tab-group-name { display: inline; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+    & .tab-group-name:empty { display: none; }
+    & .tab-group[data-collapsed="true"] .tab-group-label { width: auto; padding-inline: 8px; gap: 8px; background: var(--nav-hover); }
+    & .tab-group[data-pinned-group] { gap: 0; }
+    & .tab-group-label:hover { background: var(--nav-hover); }
+    & .tab-group-pages { gap: 4px; }
+    & .tab-item { box-sizing: border-box; flex: 0 0 auto; width: var(--tab-share-width, max-content); min-width: 0; max-width: ${TAB_SHARE_MAX}px; height: 34px; border-radius: 6px; border: 0; gap: 0; padding: 0 8px 0 10px; background: color-mix(in srgb, var(--nav-hover) 55%, var(--nav-bg)); color: var(--ink-soft); }
+    & .tab-item-trigger { display: flex; align-items: center; gap: 8px; }
+    & .tab-item-trigger .tab-item-icon { width: 14px; height: 14px; flex: none; color: var(--plugin-color, var(--muted)); }
+    & .tab-item-trigger .tab-item-name { flex: 1; }
+    & .tab-item[data-pinned] { width: 36px; min-width: 36px; max-width: 36px; padding: 0; }
+    & .tab-item[data-pinned] .tab-item-trigger { justify-content: center; }
+    & .tab-pane-body > .plugin-stage-shell > .mw-empty:only-child {
+      position: absolute; inset-block: 0; overflow: auto;
+    }
+    & :is(.tab-removed-stage, .tab-pane-body > .plugin-stage-shell > .mw-empty:only-child) {
+      inset-inline: var(--mw-empty-insets, auto); margin: auto; max-width: 420px; padding: 24px;
+      text-align: center; align-content: safe center; justify-items: center; overflow-wrap: anywhere;
+      > .mw-empty__actions { justify-content: center; }
+    }
+    & .tab-item[data-pinned] .tab-item-name { display: none; }
+    & .tab-item:active { background: var(--nav-active); }
+    & .tab-item:hover { background: var(--nav-hover); color: var(--ink); }
+    & .tab-item.is-active { background: var(--nav-raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--control-border); }
+    &.is-tab-dragging :is(.tab-item, .tab-group).is-tab-drag-source {
+      position: absolute; width: 0 !important; min-width: 0 !important; max-width: 0 !important; height: 0 !important;
+      padding: 0 !important; margin: 0 !important; border: 0 !important; opacity: 0; overflow: hidden; pointer-events: none;
+    }
+    & [data-tab-reorder-slot] {
+      flex: none; box-sizing: border-box; width: var(--tab-share-width, var(--tab-reorder-width, ${TAB_SHARE_MAX}px)); max-width: ${TAB_SHARE_MAX}px; height: 34px; border-radius: 6px; pointer-events: none;
+      background: color-mix(in srgb, var(--ink) 8%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
+    }
+    & .tab-item-close { border-radius: 50%; }
+    & .tab-add-button { flex: none; align-self: center; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: pointer; }
+    & .tab-strip .tab-strip-spacer { flex: 0 1 0; min-width: 0; align-self: stretch; }
+    & [data-titlebar-tabs] .tab-scroll { flex: 0 1 auto; width: max-content; min-width: 0; }
+    & [data-titlebar-tabs] .tab-strip-spacer { flex: 1 1 0; min-width: 0; }
+    /* A short title bar: a cover's name gives way, its close stays. */
+    & [data-titlebar-tabs] .tab-view-chip { flex-shrink: 1; min-width: 0; }
+    & .tab-view-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
-  body.immersive-workbench :is(.tab-removed-stage, .tab-pane-body > .plugin-stage-shell > .mw-empty:only-child) {
-    inset-inline: var(--mw-empty-insets, auto); margin: auto; max-width: 420px; padding: 24px;
-    text-align: center; align-content: safe center; justify-items: center; overflow-wrap: anywhere;
-    > .mw-empty__actions { justify-content: center; }
-  }
-  body.immersive-workbench .tab-item[data-pinned] .tab-item-name { display: none; }
-  body.immersive-workbench .tab-item:active { background: var(--nav-active); }
-  body.immersive-workbench .tab-item:hover { background: var(--nav-hover); color: var(--ink); }
-  body.immersive-workbench .tab-item.is-active { background: var(--nav-raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--control-border); }
-  body.immersive-workbench.is-tab-dragging :is(.tab-item, .tab-group).is-tab-drag-source {
-    position: absolute; width: 0 !important; min-width: 0 !important; max-width: 0 !important; height: 0 !important;
-    padding: 0 !important; margin: 0 !important; border: 0 !important; opacity: 0; overflow: hidden; pointer-events: none;
-  }
-  body.immersive-workbench [data-tab-reorder-slot] {
-    flex: none; box-sizing: border-box; width: var(--tab-share-width, var(--tab-reorder-width, ${TAB_SHARE_MAX}px)); max-width: ${TAB_SHARE_MAX}px; height: 34px; border-radius: 6px; pointer-events: none;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
-  }
-  body.immersive-workbench .tab-item-close { border-radius: 50%; }
-  body.immersive-workbench .tab-add-button { flex: none; align-self: center; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: pointer; }
-  body.immersive-workbench .tab-strip .tab-strip-spacer { flex: 0 1 0; min-width: 0; align-self: stretch; }
-  body.immersive-workbench [data-titlebar-tabs] .tab-scroll { flex: 0 1 auto; width: max-content; min-width: 0; }
-  body.immersive-workbench [data-titlebar-tabs] .tab-strip-spacer { flex: 1 1 0; min-width: 0; }
-  /* A short title bar: a cover's name gives way, its close stays. */
-  body.immersive-workbench [data-titlebar-tabs] .tab-view-chip { flex-shrink: 1; min-width: 0; }
-  body.immersive-workbench .tab-view-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   html[data-native-desktop="true"] body.immersive-workbench [data-titlebar-tabs] .tab-scroll { flex: 0 1 auto; width: max-content; min-width: 0; }
 `)();
 const TAB_WORKSPACE_TAIL = `  html[data-native-desktop="true"] body.immersive-workbench .tab-strip .tab-strip-spacer { flex: 1 1 48px; min-width: 48px; -webkit-app-region: drag; }
-  body.immersive-workbench .tab-add-button:is(:hover, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
-  body.immersive-workbench .tab-add-button svg { width: 16px; height: 16px; }
-  body.immersive-workbench .tab-sash:focus-visible { outline: none; }
-  body.immersive-workbench .tab-workspace:is(.is-tab-pointer-down, .is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
-  body.immersive-workbench .tab-workspace.is-resizing .tab-pane-body { pointer-events: none; }
-  /* The sheet is a sibling of the workspace. It never intercepts the next hit, even over a frame. */
-  body.immersive-workbench.is-tab-dragging, body.immersive-workbench.is-tab-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing !important; }
-  body.immersive-workbench.is-tab-dragging :is([data-directory-list],.tab-strip) button:focus { outline-color: var(--line-strong); }
-  body.immersive-workbench .tab-workspace.is-tab-dragging :is(.tab-strip,.tab-scroll) { pointer-events: auto !important; }
-  body.immersive-workbench .tab-workspace.is-tab-dragging .tab-pane-body > * { pointer-events: none !important; }
-  body.immersive-workbench :is(.tab-drop-preview,.tab-drag-ghost) {
-    position: fixed; pointer-events: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
-    z-index: 2147483646; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px;
+  body.immersive-workbench {
+    & .tab-add-button:is(:hover, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
+    & .tab-add-button svg { width: 16px; height: 16px; }
+    & .tab-sash:focus-visible { outline: none; }
+    & .tab-workspace:is(.is-tab-pointer-down, .is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
+    & .tab-workspace.is-resizing .tab-pane-body { pointer-events: none; }
+    /* The sheet is a sibling of the workspace. It never intercepts the next hit, even over a frame. */
+    &.is-tab-dragging, &.is-tab-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing !important; }
+    &.is-tab-dragging :is([data-directory-list],.tab-strip) button:focus { outline-color: var(--line-strong); }
+    & .tab-workspace.is-tab-dragging :is(.tab-strip,.tab-scroll) { pointer-events: auto !important; }
+    & .tab-workspace.is-tab-dragging .tab-pane-body > * { pointer-events: none !important; }
+    & :is(.tab-drop-preview,.tab-drag-ghost) {
+      position: fixed; pointer-events: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+      z-index: 2147483646; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px;
+    }
+    & .tab-drop-preview[hidden] { display: none; }
+    & .tab-drop-preview {
+      border-radius: 16px; background: color-mix(in srgb, var(--ink) 6%, color-mix(in srgb, var(--paper) 68%, transparent));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 24%, transparent), var(--lift-1);
+      animation: craft-fade-in var(--dur-hover) var(--ease-quint);
+    }
+    & .tab-drop-hint {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 12px;
+      color: var(--paper); background: var(--ink); box-shadow: var(--lift-1);
+    }
+    & .tab-drop-hint::before {
+      content: ""; width: 16px; height: 13px; border-radius: 4px; box-shadow: inset 0 0 0 1.2px currentColor;
+      background: linear-gradient(currentColor,currentColor) center / 10px 7px no-repeat;
+    }
+    & [data-split-drop-preview="left"] .tab-drop-hint::before { background-position: left 3px center; background-size: 5px 7px; }
+    & [data-split-drop-preview="right"] .tab-drop-hint::before { background-position: right 3px center; background-size: 5px 7px; }
+    & [data-split-drop-preview="top"] .tab-drop-hint::before { background-position: center top 3px; background-size: 10px 3px; }
+    & [data-split-drop-preview="bottom"] .tab-drop-hint::before { background-position: center bottom 3px; background-size: 10px 3px; }
+    & .tab-drag-ghost {
+      left: 0; top: 0; z-index: 2147483647; max-width: min(240px, 60vw); gap: 7px; padding: 6px 11px;
+      background: var(--paper); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line), var(--lift-2); white-space: nowrap;
+    }
+    & .tab-drag-ghost > span { overflow: hidden; text-overflow: ellipsis; }
+    & .tab-drag-ghost > small { color: var(--ink-soft); }
+    & .tab-drag-ghost[data-copy] > small { display: none; }
+    & .tab-drag-ghost[data-copy]::before { content: "+"; }
+    & .tab-workspace.is-resizing { user-select: none; }
+    & .tab-workspace.is-resizing[data-resizing=row] * { cursor: col-resize !important; }
+    & .tab-workspace.is-resizing[data-resizing=column] * { cursor: row-resize !important; }
   }
-  body.immersive-workbench .tab-drop-preview[hidden] { display: none; }
-  body.immersive-workbench .tab-drop-preview {
-    border-radius: 16px; background: color-mix(in srgb, var(--ink) 6%, color-mix(in srgb, var(--paper) 68%, transparent));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 24%, transparent), var(--lift-1);
-    animation: craft-fade-in var(--dur-hover) var(--ease-quint);
-  }
-  body.immersive-workbench .tab-drop-hint {
-    display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 12px;
-    color: var(--paper); background: var(--ink); box-shadow: var(--lift-1);
-  }
-  body.immersive-workbench .tab-drop-hint::before {
-    content: ""; width: 16px; height: 13px; border-radius: 4px; box-shadow: inset 0 0 0 1.2px currentColor;
-    background: linear-gradient(currentColor,currentColor) center / 10px 7px no-repeat;
-  }
-  body.immersive-workbench [data-split-drop-preview="left"] .tab-drop-hint::before { background-position: left 3px center; background-size: 5px 7px; }
-  body.immersive-workbench [data-split-drop-preview="right"] .tab-drop-hint::before { background-position: right 3px center; background-size: 5px 7px; }
-  body.immersive-workbench [data-split-drop-preview="top"] .tab-drop-hint::before { background-position: center top 3px; background-size: 10px 3px; }
-  body.immersive-workbench [data-split-drop-preview="bottom"] .tab-drop-hint::before { background-position: center bottom 3px; background-size: 10px 3px; }
-  body.immersive-workbench .tab-drag-ghost {
-    left: 0; top: 0; z-index: 2147483647; max-width: min(240px, 60vw); gap: 7px; padding: 6px 11px;
-    background: var(--paper); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line), var(--lift-2); white-space: nowrap;
-  }
-  body.immersive-workbench .tab-drag-ghost > span { overflow: hidden; text-overflow: ellipsis; }
-  body.immersive-workbench .tab-drag-ghost > small { color: var(--ink-soft); }
-  body.immersive-workbench .tab-drag-ghost[data-copy] > small { display: none; }
-  body.immersive-workbench .tab-drag-ghost[data-copy]::before { content: "+"; }
-  body.immersive-workbench .tab-workspace.is-resizing { user-select: none; }
-  body.immersive-workbench .tab-workspace.is-resizing[data-resizing=row] * { cursor: col-resize !important; }
-  body.immersive-workbench .tab-workspace.is-resizing[data-resizing=column] * { cursor: row-resize !important; }
   @media (prefers-reduced-motion: reduce) { body.immersive-workbench :is(.tab-item, .tab-sash, .tab-sash-handle, .tab-group-label svg) { transition: none; } body.immersive-workbench .tab-drop-preview { animation: none; } }
   @media (max-width: 760px), (pointer: coarse) {
     body.immersive-workbench .tab-strip { padding-block: 0; align-items: center; }

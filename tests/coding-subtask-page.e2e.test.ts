@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunRef, AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { observePluginFrames, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -197,4 +197,69 @@ test("a conversation moved to the right column stays there while its list opens 
   await frame.waitFor("document.querySelector('[data-coding-open-beside]')", 60_000);
   await frame.evaluate("document.querySelector('[data-coding-open-beside]').click()");
   await page.wait("document.querySelectorAll('[data-tab-pane]').length===2", { timeoutMs: 30_000 });
+});
+
+test("Coding lets the person accept a retried helper on both sides of the conversation window", { timeout: 150_000 }, async t => {
+  let round = 0, retry = false;
+  const handed = new Set<number>();
+  const { home, id, open, start, another, frame } = await openConversation(t, request => {
+    if (!request.tools?.some(tool => tool.name === "delegate-work") && JSON.stringify(request.messages).includes("CHECK_REPORT")) {
+      return retry ? cogniaModelResponse("Report checked.")
+        : Response.json({ type: "error", error: { type: "invalid_request_error", message: "The first attempt was refused" } }, { status: 400 });
+    }
+    if ((round === 1 || round === SESSION_WINDOW + 1) && !handed.has(round)) {
+      handed.add(round);
+      return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
+        instruction: "CHECK_REPORT part " + round, tools: ["read"], idempotencyKey: "report-" + round,
+      } } });
+    }
+    return cogniaModelResponse(("Report part " + round + ".\n").repeat(20));
+  });
+  // Read the first helper through the earlier page and the last through the ordinary refresh.
+  await open(await another("Elsewhere"));
+  const parents: AgentRunRef[] = [];
+  for (round = 1; round <= SESSION_WINDOW + 1; round++) {
+    const ref = await start("Review report part " + round);
+    assert.equal((await home.ended(ref)).phase, "completed");
+    if (handed.has(round)) parents.push(ref);
+  }
+  const session = "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id;
+  type Child = AgentSubagentConversation["child"] & { verdict?: { status: string } };
+  const readSession = () => home.call<{ subagents: { run_id: string; children: Child[] }[] }>(home.project.project_id, session);
+  const view = await readSession();
+  const children = parents.map(ref => view.body.subagents.find(group => group.run_id === ref.run_id)!.children[0]!);
+  assert.deepEqual(children.map(child => child.state), ["failed", "failed"]);
+  await open(id);
+  await frame.waitFor("document.querySelector('[data-coding-earlier]') || document.querySelectorAll('[data-coding-subagents] details[data-child] > summary').length >= 2", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-earlier]')?.click()", undefined, "person");
+  await frame.click("[data-coding-results-open]", 1, "center", 30_000);
+  retry = true;
+  for (const child of children.toReversed()) {
+    const row = '[data-coding-subagents] details[data-child="' + child.subagent_id + '"]';
+    await frame.click(row + " > summary", 1, "center", 30_000);
+    await frame.click(row + " > button:not([data-coding-child-conversation])", 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('${row} textarea[data-feedback]') && document.querySelector('${row} > button:not([data-coding-child-conversation]):enabled')`, 20_000);
+    const read = await home.call<AgentSubagentConversation>(home.project.project_id, session + "/runs/" + child.parent_run.run_id + "/subagents/" + child.subagent_id + "/conversation");
+    assert.equal(read.body.child.state, "completed");
+    assert.notEqual(read.body.child.child_run!.run_id, child.child_run!.run_id);
+    const heading = `document.querySelector('${row} > summary')?.textContent`, done = await frame.evaluate(heading);
+    // The Host records the verdict, but the reply for the older round never reaches the page.
+    if (child === children[0]) await frame.evaluate(`(() => {
+      const send = window.molisWorkRequest;
+      window.molisWorkRequest = Object.assign(async (url, options) => {
+        const result = await send(url, options);
+        if (options?.body?.action === "accepted") {
+          window.molisWorkRequest = send;
+          window.lostVerdict = true;
+          throw new Error("The verdict response was lost.");
+        }
+        return result;
+      }, send);
+    })()`);
+    await frame.click(row + " > button:not([data-coding-child-conversation])", 1, "center", 30_000);
+    await frame.waitFor(`${heading} && ${heading} !== ${JSON.stringify(done)}`, 20_000);
+    const result = (await readSession()).body.subagents.find(group => group.run_id === child.parent_run.run_id);
+    assert.equal(result?.children.find(one => one.subagent_id === child.subagent_id)?.verdict?.status, "accepted");
+  }
+  assert.equal(await frame.evaluate("window.lostVerdict"), true);
 });

@@ -28,7 +28,7 @@ import {
   type PluginConnectorPort,
   createSourceAccountClient,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime, sameActionReference, sha256Json, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sameActionReference, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";

@@ -71,14 +71,16 @@ test("an issue is named by the one card its prompt declares, until the person cl
   const issues = async (card: string) => (await readersOf(f.web, card)).find(one => one.reader === ISSUES);
   assert.deepEqual(await issues(NAMING), { reader: ISSUES, name: (await issues(NAMING))!.name, opens: true, because: "asked", reason: "给问题起名时，照你的命名习惯来" });
   assert.equal(await issues(`${TALK}/notices`), undefined);
-  const listed = async () => { const { opens, closed } = (await f.web.get<{ who: MemoryReaderCards[] }>("/api/memory/choices?scope=personal")).who.find(one => one.reader === ISSUES)!; return [opens, closed]; };
-  assert.deepEqual(await listed(), [["对话"], []]);
+  const listed = async () => { const { opens, closed, only } = (await f.web.get<{ who: MemoryReaderCards[] }>("/api/memory/choices?scope=personal")).who.find(one => one.reader === ISSUES)!; return [opens, closed, only]; };
+  assert.deepEqual(await listed(), [["对话"], [], ["命名习惯"]]);
   await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: ISSUES, opens: false });
   const shut = await name();
   assert.deepEqual([habitsIn(shut.data), shut.system.includes(MEMORY_HABITS.body), (await issues(NAMING))!.opens], [undefined, false, false], "closed, the next name is found as before");
-  assert.deepEqual(await listed(), [[], [NAMING]]);
+  assert.deepEqual(await listed(), [[], [NAMING], ["命名习惯"]]);
   await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: ISSUES, opens: true });
   assert.deepEqual(habitsIn((await name()).data), ["标题先写页面名"]);
+  await f.web.post("/api/memory/readers", { scope: "personal", reader: ISSUES, allowed: false });
+  assert.equal(habitsIn((await name()).data), undefined, "nor when it may use no memories at all");
 });
 
 test("the Assistant's and Coding's conversations are named by it too, and one that is to use nothing from before is not", { timeout: 120_000 }, async t => {

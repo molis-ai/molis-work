@@ -125,6 +125,8 @@ export interface MemoryReaderCards {
   opens: string[];
   /** The cards it does not open. */
   closed: string[];
+  /** Set for one with no AI of its own, whose prompts go by these cards alone: the names of those there are. */
+  only?: string[];
 }
 /** 「整理过的」: what changed without the person, each with its way back, and the two that say the same or disagree. */
 export interface MemoryTidied {

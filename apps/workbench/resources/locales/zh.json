@@ -15430,6 +15430,7 @@
     "workbench.settings-memory.who": "访问权限",
     "workbench.settings-memory.who-note": "插件如需读取其他插件的记忆分类，会在安装时说明；你可以随时在此关闭。",
     "workbench.settings-memory.opens-all": "全部分类",
+    "workbench.settings-memory.opens-only": "仅参考卡片：{cards}",
     "workbench.settings-memory.opens-none": "无可读取的分类",
     "workbench.settings-memory.later-plugins": "插件默认权限",
     "workbench.settings-memory.later-plugins-hint": "适用于新安装和未单独设置的插件，之后可分别调整。",

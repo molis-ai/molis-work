@@ -16711,6 +16711,7 @@
     "workbench.settings-memory.who": "Who can access your memories",
     "workbench.settings-memory.who-note": "If a plugin reads another plugin’s categories, it tells you at install. You can turn access off here anytime.",
     "workbench.settings-memory.opens-all": "Every category",
+    "workbench.settings-memory.opens-only": "Goes by these cards only: {cards}",
     "workbench.settings-memory.opens-none": "No categories available to read",
     "workbench.settings-memory.later-plugins": "Default plugin access",
     "workbench.settings-memory.later-plugins-hint": "Applies to new plugins and any without their own setting. You can change each one later.",

@@ -15350,6 +15350,7 @@
     "workbench.settings-memory.who": "メモリのアクセス権限",
     "workbench.settings-memory.who-note": "プラグインが他のプラグインの分類を読む場合は、インストール時に案内されます。ここでいつでもオフにできます。",
     "workbench.settings-memory.opens-all": "すべての分類",
+    "workbench.settings-memory.opens-only": "参考するカードのみ：{cards}",
     "workbench.settings-memory.opens-none": "読み取れる分類はありません",
     "workbench.settings-memory.later-plugins": "プラグインの既定の権限",
     "workbench.settings-memory.later-plugins-hint": "新しく追加したプラグインと個別に設定していないプラグインに適用されます。あとで個別に変更できます。",

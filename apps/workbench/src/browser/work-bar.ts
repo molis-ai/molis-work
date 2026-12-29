@@ -362,7 +362,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const hue = new Map<string, string>(), scopeGroup = lists.querySelector<HTMLElement>("[data-work-lists-scope]");
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
-  let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
+  let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false;
+  let tasksState: ReturnType<MattersLine["read"]>["state"] = "loading";
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {}, behind: ReadonlySet<string> = new Set();
   const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
@@ -500,7 +501,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else { if (paged && paged === focused) host.toNow(true); paged = ""; }
   };
   const restoreScopeLine = () => {
-    knownAt = null; tasksReady = false; askingSeen.forget(); looseSeen.forget(); tasks.clear(); draw({ events: [], issues: [] }); shown = ""; checking("");
+    knownAt = null; tasksState = "loading"; askingSeen.forget(); looseSeen.forget(); tasks.clear(); draw({ events: [], issues: [] }); shown = ""; checking("");
     const last = readCachedLine(cacheKey());
     if (last) { draw(last.line); knownAt = last.at; checking(last.at); }
   };
@@ -521,7 +522,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else if (read === null) { checking(knownAt ?? "", false); tasks.offline(knownAt ? format.date(knownAt, "time") : ""); enteredChecking = !wasChecking; }
     if (read && !followed) { followed = true; follow(); }
     const resumed = table ? tasks.offline(null) : false;
-    if (table) tasksReady = true;
+    if (table) tasksState = "ready";
+    else if (table === null && tasksState === "loading") tasksState = "error";
     const tasksChanged = table ? tasks.take(table, started ?? 0, sequence, sources) : false;
     const lineDrawn = read ? draw(read, before) : false;
     const loose = table ? looseArrived() : [];
@@ -537,6 +539,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   document.addEventListener("molis-work:attention-unreachable", event => {
     const since = (event as CustomEvent<{ since?: string | null }>).detail?.since ?? knownAt;
     checking(since ?? ""); tasks.offline(since ? format.date(since, "time") : ""); list.draw();
+    if (tasksState === "loading") { tasksState = "error"; tellMatters(); }
   });
   document.addEventListener("molis-work:work-item-changed", event => {
     const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems; behind?: readonly string[]; turned?: readonly string[] }>).detail;
@@ -557,11 +560,11 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (turned.size) arrive([...waitingEvents().filter(event => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(comes)).map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })),
       ...looseTasks().filter(task => comes(task.subject)).map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))]);
   });
-  const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
+  const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksState === "ready", id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
-    read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
+    read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), state: tasksState }),
     stopped: () => waitingEvents().filter(event => !event.tasks.waiting).map(event => event.subject),
     quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
     // Matters are looked at as a whole: the line goes back to what it was read for when their page is out of view.

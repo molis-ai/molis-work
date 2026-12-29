@@ -435,11 +435,24 @@ test("restoring the active matter keeps the project menu ready until it returns 
   const line = bar.matters;
   env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] } } });
   line.whole(true);
-  assert.equal(line.read().ready, true);
+  assert.equal(line.read().state, "ready");
   env.doc.dispatch("molis-work:work-item-changed", { detail: { item_id: "restored" } });
-  assert.equal(line.read().ready, true, "the open menu still reads the same project");
+  assert.equal(line.read().state, "ready", "the open menu still reads the same project");
   line.whole(false);
-  assert.equal(line.read().ready, false, "the restored matter needs its own read");
+  assert.equal(line.read().state, "loading", "the restored matter needs its own read");
+});
+
+test("a failed first read tells the matters menu to offer retry, a failed refresh keeps the line", () => {
+  const { env, bar } = conversationBar();
+  const line = bar.matters;
+  const states: string[] = [];
+  line.changed(() => states.push(line.read().state));
+  env.doc.dispatch("molis-work:attention-unreachable", { detail: {} });
+  assert.equal(states.at(-1), "error");
+  env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] } } });
+  assert.equal(states.at(-1), "ready");
+  env.doc.dispatch("molis-work:attention-unreachable", { detail: {} });
+  assert.equal(line.read().state, "ready");
 });
 
 test("something new to read stays marked on the bar until its box is opened, whatever else it hears of the conversation", () => {

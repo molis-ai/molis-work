@@ -43,17 +43,31 @@ test("the bottom menu switches workbenches, searches projects and creates only i
   const shot = takeShot(b);
   const panel = "document.querySelector('[data-project-panel]')";
   await b.setViewport(1280, 860);
+  await command("Network.enable", {}, sessionId);
+  await command("Network.setBlockedURLs", { urls: ["*/api/attention*"] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
   await foldConversation(b);
   await click("[data-bar-menu=projects]");
+  await waitFor(`${panel}.querySelector('[data-ml-path] [data-mt-retry]')?.checkVisibility()`);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-stop=clear]')`), null, "a missing timeline is not an empty one");
+  await command("Network.setBlockedURLs", { urls: [] }, sessionId);
+  await click("[data-ml-path] [data-mt-retry]");
   await waitFor(`${panel}.querySelectorAll('[data-project-step]').length === 2 && ${panel}.querySelector('.mt-line')?.textContent.includes('整理观众来信')`);
   await waitFor(`!${panel}.getAnimations({subtree:true}).some(a => a.playState === 'running')`);
-  const inSight = `[...document.querySelectorAll('[data-ml-path] .mt-row')].filter(row => row.getBoundingClientRect().bottom <= document.querySelector('.ml-foot').getBoundingClientRect().top).length`;
-  assert.ok(await evaluate(`${inSight} >= 2`), "the expanded item leaves space for the next two titles");
+  const inSight = `(() => {
+    const line = document.querySelector('[data-ml-path]'), bounds = line.getBoundingClientRect();
+    const next = [...line.querySelectorAll('.mt-row')].slice(0, 2);
+    return next.length === 2 && next.every(row => {
+      const rect = row.getBoundingClientRect();
+      return row.checkVisibility() && rect.height > 0 && rect.width > 0 && rect.top >= bounds.top &&
+        rect.bottom <= Math.min(bounds.bottom, document.querySelector('.ml-foot').getBoundingClientRect().top);
+    });
+  })()`;
+  assert.ok(await evaluate(inSight), "the expanded item leaves space for the next two titles");
   await shot("projects-desktop");
   await b.setViewport(390, 844, true);
   await waitFor(`${panel}.getBoundingClientRect().right <= innerWidth && ${panel}.scrollWidth <= ${panel}.clientWidth`);
-  assert.ok(await evaluate(`${inSight} >= 2`), "the next steps are readable before scrolling on a phone");
+  assert.ok(await evaluate(inSight), "the next steps are readable before scrolling on a phone");
   await shot("projects-phone");
   await click("[data-ml-path] [data-mt-details]");
   await waitFor("document.querySelector('[data-ml-path] .mt-inside')?.checkVisibility()");
@@ -330,6 +344,14 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     assert.deepEqual(await said("[data-ml-path] .mt-title, [data-ml-path] .mt-row [data-mt-text]"), line);
     assert.equal(await evaluate("document.querySelectorAll('[data-ml-path] [data-stop=now]').length"), 1);
     assert.deepEqual(await priority(), before, "reading a decision must not prioritize it");
+    const arrow = async (key: "ArrowUp" | "ArrowDown") => {
+      for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key }, sessionId);
+      assert.equal(await evaluate("document.activeElement.matches('[data-ml-path] [data-stop=now] button')"), true, `${key} moves from the heading to a control of this decision`);
+    };
+    assert.ok(await evaluate("document.activeElement.matches('[data-ml-path] .mt-title')"));
+    await arrow("ArrowDown");
+    await evaluate("document.querySelector('[data-ml-path] .mt-title').focus()");
+    await arrow("ArrowUp");
     await shot("0-project-second");
     await click("[data-mainline-all]");
     await waitFor(`${title("now")} === 'Download two packages?'`);
@@ -505,6 +527,14 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
     await waitFor("[...document.querySelectorAll('[data-matters-rail] [data-stop=\"next\"] [data-mt-text]')].some(one => one.textContent === 'Keep rail focus?')");
     assert.equal(await evaluate("document.activeElement?.matches('[data-matters-rail] .mt-title')"), true, "rail redraw preserves focus on its title button");
+    await click("[data-bar-menu=projects]");
+    await waitFor(`${menuTitle} === 'Finish the reminder'`);
+    await click("[data-ml-path] [data-mt-preview]");
+    await waitFor(`${menuTitle} === 'Keep rail focus?'`);
+    assert.equal(await evaluate(rail("now")), "Finish the reminder", "reading another pending step does not take the rail away from the open to-do");
+    await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+    await waitFor("document.querySelector('[data-project-panel]').hidden");
+    assert.equal(await evaluate(rail("now")), "Finish the reminder");
     later.length = 0;
     await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
     await waitFor("!document.querySelector('[data-matters-rail] [data-stop=\"next\"]')");

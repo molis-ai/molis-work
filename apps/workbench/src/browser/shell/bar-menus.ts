@@ -108,7 +108,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
       node.querySelector("[data-plugin-strip]")?.contains(document.activeElement)
     )
       return;
-    const rows = [...node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input")].filter((row) =>
+    // A heading focused after expanding a row is a starting point, not another stop on the way through.
+    const rows = [...node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input, :focus")].filter((row) =>
       row.checkVisibility(),
     );
     const next = rows[rows.indexOf(document.activeElement as HTMLElement) + (event.key === "ArrowDown" ? 1 : -1)];

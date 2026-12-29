@@ -282,7 +282,7 @@ test("primitive controls keep authored states instead of a class dump", () => {
   // Its fill is the skin's own --action-hover: mixing the action with its ink went grey in dark mode (batch 10, the ▾ at 390).
   assert.match(PRIMITIVE_STYLES, /\.mw-btn--primary:is\(:active, \[aria-expanded="true"\]\):not\(:disabled\) \{\s*background: var\(--action-hover, var\(--action\)\);/);
   // Soft Workbench (DESIGN.md → Buttons): links are copper.
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn--link \{[^}]*color: var\(--accent\);/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-btn--link \{[^}]*color: var\(--accent-strong\);/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-btn:disabled \{[^}]*background: var\(--control-fill\)/);
   // A disabled filled button gives up its fill for a flat wash; a loading one keeps its own look.
   assert.match(PRIMITIVE_STYLES, /\.mw-btn:is\(\.mw-btn--primary, \.mw-btn--secondary, \.mw-btn--danger\):disabled:not\(\[data-loading\]\) \{[^}]*background: color-mix\(in srgb, var\(--ink\) 5%, transparent\)/);
@@ -351,7 +351,7 @@ test("primitive controls keep authored states instead of a class dump", () => {
 });
 
 // Soft Workbench (DESIGN.md → Plugin identity): plugins resolve to neutral ink; the reading surface aliases graphite.
-test("catalog ships the Soft Workbench palette and complete icon library", () => {
+test("catalog ships the Garden & Pottery palette and complete icon library", () => {
   const html = withPageText("zh", [], renderPrimitiveCatalog);
   const palette = renderPaletteTokens("light");
   assert.match(html, /id="palette"/);
@@ -360,7 +360,7 @@ test("catalog ships the Soft Workbench palette and complete icon library", () =>
   assert.match(html, /class="mw-swatch"/);
   assert.match(html, /class="mw-icon-lib"/);
   assert.match(html, /Noto Sans SC/);
-  assert.match(palette, /--hue-indigo:\s*#5e6ad2;/u);
+  assert.match(palette, /--hue-indigo:\s*#4B4F87;/u);
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--hue-indigo:/u, "the texture layer leaves palette values to the skin");
   // RAC-704/705 (PG-075): one neutral tint for every plugin surface; no custom property or selector per plugin.
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--plugin-goals/);
@@ -379,7 +379,7 @@ test("catalog ships the Soft Workbench palette and complete icon library", () =>
   assert.match(html, /内容标记/);
   assert.match(html, /陶土/);
   assert.match(palette, /--content-accent:\s*var\(--action\)/u);
-  assert.match(palette, /--mark-clay:\s*#B27460;/u);
+  assert.match(palette, /--mark-clay:\s*#7B4F3C;/u);
 });
 
 test("visible single-choice selects open an mw-menu instead of the OS picker", () => {

@@ -1,5 +1,5 @@
 import {
-  managedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId,
+  readManagedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId,
   MANAGED_PROVIDER_ID, modelSettingActions, modelSettingOwner, captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings,
   modelCheckReason, modelCheckTarget, modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck,
   readModelListBody, rememberModelCheck, removeModelProvider, verifyModelConnection, withModelChecks, type ModelProviderSave,
@@ -292,7 +292,7 @@ async function handleManagedGet(
     const home = entry.homeDirectory ?? resolveConfiguredHome();
     const read = await entry.withCatalog({ homeDirectory: entry.homeDirectory }, catalog => {
       control.assertCurrent();
-      return { preferences: managedPreferences(catalog.models), chosen: selectConfiguredTextModel(home, catalog.models) !== undefined };
+      return { preferences: readManagedPreferences(home, catalog.models), chosen: selectConfiguredTextModel(home, catalog.models) !== undefined };
     });
     control.assertCurrent();
     const managed = await managedSettingsView(home, {
@@ -310,7 +310,7 @@ async function handleModelListGet(
 ): Promise<void> {
   const home = homeDirectory ?? resolveConfiguredHome();
   const read = await withCatalog({ homeDirectory }, (catalog) => ({
-    providers: catalog.models.list(), health: catalog.models.health(), preferences: managedPreferences(catalog.models),
+    providers: catalog.models.list(), health: catalog.models.health(), preferences: readManagedPreferences(home, catalog.models),
     default_ready: selectConfiguredTextModel(home, catalog.models) !== undefined,
   }));
   const connectionRevisions = connectionUpdatedAtByRef(homeDirectory);
@@ -416,7 +416,7 @@ async function handleModelProviderSave(
     // Platform credits stay on or off as the person left them (user decision 2026-12-23): only their own switch turns them.
     const committed = commitModelProvider(catalog, homeDirectory, commitSave);
     // While they are on, a service of the person's own is not what a call that names none uses, so nothing that waited for a model is told so.
-    return managedPreferences(catalog.models).active_track === "managed" ? { ...committed, first_model_ready: false, platform_credits: true } : committed;
+    return readManagedPreferences(homeDirectory ?? resolveConfiguredHome(), catalog.models).active_track === "managed" ? { ...committed, first_model_ready: false, platform_credits: true } : committed;
   });
   // The check passed for exactly what was just written: remember it against that version of the provider and its key.
   // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.

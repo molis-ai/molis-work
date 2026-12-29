@@ -70,7 +70,7 @@ export interface MarketHost extends PageHost {
   setMobileView(view: string): void;
   openPlugin(plugin: string): void;
 }
-export interface SearchHost extends PageHost {
+export interface SearchHost extends Pick<PageHost, "route" | "projectId"> {
   home?: boolean;
   itemTabs: string[];
   records?: Records;
@@ -82,9 +82,7 @@ export interface SearchHost extends PageHost {
   createProject?(name: string): void;
   showToast?: ShowToast;
   setMobileView(view: string): void;
-  noteSearchActivity(delay?: number): void;
   openTabItem?: OpenItem;
-  expandDirectory?(id: string): void;
 }
 export interface PlacementHost {
   translate: ReadText;

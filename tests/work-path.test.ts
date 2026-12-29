@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { placedWorkLineEvent, toldOnce, waitingMark, workPathOf, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { turnedSince } from "../apps/workbench/src/browser/mainline-ui.js";
-import { type AttentionRead, mergeLineSlice, told } from "../apps/workbench/src/browser/shell/attention.js";
+import type { AttentionRead } from "../apps/workbench/src/browser/shell/attention.js";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { setImmediate } from "node:timers/promises";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import type { BackgroundTaskRow, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 
 /*
@@ -142,17 +145,44 @@ test("MLN-33 what a plugin does for whoever handed it over is told once, by the 
   assert.deepEqual([now(path), path.now[0]!.item_id], [[["handed", "asked"]], "M"], "and it is in the matter the other object was put into");
 });
 
-test("MLN-33 a part read of one source goes into the read as it came: Coding's own row is back once the Assistant's is gone, and folded again beside it", () => {
+test("MLN-33 a part read of one source goes into the read as it came: Coding's own row is back once the Assistant's is gone, and folded again beside it", async () => {
   const carried = { ...subject("there", "session"), plugin_id: "coder" }, there = subject("there", "session");
   const ours = task("handed", { source: { capability_id: "ours", provider_id: "a" }, carried_in: carried, state: "approval", waiting: true }), theirs = task("their-row", { source: { capability_id: "theirs", provider_id: "b" }, subject: there, serves: [there], state: "approval", waiting: true });
-  const read = (tasks: BackgroundTaskRow[]): AttentionRead => ({ line: { events: [], issues: [], table: { tasks, issues: [] }, slices: [] } });
-  const from = (one: BackgroundTaskRow, tasks: BackgroundTaskRow[]): [AttentionRead, { plugin_uuid: string; partition_id: null }, AttentionRead["line"]["slices"]] =>
-    [read(tasks), { plugin_uuid: "one", partition_id: null }, [{ ...one.source, plugin_uuid: "one", partition_id: null }]];
-  const rows = (whole: AttentionRead) => told(whole).line.table.tasks.map(row => row.id);
-  const base = read([ours, theirs]);
-  assert.deepEqual(rows(base), ["handed"]);
-  const without = { ...base, ...mergeLineSlice(base, ...from(ours, [])) };
-  assert.deepEqual(rows(without), ["their-row"], "the Assistant is through, and what runs there is Coding's to say");
-  assert.deepEqual(rows({ ...without, ...mergeLineSlice(without, ...from(ours, [ours])) }), ["handed"]);
-  assert.deepEqual(rows({ ...base, ...mergeLineSlice(base, ...from(theirs, [theirs])) }), ["handed"]);
+  const read = (sources: BackgroundTaskRow[], tasks = sources): AttentionRead => ({
+    line: { read_at: NOW, events: [], issues: [], table: { tasks, issues: [] },
+      slices: sources.map(({ source }) => ({ ...source, plugin_uuid: source.provider_id, partition_id: null })) },
+  });
+  const readers = new Set<{ frame(frame: ShellEventFrame): void }>(), requests: string[] = [], rows: string[][] = [];
+  const document = Object.assign(new EventTarget(), { body: { dataset: {} }, querySelector: () => null, createElement: () => ({ dataset: {} }) });
+  document.addEventListener("molis-work:attention", event => rows.push(Array.from((event as CustomEvent<AttentionRead>).detail.line.table.tasks, row => row.id)));
+  const held = Promise.withResolvers<never>();
+  const replies = [held.promise, read([ours], []), read([ours]), read([theirs])];
+  const { mountAttention } = browserModule("shell/attention", {
+    window: { molisShellStreams: { get: () => ({ readers, start() {} }) } }, document, AbortController, CustomEvent, performance,
+    setTimeout() {}, clearTimeout() {},
+    molisWorkRequest(path: string) {
+      const plugin = new URL(path, "http://localhost").searchParams.get("line_source");
+      if (!plugin) return read([ours, theirs]);
+      requests.push(plugin);
+      return replies.shift();
+    },
+  });
+  mountAttention({ projectId: null, route: (path: string) => path });
+  const invalidate = (plugin_uuid: string, seq: number) => readers.forEach(reader =>
+    reader.frame({ kind: "invalidate", topics: ["mainline"], partition_id: null, seq, plugin_uuid }));
+  await setImmediate();
+  assert.deepEqual(rows, [["handed"]]);
+  invalidate("b", 1);
+  invalidate("a", 2);
+  assert.deepEqual(requests, ["b"]);
+  held.reject(new Error("Coding offline"));
+  await setImmediate();
+  assert.deepEqual(requests, ["b", "a"], "a failed source does not strand the next one");
+  assert.deepEqual(rows.at(-1), ["their-row"], "the Assistant is through, and what runs there is Coding's to say");
+  invalidate("a", 3);
+  await setImmediate();
+  invalidate("b", 4);
+  await setImmediate();
+  assert.deepEqual(requests, ["b", "a", "a", "b"]);
+  assert.deepEqual(rows, [["handed"], ["their-row"], ["handed"], ["handed"]]);
 });

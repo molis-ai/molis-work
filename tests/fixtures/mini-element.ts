@@ -155,6 +155,7 @@ export class MiniElement {
     this.tagName = tag.toUpperCase();
     this.onMutate = onMutate;
     this.dataset = new Proxy<Record<string, string>>({}, {
+      has: (_t, prop) => typeof prop === "string" && this.hasAttribute("data-" + toKebab(prop)),
       get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
       set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + toKebab(prop), String(val)); return true; },
       deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + toKebab(prop)); return true; },

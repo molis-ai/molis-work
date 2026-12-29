@@ -360,7 +360,7 @@ function createBackgroundTasksView(opts: {
   };
 }
 
-export function mergeLineSlice(
+function mergeLineSlice(
   base: AttentionRead,
   reply: AttentionRead,
   frame: { plugin_uuid: string; partition_id?: string | null },
@@ -398,7 +398,7 @@ export function mergeLineSlice(
 }
 
 /** What the page is told of a read. The read itself is kept as it came, so that a part read of one source goes into the whole of it. */
-export function told<Read extends Partial<AttentionRead>>(read: Read): Read {
+function told(read: AttentionRead): AttentionRead {
   if (!read.line) return read;
   const { tasks, events } = toldOnce({ tasks: read.line.table.tasks, events: read.line.events });
   return {
@@ -472,18 +472,16 @@ const markUnreachable = (s: AttentionState) => {
   }
 };
 
-function createLinePatcher(s: AttentionState) {
-  const pending = new Map<string, { plugin_uuid: string; partition_id?: string | null; revision?: string | number }>();
+function createLinePatcher(s: AttentionState): LinePatcher {
+  const pending: LinePatcher["pending"] = new Map();
   const dirty = new Set<string>();
-  let patching = false,
-    controller: AbortController | undefined;
+  let controller: AbortController | undefined;
   const patch = async () => {
-    if (patching || s.req || document.hidden || !s.last) return;
-    patching = true;
-    try {
-      while (!s.req && s.last && !document.hidden && pending.size) {
-        const [key, frame] = pending.entries().next().value!;
-        pending.delete(key);
+    if (controller) return;
+    while (!s.req && s.last && !document.hidden && pending.size) {
+      const [key, frame] = pending.entries().next().value!;
+      pending.delete(key);
+      try {
         const base: AttentionRead = s.last,
           address = attentionAddress(s);
         const rows =
@@ -520,12 +518,11 @@ function createLinePatcher(s: AttentionState) {
         const shown = told(updated);
         attentionStore().keep(shown);
         document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: shown }));
+      } catch {
+        /* Keep the last read of this source and continue with the others already waiting. */
+      } finally {
+        controller = undefined;
       }
-    } catch {
-      /* A closed or revoked slice leaves the other providers' display alone. */
-    } finally {
-      patching = false;
-      controller = undefined;
     }
   };
   return {

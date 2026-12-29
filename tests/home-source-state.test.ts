@@ -7,6 +7,9 @@ import { keepWhileReading, replaceHomeSlice } from "../apps/workbench/src/browse
 import { newPen } from "../apps/workbench/src/browser/home/pieces.js";
 import { renderHome, renderPositionGroup } from "../apps/workbench/src/browser/project-home-render.js";
 import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { MiniElement } from "./fixtures/mini-element.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const owner = testPluginUuid("example.waiting");
@@ -44,6 +47,34 @@ test("a failed attention source remains distinct from an empty list through comp
     assert.equal(restored.groups[0]?.state, "ok");
     assert.notEqual(restored.revision, partial.revision);
   }
+});
+
+test("a split Home opens the arrangement for its project and refreshes attention after a correction", () => {
+  const document = new EventTarget(), updates: string[] = [];
+  document.addEventListener("molis-work:attention-refresh", () => updates.push("attention"));
+  const { createEditing } = browserModule("shell/navigation-surfaces", {
+    document, CustomEvent, molisWorkHomeView: { mountHome: (host: unknown) => host },
+  });
+  function open(project_id: string) {
+    const page = {
+      project: { project_id }, route: (path: string) => "/projects/" + project_id + path,
+      projectHome: { sync: () => updates.push("main") }, projectPositions: { invalidate: () => updates.push("positions") },
+      tabWorkspace: null as null | { mountHomeClone(root: MiniElement): { root: MiniElement; arrangeHref?: string; changed(): void } },
+    };
+    createEditing(page, (host: object) => ({ ...host, syncHomeClones: () => updates.push("split") }));
+    const root = new MiniElement("section"), home = page.tabWorkspace!.mountHomeClone(root);
+    assert.equal(home.root, root);
+    root.innerHTML = withPagePacks("zh", [shippedPagePack("workbench", "zh")], () =>
+      renderHome(empty, new Map(), { ...view, arrangeHref: home.arrangeHref, personal: project_id === PERSONAL_SPACE_PROJECT_ID }).column);
+    return home;
+  }
+  const project = open("north west");
+  project.changed();
+  const link = project.root.querySelector('[data-home-start="scene"]')?.getAttribute("href");
+  assert.deepEqual({ link, updates: updates.sort() }, {
+    link: "/onboarding?mode=new-project&project=north%20west", updates: ["attention", "main", "positions", "split"],
+  });
+  assert.ok(open(PERSONAL_SPACE_PROJECT_ID).root.querySelector('[data-home-control="picker"]'));
 });
 
 for (const locale of ["zh", "en", "ja"]) {

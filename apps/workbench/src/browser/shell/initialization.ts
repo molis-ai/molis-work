@@ -1,7 +1,5 @@
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { objectsOf } from "../home/objects.js";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
@@ -120,7 +118,7 @@ function mountWorkLineAndSearch(
   itemTabs: string[],
   openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
-  const { route, readText, project, editing, navigation, documents, tabWorkspace: tw } = page;
+  const { route, readText, project, editing, navigation, tabWorkspace: tw } = page;
   const { showToast } = editing;
   const ai = () => refs.assistantIsland;
   // What is in front in the focused pane: an object's tab, a surface's own page, or a system view; null under a cover.
@@ -190,7 +188,6 @@ function mountWorkLineAndSearch(
     },
   });
   refs.globalSearchPalette = createGlobalSearch({
-    translate: readText,
     itemTabs,
     records: refs.workRecords,
     recordRoot: () => tw?.recordRoot?.(),
@@ -200,8 +197,7 @@ function mountWorkLineAndSearch(
     openPlugin: (plugin, view) => tw?.openPlugin(plugin, view),
     askAssistant: (words) => ai()?.ask(words),
     showToast,
-    setMobileView: (...args) => editing.setMobileView(...args),
-    noteSearchActivity: (...args) => documents.noteSearchActivity(...args),
+    setMobileView: editing.setMobileView,
     openTabItem: (plugin, id, title, mode) => tw?.openItem(plugin, id, title!, undefined, mode),
   });
   return workLine;
@@ -216,7 +212,7 @@ function mountHomeAndDeferred(
   openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
-  const { showToast } = editing;
+  const { showToast, home } = editing;
   // What each plugin lets a person begin, on its row of the start page (specs/screen-polish §八之二): the home's own read and click.
   const pluginPanel = document.querySelector<HTMLElement>("[data-plugin-panel]"),
     pluginCircle = document.querySelector<HTMLElement>('[data-bar-menu="plugins"]');
@@ -224,55 +220,24 @@ function mountHomeAndDeferred(
     project.project_id && pluginPanel && pluginCircle
       ? globalThis.molisWorkHomeView?.mountStartEntries({
           root: pluginPanel,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: home.read,
           navigationFrom: () => tw?.positionNavigationFrom!(pluginCircle) ?? (() => false),
           receipt: showToast,
           close: () => barMenus.close(),
         })
       : null;
-  const positionChanged = () => {
-    refs.projectHome?.sync();
-    tw?.syncHomeClones?.();
-    refs.projectPositions?.invalidate();
-    document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-  };
-  const keepWords: Parameters<typeof globalThis.molisWorkHomeView.createPositionViews>[0]["words"] = (text, signal) =>
-    globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
-    shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal, readOnly) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
-    navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
-    market: () => tw?.setExclusive("market"),
+    ...home,
     picker: () => setTimeout(() => barMenus.open("plugins")),
-    write: () => refs.assistantIsland?.toNow(),
-    openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else tw?.openItem(open.surface, open.id, open.title); },
-    settingsHref: (section) => route("/settings/" + section),
-    ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
-    records: () => refs.workRecords ?? undefined,
-    projectKey: project.project_id,
-    translate: readText,
-    receipt: showToast,
-    changed: positionChanged,
-    offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
-    routePrefix: route(""),
-    objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
-    positions: () => refs.projectPositions,
-    keepPicture: (file, signal) => molisWorkRequest(route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
-    headers: () => molisWorkControlHeaders(),
-    words: (text, signal) =>
-      globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
-    keepWords,
   });
   const positions = (refs.projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
-    shown: () => refs.pageLifetime!.visible,
+    shown: home.shown,
     navigationFrom: (source) => tw?.positionNavigationFrom!(source) ?? (() => false),
     openObject,
-    changed: positionChanged,
+    changed: home.changed,
     receipt: showToast,
-    words: keepWords,
+    words: home.keepWords,
   }));
   document.addEventListener("molis-work:plugins-changed", () => positions?.invalidate());
   window.addEventListener("molis:assistant-effect", () => positions?.invalidate());
@@ -299,7 +264,7 @@ function mountHomeAndDeferred(
     {
       openView: (root, selection) => tw?.openView!(root, selection),
       positionNavigationFrom: (source) => tw?.positionNavigationFrom!(source) ?? (() => false),
-      positionChanged,
+      positionChanged: home.changed,
       openBehind: (...args) => tw?.openBehind!(...args),
       mountPluginClient: ui.mountPluginClient,
       interaction,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import type { PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { runInNewContext } from "node:vm";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
@@ -41,7 +42,7 @@ function palette(locale: string, home = false) {
     },
   ) as { createGlobalSearch(host: unknown): void };
   createGlobalSearch({
-    home, projectId: home ? "" : "project-x", route: (p: string) => p, noteSearchActivity() {},
+    home, projectId: home ? "" : "project-x", route: (p: string) => p,
     ...home ? { createProject: (name: string) => choices.push(name) } : { askAssistant: (text: string) => choices.push(text) },
   });
   function press(key: string, scope?: string) {
@@ -95,6 +96,20 @@ for (const locale of ["zh", "en", "ja"]) {
     assert.equal(p.memory.length, 0);
   });
 }
+
+test("the search palette groups the same plugin's results by the labels on the hits, including Home", async () => {
+  const p = palette("en", true);
+  const hit = (id: string, partition_label: PartitionLabel | null) =>
+    ({ ...item(id), plugin_title: "Notes", project_id: partition_label?.partition_id ?? null, partition_label });
+  p.type("note");
+  p.pages[0]!.reply.resolve({ hits: [hit("a", { kind: "project", partition_id: "p", title: "Editorial" }),
+    hit("b", { kind: "personal", partition_id: "personal" }), hit("c", null)], sources: [] });
+  await setImmediate();
+  assert.deepEqual(p.pages.map(({ body }) => body.query), ["note"]);
+  for (const place of ["Editorial", "My Workbench", "Home"]) {
+    assert.ok(p.list.innerHTML.includes("<h3>Notes · " + place + "</h3>"), p.list.innerHTML);
+  }
+});
 
 test("two more pages and a failed read keep earlier matches and the pending memory search", async () => {
   const p = palette("en");

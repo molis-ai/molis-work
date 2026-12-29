@@ -1,44 +1,21 @@
-import { browserExport } from "./fixtures/workbench-browser-module.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import vm from "node:vm";
-import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { MiniElement } from "./fixtures/mini-element.js";
+import type { Pane, Tab, TabOps, WorkspaceState } from "../apps/workbench/src/browser/shell/ports.js";
 import * as compiled from "../apps/workbench/dist/tab-workspace-ops.js";
-import type { PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-
-const GLOBAL_SEARCH_FACTORY_SCRIPT = browserExport("shell/global-search", "createGlobalSearch");
 
 const FEED_PLUGIN_ID = builtinPluginUuid("feed");
 const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
 const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
 
-interface Tab { id: string; plugin: string; kind: string; title: string; itemId?: string; view?: string; pinned?: boolean; groupId?: string }
-interface Pane { id: string; tabs: Tab[]; activeTabId: string | null; groups: Array<{ id: string; title: string; color: string; collapsed: boolean }>; viewPlugin: string | null }
-interface State { panes: Pane[]; focusedPaneId: string; exclusive: string | null; layout: { direction: string; sizes: number[]; tree?: unknown }; side: { id: string; tabs: unknown[]; activeTabId: string | null; open: boolean; ratio: number; closed: string[] }; solo: { paneId: string; side: boolean } | null }
-interface Ops {
-  create(): State;
-  focused(state: State): Pane;
-  activeTab(state: State): Tab | null;
-  activate(state: State, paneId: string, tabId: string): State;
-  openPlugin(state: State, plugin: string): Tab;
-  openItem(state: State, plugin: string, itemId: string, title?: string): Tab;
-  readView(state: State, paneId: string, tabId?: string): string | undefined;
-  writeView(state: State, paneId: string, view: unknown, tabId?: string): boolean;
-  splitPane(state: State, paneId: string, edge: string, mode: string, sourcePaneId?: string, sourceTabId?: string): State;
-  moveTab(state: State, from: string, tabId: string, to: string, beforeId?: string | null, copy?: boolean): State;
-  togglePinned(state: State, paneId: string, tabId: string): State;
-  addTabToNewGroup(state: State, paneId: string, tabId: string): State;
-  closePluginGroup(state: State, paneId: string, plugin: string): unknown;
-  reopenPluginGroup(state: State, closed: unknown): State;
-}
-
 // Call the exact rules shipped in the public browser program, including its grouped-ops composition.
 // The shipped composition, withLayout (07-S2: 独看, moves between the main area and the side) outermost.
-const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
+const fresh = (): TabOps => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
 const valid = (value: unknown): boolean => compiled.readTabWorkspace(value) !== null;
-const roundTrip = (state: State): State => JSON.parse(JSON.stringify(state));
+const roundTrip = (state: WorkspaceState): WorkspaceState => JSON.parse(JSON.stringify(state));
 
 test("PTG-06 background and split directory openings keep the requested view and its own title after reload", () => {
   const ops = fresh();
@@ -80,7 +57,7 @@ test("PTG-06 background and split directory openings keep the requested view and
 });
 
 test("JPRV-08 opening a plain item link preserves a saved view in the main and side panes", () => {
-  const ops = compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
+  const ops = fresh();
   const state = ops.create(), pane = ops.focused(state);
   const tab = ops.openItem(state, GOALS_PLUGIN_ID, "plan", "Release");
   ops.writeView(state, pane.id, "work", tab.id);
@@ -92,10 +69,10 @@ test("JPRV-08 opening a plain item link preserves a saved view in the main and s
   });
   const saved = () => compiled.readTabWorkspace(JSON.parse(JSON.stringify(state)));
   openings.openItem(GOALS_PLUGIN_ID, "plan", "Release");
-  assert.equal(ops.activeTab(saved()).view, "work");
+  assert.equal(ops.activeTab(saved())?.view, "work");
   ops.moveToSide(state, pane.id, tab.id);
   openings.openItem(GOALS_PLUGIN_ID, "plan", "Release");
-  assert.equal(ops.sideFront(saved()).view, "work");
+  assert.equal(ops.sideFront(saved())?.view, "work");
 });
 
 test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all hidden open-tab frames with no eviction cap", () => {
@@ -156,7 +133,7 @@ test("RAC-2687 generic view is owned by the active item or the default plugin he
   assert.equal(ops.writeView(state, pane.id, "outline"), true, "the generic owner accepts another plugin's string");
   assert.equal(pages.view, "outline");
   assert.equal(valid(roundTrip(state)), true);
-  for (const value of [null, 1, false, {}, []]) assert.equal(ops.writeView(state, pane.id, value), false);
+  for (const value of [null, 1, false, {}, []]) assert.equal(ops.writeView(state, pane.id, value as never), false);
   assert.equal(ops.writeView(state, "missing", "all"), false);
   assert.equal(ops.writeView(state, pane.id, "all", "missing"), false);
   assert.equal(ops.readView(state, "missing"), undefined);
@@ -278,40 +255,6 @@ test("D0037 the shipped divider clamps the snapped ratio to the live pane range"
   assert.equal(node.ratio, 0.45, "the maximum is enforced after snapping too");
 });
 
-test("the search palette groups the same plugin's results by the labels on the hits, including Home", async () => {
-  const input = Object.assign(new EventTarget(), { value: "", removeAttribute() {} });
-  const results = Object.assign(new EventTarget(), { innerHTML: "", querySelectorAll: () => [], querySelector: () => null });
-  const nodes = new Map<string, EventTarget>([
-    ["[data-global-search-dialog]", Object.assign(new EventTarget(), { open: true, querySelector: () => null })],
-    ["[data-global-search-form]", new EventTarget()], ["[data-global-search]", input], ["[data-global-search-results]", results],
-  ]);
-  const document = Object.assign(new EventTarget(), { querySelector: (selector: string) => nodes.get(selector), querySelectorAll: () => [], body: { hasAttribute: () => false } });
-  const hit = (id: string, partition_label: PartitionLabel | null) => ({
-    hit_id: id, subject: { kind: "note", id }, title: id, plugin_title: "Notes", project_id: partition_label?.partition_id ?? null, partition_label,
-  });
-  let debounce: (() => void) | undefined;
-  let requested = "";
-  const palette = vm.runInNewContext("(" + GLOBAL_SEARCH_FACTORY_SCRIPT + ")", {
-    document, t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
-    setTimeout: (callback: () => void) => { debounce = callback; }, clearTimeout() {},
-    molisWorkRequest: async (route: string) => {
-      requested = route;
-      return { hits: [hit("a", { kind: "project", partition_id: "p", title: "Editorial" }),
-        hit("b", { kind: "personal", partition_id: "personal" }), hit("c", null)], sources: [] };
-    },
-  });
-  palette({ home: true, route: (path: string) => path, noteSearchActivity() {} });
-  input.value = "note";
-  input.dispatchEvent(new Event("input"));
-  assert.ok(debounce);
-  debounce();
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.equal(requested, "/api/search/query");
-  for (const place of ["Editorial", "My Workbench", "Home"]) {
-    assert.ok(results.innerHTML.includes("<h3>Notes · " + place + "</h3>"), results.innerHTML);
-  }
-});
-
 test("shipped global search dedupes hits by plugin and id before the cap", () => {
   const takeSearchHits = browserModule("shell/global-search").takeSearchHits as (
     items: Array<{ plugin: string; id: string; search: string }>, query: string, limit: number,
@@ -351,55 +294,17 @@ test("shipped layout menu placement stays inside a short viewport and scrolls wh
 });
 
 test("pane-clones strips data-preview-directory from templates and keeps embedded documents in place when moveBefore is absent", async () => {
-  type MiniNode = {
-    attrs: Record<string, string>;
-    dataset: Record<string, string>;
-    hidden: boolean;
-    inert: boolean;
-    isConnected: boolean;
-    parentElement: MiniNode | null;
-    children: MiniNode[];
-    hasAttribute(name: string): boolean;
-    removeAttribute(name: string): void;
-    setAttribute(name: string, value: string): void;
-    closest(sel: string): MiniNode | null;
-    querySelector(sel: string): MiniNode | null;
-    querySelectorAll(sel: string): MiniNode[];
-    cloneNode(deep?: boolean): MiniNode;
-    append(...nodes: MiniNode[]): void;
-    insertBefore(node: MiniNode, before: MiniNode | null): MiniNode;
-    remove(): void;
-  };
-  const makeNode = (dataset: Record<string, string> = {}, attrs: Record<string, string> = {}): MiniNode => {
-    const node: MiniNode = {
-      attrs: { ...attrs }, dataset: { ...dataset }, hidden: false, inert: false, isConnected: true, parentElement: null, children: [],
-      hasAttribute(name) { return Object.hasOwn(node.attrs, name); },
-      removeAttribute(name) { delete node.attrs[name]; },
-      setAttribute(name, value) { node.attrs[name] = value; },
-      closest() { return null; },
-      querySelector() { return null; },
-      querySelectorAll() { return []; },
-      cloneNode() { return makeNode(node.dataset, node.attrs); },
-      append(...items) { for (const item of items) { item.parentElement = node; node.children.push(item); } },
-      insertBefore(item, before) {
-        if (item.parentElement) item.parentElement.children = item.parentElement.children.filter(c => c !== item);
-        item.parentElement = node;
-        const at = before ? node.children.indexOf(before) : -1;
-        if (at >= 0) node.children.splice(at, 0, item);
-        else node.children.push(item);
-        return item;
-      },
-      remove() { if (node.parentElement) node.parentElement.children = node.parentElement.children.filter(c => c !== node); node.parentElement = null; },
-    };
-    return node;
-  };
-
-  const canonical = makeNode(
-    { workSurface: "notes", pluginClient: "notes", previewDirectory: "notes" },
-    { "data-preview-directory": "notes", "data-preview-tab": "tab-1", "data-deferred-surface": "" },
-  );
-  const containerA = makeNode();
-  const containerB = makeNode();
+  class Surface extends MiniElement {
+    cloneNode() {
+      const copy = new Surface(this.tagName);
+      for (const [name, value] of this.attrs) copy.setAttribute(name, value);
+      return copy;
+    }
+  }
+  const canonical = new Surface("section");
+  Object.assign(canonical.dataset, { workSurface: "notes", pluginClient: "notes", previewDirectory: "notes", previewTab: "tab-1", deferredSurface: "" });
+  const containerA = new MiniElement("div"), containerB = new MiniElement("div");
+  new MiniElement("body").append(canonical, containerA, containerB);
   const { createClones } = browserModule("shell/pane-clones", {
     document: {
       addEventListener() {},
@@ -413,17 +318,18 @@ test("pane-clones strips data-preview-directory from templates and keeps embedde
     plugins: { selectItem() {} },
     host: { prepareSurface: () => Promise.resolve({ alive: true, dispose() {} }) },
     removedPlugin: () => false,
-    pool: makeNode(),
+    pool: new MiniElement("div"),
     panes: {},
     ops: {},
     systemTabs: {},
     state: { panes: [] },
   });
 
-  const tpl = clones.surfaceTemplates.get("notes") as MiniNode;
+  const tpl = clones.surfaceTemplates.get("notes") as MiniElement;
   assert.ok(tpl);
   assert.equal(tpl.hasAttribute("data-preview-directory"), false, "RUNTIME_SURFACE_ATTRS strips data-preview-directory from template");
   assert.equal(tpl.hasAttribute("data-preview-tab"), false);
+  assert.equal(canonical.dataset.previewTab, "tab-1");
 
   const handle = clones.mountObject(containerA, { plugin: "notes", surface: "notes", itemId: "item-1", placeKey: "place-1", reason: "open" });
   assert.equal(containerA.children.length, 1);
@@ -434,155 +340,87 @@ test("pane-clones strips data-preview-directory from templates and keeps embedde
   assert.equal(containerA.children.length, 0);
 });
 
-test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserves givenBack in toggleAll/open, and keeps embedded documents in place", () => {
-  type MockEl = {
-    attrs: Record<string, string>;
-    dataset: Record<string, string>;
-    style: Record<string, string> & { setProperty(k: string, v: string): void };
-    classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): void; contains(c: string): boolean };
-    hidden: boolean;
-    isConnected: boolean;
-    tabIndex: number;
-    id: string;
-    className: string;
-    textContent: string;
-    title: string;
-    ariaLabel: string;
-    clientHeight: number;
-    parentElement: MockEl | null;
-    children: MockEl[];
-    firstElementChild: MockEl | null;
-    nextElementSibling: MockEl | null;
-    listeners: Record<string, Array<(event: unknown) => void>>;
-    setAttribute(k: string, v: unknown): void;
-    getAttribute(k: string): string | null;
-    hasAttribute(k: string): boolean;
-    removeAttribute(k: string): void;
-    toggleAttribute(k: string, force?: boolean): boolean;
-    addEventListener(type: string, fn: (event: unknown) => void): void;
-    append(...nodes: MockEl[]): void;
-    after(): void;
-    insertBefore(node: MockEl, before: MockEl | null): MockEl;
-    remove(): void;
-    focus(): void;
-    blur(): void;
-    closest(sel: string): MockEl | null;
-    querySelector(sel: string): MockEl | null;
-    querySelectorAll(sel: string): MockEl[];
-    contains(node: unknown): boolean;
-    getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number };
-    checkVisibility(): boolean;
-    getAnimations(): Array<{ id: string; cancel(): void }>;
-    animate(frames: unknown, opts: { id?: string }): { id: string; cancel(): void };
-  };
-  const syncSiblings = (parent: MockEl) => {
-    parent.firstElementChild = parent.children[0] ?? null;
-    for (let i = 0; i < parent.children.length; i += 1) parent.children[i]!.nextElementSibling = parent.children[i + 1] ?? null;
-  };
-  const focused: MockEl[] = [];
-  const activeAnimations: Array<{ id: string; cancelled: boolean; cancel(): void }> = [];
-  let stageMargin = "0px";
-  const makeEl = (overrides: Partial<MockEl> = {}): MockEl => {
-    const classes = new Set<string>();
-    const el: MockEl = {
-      attrs: {}, dataset: {},
-      style: Object.assign({} as Record<string, string>, { setProperty(this: Record<string, string>, k: string, v: string) { this[k] = v; } }),
-      classList: { add(...c) { c.forEach(x => classes.add(x)); }, remove(...c) { c.forEach(x => classes.delete(x)); }, toggle(c, force) { if (force ?? !classes.has(c)) classes.add(c); else classes.delete(c); }, contains(c) { return classes.has(c); } },
-      hidden: false, isConnected: true, tabIndex: 0, id: "", className: "", textContent: "", title: "", ariaLabel: "", clientHeight: 800,
-      parentElement: null, children: [], firstElementChild: null, nextElementSibling: null, listeners: {},
-      setAttribute(k, v) { el.attrs[k] = String(v); },
-      getAttribute(k) { return Object.hasOwn(el.attrs, k) ? el.attrs[k]! : null; },
-      hasAttribute(k) { return Object.hasOwn(el.attrs, k); },
-      removeAttribute(k) { delete el.attrs[k]; },
-      toggleAttribute(k, force) { const on = force ?? !Object.hasOwn(el.attrs, k); if (on) el.attrs[k] = ""; else delete el.attrs[k]; return on; },
-      addEventListener(type, fn) { (el.listeners[type] ||= []).push(fn); },
-      append(...nodes) { for (const n of nodes) { n.parentElement = el; el.children.push(n); } syncSiblings(el); },
-      after() {},
-      insertBefore(node, before) {
-        el.children = el.children.filter(c => c !== node);
-        const at = before ? el.children.indexOf(before) : -1;
-        node.parentElement = el;
-        if (at >= 0) el.children.splice(at, 0, node);
-        else el.children.push(node);
-        syncSiblings(el);
-        return node;
-      },
-      remove() { el.isConnected = false; if (el.parentElement) { el.parentElement.children = el.parentElement.children.filter(c => c !== el); syncSiblings(el.parentElement); } },
-      focus() { focused.push(el); doc.activeElement = el; },
-      blur() {},
-      closest(sel) {
-        for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
-          if (sel === "[data-side-block]" && "sideBlock" in cur.dataset) return cur;
-          if (sel === "[data-side-switch]" && "sideFold" in cur.dataset) return cur;
-        }
-        return null;
-      },
-      querySelector() { return null; },
-      querySelectorAll() { return []; },
-      contains(node) { return node === el || el.children.some(c => c.contains(node)); },
-      getBoundingClientRect() { return { left: 0, top: 0, right: 1440, bottom: 800, width: 360, height: 800 }; },
-      checkVisibility() { return el.isConnected && !el.hidden && !el.closest("[data-side-block]")?.hidden && !el.closest("[data-side-block]")?.hasAttribute("data-folded"); },
-      getAnimations() { return activeAnimations.filter(a => !a.cancelled); },
-      animate(_frames, opts) {
-        const anim = { id: opts.id ?? "", cancelled: false, cancel() { anim.cancelled = true; } };
-        activeAnimations.push(anim);
-        return anim;
-      },
-      ...overrides,
-    };
-    return el;
-  };
+test("Escape in an embedded home tool closes the panel only after the input method is done", () => {
+  const closed: string[] = [];
+  const parent = { postMessage: (message: { type: string }) => closed.push(message.type) };
+  const window = Object.assign(new EventTarget(), { parent, top: parent });
+  const document = Object.assign(new EventTarget(), { body: new MiniElement("body"), querySelector: () => null });
+  document.body.dataset.sideView = "";
+  const { bindHomeSide } = browserModule("shell/home-side", {
+    window, document, parent, location: new URL("http://localhost"), addEventListener: window.addEventListener.bind(window),
+    t: { text: String },
+  });
+  bindHomeSide(() => ({}), ["Mod+Backslash"]);
+  const escape = (ime = {}) => window.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" }, ime));
+  assert.ok(escape({ isComposing: true }) && escape({ keyCode: 229 }));
+  assert.deepEqual(closed, []);
+  escape();
+  assert.deepEqual(closed, ["molis:side-close"]);
+});
 
-  const makeSide = (key: string) => {
-    const tool = makeEl({ dataset: { sideTool: key }, title: key, ariaLabel: key });
-    const block = makeEl({ dataset: { sideBlock: key }, hidden: true });
-    const fold = makeEl({ dataset: { sideFold: "" } });
-    const frame = makeEl({ dataset: { sideFrame: "" } });
+test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserves givenBack in toggleAll/open, and keeps embedded documents in place", () => {
+  const focused: MiniElement[] = [];
+  const activeAnimations: Array<{ id: string; cancelled: boolean; cancel(): void }> = [];
+  class SideElement extends MiniElement {
+    id = "";
+    clientHeight = 800;
+    get firstElementChild() { return this.children[0] ?? null; }
+    after(node: MiniElement) { this.parentElement!.insertBefore(node, this.nextElementSibling); }
+    override focus() { focused.push(this); doc.activeElement = this; }
+    blur() {}
+    override checkVisibility() { return super.checkVisibility() && !this.closest("[data-side-block][data-folded]"); }
+    override getBoundingClientRect() { return { left: 0, top: 0, right: 1440, bottom: 800, width: 360, height: 800 }; }
+    getAnimations() { return activeAnimations.filter(a => !a.cancelled); }
+    animate(_frames: unknown, opts: { id?: string }) {
+      const anim = { id: opts.id ?? "", cancelled: false, cancel() { anim.cancelled = true; } };
+      activeAnimations.push(anim);
+      return anim;
+    }
+  }
+  const docBody = new SideElement("body");
+  Object.assign(docBody.style, { setProperty(k: string, v: string) { docBody.style[k] = v; } });
+  const panel = new SideElement("aside"), tools = new SideElement("nav");
+  panel.id = "side-panel";
+  panel.dataset.sidePanel = "";
+  tools.dataset.sideTools = "";
+  const stage = new SideElement("main"), editor = new SideElement("input");
+  stage.dataset.pluginStage = "";
+  stage.append(editor);
+  docBody.append(tools, stage, panel);
+  function makeSide(key: string) {
+    const tool = new SideElement("button"), block = new SideElement("section");
+    tool.dataset.sideTool = block.dataset.sideBlock = key;
+    tool.setAttribute("aria-label", key);
+    tools.append(tool);
+    block.hidden = true;
+    const fold = new SideElement("button"), frame = new SideElement("iframe");
+    fold.dataset.sideSwitch = fold.dataset.sideLabel = frame.dataset.sideFrame = "";
     block.append(fold, frame);
-    block.querySelector = sel => sel === "[data-side-switch]" || sel === "[data-side-label]" ? fold : sel === "iframe[data-side-frame]" ? frame : null;
-    return { tool, block, fold, frame };
-  };
+    return { block, frame };
+  }
   const a = makeSide("files"), b = makeSide("browser");
-  const panel = makeEl({ id: "side-panel" });
   panel.append(b.block, a.block);
-  panel.querySelectorAll = sel => sel === "[data-side-block]" ? [b.block, a.block] : [];
-  const tools = makeEl();
-  tools.querySelectorAll = sel => sel === "[data-side-tool]" ? [a.tool, b.tool] : [];
-  const stage = makeEl();
-  const editor = makeEl({ id: "main-editor" });
-  const docBody = makeEl();
   const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
-  const documentListeners: Record<string, Array<(event: unknown) => void>> = {};
   const timers: Array<() => void> = [];
-  const doc = {
-    body: docBody,
-    documentElement: makeEl(),
-    activeElement: editor as MockEl,
-    hasFocus: () => true,
-    createElement: () => makeEl(),
-    querySelector(sel: string) {
-      if (sel === "[data-side-panel]") return panel;
-      if (sel === "[data-side-tools]") return tools;
-      if (sel === "[data-plugin-stage]") return stage;
-      return null;
-    },
-    querySelectorAll: () => [],
-    addEventListener(type: string, fn: (event: unknown) => void) { (documentListeners[type] ||= []).push(fn); },
-    dispatchEvent(event: { type: string }) { (documentListeners[event.type] ?? []).forEach(fn => fn(event)); return true; },
-  };
+  const doc = Object.assign(new EventTarget(), {
+    body: docBody, documentElement: new SideElement("html"), activeElement: editor,
+    hasFocus: () => true, createElement: (tag: string) => new SideElement(tag),
+    querySelector: (sel: string) => docBody.querySelector(sel),
+    querySelectorAll: (sel: string) => docBody.querySelectorAll(sel),
+  });
   const win = {
     addEventListener(type: string, fn: (event: unknown) => void) { (windowListeners[type] ||= []).push(fn); },
     innerWidth: 1440, innerHeight: 900,
     location: { origin: "http://127.0.0.1:4173" },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
-    getComputedStyle: () => ({ marginRight: docBody.dataset.sideOpen === "true" ? "360px" : stageMargin, getPropertyValue: () => "" }),
+    getComputedStyle: () => ({ marginRight: docBody.dataset.sideOpen === "true" ? "360px" : "0px", getPropertyValue: () => "" }),
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
     clearTimeout() {},
     requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
     ResizeObserver: class { observe() {} },
     MutationObserver: class { observe() {} },
     navigator: { platform: "MacIntel" },
-    CustomEvent: class { constructor(readonly type: string, readonly init?: { detail?: unknown }) {} get detail() { return this.init?.detail; } },
+    CustomEvent,
     t: { text: pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]) },
     document: doc,
   };
@@ -596,7 +434,11 @@ test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserv
   // Opening creates a GIVE_WAY animation. Switching must not move or reload embedded frames.
   pane.open("files");
   pane.open("browser");
-  assert.deepEqual(panel.children, [b.block, a.block], "keep both original frames in place");
+  assert.equal(panel.children.length, 2);
+  assert.equal(panel.children[0], b.block);
+  assert.equal(panel.children[1], a.block);
+  assert.equal(b.frame.parentElement, b.block);
+  assert.equal(a.frame.parentElement, a.block);
   assert.deepEqual([a.block.hidden, b.block.hidden], [true, false]);
   assert.equal(activeAnimations.length, 1);
   assert.equal(activeAnimations[0]!.cancelled, false);
@@ -663,9 +505,12 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
     openRecordAsks.push({ id: detail.request.id, root: detail.root, hasRoot: "root" in detail, signal: detail.signal, reply: detail.reply });
   });
   let debounce: (() => void) | undefined;
-  const hitA = { hit_id: "h-a", plugin_id: "plugin-p", subject: { kind: "note", id: "rec-a" }, title: "A", plugin_title: "P", project_id: "proj", partition_label: null, open: { surface: "plugin-p", id: "rec-a" } };
-  const hitB = { hit_id: "h-b", plugin_id: "plugin-p", subject: { kind: "note", id: "rec-b" }, title: "B", plugin_title: "P", project_id: "proj", partition_label: null, open: { surface: "plugin-p", id: "rec-b" } };
-  const factory = vm.runInNewContext("(" + GLOBAL_SEARCH_FACTORY_SCRIPT + ")", {
+  const hit = (id: string) => ({
+    hit_id: "h-" + id, plugin_id: "plugin-p", subject: { kind: "note", id: "rec-" + id }, title: id.toUpperCase(),
+    plugin_title: "P", project_id: "proj", partition_label: null, open: { surface: "plugin-p", id: "rec-" + id },
+  });
+  const hitA = hit("a"), hitB = hit("b");
+  const { createGlobalSearch } = browserModule("shell/global-search", {
     document,
     window: { top: null },
     Event,
@@ -684,32 +529,31 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
       return { state: "ok", title: chosen.title, open: chosen.open };
     },
   });
-  const palette = factory({
+  const palette = createGlobalSearch({
     route: (path: string) => path,
     projectId: "proj",
     itemTabs: [],
     recordRoot: () => activeRoot,
     openPlugin() {},
     setMobileView() {},
-    noteSearchActivity() {},
     showToast: (msg: unknown) => toasts.push(msg),
   });
   const flush = async () => { await new Promise<void>(resolve => setImmediate(resolve)); await new Promise<void>(resolve => setImmediate(resolve)); };
 
   // Search and click hit A, then rapidly search and click hit B in the SAME plugin P.
-  palette.open({ nodeType: 1, focus() {} }, "rec");
-  assert.ok(debounce);
-  debounce();
-  await flush();
-  const clickHit = (index: number) => {
+  const clickHit = async (index: number) => {
+    palette.open({ nodeType: 1, focus() {} }, "rec");
+    assert.ok(debounce);
+    debounce();
+    await flush();
     const ev = new Event("click", { cancelable: true });
     Object.defineProperty(ev, "target", {
       value: { closest: (sel: string) => sel === "[data-global-search-hit]" ? { dataset: { globalSearchHit: String(index) } } : null },
     });
     results.dispatchEvent(ev);
+    await flush();
   };
-  clickHit(0);
-  await flush();
+  await clickHit(0);
   assert.equal(openRecordAsks.length, 1);
   const firstAsk = openRecordAsks[0]!;
   assert.equal(firstAsk.id, "rec-a");
@@ -718,11 +562,7 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   assert.equal(firstAsk.signal?.aborted, false);
 
   // Immediately open hit B in the same plugin before hit A finishes.
-  palette.open({ nodeType: 1, focus() {} }, "rec");
-  debounce!();
-  await flush();
-  clickHit(1);
-  await flush();
+  await clickHit(1);
   assert.equal(openRecordAsks.length, 2);
   assert.equal(firstAsk.signal?.aborted, true, "second askRecord aborts the first request's signal");
   firstAsk.reply(false);
@@ -733,6 +573,7 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   const secondAsk = openRecordAsks[1]!;
   activeRoot = rootQ;
   document.dispatchEvent(new CustomEvent("molis-work:place-changed"));
+  assert.equal(secondAsk.id, "rec-b");
   assert.equal(secondAsk.signal?.aborted, true, "leaving the tab cancels the pending askRecord");
   activeRoot = rootP;
   document.dispatchEvent(new CustomEvent("molis-work:place-changed"));
@@ -741,11 +582,7 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   assert.deepEqual(toasts, [], "stale reply(false) after tab switch-away and switch-back emits no toast");
 
   // A genuine active failure still shows the record-not-shown toast once.
-  palette.open({ nodeType: 1, focus() {} }, "rec");
-  debounce!();
-  await flush();
-  clickHit(0);
-  await flush();
+  await clickHit(0);
   openRecordAsks[2]!.reply(false);
   await flush();
   assert.equal(toasts.length, 1);

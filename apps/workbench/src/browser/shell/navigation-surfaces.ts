@@ -1,5 +1,6 @@
 import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { homeFrameFrom, sideFrameFrom } from "./pane-messages.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { objectsOf } from "../home/objects.js";
 import { directorySurface, readClientPluginDirectory } from "../../client-directory.js";
@@ -85,7 +86,7 @@ export function createNavigation(
     return true;
   };
 
-  let lastDirectoryOpen = { key: "", at: 0 };
+  let lastDirectoryOpen = "";
   const openWorkbenchSurface = (surface: string, itemId?: string, title?: string, mode = "commit") => {
     const ws = page.tabWorkspace;
     if (!ws) return false;
@@ -101,8 +102,8 @@ export function createNavigation(
   const openDirectorySurface = (surface: string, itemId?: string, title?: string, clickEvent?: MouseEvent) => {
     const key = itemId ? surface + ":item:" + itemId : surface + ":view";
     const detail = Number(clickEvent?.detail || 0);
-    if (detail > 1 && lastDirectoryOpen.key === key) return true;
-    lastDirectoryOpen = { key, at: Date.now() };
+    if (detail > 1 && lastDirectoryOpen === key) return true;
+    lastDirectoryOpen = key;
     return openWorkbenchSurface(surface, itemId, title, "commit");
   };
 
@@ -289,7 +290,6 @@ export function createDocuments(
     saveUiState,
     setTreeWidth,
     revealDeepLinkTarget,
-    noteSearchActivity: (_delay?: number) => {},
     applyUiState,
     revealDeepLinkFromId,
   };
@@ -376,11 +376,50 @@ function buildShowToast(toast: HTMLElement): ShowToast {
   };
 }
 
+type SharedHome = Omit<Parameters<typeof globalThis.molisWorkHomeView.mountHome>[0], "root" | "picker" | "offers">;
+
+function homeHost(page: EditingPage, receipt: ShowToast): SharedHome {
+  const { route, project: { project_id: projectKey } } = page;
+  return {
+    projectKey,
+    translate: page.readText,
+    receipt,
+    shown: () => page.pageLifetime.visible,
+    read: (suffix, body, signal, readOnly) =>
+      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
+    navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
+    market: () => page.tabWorkspace?.setExclusive("market"),
+    write: () => page.assistantIsland?.toNow(),
+    records: () => page.workRecords ?? undefined,
+    openTask: (open) => {
+      if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface);
+      else page.tabWorkspace?.openItem(open.surface, open.id, open.title);
+    },
+    settingsHref: (section) => route("/settings/" + section),
+    ...(projectKey && projectKey !== PERSONAL_SPACE_PROJECT_ID
+      ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(projectKey) } : {}),
+    changed: () => {
+      page.projectHome?.sync();
+      page.tabWorkspace?.syncHomeClones?.();
+      page.projectPositions?.invalidate();
+      document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+    },
+    offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
+    routePrefix: route(""),
+    objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
+    positions: () => page.projectPositions,
+    keepPicture: (file, signal) => molisWorkRequest(route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
+    headers: () => molisWorkControlHeaders(),
+    words: (text, signal) =>
+      globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
+    keepWords: (text, signal) =>
+      globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
+  };
+}
+
 function mountEditingWorkspace(
   page: EditingPage,
-  showToast: ShowToast,
-  setWorkspaceMode: (view: string, persist?: boolean, preserveMobile?: boolean) => void,
-  setMobileView: (view?: string) => void,
+  { home, showToast, setWorkspaceMode, setMobileView }: ReturnType<typeof createEditing>,
   startWorkspace: typeof createTabWorkspace,
 ) {
   try {
@@ -389,36 +428,10 @@ function mountEditingWorkspace(
       mountMaterialsClone: (surface) => page.materialsStage?.mountClone?.(surface) || null,
       mountHomeClone: (surface) =>
         globalThis.molisWorkHomeView?.mountHome({
+          ...home,
           root: surface,
-          shown: () => page.pageLifetime.visible,
-          read: (suffix, body, signal, readOnly) =>
-            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
-          navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
-          market: () => page.tabWorkspace?.setExclusive("market"),
           picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),
-          write: () => page.assistantIsland?.toNow(),
-          records: () => page.workRecords ?? undefined,
-          openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else page.tabWorkspace?.openItem(open.surface, open.id, open.title); },
-          settingsHref: (section) => page.route("/settings/" + section),
           offers: () => ({ refresh() {}, clear() {} }),
-          projectKey: page.project.project_id || "",
-          translate: page.readText,
-          receipt: showToast,
-          changed: () => {
-            page.projectHome?.sync();
-            page.tabWorkspace?.syncHomeClones?.();
-            page.projectPositions?.invalidate();
-          },
-          offerApi: (path, method, body, signal) => molisWorkRequest(page.route(path), { method, body, signal }),
-          routePrefix: page.route(""),
-          objects: (kind, query, signal) => objectsOf(page.route, kind, query, signal),
-          positions: () => page.projectPositions,
-          keepPicture: (file, signal) => molisWorkRequest(page.route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
-          headers: () => molisWorkControlHeaders(),
-          words: (text, signal) =>
-            globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
-          keepWords: (text, signal) =>
-            globalThis.molisWorkSurfaceText?.keep(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
         }),
       returned: () => page.workRecords?.returned(),
       discussionObjects: (container) =>
@@ -433,8 +446,8 @@ function mountEditingWorkspace(
       getSurface: () => page.activeDesktopSurface,
       setWorkSurface: (...args) => page.navigation.setDesktopWorkSurface(...args),
       setDirectory: (...args) => page.navigation.setDesktopDirectory(...args),
-      setWorkspaceMode: (...args) => setWorkspaceMode(...args),
-      setMobileView: (...args) => setMobileView(...args),
+      setWorkspaceMode,
+      setMobileView,
       getProjectId: () => page.project.project_id,
       openEntry: (plugin, origin) => page.navigation.openSurfaceEntry(plugin, origin),
     });
@@ -488,8 +501,9 @@ export function createEditing(page: EditingPage, startWorkspace?: typeof createT
     if (persist) page.queueSave();
   };
 
-  if (startWorkspace) mountEditingWorkspace(page, showToast, setWorkspaceMode, setMobileView, startWorkspace);
-  return { showToast, setWorkspaceMode, setMobileView, applyMobilePanePresence };
+  const editing = { showToast, home: homeHost(page, showToast), setWorkspaceMode, setMobileView, applyMobilePanePresence };
+  if (startWorkspace) mountEditingWorkspace(page, editing, startWorkspace);
+  return editing;
 }
 
 type EventsPage = Pick<

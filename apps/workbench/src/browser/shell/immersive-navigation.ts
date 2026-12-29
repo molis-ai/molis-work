@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ImmersiveHost } from "./ports.js";
 
 /** What the page keeps beside the directory before the list stands over it instead (docs/design/whole-product: the list floats, the page blurs). */
@@ -42,7 +43,7 @@ function bindImmersiveListeners(
     toggle.focus({ preventScroll: true });
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], .mw-help-card"))
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || document.querySelector("dialog[open], .mw-help-card"))
       return;
     if (workspace.dataset.assistantDirectory || workspace.dataset.directory !== "over") return;
     event.preventDefault();

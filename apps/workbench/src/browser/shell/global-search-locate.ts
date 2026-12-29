@@ -458,13 +458,12 @@ export function createSearchLocator(
   mobileDocument: () => void,
   getDir: () => { rows: string[]; views: Record<string, Readonly<Record<string, string>>> },
 ) {
-  const { openTabItem, openPlugin, openPluginRecord, expandDirectory, showToast, route, projectId, itemTabs, records } =
+  const { openTabItem, openPlugin, openPluginRecord, showToast, route, projectId, itemTabs, records } =
     host;
   const state: LocatorState = { seq: 0, owner: 0, stop: null, host };
-  const openTarget = (target: SearchOpenTarget, _kind: string, title?: string) => {
+  const openTarget = (target: SearchOpenTarget, title: string) => {
     const surface = target.surface,
       id = target.id;
-    expandDirectory?.(surface);
     if (surface === "artifacts") openTabItem?.("artifacts", id.startsWith("/projects/") ? id : route(id), title);
     else if (itemTabs.includes(surface)) openTabItem?.(surface, id, title);
     else if (getDir().rows.includes(surface)) openPluginRecord?.(surface, id);
@@ -485,11 +484,10 @@ export function createSearchLocator(
     const view =
       Object.hasOwn(recordViews, owner) && Object.hasOwn(recordViews[owner], kind) ? recordViews[owner][kind] : "";
     if (!view) {
-      openTarget(target, kind, title);
+      openTarget(target, title);
       locateTextOnSurface(state, target.surface, text, report);
       return;
     }
-    expandDirectory?.(owner);
     if (itemTabs.includes(owner)) openTabItem?.(owner, id, title);
     else openPlugin?.(owner, view);
     mobileDocument();

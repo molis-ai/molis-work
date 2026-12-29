@@ -6,8 +6,7 @@ import type {
   SearchQueryResponse,
 } from "@molis-ai/molis-work-contracts/services/search";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ClientDirectoryEntry } from "../../plugin-directory.js";
-import { platformSearchRows } from "../../client-directory.js";
+import { platformSearchRows, readClientPluginDirectory } from "../../client-directory.js";
 import {
   buildRemoteGroups,
   createSearchLocator,
@@ -245,8 +244,7 @@ function releasePointer(s: SearchState, keep = false) {
   renderPalette(s);
 }
 
-function closePalette(s: SearchState, returnTo?: HTMLElement | null) {
-  if (returnTo?.nodeType === 1) s.from = returnTo;
+function closePalette(s: SearchState) {
   if (!s.dlg.open) return;
   s.dlg.close();
   giveFocusBack(s);
@@ -290,7 +288,6 @@ function openPalette(s: SearchState, trigger: HTMLElement, query?: string) {
   s.input.setAttribute("aria-expanded", "true");
   s.input.focus();
   s.input.select();
-  s.host.noteSearchActivity(500);
   if (typeof query === "string" && query.trim()) {
     s.input.value = query.trim();
     s.input.dispatchEvent(new Event("input"));
@@ -547,16 +544,13 @@ function bindSearchPaletteEvents(s: SearchState) {
   });
   input.addEventListener("input", () => {
     if (s.ime) return;
-    host.noteSearchActivity();
     resetQuery(s);
   });
   input.addEventListener("compositionstart", () => {
     s.ime = true;
-    host.noteSearchActivity();
   });
   input.addEventListener("compositionend", () => {
     s.ime = false;
-    host.noteSearchActivity(500);
     resetQuery(s);
   });
   bar?.addEventListener("click", (event) => {
@@ -684,9 +678,7 @@ function handleSearchPaletteKeyboard(s: SearchState, event: KeyboardEvent) {
 }
 
 function readSearchDirectory(platformRows: string[], doc: Document = document) {
-  const entries: ClientDirectoryEntry[] = JSON.parse(
-    doc?.querySelector<HTMLElement>("script[data-plugin-directory]")?.textContent || "[]",
-  );
+  const entries = readClientPluginDirectory(doc);
   return {
     rows: [...new Set([...platformRows, ...entries.filter((entry) => entry.search_row).map((entry) => entry.id)])],
     views: Object.fromEntries(
@@ -777,9 +769,7 @@ export const createGlobalSearch = (host: SearchHost) => {
   bindSearchPaletteEvents(state);
   return {
     open: (trigger: HTMLElement, query?: string) => openPalette(state, trigger, query),
-    close: (returnTo?: HTMLElement | null) => closePalette(state, returnTo),
     handleKeyboard: (event: KeyboardEvent) => handleSearchPaletteKeyboard(state, event),
-    isBusy: () => state.ime || dlg.open,
     isOpen: () => dlg.open,
   };
 };

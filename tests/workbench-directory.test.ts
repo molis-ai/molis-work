@@ -22,6 +22,7 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -390,101 +391,55 @@ test("directory refresh waits for committed IME text and candidate confirmation 
 });
 
 test("#3329 floating directory reopen keeps stagger without synchronous data-redrawn, and leaving Settings refreshes after closed invalidation", async () => {
-  type DirEl = EventTarget & {
-    dataset: Record<string, string>;
-    attrs: Record<string, string>;
-    style: { setProperty(k: string, v: string): void; getPropertyValue(k: string): string };
-    classList: { contains(c: string): boolean };
-    hidden: boolean;
-    inert: boolean;
-    title: string;
-    ariaLabel: string;
-    scrollTop: number;
-    innerHTML: string;
-    toggleAttribute(name: string, force?: boolean): boolean;
-    hasAttribute(name: string): boolean;
-    removeAttribute(name: string): void;
-    setAttribute(name: string, value: string): void;
-    closest(sel: string): DirEl | null;
-    contains(node: unknown): boolean;
-    querySelector(sel: string): DirEl | null;
-    querySelectorAll(sel: string): DirEl[];
-    focus(): void;
-  };
-  const makeDirEl = (extra: Partial<DirEl> = {}): DirEl => {
-    const styleMap = new Map<string, string>();
-    const attrs: Record<string, string> = {};
-    const el: DirEl = Object.assign(new EventTarget(), {
-      attrs,
-      dataset: {} as Record<string, string>,
-      style: { setProperty: (k: string, v: string) => styleMap.set(k, v), getPropertyValue: (k: string) => styleMap.get(k) ?? "" },
-      classList: { contains: () => false },
-      hidden: false, inert: false, title: "", ariaLabel: "", scrollTop: 0, innerHTML: "",
-      toggleAttribute(name: string, force?: boolean): boolean {
-        const on = force ?? !Object.hasOwn(attrs, name);
-        if (on) attrs[name] = "";
-        else delete attrs[name];
-        return on;
-      },
-      hasAttribute(name: string) { return Object.hasOwn(attrs, name); },
-      removeAttribute(name: string) { delete attrs[name]; },
-      setAttribute(name: string, value: string) { attrs[name] = value; },
-      closest: () => null,
-      contains: () => false,
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      focus() {},
-      ...extra,
-    });
-    return el;
-  };
-
   let viewportWidth = 700;
   let activeSurface = "pages";
-  let rowsByPlugin: Record<string, Array<{ id: string; title: string }>> = {
+  const rowsByPlugin: Record<string, Array<{ id: string; title: string }>> = {
     pages: [{ id: "p1", title: "Page One" }],
     todo: [{ id: "t1", title: "Task One" }],
   };
-  const workspace = makeDirEl({ dataset: { mobileView: "document", directory: "closed" } });
-  const list = makeDirEl({
-    closest: (sel: string) => sel === '[data-directory="over"]' && workspace.dataset.directory === "over" ? workspace : null,
-  });
-  const treePane = makeDirEl({
-    dataset: { desktopDirectory: "root" },
-    querySelector: (sel: string) => sel === "[data-directory-list]" ? list : sel === "[data-redrawn]" && list.hasAttribute("data-redrawn") ? list : null,
-  });
-  const stage = makeDirEl();
-  const scrim = makeDirEl({ hidden: true });
-  const toggle = makeDirEl();
-  const body = makeDirEl({ dataset: { projectId: "proj-1" }, classList: { contains: (c: string) => c === "immersive-workbench" } });
+  const workspace = new MiniElement("main"), treePane = new MiniElement("aside"), list = new MiniElement("div");
+  Object.assign(workspace.dataset, { mobileView: "document", directory: "closed" });
+  Object.assign(workspace.style, { getPropertyValue: () => "" });
+  treePane.dataset.desktopDirectory = "root";
+  list.dataset.directoryList = "";
+  const body = new MiniElement("body"), toggle = new MiniElement("button");
+  body.className = "immersive-workbench";
+  body.dataset.projectId = "proj-1";
+  toggle.dataset.directoryToggle = "";
+  treePane.append(list);
+  workspace.append(treePane, toggle);
+  body.append(workspace);
+  for (const attr of ["data-plugin-stage", "data-directory-dismiss"]) {
+    const node = new MiniElement("div");
+    node.setAttribute(attr, "");
+    workspace.append(node);
+  }
   const doc = Object.assign(new EventTarget(), {
-    body,
-    activeElement: null,
-    querySelector: (sel: string) =>
-      sel === "[data-directory-list]" ? list
-        : sel === "[data-plugin-stage]" ? stage
-          : sel === "[data-directory-dismiss]" ? scrim
-            : sel === "[data-directory-toggle]" ? toggle
-              : sel === 'meta[name="molis-work-page-session"]' ? { content: "a.b." + "x".repeat(40) } : null,
-    querySelectorAll: () => [],
-    getElementById: () => null,
+    body, activeElement: body,
+    querySelector: (sel: string) => sel === 'meta[name="molis-work-page-session"]' ? { content: "a.b." + "x".repeat(40) } : body.querySelector(sel),
+    querySelectorAll: () => [], getElementById: () => null,
   });
+  toggle.focus = () => { doc.activeElement = toggle; };
   let shellFrameHandler: ((frame: { kind: string; seq: number; plugin_uuid?: string }) => void) | undefined;
   const pendingReads: Array<{ plugins: string[]; resolve(): void }> = [];
+  async function finishRead() {
+    const read = pendingReads.shift()!;
+    assert.deepEqual(Array.from(read.plugins), [activeSurface]);
+    read.resolve();
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
   const win = Object.assign(new EventTarget(), {
-    get innerWidth() { return viewportWidth; },
     document: doc,
     Event,
     CustomEvent,
     AbortController,
-    HTMLElement: class {},
+    HTMLElement: MiniElement,
     navigator: { locks: { request: () => new Promise(() => {}) } },
     CSS: { escape: (s: string) => s },
     localStorage: { map: new Map<string, string>(), getItem(k: string) { return this.map.get(k) ?? null; }, setItem(k: string, v: string) { this.map.set(k, v); }, removeItem(k: string) { this.map.delete(k); } },
     requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
     setTimeout, clearTimeout,
     ResizeObserver: class { observe() {} },
-    BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} },
     t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
     molisWorkRequest: (_path: string, { body: reqBody }: { body: { plugins: string[] } }) => {
       const p = Promise.withResolvers<{ groups: unknown[] }>();
@@ -493,7 +448,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
         resolve: () => p.resolve({
           groups: reqBody.plugins
             .filter(id => Object.hasOwn(rowsByPlugin, id))
-            .map(id => ({ plugin: id, sections: [{ rows: rowsByPlugin[id]! }], more: 0 })),
+            .map(id => ({ plugin: id, tools: { search: "Find" }, sections: [{ rows: rowsByPlugin[id]! }], more: 0 })),
         }),
       });
       return p.promise;
@@ -547,19 +502,31 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   nav.showDirectory();
   assert.equal(workspace.dataset.directory, "over");
   assert.equal(list.hasAttribute("data-redrawn"), false, "first open has no data-redrawn so stagger plays");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.equal(list.hasAttribute("data-redrawn"), true, "async redraw while already floating sets data-redrawn");
 
-  nav.hideDirectory();
+  list.querySelector("[data-dir-search]")!.click();
+  const input = list.querySelector("[data-dir-query]")!;
+  assert.ok(input);
+  doc.activeElement = input;
+  const escape = (ime = {}) => doc.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" }, ime));
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    assert.ok(escape(ime), "the input method can dismiss its candidate");
+    assert.equal(workspace.dataset.directory, "over");
+    assert.equal(doc.activeElement, input);
+    assert.ok(input.isConnected);
+  }
+  list.querySelector("[data-dir-close]")!.click();
+  doc.activeElement = list;
+  assert.equal(escape(), false);
+  assert.equal(doc.activeElement, toggle);
   assert.equal(workspace.dataset.directory, "closed");
   activeSurface = "todo";
   nav.showDirectory();
   assert.equal(workspace.dataset.directory, "over");
   assert.equal(list.hasAttribute("data-redrawn"), false, "reopening on another page must NOT synchronously re-add data-redrawn");
-  assert.equal("directoryOpening" in list.dataset, false, "temporary opening marker cleaned up after synchronous draw");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(list.hasAttribute("data-directory-opening"), false, "temporary opening marker cleaned up after synchronous draw");
+  await finishRead();
   assert.equal(list.hasAttribute("data-redrawn"), true, "async rows arriving after reopen set data-redrawn");
 
   // 2. Wide desktop: directory open on "todo", enter project-settings, revoke "todo" via plugins-changed, leave settings.
@@ -567,8 +534,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   viewportWidth = 1440;
   nav.showDirectory();
   assert.equal(workspace.dataset.directory, "open");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.ok(list.innerHTML.includes("Task One"));
 
   // Enter Settings cover: directory stays "open" in margin while treePane switches to project-settings (host.open() === false).
@@ -588,15 +554,13 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   assert.equal(list.hidden, false);
   assert.equal(list.innerHTML.includes("Task One"), false, "revoked row cleared from known cache before refresh finishes");
   assert.equal(pendingReads.length, 1, "leaving Settings triggers a fresh directory read");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.equal(list.innerHTML.includes("Task One"), false, "revoked plugin rows do not persist after leaving Settings");
 
   // Also verify SSE invalidate while covered clears cached rows for that plugin.
   rowsByPlugin.todo = [{ id: "t2", title: "Task Two" }];
   dirHandle.refresh(true);
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.ok(list.innerHTML.includes("Task Two"));
   treePane.dataset.desktopDirectory = "project-settings";
   nav.sync();
@@ -607,8 +571,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   nav.sync();
   assert.equal(list.innerHTML.includes("Task Two"), false, "SSE invalidate while covered drops stale rows for that plugin");
   assert.equal(pendingReads.length, 1);
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.ok(list.innerHTML.includes("Task Three"));
 });
 

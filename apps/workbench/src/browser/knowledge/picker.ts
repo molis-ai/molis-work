@@ -515,6 +515,16 @@ function bindFileSelection(
   return () => { generation++; };
 }
 
+function fileRows(items: PickedFile[]) {
+  const rows = document.createDocumentFragment();
+  for (const item of items) {
+    const row = el("li");
+    row.append(el("span", "", item.path), el("small"));
+    rows.append(row);
+  }
+  return rows;
+}
+
 async function runFileImportBatch(
   base: string,
   batch: ImportBatch,
@@ -557,9 +567,11 @@ async function runFileImportBatch(
       note(mark, request().text(error));
     }
   }
-  const latest = getPicked();
+  // Keep every receipt in place and show the next selection before the unreadable paths.
+  const added = getPicked().slice(queue.length);
+  if (added.length) pickedList.insertBefore(fileRows(added), pickedList.children[queue.length] ?? null);
   // Keep the unattempted tail ahead of failures, so a rejected batch cannot block later files forever.
-  const remainingAll = [...queue.slice(attempted), ...latest.slice(queue.length), ...queue.slice(0, attempted).filter(item => !imported.has(item))];
+  const remainingAll = [...queue.slice(attempted), ...added, ...queue.slice(0, attempted).filter(item => !imported.has(item))];
   setPicked(remainingAll);
   const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.batch-saved", { done });
   const remaining = remainingAll.length - failed;
@@ -621,8 +633,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     }
   };
   const drawPicked = () => {
-    const selection = document.createDocumentFragment();
-    for (const item of picked) { const row = el("li"); row.append(el("span", "", item.path), el("small")); selection.append(row); }
+    const selection = fileRows(picked);
     showUnreadable(selection, unreadable);
     pickedList.replaceChildren(selection);
     if (kind() !== "online") submit.disabled = !!active || !picked.length;

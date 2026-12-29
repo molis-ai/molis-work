@@ -20,6 +20,9 @@ class Element {
   addEventListener(name: string, fn: (event?: unknown) => void) { this.events[name] = fn; }
   click() { this.events.click?.(); }
   append(...nodes: Element[]) { this.children.push(...nodes); }
+  insertBefore(node: Element, before: Element | null) {
+    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, ...(node.fragment ? node.children : [node]));
+  }
   replaceChildren(...nodes: Element[]) { this.children = nodes.flatMap(node => node.fragment ? node.children : [node]); }
   querySelector(key: string): Element | null { return key === "small" ? this.children[1] : null; }
   querySelectorAll() { return []; }
@@ -45,12 +48,12 @@ function fixture(locale = "en", wait?: Promise<void>) {
     pageTextScriptForPacks(locale, packs) + "\n" + browserBundle("browser/knowledge/picker"), {
       window: {}, TextDecoder, TextEncoder,
       document: { body: { dataset: {} }, documentElement: {}, createElement: () => new Element(), createDocumentFragment: () => new Element(true) },
-      molisWorkRequest: async (path: string, { body }: { body: { content: string } }) => {
+      molisWorkRequest: Object.assign(async (path: string, { body }: { body: { content: string } }) => {
         assert.equal(path, "/api/artifacts/import");
         sent.push(body.content);
-        await wait;
+        if (sent.length === 1) await wait;
         return { warnings: [], reused: false };
-      },
+      }, { text: (error: Error) => error.message }),
     },
   ) as { bindKnowledgeImport(root: unknown): void };
   bindKnowledgeImport({ querySelector: at });
@@ -59,6 +62,8 @@ function fixture(locale = "en", wait?: Promise<void>) {
     sent, submit, status: field("status"), words: pageTextForPacks(locale, packs),
     names: () => rows(false).map(row => row.children[0].textContent),
     errors: () => rows(true).map(row => row.children.map(cell => cell.textContent)),
+    pending: () => list.children.filter(row => !row.className).map(row => row.children[0].textContent),
+    done: () => list.children.filter(row => row.className === "is-done").map(row => row.children[0].textContent),
     async drop(...entries: (object | null)[]) {
       const items = entries.map(entry => ({ kind: "file", webkitGetAsEntry: () => {
         if (entry instanceof Error) throw entry;
@@ -165,8 +170,46 @@ test("dropping files during import leaves the active result in place and only qu
   hold.resolve();
   await saving;
   assert.deepEqual(view.sent, ["old.txt"]);
+  assert.deepEqual(view.done(), ["old.txt"]);
+  assert.deepEqual(view.pending(), ["new.txt"]);
   assert.deepEqual(view.errors().map(row => row[0]), ["B.txt"]);
   assert.ok(view.status.textContent.includes(view.words("workbench.import.drop-incomplete")));
   await view.save();
   assert.deepEqual(view.sent, ["old.txt", "new.txt"]);
+});
+
+test("a stopped batch still shows the untouched selection and new same-name files before the next press", async () => {
+  const hold = Promise.withResolvers<void>();
+  const view = fixture("zh", hold.promise);
+  await view.drop(file("one.txt"), file("two.txt"));
+  const saving = view.save();
+  await setImmediate();
+  assert.deepEqual(view.sent, ["one.txt"]);
+  await view.drop(file("new.txt", "added 1"), unreadable, file("new.txt", "added 2"));
+  view.cancel();
+  hold.resolve();
+  await saving;
+  assert.deepEqual(view.done(), ["one.txt"]);
+  assert.deepEqual(view.pending(), ["two.txt", "new.txt", "new.txt"]);
+  assert.deepEqual(view.errors().map(row => row[0]), ["B.txt"]);
+  assert.deepEqual(view.sent, ["one.txt"]);
+  await view.save();
+  assert.deepEqual(view.sent, ["one.txt", "two.txt", "added 1", "added 2"]);
+});
+
+test("a refused file keeps its own error while the later selection is shown, then retries after the new file", async () => {
+  const hold = Promise.withResolvers<void>();
+  const view = fixture("ja", hold.promise);
+  await view.drop(file("one.txt"), file("two.txt"));
+  const saving = view.save();
+  await view.drop(file("next.txt"));
+  hold.reject(new Error("offline"));
+  await saving;
+  assert.deepEqual(view.sent, ["one.txt", "two.txt"]);
+  assert.deepEqual(view.done(), ["two.txt"]);
+  assert.deepEqual(view.errors(), [["one.txt", "offline"]]);
+  assert.deepEqual(view.pending(), ["next.txt"]);
+  await view.save();
+  assert.deepEqual(view.sent, ["one.txt", "two.txt", "next.txt", "one.txt"]);
+  assert.deepEqual(view.errors(), []);
 });

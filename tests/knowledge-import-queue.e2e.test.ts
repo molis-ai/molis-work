@@ -110,7 +110,9 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   await b.evaluate("window.__releaseImport()"); await b.idle();
   assert.deepEqual(await b.rows(), [
     { name: "good.txt", failed: false, done: true }, { name: "large.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },
-  ], "adding a file does not replace the running batch's result rows");
+    { name: "added.txt", failed: false, done: false },
+  ], "after the batch finishes, its results remain and the next file is visible before submission");
+  assert.deepEqual(b.records().map(row => row.title).sort(), ["good", "large"]);
   await b.click("[data-knowledge-import-submit]"); await b.idle();
   assert.deepEqual(await b.rows(), [
     { name: "added.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },

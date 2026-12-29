@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 // Minimal in-memory DOM + globalThis stubs installed before importing browser modules
 // (several modules capture `globalThis.t` at module-evaluation time).
@@ -594,7 +596,33 @@ Object.assign(globalThis, {
   molisWorkRequest: molisWorkRequestMock,
 });
 
-const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+const workbenchText = (locale: string) => pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+
+function respond<T>(reply: PromiseWithResolvers<T>, value: T) {
+  reply.resolve(value);
+  return flush();
+}
+
+function refuse(reply: Pick<PromiseWithResolvers<unknown>, "reject">, error: unknown) {
+  reply.reject(error);
+  return flush();
+}
+
+function clickAndWait(button: FakeElement) {
+  button.click();
+  return flush();
+}
+
+function setField(field: FakeElement, value: string, event: "input" | "change" = "input") {
+  field.value = value;
+  field.dispatchEvent(new FakeEvent(event));
+}
+
+function typeIn(field: FakeElement, value: string) {
+  if (field.disabled || Reflect.get(field, "readOnly")) return;
+  field.focus();
+  setField(field, value);
+}
 
 function resetEnv() {
   doc.body.replaceChildren();
@@ -639,11 +667,20 @@ const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/p
 const placementSpaces = ["one", "two", "three"].map(project_id => ({ project_id, kind: "project", title: project_id }));
 const placementObject = { project_id: "home", kind: "page", id: "meeting" };
 
+function override(t: import("node:test").TestContext, target: object, properties: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(properties)) {
+    const old = Object.getOwnPropertyDescriptor(target, key);
+    t.after(() => {
+      if (old) Object.defineProperty(target, key, old);
+      else Reflect.deleteProperty(target, key);
+    });
+    Object.defineProperty(target, key, { value, configurable: true });
+  }
+}
+
 function mockPlacementForm(t: import("node:test").TestContext) {
   resetEnv();
-  const original = globalThis.FormData;
-  t.after(() => { globalThis.FormData = original; });
-  Object.assign(globalThis, { FormData: class {
+  override(t, globalThis, { FormData: class {
     constructor(private form: FakeElement) {}
     get(name: string) {
       return this.form.querySelectorAll('input[name="' + name + '"]').find(input => input.checked)?.value ?? null;
@@ -663,13 +700,10 @@ function mockPlacementForm(t: import("node:test").TestContext) {
 
 async function openPlacementProject(t: import("node:test").TestContext, action: "use-in-project" | "move" | "copy") {
   const controls = mockPlacementForm(t);
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
+  override(t, globalThis, { MutationObserver: class { observe() {} } });
   t.after(() => {
-    if (previous) Object.defineProperty(globalThis, "MutationObserver", previous);
-    else Reflect.deleteProperty(globalThis, "MutationObserver");
     for (const button of doc.querySelectorAll(".placement-toast-close")) button.dispatchEvent(new FakeEvent("pointerenter"));
   });
-  Object.assign(globalThis, { MutationObserver: class { observe() {} } });
   const { createPlacement } = await import("../apps/workbench/src/browser/shell/placement.js");
   const refreshed = Promise.withResolvers<unknown>();
   let lists = 0;
@@ -701,8 +735,7 @@ for (const action of ["use-in-project", "move", "copy"] as const) {
     doc.querySelector("dialog")!.close();
     await open();
     select("two");
-    refreshed.resolve({ spaces: placementSpaces.slice(0, 1) });
-    await flush();
+    await respond(refreshed, { spaces: placementSpaces.slice(0, 1) });
     assert.deepEqual(options().filter(input => input.checked).map(input => input.value), ["two"]);
     await submit();
     assert.deepEqual(calls, ["three", "two"].map(destination => ({
@@ -717,8 +750,7 @@ test("UXP-13 placement keeps the newest project list for the next dialog", async
   doc.querySelector("dialog")!.close();
   await open();
   doc.querySelector("dialog")!.close();
-  refreshed.resolve({ spaces: placementSpaces.slice(0, 1) });
-  await flush();
+  await respond(refreshed, { spaces: placementSpaces.slice(0, 1) });
   await open();
   assert.deepEqual(options().map(input => input.value), ["one", "two", "three"]);
 });
@@ -727,8 +759,7 @@ test("UXP-13 placement removes an unavailable destination and waits for a fresh 
   const { calls, refreshed, select, submit, options, form } = await openPlacementProject(t, "move");
   select("two");
   await submit();
-  refreshed.resolve({ spaces: placementSpaces.filter(space => space.project_id !== "two") });
-  await flush();
+  await respond(refreshed, { spaces: placementSpaces.filter(space => space.project_id !== "two") });
   assert.deepEqual(options().map(input => input.value), ["one", "three"]);
   assert.ok(!options().some(input => input.checked));
   assert.ok(form().querySelector('[role="alert"]')!.textContent.includes("The project has closed"));
@@ -751,8 +782,7 @@ async function openAttachForm(
 ) {
   const controls = mockPlacementForm(t);
   const { bindToTarget } = await import("../apps/workbench/src/browser/shell/placement-attach-dialogs.js");
-  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
-  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const text = workbenchText(locale);
   type Action = { label: string; run(): void };
   const cards: { title: string; actions: Action[] }[] = [], writes: unknown[] = [];
   await bindToTarget({
@@ -803,19 +833,16 @@ for (const locale of ["zh", "en", "ja"]) {
     const retry = () => page.button("common.control.retry");
     assert.ok(retry());
     assert.ok(page.form().textContent.includes(page.text("workbench.placement.targets-unread")));
-    retry()!.click();
-    await flush();
+    await clickAndWait(retry()!);
     assert.ok(retry());
     retry()!.click();
     page.select("home|goal|b");
     page.select("fixed");
-    loaded.resolve(attachPage(["b"], "p2"));
-    await flush();
+    await respond(loaded, attachPage(["b"], "p2"));
     assert.deepEqual(reads, ["home", "two", "two", "two"]);
     assert.equal(retry(), undefined);
     assert.ok(!page.form().textContent.includes(page.text("workbench.placement.targets-unread")));
-    page.button("workbench.placement.load-more")!.click();
-    await flush();
+    await clickAndWait(page.button("workbench.placement.load-more")!);
     assert.ok(page.form().textContent.includes("c  # | 🔵"));
     assert.deepEqual(page.writes, []);
     await page.submit();
@@ -855,8 +882,7 @@ test("UXP-13 attachment: recovering missing locations keeps an explicit choice b
   page.button("common.control.retry")!.click();
   page.select("two|goal|same");
   page.select("fixed");
-  loaded.resolve({ spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] });
-  await flush();
+  await respond(loaded, { spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] });
   assert.deepEqual(reads, ["home", "two"]);
   assert.ok(!page.form().textContent.includes(page.text("workbench.placement.location-unavailable")));
   const selected = page.form().querySelectorAll('input[name="target"]').filter(input => input.checked);
@@ -877,8 +903,7 @@ for (const explicit of [false, true]) {
       return response;
     });
     if (explicit) page.select("home|goal|first");
-    page.button("workbench.placement.load-more")!.click();
-    await flush();
+    await clickAndWait(page.button("workbench.placement.load-more")!);
     assert.equal(page.form().querySelectorAll('input[name="target"]').length, 2);
     await page.submit();
     assert.deepEqual(page.writes, explicit ? [{ path: "attach", body: {
@@ -916,8 +941,7 @@ test("UXP-13 attachment: late partial-read failure after confirmation leaves onl
   page.button("common.control.retry")!.click();
   await page.submit();
   assert.equal(page.form(), null);
-  late.reject(makeError("offline"));
-  await flush();
+  await refuse(late, makeError("offline"));
   assert.deepEqual(page.writes, [{ path: "attach", body: {
     object: placementObject, project_id: "home", target: { kind: "goal", id: "a" },
   } }]);
@@ -928,16 +952,7 @@ test("UXP-13 attachment: late partial-read failure after confirmation leaves onl
 function mockMatterDom(t: import("node:test").TestContext) {
   resetEnv();
   const noop = () => {};
-  const provide = (target: object, properties: Record<string, unknown>) => {
-    for (const [key, value] of Object.entries(properties)) {
-      const old = Object.getOwnPropertyDescriptor(target, key);
-      t.after(() => {
-        if (old) Object.defineProperty(target, key, old);
-        else Reflect.deleteProperty(target, key);
-      });
-      Object.defineProperty(target, key, { value, configurable: true });
-    }
-  };
+  const provide = override.bind(null, t);
   provide(globalThis, {
     requestAnimationFrame: () => 0, HTMLInputElement: class {}, HTMLTextAreaElement: class {},
     matchMedia: () => ({ matches: true }), innerHeight: 700, innerWidth: 1000, addEventListener: window.addEventListener,
@@ -954,14 +969,20 @@ async function recordsSettings(t: import("node:test").TestContext, tab: "clean" 
   const { mountWorkRecords } = await import("../apps/workbench/src/browser/work-records/entry.js");
   const root = doc.createElement("div");
   root.dataset.wrInitialTab = tab;
-  root.innerHTML = '<div data-wr-error hidden></div><div data-wr-panel></div>';
+  root.innerHTML = '<button data-wr-tab="space"></button><button data-wr-tab="gaps"></button>' +
+    '<div data-wr-error hidden></div><div data-wr-panel></div>';
   doc.body.append(root);
-  return { root, mountWorkRecords, provide };
+  const mount = async () => {
+    assert.ok(root instanceof HTMLElement);
+    const refresh = mountWorkRecords(root);
+    await flush();
+    return refresh;
+  };
+  return { root, mount, provide, panel: root.querySelector("[data-wr-panel]")! };
 }
 
 test("a confirmed retention change survives a failed refresh and ignores an earlier settings read", async t => {
-  const { root, mountWorkRecords } = await recordsSettings(t, "clean");
-  const panel = root.querySelector("[data-wr-panel]")!;
+  const { root, mount, panel } = await recordsSettings(t, "clean");
   const mode = () => panel.querySelector("[data-wr-period]")!.value;
   const error = root.querySelector("[data-wr-error]")!;
   const writes: unknown[] = [];
@@ -984,32 +1005,27 @@ test("a confirmed retention change survives a failed refresh and ignores an earl
     if (url.endsWith("/space") || url.endsWith("/coverage")) return {};
     assert.fail(url);
   };
-  const refresh = mountWorkRecords(root as unknown as HTMLElement);
-  await flush();
+  const refresh = await mount();
   assert.equal(mode(), "90");
   refresh();
   const field = panel.querySelector("[data-wr-period]")!;
-  field.value = "30";
-  field.dispatchEvent(new FakeEvent("change"));
+  setField(field, "30", "change");
   assert.equal(writes.length, 0);
-  panel.querySelector("[data-wr-act=applyPeriod]")!.click();
-  await flush();
+  await clickAndWait(panel.querySelector("[data-wr-act=applyPeriod]")!);
   assert.deepEqual(writes, [{ set: "30" }]);
   assert.equal(error.hidden, false);
   assert.equal(mode(), "30");
   assert.equal(panel.querySelector("[data-wr-act=applyPeriod]"), null);
-  error.querySelector("[data-wr-act=reload]")!.click();
-  await flush();
+  await clickAndWait(error.querySelector("[data-wr-act=reload]")!);
   assert.equal(error.hidden, true);
   assert.equal(mode(), "30");
-  slow.resolve();
-  await flush();
+  await respond(slow, undefined);
   assert.equal(mode(), "30", "an earlier read cannot restore the 90-day setting");
   assert.equal(writes.length, 1, "retrying after the receipt only reloads the page");
 });
 
 test("the saved space reminder stays on screen if the follow-up request fails", async t => {
-  const { root, mountWorkRecords, provide } = await recordsSettings(t, "space");
+  const { root, mount, provide } = await recordsSettings(t, "space");
   const writes: unknown[] = [];
   const value = { key: "observation.space_reminder", state: "ok", value: {}, revision: "1" };
   requestHandler = async (url, init) => {
@@ -1027,16 +1043,14 @@ test("the saved space reminder stays on screen if the follow-up request fails", 
     if (url.endsWith("/coverage")) return {};
     assert.fail(url);
   };
-  mountWorkRecords(root as unknown as HTMLElement);
-  await flush();
+  await mount();
   const toggle = root.querySelector("[data-wr-act=remToggle]")!;
   toggle.checked = true;
   toggle.dispatchEvent(new FakeEvent("change"));
   const field = root.querySelector("[data-wr-rem-input]")!;
   field.value = "3.5";
   provide(field, { reportValidity: () => true });
-  root.querySelector("[data-wr-act=remSave]")!.click();
-  await flush();
+  await clickAndWait(root.querySelector("[data-wr-act=remSave]")!);
   assert.deepEqual(writes, [{ set: { bytes: 3_500_000_000 } }]);
   assert.equal(root.querySelector("[data-wr-error]")!.hidden, false);
   assert.equal(root.querySelector("[data-wr-act=remSave]"), null);
@@ -1044,9 +1058,11 @@ test("the saved space reminder stays on screen if the follow-up request fails", 
   assert.equal(root.querySelector("meter")!.getAttribute("max"), "3500000000");
 });
 
-for (const change of ["filter", "version"]) {
+for (const [change, older, latest, expected] of [
+  ["filter", "entry", "plugin", "rows-plugin-all"], ["version", "A", "B", "rows-all-B"],
+] as const) {
   test("work record gaps show only a matching response after a failed " + change + " read", async t => {
-    const { root, mountWorkRecords } = await recordsSettings(t, "gaps");
+    const { root, mount, panel } = await recordsSettings(t, "gaps");
     const gate = Promise.withResolvers<void>();
     const late = Promise.withResolvers<void>();
     const calls: { scope_filter: string; platform_version?: string }[] = [];
@@ -1065,39 +1081,24 @@ for (const change of ["filter", "version"]) {
       }
       assert.fail(url);
     };
-    assert.ok(root instanceof HTMLElement);
-    mountWorkRecords(root);
-    await flush();
-    const panel = root.querySelector("[data-wr-panel]")!;
+    await mount();
     const selected = () => [panel.querySelector('[data-wr-filter][aria-pressed=true]')?.dataset.wrFilter, panel.querySelector("[data-wr-ver]")?.value];
-    const filter = (group: string) => panel.querySelector('[data-wr-filter="' + group + '"]')!.click();
-    const version = (value: string) => {
-      const input = panel.querySelector("[data-wr-ver]")!;
-      input.value = value;
-      input.dispatchEvent(new FakeEvent("change"));
+    const choose = (value: string) => {
+      if (change === "filter") panel.querySelector('[data-wr-filter="' + value + '"]')!.click();
+      else setField(panel.querySelector("[data-wr-ver]")!, value, "change");
     };
-    const choose = change === "filter" ? filter : version;
-    const [older, latest, expected]: [string, string, string] = change === "filter" ? ["entry", "plugin", "rows-plugin-all"] : ["A", "B", "rows-all-B"];
     assert.match(panel.textContent, /rows-all-all/);
     choose(older);
     assert.doesNotMatch(panel.textContent, /rows-/);
     choose(latest);
     await flush();
-    gate.resolve();
-    await flush();
-    const tab = (value: string) => {
-      const button = doc.createElement("button");
-      button.dataset.wrTab = value;
-      root.append(button);
-      button.click();
-    };
-    tab("space");
-    tab("gaps");
+    await respond(gate, undefined);
+    root.querySelector("[data-wr-tab=space]")!.click();
+    root.querySelector("[data-wr-tab=gaps]")!.click();
     assert.deepEqual(selected(), change === "filter" ? ["plugin", "all"] : ["all", "B"]);
     assert.doesNotMatch(panel.textContent, /rows-/);
     assert.match(panel.textContent, /Cannot load coverage/);
-    panel.querySelector("[data-wr-act=retryCoverage]")!.click();
-    await flush();
+    await clickAndWait(panel.querySelector("[data-wr-act=retryCoverage]")!);
     assert.equal(calls.length, 4);
     assert.deepEqual(calls[3], calls[2]);
     assert.ok(panel.textContent.includes(expected));
@@ -1105,8 +1106,7 @@ for (const change of ["filter", "version"]) {
     choose(older);
     choose(latest);
     await flush();
-    late.reject(makeError("Late failure"));
-    await flush();
+    await refuse(late, makeError("Late failure"));
     assert.ok(panel.textContent.includes(expected));
     assert.doesNotMatch(root.textContent, /Late failure/);
   });
@@ -1114,7 +1114,7 @@ for (const change of ["filter", "version"]) {
 
 for (const timing of ["during write", "during refresh", "after a failed refresh", "after a refused write"]) {
   test("space reminder keeps later input " + timing + " until the person saves it", async t => {
-    const { root, mountWorkRecords, provide } = await recordsSettings(t, "space");
+    const { root, mount, provide } = await recordsSettings(t, "space");
     const key = "observation.space_reminder";
     const gate = Promise.withResolvers<void>();
     let stored = 2e9, reads = 0;
@@ -1137,37 +1137,29 @@ for (const timing of ["during write", "during refresh", "after a failed refresh"
       assert.fail(url);
     };
     provide(FakeElement.prototype, { reportValidity: () => true });
-    assert.ok(root instanceof HTMLElement);
-    mountWorkRecords(root);
-    await flush();
+    await mount();
     const field = () => root.querySelector("[data-wr-rem-input]")!;
     const save = () => root.querySelector("[data-wr-act=remSave]");
-    field().value = "3";
-    field().dispatchEvent(new FakeEvent("change"));
-    save()!.click();
-    await flush();
+    setField(field(), "3", "change");
+    await clickAndWait(save()!);
     assert.equal(field().disabled, false);
-    field().value = "5.0";
-    field().dispatchEvent(new FakeEvent("input"));
+    setField(field(), "5.0");
     const step = timing === "during write", same = timing === "during refresh";
     if (step) root.querySelector('[data-wr-step="0.5"]')!.click();
-    if (same) { field().value = "3"; field().dispatchEvent(new FakeEvent("input")); }
-    gate.resolve();
-    await flush();
+    if (same) setField(field(), "3");
+    await respond(gate, undefined);
     const before = timing === "after a refused write" ? 2e9 : 3e9;
     assert.equal(stored, before);
     const expected = step ? "5.5" : same ? "3" : "5.0";
     assert.equal(field().value, expected);
     assert.equal(save()?.disabled, false);
     if (timing.startsWith("after")) {
-      root.querySelector("[data-wr-act=reload]")!.click();
-      await flush();
+      await clickAndWait(root.querySelector("[data-wr-act=reload]")!);
       assert.equal(field().value, expected);
       assert.equal(save()?.disabled, false);
     }
     assert.deepEqual(writes.map(w => w.change.set.bytes), [3e9]);
-    save()!.click();
-    await flush();
+    await clickAndWait(save()!);
     assert.equal(writes[1]?.expected_revision, String(before));
     assert.equal(stored, Number(expected) * 1e9);
     assert.equal(writes.length, 2);
@@ -1185,7 +1177,7 @@ const directoryList = (...names: string[]) => ({
   revision: "v" + names.length, page: { default_output_id: "output", default_output_made: true },
 });
 
-async function directoryPanel(t: import("node:test").TestContext) {
+async function directoryPanel(t: import("node:test").TestContext, initial: string[] | null = []) {
   const { provide } = mockMatterDom(t);
   const { renderProjectDirectoriesSection } = await import("../apps/workbench/src/project-settings-folds.js");
   const { bindProjectDirectories } = await import("../apps/workbench/src/browser/project-directories.js");
@@ -1202,12 +1194,8 @@ async function directoryPanel(t: import("node:test").TestContext) {
   const form = root.querySelector("[data-directories-add]")!;
   const status = root.querySelector("[data-directories-status]")!;
   const submit = () => form.dispatchEvent(new FakeEvent("submit"));
-  const edit = (value: string) => {
-    if (field.disabled || Reflect.get(field, "readOnly")) return;
-    field.focus();
-    field.value = value;
-    field.dispatchEvent(new FakeEvent("input"));
-  };
+  const edit = (value: string) => typeIn(field, value);
+  const add = (path: string) => { edit(path); submit(); };
   provide(form, { reset: () => { field.value = ""; }, requestSubmit: submit });
   const calls: { url: string; body: unknown; reply: PromiseWithResolvers<unknown> }[] = [];
   requestHandler = async (url, init) => {
@@ -1219,23 +1207,19 @@ async function directoryPanel(t: import("node:test").TestContext) {
   const notices: string[] = [];
   provide(window, { molisToast: (message: string) => notices.push(message) });
   const pick = () => root.querySelector("[data-act=pick]")!.click();
-  return { root, field, form, status, edit, submit, calls, pick, notices, provide };
+  if (initial) await respond(calls[0]!.reply, directoryList(...initial));
+  return { root, field, form, status, edit, add, submit, calls, pick, notices, provide };
 }
 
 test("project directories undo removes only this addition when the earlier window's folder sorts first", async t => {
   const page = await directoryPanel(t);
-  page.calls[0]!.reply.resolve(directoryList());
-  await flush();
-  page.edit("/folders/B");
-  page.submit();
-  page.calls[1]!.reply.resolve({ ...directoryList("A", "B"), added_workspace_id: "B" });
-  await flush();
+  page.add("/folders/B");
+  await respond(page.calls[1]!.reply, { ...directoryList("A", "B"), added_workspace_id: "B" });
   assert.equal(page.field.value, "");
   assert.equal(page.status.textContent, "Linked “B”. Undo");
   page.status.querySelector("button")!.click();
   assert.deepEqual(page.calls[2]!.body, { change: "remove", input: { workspace_id: "B", expected_revision: "v2" } });
-  page.calls[2]!.reply.resolve(directoryList("A"));
-  await flush();
+  await respond(page.calls[2]!.reply, directoryList("A"));
   assert.ok(page.root.querySelector("[data-directories-list] [data-directory-row=A]"));
   assert.ok(!page.root.querySelector("[data-directories-list] [data-directory-row=B]"));
   assert.ok(!page.status.querySelector("button"));
@@ -1243,12 +1227,8 @@ test("project directories undo removes only this addition when the earlier windo
 
 test("project directories do not offer undo when another window already linked the same folder", async t => {
   const page = await directoryPanel(t);
-  page.calls[0]!.reply.resolve(directoryList());
-  await flush();
-  page.edit("/folders/B");
-  page.submit();
-  page.calls[1]!.reply.resolve(directoryList("B"));
-  await flush();
+  page.add("/folders/B");
+  await respond(page.calls[1]!.reply, directoryList("B"));
   assert.ok(!page.status.querySelector("button"));
   assert.ok(page.root.querySelector("[data-directories-list] [data-directory-row=B]"));
   assert.equal(page.calls.length, 2);
@@ -1257,51 +1237,40 @@ test("project directories do not offer undo when another window already linked t
 for (const next of ["/folders/Next  draft", "/folders/B", ""]) {
   test("project directories preserve the next input while adding or picking, including " + JSON.stringify(next), async t => {
     const page = await directoryPanel(t);
-    page.calls[0]!.reply.resolve(directoryList());
-    await flush();
-    page.edit("/folders/B");
-    page.submit();
+    page.add("/folders/B");
     page.edit("/folders/Other");
     page.edit(next);
-    page.calls[1]!.reply.resolve({ ...directoryList("B"), added_workspace_id: "B" });
-    await flush();
+    await respond(page.calls[1]!.reply, { ...directoryList("B"), added_workspace_id: "B" });
     assert.equal(page.field.value, next);
     assert.equal(doc.activeElement, page.field);
     page.pick();
     assert.equal(page.calls[2]!.url, "/projects/p/api/workspaces/pick");
     page.edit("/folders/Later");
     page.edit(next);
-    page.calls[2]!.reply.resolve({ path: "/folders/From picker" });
-    await flush();
+    await respond(page.calls[2]!.reply, { path: "/folders/From picker" });
     assert.equal(page.field.value, next);
     assert.equal(page.calls.length, 3);
     assert.deepEqual(page.notices, ["The path changed. The selected folder wasn’t added."]);
     page.status.querySelector("button")!.click();
     assert.deepEqual(page.calls[3]!.body, { change: "remove", input: { workspace_id: "B", expected_revision: "v1" } });
-    page.calls[3]!.reply.resolve(directoryList());
-    await flush();
+    await respond(page.calls[3]!.reply, directoryList());
     assert.equal(page.field.value, next);
   });
 }
 
 test("project directories ignore an earlier picker after a later choice or an explicit add", async t => {
   const page = await directoryPanel(t);
-  page.calls[0]!.reply.resolve(directoryList());
-  await flush();
   page.edit("/folders/B");
   page.pick();
   page.pick();
   page.calls[2]!.reply.resolve({ cancelled: true });
-  page.calls[1]!.reply.resolve({ path: "/folders/A" });
-  await flush();
+  await respond(page.calls[1]!.reply, { path: "/folders/A" });
   assert.equal(page.field.value, "/folders/B");
   assert.equal(page.calls.length, 3);
   page.pick();
   page.submit();
-  page.calls[4]!.reply.resolve({ ...directoryList("B"), added_workspace_id: "B" });
-  await flush();
-  page.calls[3]!.reply.resolve({ path: "/folders/A" });
-  await flush();
+  await respond(page.calls[4]!.reply, { ...directoryList("B"), added_workspace_id: "B" });
+  await respond(page.calls[3]!.reply, { path: "/folders/A" });
   assert.equal(page.field.value, "");
   assert.deepEqual(page.calls[4]!.body, { change: "add", input: { workspace_path: "/folders/B", expected_revision: "v0" } });
   assert.equal(page.calls.length, 5);
@@ -1310,28 +1279,22 @@ test("project directories ignore an earlier picker after a later choice or an ex
 
 test("project directories add the chosen path once and retain it on refusal for correction", async t => {
   const page = await directoryPanel(t);
-  page.calls[0]!.reply.resolve(directoryList());
-  await flush();
   page.pick();
-  page.calls[1]!.reply.resolve({ path: "/folders/A" });
-  await flush();
+  await respond(page.calls[1]!.reply, { path: "/folders/A" });
   assert.equal(page.calls.length, 3);
   assert.deepEqual(page.calls[2]!.body, { change: "add", input: { workspace_path: "/folders/A", expected_revision: "v0" } });
-  page.calls[2]!.reply.reject(new Error("Folder missing"));
-  await flush();
+  await refuse(page.calls[2]!.reply, new Error("Folder missing"));
   assert.equal(page.status.textContent, "Folder missing");
   assert.equal(page.field.value, "/folders/A");
-  page.edit("/folders/B");
-  page.submit();
+  page.add("/folders/B");
   assert.deepEqual(page.calls[3]!.body, { change: "add", input: { workspace_path: "/folders/B", expected_revision: "v0" } });
-  page.calls[3]!.reply.resolve({ ...directoryList("B"), added_workspace_id: "B" });
-  await flush();
+  await respond(page.calls[3]!.reply, { ...directoryList("B"), added_workspace_id: "B" });
   assert.equal(page.field.value, "");
   assert.equal(page.status.textContent, "Linked “B”. Undo");
 });
 
 test("project directories retry a failed read without submitting a draft and keep the server's retry action", async t => {
-  const page = await directoryPanel(t);
+  const page = await directoryPanel(t, null);
   const { createUiFailureView } = await import("@molis-ai/molis-work-ui-host");
   const view = createUiFailureView({
     createElement: tag => document.createElement(tag), readText: sdkUi.t.text,
@@ -1341,20 +1304,17 @@ test("project directories retry a failed read without submitting a draft and kee
   page.provide(molisWorkRequestMock, { show: view.show });
   const add = page.form.querySelector("[type=submit]")!;
   page.edit("/folders/Draft");
-  page.calls[0]!.reply.reject({});
-  await flush();
+  await refuse(page.calls[0]!.reply, {});
   assert.equal(page.status.textContent, "Couldn’t read the project’s folders Retry");
   assert.equal(add.disabled, true);
   assert.equal(page.root.querySelector("[data-act=pick]")!.disabled, true);
   page.status.querySelector("button")!.click();
   page.edit("/folders/Editing");
-  page.calls[1]!.reply.reject(makeError("Still offline", { recovery: "retry" }));
-  await flush();
+  await refuse(page.calls[1]!.reply, makeError("Still offline", { recovery: "retry" }));
   assert.equal(page.status.textContent.trim(), "Still offline Try again");
   assert.equal(page.status.querySelectorAll("button").length, 1);
   page.status.querySelector("button")!.click();
-  page.calls[2]!.reply.resolve(directoryList("A"));
-  await flush();
+  await respond(page.calls[2]!.reply, directoryList("A"));
   assert.equal(page.field.value, "/folders/Editing");
   assert.equal(page.status.textContent, "");
   assert.equal(add.disabled, false);
@@ -1362,26 +1322,19 @@ test("project directories retry a failed read without submitting a draft and kee
   assert.deepEqual(page.calls.map(({ body }) => body), [undefined, undefined, undefined]);
   page.submit();
   assert.deepEqual(page.calls[3]!.body, { change: "add", input: { workspace_path: "/folders/Editing", expected_revision: "v1" } });
-  page.calls[3]!.reply.resolve({ ...directoryList("A", "Editing"), added_workspace_id: "Editing" });
-  await flush();
+  await respond(page.calls[3]!.reply, { ...directoryList("A", "Editing"), added_workspace_id: "Editing" });
   assert.equal(page.status.textContent, "Linked “Editing”. Undo");
 });
 
 test("project directories do not report a refresh or repeat an add when the conflict read fails", async t => {
-  const page = await directoryPanel(t);
-  page.calls[0]!.reply.resolve(directoryList("A"));
-  await flush();
-  page.edit("/folders/B");
-  page.submit();
-  page.calls[1]!.reply.reject(makeError("Conflict", { code: "actions.conflict" }));
-  await flush();
-  page.calls[2]!.reply.reject(new Error("List unavailable"));
-  await flush();
+  const page = await directoryPanel(t, ["A"]);
+  page.add("/folders/B");
+  await refuse(page.calls[1]!.reply, makeError("Conflict", { code: "actions.conflict" }));
+  await refuse(page.calls[2]!.reply, new Error("List unavailable"));
   assert.equal(page.status.textContent, "List unavailable Retry");
   assert.equal(page.form.querySelector("[type=submit]")!.disabled, true);
   page.status.querySelector("button")!.click();
-  page.calls[3]!.reply.resolve(directoryList("A", "C"));
-  await flush();
+  await respond(page.calls[3]!.reply, directoryList("A", "C"));
   assert.deepEqual(page.calls.slice(2).map(({ body }) => body), [undefined, undefined]);
   assert.equal(page.field.value, "/folders/B");
   assert.equal(page.form.querySelector("[type=submit]")!.disabled, false);
@@ -1439,21 +1392,19 @@ async function projectNames(t: import("node:test").TestContext) {
   bindManager(document.querySelector("main")!);
   const form = (id: string) => main.querySelector('[data-project-rename="' + id + '"]')!;
   const field = (id: string) => form(id).querySelector("input")!;
-  const type = (id: string, name: string) => {
-    const input = field(id);
-    if (input.disabled || Reflect.get(input, "readOnly")) return;
-    input.focus();
-    input.value = name;
-    input.dispatchEvent(new FakeEvent("input"));
+  const select = (id: string) => {
+    const radio = main.querySelector("[name=project-focus][value=" + id + "]")!;
+    radio.checked = true;
+    radio.dispatchEvent(new FakeEvent("change"));
   };
+  const type = (id: string, name: string) => typeIn(field(id), name);
   const submit = () => form("a").dispatchEvent(new FakeEvent("submit"));
-  return { main, form, field, submit, type, saves, reads, writes, provide };
+  return { main, form, field, submit, type, select, saves, reads, writes, provide };
 }
 
 async function createProject(t: import("node:test").TestContext, locale = "en") {
   const page = await projectNames(t);
-  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
-  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const text = workbenchText(locale);
   const opened: string[] = [];
   const receipts: { message: string; action?: { label: string; onClick(): void } }[] = [];
   page.provide(globalThis, { t: { text } });
@@ -1463,22 +1414,12 @@ async function createProject(t: import("node:test").TestContext, locale = "en") 
   const form = page.main.querySelector("[data-project-create]")!;
   const input = form.querySelector("input")!;
   page.provide(input, { checkVisibility: () => input.isConnected && !input.closest("[hidden]") });
-  const select = (id: string) => {
-    const radio = page.main.querySelector("[name=project-focus][value=" + id + "]")!;
-    radio.checked = true;
-    radio.dispatchEvent(new FakeEvent("change"));
-  };
-  const edit = (name: string) => {
-    if (input.disabled || Reflect.get(input, "readOnly")) return;
-    input.focus();
-    input.value = name;
-    input.dispatchEvent(new FakeEvent("input"));
-  };
+  const edit = (name: string) => typeIn(input, name);
   const submit = () => form.dispatchEvent(new FakeEvent("submit"));
-  select("create");
+  page.select("create");
   edit(" A  計画 ");
   submit();
-  return { ...page, select, input, edit, submit, opened, receipts, error: form.querySelector(".settings-form-error")! };
+  return { ...page, input, edit, submit, opened, receipts, error: form.querySelector(".settings-form-error")! };
 }
 
 for (const [locale, message, label] of [
@@ -1490,15 +1431,13 @@ for (const [locale, message, label] of [
     const page = await createProject(t, locale);
     page.edit("Second  draft");
     page.submit();
-    page.saves[0]!.resolve("A  計画");
-    await flush();
+    await respond(page.saves[0]!, "A  計画");
     assert.deepEqual(page.opened, []);
     assert.equal(page.input.value, "Second  draft");
     assert.equal(doc.activeElement, page.input);
     assert.equal(page.receipts[0]?.message, message);
     assert.equal(page.receipts[0]?.action?.label, label);
-    page.reads[0]!.reject(new Error("menu unavailable"));
-    await flush();
+    await refuse(page.reads[0]!, new Error("menu unavailable"));
     assert.equal(page.error.hidden, true);
     assert.deepEqual(page.writes, [["/api/settings/projects", { display_name: "A  計画" }]]);
     page.receipts[0]!.action!.onClick();
@@ -1510,13 +1449,11 @@ test("project creation refreshes the menu without replacing an existing project'
   const page = await createProject(t);
   page.select("b");
   page.type("b", "B  unsaved");
-  page.saves[0]!.resolve("A  計画");
-  await flush();
+  await respond(page.saves[0]!, "A  計画");
   assert.deepEqual(page.opened, []);
   assert.equal(page.input.value, "");
   page.type("b", "B  still editing");
-  page.reads[0]!.resolve("A  計画");
-  await flush();
+  await respond(page.reads[0]!, "A  計画");
   assert.equal(doc.querySelector(".project-panel-list")!.textContent, "A  計画");
   assert.equal(page.field("b").value, "B  still editing");
   assert.equal(doc.activeElement, page.field("b"));
@@ -1534,29 +1471,25 @@ for (const move of ["edit-back", "switch-back", "leave"]) {
       page.select("b");
       page.select("create");
     } else page.main.hidden = true;
-    page.saves[0]!.resolve("A  計画");
-    await flush();
+    await respond(page.saves[0]!, "A  計画");
     assert.deepEqual(page.opened, []);
     assert.equal(page.input.value, move === "edit-back" ? " A  計画 " : "");
     assert.equal(page.receipts.length, 1);
-    page.reads[0]!.resolve("A  計画");
-    await flush();
+    await respond(page.reads[0]!, "A  計画");
   });
 }
 
 test("project creation keeps the current name on refusal and opens directly after an explicit retry", async t => {
   const page = await createProject(t);
   page.edit("Second");
-  page.saves[0]!.reject(new Error("creation denied"));
-  await flush();
+  await refuse(page.saves[0]!, new Error("creation denied"));
   assert.equal(page.input.value, "Second");
   assert.equal(page.error.hidden, false);
   assert.equal(page.error.textContent, "creation denied");
   assert.equal(page.reads.length, 0);
   assert.deepEqual(page.opened, []);
   page.submit();
-  page.saves[1]!.resolve("Second");
-  await flush();
+  await respond(page.saves[1]!, "Second");
   assert.equal(page.error.hidden, true);
   assert.deepEqual(page.writes, [
     ["/api/settings/projects", { display_name: "A  計画" }],
@@ -1570,8 +1503,7 @@ test("project creation refusal after switching leaves both drafts and tells the 
   const page = await createProject(t);
   page.select("b");
   page.type("b", "B revised");
-  page.saves[0]!.reject(new Error("creation denied"));
-  await flush();
+  await refuse(page.saves[0]!, new Error("creation denied"));
   assert.equal(page.receipts[0]?.message, "creation denied");
   assert.equal(page.receipts[0]?.action, undefined);
   assert.equal(page.field("b").value, "B revised");
@@ -1585,39 +1517,31 @@ test("project creation refusal after switching leaves both drafts and tells the 
 });
 
 test("project rename keeps later edits during saving and menu refresh, including a switch to another project", async t => {
-  const { main, field, submit, type, saves, reads, writes } = await projectNames(t);
+  const { main, field, submit, type, select, saves, reads, writes } = await projectNames(t);
   type("a", "A committed");
   submit();
   type("a", "A");
   submit();
-  saves[0]!.resolve("A committed");
-  await flush();
+  await respond(saves[0]!, "A committed");
   assert.equal(field("a").value, "A");
   assert.equal(main.querySelector("[data-project-row=a] strong")!.textContent, "A committed");
   assert.equal(main.querySelector("[data-project-pane=a] h2")!.textContent, "A committed");
   assert.equal(main.querySelector("[data-project-pane=a] dialog header p")!.textContent, "A committed");
   type("a", "A draft  未提交");
-  const next = main.querySelector("[name=project-focus][value=b]")!;
-  next.checked = true;
-  next.dispatchEvent(new FakeEvent("change"));
+  select("b");
   type("b", "B draft");
-  reads[0]!.resolve("A committed");
-  await flush();
+  await respond(reads[0]!, "A committed");
   assert.equal(doc.querySelector(".project-panel-list")!.textContent, "A committed");
   assert.equal(field("a").value, "A draft  未提交");
   assert.equal(field("b").value, "B draft");
   assert.equal(main.querySelector("[data-project-pane=b]")!.hidden, false);
   assert.equal(doc.activeElement, field("b"));
   assert.deepEqual(writes, [["/api/settings/projects/a/rename", { display_name: "A committed", expected_display_name: "A" }]]);
-  const first = main.querySelector("[name=project-focus][value=a]")!;
-  first.checked = true;
-  first.dispatchEvent(new FakeEvent("change"));
+  select("a");
   submit();
   assert.deepEqual(writes[1], ["/api/settings/projects/a/rename", { display_name: "A draft  未提交", expected_display_name: "A committed" }]);
-  saves[1]!.resolve("A draft  未提交");
-  await flush();
-  reads[1]!.resolve("A draft  未提交");
-  await flush();
+  await respond(saves[1]!, "A draft  未提交");
+  await respond(reads[1]!, "A draft  未提交");
   assert.equal(main.querySelector("[data-project-row=a] strong")!.textContent, "A draft  未提交");
   assert.equal(field("b").value, "B draft");
 });
@@ -1627,24 +1551,19 @@ test("project rename retries only the latest input and ignores an older project 
   type("a", "Attempt");
   submit();
   type("a", "Retry");
-  saves[0]!.reject(new Error("write failed"));
-  await flush();
+  await refuse(saves[0]!, new Error("write failed"));
   assert.equal(form("a").querySelector(".settings-form-error")!.hidden, false);
   assert.equal(field("a").value, "Retry");
   assert.equal(main.querySelector("[data-project-row=a] strong")!.textContent, "A");
   assert.equal(reads.length, 0);
   submit();
-  saves[1]!.resolve("Retry");
-  await flush();
+  await respond(saves[1]!, "Retry");
   assert.equal(form("a").querySelector(".settings-form-error")!.hidden, true);
   type("a", "Latest");
   submit();
-  saves[2]!.resolve("Latest");
-  await flush();
-  reads[1]!.resolve("Latest");
-  await flush();
-  reads[0]!.resolve("Retry");
-  await flush();
+  await respond(saves[2]!, "Latest");
+  await respond(reads[1]!, "Latest");
+  await respond(reads[0]!, "Retry");
   assert.equal(doc.querySelector(".project-panel-list")!.textContent, "Latest");
   assert.deepEqual(writes, [
     ["/api/settings/projects/a/rename", { display_name: "Attempt", expected_display_name: "A" }],
@@ -1657,11 +1576,9 @@ test("project rename keeps the saved name and the next draft when the menu canno
   const { main, field, type, submit, saves, reads, writes } = await projectNames(t);
   type("a", "New  name");
   submit();
-  saves[0]!.resolve("New  name");
-  await flush();
+  await respond(saves[0]!, "New  name");
   type("a", "Next draft");
-  reads[0]!.reject(new Error("menu unavailable"));
-  await flush();
+  await refuse(reads[0]!, new Error("menu unavailable"));
   assert.equal(main.querySelector("[data-project-pane=a] h2")!.textContent, "New  name");
   assert.equal(field("a").value, "Next draft");
   assert.equal(writes.length, 1);
@@ -1708,10 +1625,7 @@ async function guidanceEditor(t: import("node:test").TestContext) {
   mount(document.body.firstElementChild as HTMLElement);
   await flush();
   assert.equal(reads, 2);
-  const finish = async (version = 5) => {
-    page.resolve({ items: [{ memory_id: "memory", version, spaces: ["p1"], text: "Earlier  memory" }], exhausted: true });
-    await flush();
-  };
+  const finish = (version = 5) => respond(page, { items: [{ memory_id: "memory", version, spaces: ["p1"], text: "Earlier  memory" }], exhausted: true });
   return {
     finish, writes, form, address, edit: scope.querySelector("[data-guidance-edit]")!, editor: scope.querySelector("[data-guidance-editor]")!,
     content: form.querySelector("[name=content]")!, reason: form.querySelector("[name=reason]")!,
@@ -1846,8 +1760,7 @@ async function guidanceDirectory(fromMemory = false) {
   if (fromMemory) {
     await directory.loadProjectSection("guidance", "/projects/p1/settings/guidance?draft_ref=example");
     assert.deepEqual(takes, []);
-    root.querySelector("[role=alert] button")!.click();
-    await flush();
+    await clickAndWait(root.querySelector("[role=alert] button")!);
   } else {
     await open("guidance");
     root.querySelector("[data-guidance-new]")!.click();
@@ -1859,8 +1772,7 @@ async function guidanceDirectory(fromMemory = false) {
 }
 
 async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
-  const { shippedPagePack, pageTextForPacks } = await import("./fixtures/page-text-packs.js");
-  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const text = workbenchText(locale);
   const { createProjectGuidanceDocumentRenderer } = await import("../apps/workbench/src/project-settings-pages.js");
   const { createProjectGuidance, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } = await import("@molis-ai/molis-work-module-projects");
   const { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal, LocalSqliteStorage } = await import("@molis-ai/molis-work-storage");
@@ -1903,8 +1815,7 @@ async function guidanceProposal(t: import("node:test").TestContext, locale: stri
     client.mount(page.body);
   }
   load();
-  page.querySelector('[data-guidance-proposal-decide="accept"]')!.click();
-  await flush();
+  await clickAndWait(page.querySelector('[data-guidance-proposal-decide="accept"]')!);
   const undo = () => page.querySelector("[data-guidance-undo]")!;
   const notice = () => page.querySelector("[data-guidance-receipt-text]")!.textContent;
   if (when !== "before-read") {
@@ -1914,8 +1825,7 @@ async function guidanceProposal(t: import("node:test").TestContext, locale: stri
     assert.deepEqual(requests, [path + "proposals/" + proposal.proposal_id, path + guidance_id]);
     if (when === "in-flight") later();
     if (when === "damaged") db.prepare("UPDATE guidance_revisions SET source_refs_json = '{' WHERE revision_id = ?").run(added.revision_id!);
-    gate.resolve();
-    await flush();
+    await respond(gate, undefined);
   } else assert.deepEqual(requests, [path + "proposals/" + proposal.proposal_id]);
   assert.equal(undo().hidden, true);
   const current = guidance.read("p1").entries.map(e => [e.kind, e.content, e.source_refs, e.revision]);
@@ -1964,8 +1874,7 @@ test("project guidance keeps edits to a draft brought from memory after retrying
   assert.equal(root.querySelector("[name=reason]")!.value, "New reason");
   assert.deepEqual(writes, []);
   submit();
-  save.resolve();
-  await flush();
+  await respond(save, undefined);
   assert.deepEqual(writes, ["Personally revised  追記"]);
   assert.equal(root.querySelector("[data-current]")!.textContent, "Personally revised  追記");
   assert.deepEqual(takes, [{ purpose: "project-guidance", reference: "example" }]);
@@ -1977,8 +1886,7 @@ test("project guidance saved while away reopens the saved version and undo after
   await open("general");
   const other = root.querySelector("input")!;
   other.value = "Other draft";
-  save.resolve();
-  await flush();
+  await respond(save, undefined);
   assert.equal(root.querySelector("input"), other);
   const returning = open("guidance");
   assert.equal(reads.length, 2);
@@ -1987,8 +1895,7 @@ test("project guidance saved while away reopens the saved version and undo after
   const error = root.querySelector("[role=alert]")!;
   assert.equal(error.querySelector("p")!.textContent, "Read failed");
   error.querySelector("button")!.click();
-  reads[2]!.resolve("My  draft");
-  await flush();
+  await respond(reads[2]!, "My  draft");
   assert.equal(root.querySelector("[data-current]")!.textContent, "My  draft");
   assert.equal(root.querySelector("[data-guidance-editor]")!.hidden, true);
   assert.equal(root.querySelector("[data-guidance-receipt]")!.hidden, false);
@@ -2008,8 +1915,7 @@ test("project guidance keeps unsent and failed edits through switches, ready for
   content.value += " continued";
   submit();
   await open("general");
-  save.reject(new Error("Not saved"));
-  await flush();
+  await refuse(save, new Error("Not saved"));
   await open("guidance");
   assert.equal(root.querySelector("[data-guidance-editor-error]")!.textContent, "Not saved");
   assert.equal(root.querySelector("textarea")!.value, "My  draft continued");
@@ -2023,8 +1929,7 @@ test("project guidance keeps unsent and failed edits through switches, ready for
 test("project guidance ignores a read returning after the person switched, reopened and started another draft", async () => {
   const { open, root, save, reads, writes, submit } = await guidanceDirectory();
   submit();
-  save.resolve();
-  await flush();
+  await respond(save, undefined);
   assert.equal(reads.length, 2);
   await open("general");
   const returning = open("guidance");
@@ -2033,8 +1938,7 @@ test("project guidance ignores a read returning after the person switched, reope
   await returning;
   root.querySelector("[data-guidance-new]")!.click();
   root.querySelector("textarea")!.value = "Another draft";
-  reads[1]!.resolve("Earlier version");
-  await flush();
+  await respond(reads[1]!, "Earlier version");
   assert.equal(root.querySelector("[data-current]")!.textContent, "New version");
   assert.equal(root.querySelector("textarea")!.value, "Another draft");
   assert.deepEqual(writes, ["My  draft"]);
@@ -2154,11 +2058,9 @@ for (const calendar of [true, false]) {
     doc.body.append(menu);
     matters.menu(menu as never);
     await flush();
-    menu.querySelector("[data-mt-ahead]")!.click();
-    await flush();
+    await clickAndWait(menu.querySelector("[data-mt-ahead]")!);
     assert.equal(opened.length, 0);
-    menu.querySelector("[data-mt-revisit]")!.click();
-    await flush();
+    await clickAndWait(menu.querySelector("[data-mt-revisit]")!);
     assert.equal(opened.length, 1);
     assert.deepEqual(opened[0]!.slice(0, 3), [surface, "one", title]);
     assert.equal(opened[0]![3], calendar ? "calendar" : undefined);
@@ -2179,8 +2081,7 @@ test("MLC-06 a failed first timeline read offers retry and reveals the same matt
   const refresh = () => { reads++; };
   doc.addEventListener("molis-work:attention-refresh", refresh);
   t.after(() => doc.removeEventListener("molis-work:attention-refresh", refresh));
-  retry.click();
-  await flush();
+  await clickAndWait(retry);
   assert.equal(reads, 1);
   timeline("ready");
   await flush();
@@ -2223,8 +2124,7 @@ for (const renamed of [false, true]) {
     assert.equal(Reflect.get(input, "readOnly"), true);
     form.dispatchEvent(new FakeEvent("submit"));
     assert.equal(writes.length, 1);
-    pending.reject(makeError("Lost reply"));
-    await flush();
+    await refuse(pending, makeError("Lost reply"));
     assert.equal(errors.length, 1);
     assert.equal(undo.length, 0);
     assert.ok(form.isConnected && !input.disabled);
@@ -2258,8 +2158,7 @@ for (const missing of [true, false]) {
       return { mainline: { items: missing ? [] : [{ item_id: "one" }] } };
     });
     const root = await show();
-    root.querySelector("[data-mt-done]")!.click();
-    await flush();
+    await clickAndWait(root.querySelector("[data-mt-done]")!);
     assert.deepEqual(writes, [{ item_id: "one", completed: true }]);
     if (missing) {
       assert.deepEqual(errors, [sdkUi.t.text("workbench.mainline.error.item-missing")]);
@@ -2475,42 +2374,41 @@ test("materials reader shows error with retry on first-window failure and return
   assert.ok(body.textContent.includes("real file body"));
 });
 
-test("the Assistant's page says how many memories there are", async () => {
+function memorySummary() {
   resetEnv();
   const root = doc.createElement("div");
   root.innerHTML = "<p data-assistant-memory-summary></p>";
+  const read = async (project = "") => {
+    assert.ok(root instanceof HTMLElement);
+    readMemorySummary(root, project);
+    await flush();
+    return root.querySelector("[data-assistant-memory-summary]")!.textContent;
+  };
+  return { read, summary: root.querySelector("[data-assistant-memory-summary]")! };
+}
+
+test("the Assistant's page says how many memories there are", async () => {
+  const { read } = memorySummary();
   requestHandler = async url => {
     assert.match(url, /[?&]counts=1/, "the overview counts only when asked to");
     return { counts: { total: url.startsWith("/projects/") ? 57 : 12 }, candidates: [{}], readers: { assistant: true } };
   };
-  readMemorySummary(root as unknown as HTMLElement, "project-a");
-  await flush();
-  const summary = root.querySelector("[data-assistant-memory-summary]")!.textContent;
+  const summary = await read("project-a");
   assert.deepEqual(summary.match(/\d+/g), ["12", "57", "1"], summary);
 });
 
 test("the Assistant's page says when memory suggestions could not be read", async () => {
-  resetEnv();
-  const root = doc.createElement("div");
-  root.innerHTML = "<p data-assistant-memory-summary></p>";
+  const { read } = memorySummary();
   let candidates: unknown[] | null = null;
   requestHandler = async () => ({ counts: { total: 12 }, candidates, readers: { assistant: true } });
-  const summary = async () => {
-    readMemorySummary(root as unknown as HTMLElement, "");
-    await flush();
-    return root.querySelector("[data-assistant-memory-summary]")!.textContent;
-  };
   const unread = "workbench.settings-assistant.personal-candidates-unavailable"; // This page's reader gives back the key.
-  assert.ok((await summary()).includes(unread));
+  assert.ok((await read()).includes(unread));
   candidates = [];
-  assert.equal((await summary()).includes(unread), false);
+  assert.equal((await read()).includes(unread), false);
 });
 
 for (const blocked of ["personal", "project", "suggestions"]) test("the Assistant's memory summary retries only the unfinished scope: " + blocked, async () => {
-  resetEnv();
-  const root = doc.createElement("div");
-  root.innerHTML = "<p data-assistant-memory-summary></p>";
-  const summary = root.querySelector("[data-assistant-memory-summary]")!;
+  const { read, summary } = memorySummary();
   const personal = "/api/memory/overview?scope=personal&counts=1", project = "/projects/a/api/memory/overview?scope=project&counts=1";
   const calls: string[] = [], answer = Promise.withResolvers<void>();
   let failed = true;
@@ -2520,8 +2418,7 @@ for (const blocked of ["personal", "project", "suggestions"]) test("the Assistan
     if (failed && blocked === (url === project ? "project" : "personal")) throw makeError("offline");
     return { counts: { total: url === project ? 57 : 12 }, candidates: failed && blocked === "suggestions" ? null : url === project ? [{}, {}] : [{}], readers: { assistant: false } };
   };
-  readMemorySummary(root as unknown as HTMLElement, "a");
-  await flush();
+  await read("a");
   assert.equal(summary.getAttribute("role"), "alert");
   assert.deepEqual(summary.textContent.match(/\d+/g), blocked === "personal" ? ["57"] : blocked === "project" ? ["12", "1"] : ["12", "57"]);
   assert.equal(summary.textContent.includes("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"), blocked !== "personal");
@@ -2536,17 +2433,14 @@ for (const blocked of ["personal", "project", "suggestions"]) test("the Assistan
 });
 
 test("the Assistant's memory summary ignores a late result for a previous project", async () => {
-  resetEnv();
-  const root = doc.createElement("div");
-  root.innerHTML = "<p data-assistant-memory-summary></p>";
-  const summary = root.querySelector("[data-assistant-memory-summary]")!;
+  const { read, summary } = memorySummary();
   const older = Promise.withResolvers<void>();
   requestHandler = async url => {
     if (url.startsWith("/projects/a/")) { await older.promise; throw makeError("earlier project"); }
     return { counts: { total: url.startsWith("/projects/b/") ? 34 : 12 }, candidates: [], readers: { assistant: true } };
   };
-  readMemorySummary(root as unknown as HTMLElement, "a"); await flush();
-  readMemorySummary(root as unknown as HTMLElement, "b"); await flush();
+  await read("a");
+  await read("b");
   older.resolve(); await flush();
   assert.deepEqual(summary.textContent.match(/\d+/g), ["12", "34"]);
   assert.equal(summary.getAttribute("role"), null);
@@ -2806,9 +2700,7 @@ for (const command of ["complete", "remove"] as const) {
     panel.append(slot); doc.body.append(panel);
     type Undo = { run(): void };
     const cards: Undo[] = [], written: unknown[] = [], warnings: unknown[] = [];
-    const env = globalThis as unknown as { molisPlacement?: unknown }, previous = env.molisPlacement;
-    env.molisPlacement = { card(_title: string, _detail: string, actions: Undo[]) { cards.push(...actions); } };
-    t.after(() => { if (previous === undefined) delete env.molisPlacement; else env.molisPlacement = previous; });
+    override(t, globalThis, { molisPlacement: { card(_title: string, _detail: string, actions: Undo[]) { cards.push(...actions); } } });
     let completed = command === "remove", removed = false, offline = false, reject = true;
     const item = { item_id: "i1", name: "Launch", source: null };
     function mainline() {
@@ -2833,19 +2725,16 @@ for (const command of ["complete", "remove"] as const) {
       openHome: () => {}, menus: { close() {}, open() {}, on() {} } as never, openObject: async () => true })!;
     await switcher.refresh(false);
     const action = command === "complete" ? "[data-ml-done]" : "[data-ml-remove]";
-    slot.querySelector(action)!.click();
-    await flush();
+    await clickAndWait(slot.querySelector(action)!);
     assert.equal(warnings.length, 1);
     assert.equal(cards.length, 0);
     reject = false; offline = true;
-    slot.querySelector(action)!.click();
-    await flush();
+    await clickAndWait(slot.querySelector(action)!);
     const alert = slot.querySelector("[data-ml-load-state]")!;
     assert.ok(alert.textContent.includes("read failed"));
     assert.equal(cards.length, 1);
     assert.deepEqual(written, [["/api/mainline/items/" + command, { item_id: item.item_id, ...command === "complete" ? { completed: true } : {} }]]);
-    alert.querySelector("[data-ml-retry]")!.click();
-    await flush();
+    await clickAndWait(alert.querySelector("[data-ml-retry]")!);
     assert.equal(written.length, 1);
     cards[0]!.run();
     await flush();
@@ -2854,16 +2743,14 @@ for (const command of ["complete", "remove"] as const) {
       : ["/api/mainline/items/restore", { item_id: item.item_id }]);
     assert.ok(alert.textContent.includes("read failed"));
     offline = false;
-    alert.querySelector("[data-ml-retry]")!.click();
-    await flush();
+    await clickAndWait(alert.querySelector("[data-ml-retry]")!);
     assert.equal(written.length, 2);
     assert.ok(alert.hidden);
     assert.ok(slot.querySelector(action));
     assert.equal(cards.length, 1);
     if (command === "complete") {
       removed = true;
-      slot.querySelector(action)!.click();
-      await flush();
+      await clickAndWait(slot.querySelector(action)!);
       assert.equal(cards.length, 1, "another window already removed this item");
       assert.equal(warnings.length, 2);
     }
@@ -3354,34 +3241,48 @@ test("project-position-discussion scrolling takes back no request on its way and
   assert.deepEqual(f.asked, [["m1"], ["m1"], ["m1"]]);
 });
 
-async function projectRoleRoster(t: import("node:test").TestContext, initial: "active" | "absent") {
+type PendingCall = { body: unknown; pending: PromiseWithResolvers<unknown> };
+function recordCall(calls: PendingCall[], body: unknown) {
+  const pending = Promise.withResolvers<unknown>();
+  calls.push({ body: structuredClone(body), pending });
+  return pending.promise;
+}
+
+function settingsControls(root: FakeDocument | FakeElement) {
+  const get = (selector: string) => {
+    const node = root.querySelector(selector);
+    assert.ok(node, selector);
+    return node;
+  };
+  const click = (selector: string) => {
+    const button = get(selector);
+    assert.equal(button.disabled, false);
+    return clickAndWait(button);
+  };
+  return { get, click };
+}
+
+const readerRole = (character_id: string) => ({ ref: { kind: "personal", character_id }, title: "Reader", state: "active",
+  use: { projects: 0, changed: 0 }, availability: { available: true }, origin: null, host_tools: null });
+
+async function characterPage(
+  t: import("node:test").TestContext, scope: "personal" | "project",
+  roster: () => { originals: ReturnType<typeof readerRole>[]; members: unknown[] }, handle: typeof requestHandler,
+) {
   const { noop } = mockMatterDom(t);
   const { renderCharacters } = await import("../apps/workbench/src/characters/ui.js");
-  doc.body.innerHTML = renderCharacters({ route_prefix: "/projects/p", scope: "project", primitives: { escape: sdkUi.escapeHtml } });
-  const api = "/projects/p/api/platform/characters";
-  const original = { ref: { kind: "personal", character_id: "orig" }, title: "Reader", state: "active",
-    use: { projects: 0, changed: 0 }, availability: { available: true }, origin: null, host_tools: null };
-  let state: string = initial;
-  let offline = false;
-  const writes: Array<{ url: string; body: unknown }> = [];
+  const route_prefix = scope === "project" ? "/projects/p" : "";
+  doc.body.innerHTML = renderCharacters({ route_prefix, scope, primitives: { escape: sdkUi.escapeHtml } });
+  const api = route_prefix + "/api/platform/characters";
   const reads: string[] = [];
+  let offline = false;
   requestHandler = async (url, init) => {
     if (url === api + "/actions") return { actions: [] };
-    if (url.endsWith("/api/skills/list")) return { skills: [] };
-    const role = { layer: "project", state, current: { kind: "project", member_id: "new-id", original: original.ref },
-      sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } } };
-    if (url === api + "/roles") {
-      reads.push(url);
-      if (offline) throw new Error("Offline");
-      return { originals: [original], members: ["active", "disabled"].includes(state)
-        ? [{ title: original.title, role, availability: { available: state === "active" } }] : [],
-        plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
-    }
-    writes.push({ url, body: structuredClone(init?.body) });
-    if (url === api + "/members") state = "active";
-    else if (url === api + "/members/new-id/state") state = (init?.body as { state: string }).state;
-    else throw new Error("Unexpected request " + url);
-    return { role: { ...role, state } };
+    if (url === "/api/skills/list" || (route_prefix && url === route_prefix + "/api/skills/list")) return { skills: [] };
+    if (url !== api + "/roles") return handle(url, init);
+    reads.push(url);
+    if (offline) throw new Error("Offline");
+    return { ...roster(), plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
   };
   const { mountCharacters } = browserModule("characters/client", {
     document: doc, window: { addEventListener: noop, dispatchEvent: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
@@ -3390,17 +3291,31 @@ async function projectRoleRoster(t: import("node:test").TestContext, initial: "a
   });
   mountCharacters();
   await flush();
-  const click = async (selector: string) => {
-    const button = doc.querySelector(selector);
-    assert.ok(button, "missing control " + selector);
-    assert.equal(button.disabled, false);
-    button.click();
-    await flush();
-  };
+  return { ...settingsControls(doc), reads, offline: (value: boolean) => { offline = value; } };
+}
+
+async function projectRoleRoster(t: import("node:test").TestContext, initial: "active" | "absent") {
+  const api = "/projects/p/api/platform/characters";
+  const original = readerRole("orig");
+  let state: string = initial;
+  const writes: Array<{ url: string; body: unknown }> = [];
+  const role = () => ({ layer: "project", state, current: { kind: "project", member_id: "new-id", original: original.ref },
+    sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } } });
+  const ui = await characterPage(t, "project", () => ({
+    originals: [original], members: ["active", "disabled"].includes(state)
+      ? [{ title: original.title, role: role(), availability: { available: state === "active" } }] : [],
+  }), async (url, init) => {
+    writes.push({ url, body: structuredClone(init?.body) });
+    if (url === api + "/members") state = "active";
+    else if (url === api + "/members/new-id/state") state = (init?.body as { state: string }).state;
+    else throw new Error("Unexpected request " + url);
+    return { role: role() };
+  });
+  const { click } = ui;
   const act = (action: string) => click("[data-roles-act=" + action + "]");
   const notice = doc.querySelector("[data-character-notice]")!;
   const body = doc.querySelector("[data-character-body]")!;
-  return { notice, body, writes, reads, act, click, state: () => state, offline: (value: boolean) => { offline = value; },
+  return { ...ui, notice, body, writes, act, state: () => state,
     retry: () => click("[data-character-body] button"), undo: () => click("[data-roles-undo]") };
 }
 
@@ -3477,11 +3392,7 @@ const roleSkills = (project: boolean) => ({
 async function roleSkillPage(t: import("node:test").TestContext, existing: typeof projectReview[] = [], original: typeof projectReview[] = []) {
   const ui = await projectRoleRoster(t, "active");
   const previous = requestHandler, read: string[] = [], puts: unknown[] = [];
-  const get = (selector: string) => {
-    const node = doc.querySelector(selector);
-    assert.ok(node, selector);
-    return node;
-  };
+  const { get } = ui;
   let memberSkills = existing;
   let list = async (project: boolean) => roleSkills(project);
   requestHandler = async (url, init) => {
@@ -3514,15 +3425,11 @@ async function roleSkillPage(t: import("node:test").TestContext, existing: typeo
     assert.ok("onchange" in box && typeof box.onchange === "function");
     box.onchange();
   };
-  const fill = (field: string, value: string) => {
-    const node = get("[data-character-" + field + "]");
-    node.value = value;
-    node.dispatchEvent(new FakeEvent("input"));
-  };
+  const fill = (field: string, value: string) => setField(get("[data-character-" + field + "]"), value);
   const open = async () => { await ui.act("open"); await ui.click("[data-roles-drawer=skills]"); };
   const save = () => ui.click("[data-roles-drawer=save]");
   const where = (target: string) => ui.click("[data-roles-where=" + target + "]");
-  return { ...ui, get, list: (readList: typeof list) => { list = readList; }, checks, toggle, fill, open, save, where, read, puts };
+  return { ...ui, list: (readList: typeof list) => { list = readList; }, checks, toggle, fill, open, save, where, read, puts };
 }
 
 test("Role skills use the member's project and keep its selections when the person changes where to save", async t => {
@@ -3600,8 +3507,7 @@ test("Role skills for a new personal original ignore a late project directory", 
   await page.click("[data-roles-drawer=skills]");
   assert.deepEqual(page.read, ["/projects/p/api/skills/list", "/api/skills/list"]);
   page.toggle(0);
-  pending.resolve(roleSkills(true));
-  await flush();
+  await respond(pending, roleSkills(true));
   assert.deepEqual(page.checks().map(input => input.checked), [true]);
   assert.ok(page.get("[data-character-skills-list]").textContent.includes("Check a draft"));
   await page.click("[data-roles-drawer=back]");
@@ -3647,8 +3553,17 @@ test("Role skills leave no changes after cancelling a draft with a project-only 
   assert.deepEqual([...page.puts, ...page.writes], []);
 });
 
-async function inlineKitPrompt(t: import("node:test").TestContext) {
+function kitDom(t: import("node:test").TestContext) {
   const { provide } = mockMatterDom(t);
+  provide(FakeElement.prototype, {
+    getClientRects: () => [],
+    replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
+  });
+  return provide;
+}
+
+async function inlineKitPrompt(t: import("node:test").TestContext) {
+  kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   doc.body.innerHTML = renderKitSettings({ projectId: "p" });
   const root = doc.querySelector("[data-kit-settings]")!;
@@ -3677,27 +3592,13 @@ async function inlineKitPrompt(t: import("node:test").TestContext) {
     writes.push({ path, body: structuredClone(init.body), pending });
     return pending.promise;
   };
-  provide(FakeElement.prototype, {
-    getClientRects: () => [],
-    replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
-  });
   const { mountKit } = browserModule("kit/page", {
     document: doc, URL, location: { href: "http://example.invalid/" }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
     setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
   });
   mountKit(root);
   await flush();
-  const get = (selector: string) => {
-    const node = root.querySelector(selector);
-    assert.ok(node, selector);
-    return node;
-  };
-  const click = async (selector: string) => {
-    const button = get(selector);
-    assert.equal(button.disabled, false);
-    button.click();
-    await flush();
-  };
+  const { get, click } = settingsControls(root);
   const field = () => get(".kit-prompt-form textarea");
   const type = (value: string) => {
     const area = field();
@@ -3706,61 +3607,64 @@ async function inlineKitPrompt(t: import("node:test").TestContext) {
     Object.assign(area, { selectionStart: 1, selectionEnd: 3 });
     area.dispatchEvent(new FakeEvent("input"));
   };
-  const expectText = (value: string) => {
+  const expectText = (value: string, focused = true) => {
     const area = field();
     assert.equal(area.value, value);
-    assert.equal(doc.activeElement, area);
+    if (focused) assert.equal(doc.activeElement, area);
     assert.equal(Reflect.get(area, "selectionStart"), 1);
     assert.equal(Reflect.get(area, "selectionEnd"), 3);
   };
   const open = (key: string) => click("[data-kit-act=item][data-kit-v=" + key + "]");
-  const save = () => click(".kit-prompt-form .mw-btn--primary");
+  const save = (value?: string) => {
+    if (value !== undefined) type(value);
+    return click(".kit-prompt-form .mw-btn--primary");
+  };
+  const retry = () => {
+    const action = shownCalls.at(-1)?.steps?.retry;
+    assert.ok(typeof action === "function");
+    action();
+    return flush();
+  };
+  const saved = (i: number, body?: string) => respond(writes[i]!.pending, response("a", body));
   const undo = () => click("[data-kit-prompt-undo]");
   await open("a");
   assert.equal(field().value, "Default a");
-  return { get, field, type, expectText, click, open, writes, lists, opened, save, undo, response, catalog };
+  return { get, field, type, expectText, click, open, writes, lists, opened, save, saved, retry, undo, response, catalog };
 }
 
 test("Inline kit prompt keeps edits and selection across the save reply and the later catalog refresh", async t => {
   const ui = await inlineKitPrompt(t);
-  ui.type("First");
-  await ui.save();
+  await ui.save("First");
   assert.equal(ui.writes[0]!.path, "/api/agent-definitions/prompt?key=builtin%2Fa");
   assert.deepEqual(ui.writes[0]!.body, { body: "First" });
   ui.type("First  and second");
-  ui.writes[0]!.pending.resolve(ui.response("a", "First"));
-  await flush();
+  await ui.saved(0, "First");
   ui.expectText("First  and second");
   ui.type("First  and second\n\nThird");
-  ui.lists[0]!.resolve(ui.catalog);
-  await flush();
+  await respond(ui.lists[0]!, ui.catalog);
   ui.expectText("First  and second\n\nThird");
   await ui.save();
   assert.deepEqual(ui.writes[1]!.body, { body: "First  and second\n\nThird" });
-  ui.writes[1]!.pending.resolve(ui.response("a", "First  and second\n\nThird"));
-  await flush();
+  await ui.saved(1, "First  and second\n\nThird");
   await ui.undo();
   assert.deepEqual(ui.writes[2]!.body, { body: "First" });
   ui.type("New  after undo");
-  ui.writes[2]!.pending.resolve(ui.response("a", "First"));
-  await flush();
+  await ui.saved(2, "First");
   ui.expectText("New  after undo");
   ui.lists[2]!.resolve(ui.catalog);
-  ui.lists[1]!.resolve(ui.catalog);
-  await flush();
+  await respond(ui.lists[1]!, ui.catalog);
   ui.expectText("New  after undo");
   assert.equal(ui.opened.length, 1);
 });
 
 for (const afterWrite of [false, true]) test("Inline kit prompt leaves another prompt alone after switching during " + (afterWrite ? "refresh" : "save"), async t => {
   const ui = await inlineKitPrompt(t);
-  ui.type("First");
-  await ui.save();
-  if (afterWrite) { ui.writes[0]!.pending.resolve(ui.response("a", "First")); await flush(); }
+  await ui.save("First");
+  if (afterWrite) await ui.saved(0, "First");
   await ui.click("[data-kit-act=up]");
   await ui.open("b");
   ui.type("Second  only");
-  if (!afterWrite) { ui.writes[0]!.pending.resolve(ui.response("a", "First")); await flush(); }
+  if (!afterWrite) await ui.saved(0, "First");
   ui.lists[0]?.resolve(ui.catalog);
   await flush();
   ui.expectText("Second  only");
@@ -3772,51 +3676,37 @@ for (const afterWrite of [false, true]) test("Inline kit prompt leaves another p
 
 test("Inline kit prompt keeps a successful save and its undo when reloading the catalog fails", async t => {
   const ui = await inlineKitPrompt(t);
-  ui.type("First");
-  await ui.save();
-  ui.writes[0]!.pending.resolve(ui.response("a", "First"));
-  await flush();
+  await ui.save("First");
+  await ui.saved(0, "First");
   ui.type("Second");
-  ui.lists[0]!.reject(new Error("Offline"));
-  await flush();
+  await refuse(ui.lists[0]!, new Error("Offline"));
   ui.expectText("Second");
-  const retry = shownCalls.at(-1)?.steps?.retry;
-  assert.equal(typeof retry, "function");
-  if (typeof retry === "function") retry();
-  await flush();
+  await ui.retry();
   assert.equal(ui.writes.length, 1);
-  ui.lists[1]!.resolve(ui.catalog);
-  await flush();
+  await respond(ui.lists[1]!, ui.catalog);
   ui.expectText("Second");
   await ui.undo();
   assert.equal(ui.writes[1]!.path, "/api/agent-definitions/prompt/reset?key=builtin%2Fa");
-  ui.writes[1]!.pending.resolve(ui.response("a"));
-  await flush();
+  await ui.saved(1);
   assert.equal(ui.field().value, "Default a");
 });
 
 test("Inline kit prompt serializes restore and save, preserves later typing on rejection and retries only by request", async t => {
   const ui = await inlineKitPrompt(t);
-  ui.type("Prior");
-  await ui.save();
-  ui.writes[0]!.pending.resolve(ui.response("a", "Prior"));
-  await flush();
-  ui.lists[0]!.resolve(ui.catalog);
-  await flush();
+  await ui.save("Prior");
+  await ui.saved(0, "Prior");
+  await respond(ui.lists[0]!, ui.catalog);
   await ui.click(".kit-prompt-form .mw-btn--ghost");
   assert.equal(ui.writes[1]!.path, "/api/agent-definitions/prompt/reset?key=builtin%2Fa");
   assert.equal(ui.get(".kit-prompt-form .mw-btn--primary").disabled, true);
   ui.type("Typing during restore");
-  ui.writes[1]!.pending.resolve(ui.response("a"));
-  await flush();
+  await ui.saved(1);
   ui.expectText("Typing during restore");
-  ui.lists[1]!.resolve(ui.catalog);
-  await flush();
+  await respond(ui.lists[1]!, ui.catalog);
   await ui.save();
   assert.deepEqual(ui.writes[2]!.body, { body: "Typing during restore" });
   ui.type("After  save");
-  ui.writes[2]!.pending.reject(new Error("Offline"));
-  await flush();
+  await refuse(ui.writes[2]!.pending, new Error("Offline"));
   assert.equal(ui.get(".kit-prompt-form [role=alert]").hidden, false);
   ui.expectText("After  save");
   assert.equal(ui.writes.length, 3);
@@ -3824,10 +3714,8 @@ test("Inline kit prompt serializes restore and save, preserves later typing on r
   assert.deepEqual(ui.writes[3]!.body, { body: "After  save" });
   const other = ui.get("[data-kit-search]");
   other.focus();
-  ui.writes[3]!.pending.resolve(ui.response("a", "After  save"));
-  await flush();
-  ui.lists[2]!.resolve(ui.catalog);
-  await flush();
+  await ui.saved(3, "After  save");
+  await respond(ui.lists[2]!, ui.catalog);
   assert.equal(doc.activeElement, other);
 });
 
@@ -3857,8 +3745,7 @@ async function skillPickPanel(t: import("node:test").TestContext, project: strin
   const click = async (label: string) => {
     const button = pop.querySelectorAll("[data-skill-why-action]").find(item => item.textContent.includes(label));
     assert.ok(button, label);
-    button.click();
-    await flush();
+    await clickAndWait(button);
   };
   return { pop, click, writes, cards };
 }
@@ -3898,7 +3785,7 @@ for (const swap of [true, false]) test("Skill picks redo just this turn without 
 });
 
 async function linkedSkillDirectory(t: import("node:test").TestContext, project = "p", issue?: string) {
-  const { provide } = mockMatterDom(t);
+  const provide = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   const origin = "http://localhost";
   const base = "/projects/" + project;
@@ -3907,10 +3794,6 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const receipts: string[] = [], pages: string[] = [], selected: unknown[] = [];
   const here = { origin, href: origin + base, pathname: base, search: "", hash: "", assign: (url: string) => assert.fail(url) };
   provide(globalThis, { location: here });
-  provide(FakeElement.prototype, {
-    getClientRects: () => [],
-    replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
-  });
   doc.body.innerHTML = '<section data-directory-panel="project-settings"><nav data-settings-directory-nav><button data-settings-section="kit">AI kit</button></nav></section>' +
     '<main data-work-surface="project-settings"><section data-settings-panel="general"></section></main>';
   const common = { where: [], availability: { available: true }, usage: { kind: "none" }, scope: "home", description: "Sample" };
@@ -3987,7 +3870,12 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
     await flush();
   };
   const root = () => doc.querySelector("[data-kit-settings]")!;
-  return { open, directory, root, selected, receipts, pages, ref, hostRef, kit, address, save, settings, reads: () => reads,
+  const openInstructions = async () => {
+    await open(kit);
+    await clickAndWait(root().querySelector("[data-kit-act=item][data-kit-v=instructions]")!);
+    return root().querySelector(".kit-prompt-form textarea")!;
+  };
+  return { open, openInstructions, directory, root, selected, receipts, pages, ref, hostRef, kit, address, save, settings, reads: () => reads,
     fail: () => { fail = true; } };
 }
 
@@ -3996,11 +3884,9 @@ test("Project kit links leave an unfinished Skill in its original panel until th
   await ui.open();
   const original = ui.root();
   const heading = original.querySelector("h1")!.textContent;
-  original.querySelector("[data-kit-act=skill-new]")!.click();
-  await flush();
+  await clickAndWait(original.querySelector("[data-kit-act=skill-new]")!);
   const field = original.querySelector("[data-au-field=intent]")!;
-  field.value = "Two  spaces\nand another line";
-  field.dispatchEvent(new FakeEvent("input"));
+  setField(field, "Two  spaces\nand another line");
   await ui.directory.loadProjectSection("general");
   await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
   assert.equal(ui.pages.length, 1);
@@ -4015,8 +3901,7 @@ test("Project kit links leave an unfinished Skill in its original panel until th
   assert.equal(ui.pages.length, 1);
   assert.equal(ui.receipts.at(-1), "kit " + ui.address);
   assert.equal(ui.root().querySelectorAll("[data-kit-kept]").length, 1);
-  field.value = "";
-  field.dispatchEvent(new FakeEvent("input"));
+  setField(field, "");
   await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
   assert.equal(ui.pages.length, 2);
   assert.equal(ui.root().dataset.settingsSource, ui.kit + "?install=host%3Ateam&skill=review");
@@ -4024,11 +3909,8 @@ test("Project kit links leave an unfinished Skill in its original panel until th
 
 test("Project kit links preserve an unsaved prompt, its pending save and later typing", async t => {
   const ui = await linkedSkillDirectory(t);
-  await ui.open(ui.kit);
-  ui.root().querySelector("[data-kit-act=item][data-kit-v=instructions]")!.click();
-  await flush();
-  const area = ui.root().querySelector(".kit-prompt-form textarea")!;
-  const edit = (value: string) => { area.value = value; area.dispatchEvent(new FakeEvent("input")); };
+  const area = await ui.openInstructions();
+  const edit = (value: string) => setField(area, value);
   edit("Mine");
   await ui.open();
   assert.equal(ui.pages.length, 1);
@@ -4036,8 +3918,7 @@ test("Project kit links preserve an unsaved prompt, its pending save and later t
   edit("Original");
   await ui.open();
   assert.equal(ui.pages.length, 1);
-  ui.save.resolve({ prompt: { key: "builtin/instructions", title: "Instructions", body: "Mine", effective: "user" } });
-  await flush();
+  await respond(ui.save, { prompt: { key: "builtin/instructions", title: "Instructions", body: "Mine", effective: "user" } });
   await ui.open();
   assert.equal(ui.pages.length, 1);
   assert.equal(ui.receipts.at(-1), "kit");
@@ -4063,8 +3944,7 @@ for (const project of ["p", "personal"]) test("Skill picks open the exact Skill 
   await flush();
   const view = doc.querySelectorAll("[data-skill-why-action]").find(item => item.textContent.includes("View this Skill in Settings"));
   assert.ok(view);
-  view.click();
-  await flush();
+  await clickAndWait(view);
   assert.deepEqual(paths, ["/projects/" + project + "/api/skills/list"]);
   assert.deepEqual(ui.selected, [{ ref, project }]);
   assert.deepEqual(ui.pages, [(project === "p" ? ui.address : ui.kit + "?install=host%3Ateam&skill=review") + "&embed=1"]);
@@ -4079,10 +3959,8 @@ for (const issue of ["missing", "repeated", "ambiguous", "mixed", "source", "sco
   assert.deepEqual(ui.selected, []);
   assert.equal(ui.root().querySelectorAll("[data-kit-act=pack][aria-current=true]").length, 0);
   assert.ok(ui.root().querySelector("[data-kit-notice]")!.textContent.includes("Choose a Skill from the list"));
-  ui.root().querySelector("[data-kit-act=pack]")!.click();
-  await flush();
-  ui.root().querySelector("[data-kit-act=item][data-kit-v=builtin]")!.click();
-  await flush();
+  await clickAndWait(ui.root().querySelector("[data-kit-act=pack]")!);
+  await clickAndWait(ui.root().querySelector("[data-kit-act=item][data-kit-v=builtin]")!);
   assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
 });
 
@@ -4091,8 +3969,7 @@ test("Kit links still open the requested Skill after the first catalog read fail
   ui.fail();
   await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
   assert.deepEqual(ui.selected, []);
-  ui.root().querySelector("[data-kit-act=retry]")!.click();
-  await flush();
+  await clickAndWait(ui.root().querySelector("[data-kit-act=retry]")!);
   assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
 });
 
@@ -4107,22 +3984,18 @@ for (const changed of [false, true]) test("Kit verifies an uncertain undo withou
   };
   const notice = ui.root().querySelector("[data-kit-notice]")!;
   await set("manual");
-  notice.querySelector("button")!.click();
-  await flush();
+  await clickAndWait(notice.querySelector("button")!);
   if (changed) await set("off");
-  ui.save.reject(Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
-  await flush();
+  await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
   if (changed) {
     assert.equal(notice.querySelector("button")!.textContent, "Undo");
     assert.equal(ui.reads(), 1);
   } else {
     assert.ok(notice.textContent.includes("Undo status unknown"));
     ui.fail();
-    notice.querySelector("button")!.click();
-    await flush();
+    await clickAndWait(notice.querySelector("button")!);
     assert.equal(ui.reads(), 2);
-    ui.root().querySelector("[data-kit-act=retry]")!.click();
-    await flush();
+    await clickAndWait(ui.root().querySelector("[data-kit-act=retry]")!);
     assert.equal(ui.reads(), 3);
   }
   assert.equal(ui.root().querySelectorAll("[data-kit-skill] input").find(el => el.checked)?.value, "off");
@@ -4135,14 +4008,13 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
   provide(FakeElement.prototype, { setSelectionRange(this: FakeElement, start: number, end: number) {
     Object.assign(this, { selectionStart: start, selectionEnd: end });
   } });
-  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
-  const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const words = workbenchText(locale);
   doc.body.innerHTML = '<main data-scene-workspace data-project="p"><p data-scene-context></p><p data-scene-purpose></p><div data-scene-main></div><div data-scene-aside></div><p data-scene-error hidden></p></main><div class="arrival-bar"><div class="bar-end"></div></div>';
   const source = { kind: "draft", draft_id: "draft1", revision: 2 };
   const parts = ["a", "b"].map(id => ({ part_id: id, title: { literal: "Title " + id }, layer: "project", decision: "update", candidates: [], consequences: [],
     proposal: { kind: "setting", key: "example." + id, value: id === "a" ? value : "Before b" } }));
   const initial = { preview_id: "preview1", source, target: { kind: "current_project" }, parts };
-  const previews: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
+  const previews: PendingCall[] = [];
   const applies: Array<{ preview_id: string; part_ids: string[]; request_id: string }> = [];
   const events: string[] = [];
   const api = "/projects/p/api/blueprints/";
@@ -4151,11 +4023,7 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
   requestHandler = async (path, init) => {
     if (path === api + "draft?id=draft1") return { draft: { source, blueprint: { title: { literal: "Notes" }, parts } } };
     if (path.startsWith(api + "events")) { events.push(path); return { ok: true, body: {} }; }
-    if (path === api + "preview") {
-      const pending = Promise.withResolvers<unknown>();
-      previews.push({ body: structuredClone(init?.body), pending });
-      return pending.promise;
-    }
+    if (path === api + "preview") return recordCall(previews, init?.body);
     if (path === api + "apply") {
       applies.push(structuredClone(init?.body) as (typeof applies)[number]);
       return applied.promise;
@@ -4185,15 +4053,13 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
   const type = (text: string) => {
     const area = field();
     area.closest("details")!.open = true;
-    area.value = text;
-    area.dispatchEvent(new FakeEvent("input"));
+    setField(area, text);
   };
   const click = async (label: string) => {
     const item = doc.querySelectorAll("button").find(el => el.textContent === label);
     assert.ok(item, label);
     assert.ok(!item.disabled);
-    item.click();
-    await flush();
+    await clickAndWait(item);
   };
   const resolve = async (value: unknown) => {
     const target = (previews.at(-1)!.body as { target: unknown }).target;
@@ -4251,8 +4117,7 @@ test("Scene review keeps later edits through an update, a rejection and a second
   assert.equal(ui.applies.length, 0);
   ui.type("A  + B and C");
   await ui.click("Update preview");
-  ui.previews[1]!.pending.reject(new Error("offline"));
-  await flush();
+  await refuse(ui.previews[1]!.pending, new Error("offline"));
   assert.equal(ui.error().textContent, "offline");
   assert.equal(ui.field().value, "A  + B and C");
   await ui.click("Update preview");
@@ -4281,8 +4146,7 @@ for (const skip of [true, false]) test("Scene review applies the confirmed previ
   assert.deepEqual(ui.applies[0]!.part_ids, skip ? ["b"] : ["a", "b"]);
   assert.equal(ui.previews.length, 0);
   assert.ok(ui.choices().every(i => i.disabled));
-  ui.applied.resolve({ adoption_id: "adopted", target: { kind: "project", project_id: "p" }, steps: [{ part_id: "b", state: "applied" }] });
-  await flush();
+  await respond(ui.applied, { adoption_id: "adopted", target: { kind: "project", project_id: "p" }, steps: [{ part_id: "b", state: "applied" }] });
   assert.equal(doc.querySelector("[data-scene-main] h2")!.textContent, "Results");
   assert.equal(ui.applies.length, 1);
 });
@@ -4381,8 +4245,7 @@ for (const [locale, kind] of [["zh", "new_project"], ["en", "current_project"], 
 test("Scene target can retry a failed preview and return to the submitted choice", async t => {
   const ui = await startSceneTarget(t, "en");
   ui.type("B");
-  ui.previews[0]!.pending.reject(new Error("offline"));
-  await flush();
+  await refuse(ui.previews[0]!.pending, new Error("offline"));
   assert.equal(ui.title.value, "B");
   assert.equal(ui.error().textContent, "offline");
   await ui.click("Review settings");
@@ -4402,11 +4265,7 @@ test("The New Skill toolbar preserves an in-flight save, a rejection and the edi
   const create = "[data-kit-act=skill-new]";
   await ui.click(create);
   await ui.click("[data-kit-act=au-self]");
-  const type = (name: string, text: string) => {
-    const input = ui.get("[data-au-field=" + name + "]");
-    input.value = text;
-    input.dispatchEvent(new FakeEvent("input"));
-  };
+  const type = (name: string, text: string) => setField(ui.get("[data-au-field=" + name + "]"), text);
   const body = "Notes\n\nFrom  me";
   type("name", "Notes");
   type("description", "Summarize");
@@ -4416,8 +4275,7 @@ test("The New Skill toolbar preserves an in-flight save, a rejection and the edi
   assert.equal((ui.writes[0]!.body as { fields: { body: string } }).fields.body, body);
   assert.equal(ui.get(create).disabled, true);
   ui.get(create).click();
-  ui.writes[0]!.pending.reject(new Error("Offline"));
-  await flush();
+  await refuse(ui.writes[0]!.pending, new Error("Offline"));
   assert.equal(ui.get(create).disabled, false);
   assert.equal(ui.get("[data-au-field=body]").textContent, body);
   assert.ok(ui.get(".au-failure").textContent.includes("Offline"));
@@ -4425,10 +4283,8 @@ test("The New Skill toolbar preserves an in-flight save, a rejection and the edi
   await ui.click("[data-kit-act=sk-save]");
   assert.equal(ui.get(create).disabled, true);
   assert.equal((ui.writes[1]!.body as { fields: { body: string } }).fields.body, body + " and more");
-  ui.writes[1]!.pending.resolve({ skill_id: "notes" });
-  await flush();
-  ui.lists[0]!.resolve(ui.catalog);
-  await flush();
+  await respond(ui.writes[1]!.pending, { skill_id: "notes" });
+  await respond(ui.lists[0]!, ui.catalog);
   assert.equal(ui.get(create).disabled, false);
   await ui.click(create);
   assert.equal(ui.get("[data-au-field=intent]").value, "");
@@ -4449,19 +4305,16 @@ for (const via of ["up", "new", "search", "filter"]) test("Inline kit prompt res
     await ui.click("[data-kit-act=skill-new]");
     await ui.click("[data-kit-act=au-drop]");
   } else {
-    const filter = via === "search" ? ui.get("[data-kit-search]") : ui.get("[data-kit-kind]");
-    filter.value = via === "search" ? "unmatched" : "skill";
-    filter.dispatchEvent(new FakeEvent(via === "search" ? "input" : "change"));
+    const search = via === "search";
+    const filter = ui.get(search ? "[data-kit-search]" : "[data-kit-kind]");
+    setField(filter, search ? "unmatched" : "skill", search ? "input" : "change");
     await flush();
     assert.equal(doc.querySelector(".kit-prompt-form"), null);
-    filter.value = via === "search" ? "" : "all";
-    filter.dispatchEvent(new FakeEvent(via === "search" ? "input" : "change"));
+    setField(filter, search ? "" : "all", search ? "input" : "change");
     await flush();
   }
   if (!doc.querySelector(".kit-prompt-form")) await ui.open("a");
-  assert.equal(ui.field().value, draft);
-  assert.equal(Reflect.get(ui.field(), "selectionStart"), 1);
-  assert.equal(Reflect.get(ui.field(), "selectionEnd"), 3);
+  ui.expectText(draft, false);
   assert.equal(ui.writes.length, 0);
   if (via === "up") {
     await ui.click("[data-kit-act=up]");
@@ -4475,39 +4328,29 @@ for (const via of ["up", "new", "search", "filter"]) test("Inline kit prompt res
 
 for (const failure of [false, true]) test("Inline kit prompt returns during a pending write, failure " + failure, async t => {
   const ui = await inlineKitPrompt(t);
-  ui.type("Submitted");
-  await ui.save();
+  await ui.save("Submitted");
   ui.type("My later edit");
   await ui.click("[data-kit-act=up]");
   await ui.open("a");
   assert.equal(ui.writes.length, 1);
   assert.equal(ui.opened.length, 1);
-  if (failure) ui.writes[0]!.pending.reject(new Error("Offline"));
-  else ui.writes[0]!.pending.resolve(ui.response("a", "Submitted"));
-  await flush();
+  if (failure) await refuse(ui.writes[0]!.pending, new Error("Offline"));
+  else await ui.saved(0, "Submitted");
   assert.equal(ui.opened.length, 2);
-  assert.equal(ui.field().value, "My later edit");
+  ui.expectText("My later edit", false);
   assert.equal(ui.get(".kit-prompt-form .settings-form-error").hidden, !failure);
-  assert.equal(Reflect.get(ui.field(), "selectionStart"), 1);
-  assert.equal(Reflect.get(ui.field(), "selectionEnd"), 3);
   assert.equal(ui.writes.length, 1);
-  ui.type("Next  try");
-  await ui.save();
+  await ui.save("Next  try");
   assert.equal(ui.writes.length, 2);
   assert.deepEqual(ui.writes[1]!.body, { body: "Next  try" });
 });
 
 test("Project kit links can return to a filtered prompt and proceed after its edits are resolved", async t => {
   const ui = await linkedSkillDirectory(t);
-  await ui.open(ui.kit);
-  ui.root().querySelector("[data-kit-act=item][data-kit-v=instructions]")!.click();
-  await flush();
-  const area = ui.root().querySelector(".kit-prompt-form textarea")!;
-  area.value = "Personal  edit";
-  area.dispatchEvent(new FakeEvent("input"));
+  const area = await ui.openInstructions();
+  setField(area, "Personal  edit");
   const search = ui.root().querySelector("[data-kit-search]")!;
-  search.value = "Absent entry";
-  search.dispatchEvent(new FakeEvent("input"));
+  setField(search, "Absent entry");
   await flush();
   await ui.open();
   await ui.open();
@@ -4515,13 +4358,11 @@ test("Project kit links can return to a filtered prompt and proceed after its ed
   const resume = ui.root().querySelectorAll("[data-kit-act=resume-prompt]");
   assert.equal(resume.length, 1);
   assert.equal(resume[0]!.textContent, "Edit Instructions");
-  resume[0]!.click();
-  await flush();
+  await clickAndWait(resume[0]!);
   assert.equal(search.value, "");
   const returned = ui.root().querySelector(".kit-prompt-form textarea")!;
   assert.equal(returned.value, "Personal  edit");
-  returned.value = "Original";
-  returned.dispatchEvent(new FakeEvent("input"));
+  setField(returned, "Original");
   await ui.open();
   assert.equal(ui.pages.length, 2);
   assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
@@ -4545,78 +4386,45 @@ test("Inline kit prompt rechecks saved text on return and keeps the draft throug
   await ui.click("[data-kit-act=up]");
   await ui.open("a");
   assert.equal(doc.querySelector(".kit-prompt-form"), null);
-  const retry = shownCalls.at(-1)?.steps?.retry;
-  assert.equal(typeof retry, "function");
-  if (typeof retry === "function") retry();
-  await flush();
+  await ui.retry();
   assert.equal(ui.field().value, "Keep  this draft");
   ui.type("One more edit");
-  late.resolve(ui.response("a", "Old version"));
-  await flush();
+  await respond(late, ui.response("a", "Old version"));
   ui.expectText("One more edit");
   assert.equal(ui.writes.length, 0);
   await ui.save();
   assert.deepEqual(ui.writes[0]!.body, { body: "One more edit" });
-  ui.writes[0]!.pending.resolve(ui.response("a", "One more edit"));
-  await flush();
+  await ui.saved(0, "One more edit");
   await ui.undo();
   assert.deepEqual(ui.writes[1]!.body, { body: "Currently saved" });
   assert.equal(opens, 3);
 });
 
 async function roleImportPage(t: import("node:test").TestContext) {
-  const { noop } = mockMatterDom(t);
-  const { renderCharacters } = await import("../apps/workbench/src/characters/ui.js");
-  doc.body.innerHTML = renderCharacters({ route_prefix: "", scope: "personal", primitives: { escape: sdkUi.escapeHtml } });
   const api = "/api/platform/characters";
-  const scans: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
-  const imports: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
-  const reads: string[] = [];
+  const scans: PendingCall[] = [];
+  const imports: PendingCall[] = [];
   const opened: unknown[] = [];
-  let offline = false;
-  requestHandler = async (url, init) => {
-    if (url === api + "/actions") return { actions: [] };
-    if (url === "/api/skills/list") return { skills: [] };
+  const ui = await characterPage(t, "personal", () => ({
+    originals: imports.length ? [readerRole("r")] : [], members: [],
+  }), async (url, init) => {
     if (url === "/api/agent-definitions/roles") return { roles: [] };
     if (url === api + "/roles/content") {
       opened.push(structuredClone(init?.body));
       return { title: "Reader", instructions: "Read  both lines", host_tools: null };
     }
-    if (url === api + "/roles") {
-      reads.push(url);
-      if (offline) throw new Error("Offline");
-      const role = { ref: { kind: "personal", character_id: "r" }, title: "Reader", state: "active",
-        use: { projects: 0, changed: 0 }, availability: { available: true }, origin: null, host_tools: null };
-      return { originals: imports.length ? [role] : [], members: [], plugin_roles: [], defaults: { personal: null, project: null },
-        effective: { kind: "assistant", source: "assistant" } };
-    }
     if (url !== api + "/imports/discover" && url !== api + "/imports") throw new Error("Unexpected request " + url);
-    const pending = Promise.withResolvers<unknown>();
-    (url === api + "/imports" ? imports : scans).push({ body: structuredClone(init?.body), pending });
-    return pending.promise;
-  };
-  const { mountCharacters } = browserModule("characters/client", {
-    document: doc, window: { addEventListener: noop, dispatchEvent: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
-    structuredClone, requestAnimationFrame, sessionStorage, matchMedia, getComputedStyle, HTMLInputElement, CustomEvent,
-    setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
+    return recordCall(url === api + "/imports" ? imports : scans, init?.body);
   });
-  mountCharacters();
-  await flush();
   const part = (name: string) => doc.querySelector("[data-character-" + name + "]")!;
-  const change = (name: string, value: string) => {
-    const input = part("import-" + name);
-    input.value = value;
-    input.dispatchEvent(new FakeEvent(name === "runtime" ? "change" : "input"));
-  };
-  const complete = async (id: string) => {
+  const change = (name: string, value: string) => setField(part("import-" + name), value, name === "runtime" ? "change" : "input");
+  const complete = (id: string) => {
     const snapshot = { config_root: "/virtual/" + id, runtime_id: "codex",
       rules: [{ scope: "global", path: "guide.md", content: "Keep  both" }], skills: [] };
-    scans.at(-1)!.pending.resolve({ candidates: [{ candidate_id: id, label: "Example " + id, executable: null, snapshot, warnings: [] }] });
-    await flush();
+    return respond(scans.at(-1)!.pending, { candidates: [{ candidate_id: id, label: "Example " + id, executable: null, snapshot, warnings: [] }] });
   };
-  doc.querySelector("[data-roles-act=import]")!.click();
-  await flush();
-  return { part, change, complete, scans, imports, reads, opened, offline: (value: boolean) => { offline = value; } };
+  await clickAndWait(doc.querySelector("[data-roles-act=import]")!);
+  return { ...ui, part, change, complete, scans, imports, opened };
 }
 
 for (const when of ["during", "after"]) test("Role import checks the source changed " + when + " scanning and sends only the new preview", async t => {
@@ -4630,8 +4438,7 @@ for (const when of ["during", "after"]) test("Role import checks the source chan
   assert.equal(ui.part("sources").hidden, true);
   assert.equal(ui.part("import-changed").hidden, false);
   assert.equal(ui.part("import-changed").textContent, "The tool or folder changed. Scan again before importing.");
-  ui.part("import-confirm").click();
-  await flush();
+  await clickAndWait(ui.part("import-confirm"));
   assert.equal(ui.imports.length, 0);
   assert.equal(ui.scans.length, 1);
   ui.change("project", "");
@@ -4642,8 +4449,7 @@ for (const when of ["during", "after"]) test("Role import checks the source chan
   assert.equal(ui.part("import-confirm").disabled, true);
   ui.change("config", "/virtual/config");
   ui.change("project", " /virtual/B ");
-  ui.part("scan").click();
-  await flush();
+  await clickAndWait(ui.part("scan"));
   assert.deepEqual(ui.scans.map(s => s.body), [{}, { runtime_id: "codex", config_root: "/virtual/config", project_root: "/virtual/B" }]);
   await ui.complete("B");
   assert.ok(ui.part("import-preview").textContent.includes("Example B"));
@@ -4651,11 +4457,9 @@ for (const when of ["during", "after"]) test("Role import checks the source chan
   ui.change("config", "/virtual/other");
   assert.equal(ui.part("import-confirm").disabled, true);
   ui.change("config", "/virtual/config");
-  ui.part("import-confirm").click();
-  await flush();
+  await clickAndWait(ui.part("import-confirm"));
   assert.deepEqual(ui.imports.map(i => i.body), [{ candidate_id: "B", selection: { rule_paths: ["guide.md"], skill_ids: [] } }]);
-  ui.imports[0]!.pending.reject(new Error("Failed"));
-  await flush();
+  await refuse(ui.imports[0]!.pending, new Error("Failed"));
   assert.equal(ui.part("import-dialog").open, true);
   assert.equal(ui.part("import-notice").textContent, "Failed");
   assert.equal(ui.part("import-confirm").disabled, false);
@@ -4684,24 +4488,20 @@ test("Role import keeps a manually cleared rule if the source is changed and the
 for (const replayed of [false, true]) test("Role import reports the receipt when the list cannot reload, replayed " + replayed, async t => {
   const ui = await roleImportPage(t);
   await ui.complete("A");
-  ui.part("import-confirm").click();
-  await flush();
+  await clickAndWait(ui.part("import-confirm"));
   ui.offline(true);
-  ui.imports[0]!.pending.resolve({ character: { character_id: "r", title: "Reader" }, replayed });
-  await flush();
+  await respond(ui.imports[0]!.pending, { character: { character_id: "r", title: "Reader" }, replayed });
   assert.equal(ui.part("import-dialog").open, false);
   assert.equal(ui.reads.length, 2);
   const receipt = replayed ? "“Reader” was already imported. Your edits are unchanged." : "“Reader” was saved. Refresh the list to see the role.";
   assert.ok(ui.part("notice").textContent.includes(receipt));
   assert.ok(ui.part("body").textContent.includes("Offline"));
   assert.equal(ui.opened.length, 0);
-  ui.part("body").querySelector("button")!.click();
-  await flush();
+  await clickAndWait(ui.part("body").querySelector("button")!);
   assert.equal(ui.reads.length, 3);
   assert.ok(ui.part("notice").textContent.includes(receipt));
   ui.offline(false);
-  ui.part("body").querySelector("button")!.click();
-  await flush();
+  await clickAndWait(ui.part("body").querySelector("button")!);
   assert.equal(ui.reads.length, 4);
   assert.equal(ui.imports.length, 1);
   assert.equal(ui.scans.length, 1);
@@ -4712,10 +4512,8 @@ for (const replayed of [false, true]) test("Role import reports the receipt when
 test("Role import still opens the confirmed role when the roster was refreshed", async t => {
   const ui = await roleImportPage(t);
   await ui.complete("A");
-  ui.part("import-confirm").click();
-  await flush();
-  ui.imports[0]!.pending.resolve({ character: { character_id: "r", title: "Reader" } });
-  await flush();
+  await clickAndWait(ui.part("import-confirm"));
+  await respond(ui.imports[0]!.pending, { character: { character_id: "r", title: "Reader" } });
   assert.equal(ui.part("import-dialog").open, false);
   assert.equal(ui.imports.length, 1);
   assert.deepEqual(ui.opened, [{ role: { kind: "personal", character_id: "r" } }]);

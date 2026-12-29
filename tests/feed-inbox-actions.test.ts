@@ -159,7 +159,7 @@ test("the material says when its source says it was published, and nothing where
 
     // The list tells the same date, so a reader picks by it without opening each item; an item without one has no such field.
     const list = createFeedContentHandlers(feed, DEMO_PROJECT_ID, item => item).find(handler => handler.capability_id === feedContentActions.list.capability_id)!;
-    const listed = await list.handle(caller("agent"), {}) as { items: { item_id: string; at: string | null; published_at?: string }[] };
+    const listed = await list.handle({ ...caller("agent") as object, principal: { kind: "agent", session_id: "reader" } } as never, {}) as { items: { item_id: string; at: string | null; published_at?: string }[] };
     const row = (item: { item_id: string }) => listed.items.find(entry => entry.item_id === item.item_id)!;
     assert.equal(row(dated).published_at, published);
     assert.notEqual(row(dated).at, published, "the list still orders by when the item came in");

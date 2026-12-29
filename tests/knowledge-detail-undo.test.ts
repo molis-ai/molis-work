@@ -40,6 +40,9 @@ class DetailElement {
   }
   append(...nodes: DetailElement[]): void { this.children.push(...nodes); }
   replaceChildren(...nodes: DetailElement[]): void { this.children = nodes; }
+  querySelector(selector: string) { return selector === "[data-knowledge-detail]" ? this.find(node => "knowledgeDetail" in node.dataset) : null; }
+  contains(node: DetailElement) { return this === node || Boolean(this.find(child => child === node)); }
+  hasAttribute(name: string) { return name === "data-knowledge-dirty" ? "knowledgeDirty" in this.dataset : this.attrs.has(name); }
   find(predicate: (node: DetailElement) => boolean): DetailElement | null {
     for (const child of this.children) {
       if (predicate(child)) return child;
@@ -186,12 +189,17 @@ async function openCard(request: (path: string, init: { body?: KnowledgeEditRequ
 }
 
 test("project materials resume after a hidden update and stop receiving updates on disposal", async () => {
-  let reads = 0;
-  const ui = await openCard(async path => {
+  let reads = 0, saves = 0;
+  const pending = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  const ui = await openCard(async (path, { body }) => {
     const recent = { receipts: [], total: 0 };
     if (path.includes("/receipts?")) return recent;
-    const card = { project_id: "one", subject: { kind: "page", id: "a" }, title: String(++reads), brief: "", keywords: [], outline: [], state: "ready", edited: [] };
-    return { cards: [card], total: 1, recent, quota: { limit_pieces: null, limit_chars: null, used_pieces: 0, used_chars: 0 } };
+    const card = { project_id: "one", subject: { kind: "page", id: "a" }, title: "a", brief: "", keywords: [], outline: [], state: "ready", edited: [] };
+    if (body) { saves++; await pending.promise; return { ...card, title: body.title }; }
+    reads++;
+    if (reads === 4) await late.promise;
+    const other = { ...card, subject: { ...card.subject, id: "b" }, title: "b" + reads };
+    return { cards: [{ ...card, title: saves ? "Edited" : String(reads) }, other], total: 2, recent, quota: { limit_pieces: null, limit_chars: null, used_pieces: 0, used_chars: 0 } };
   });
   ui.panel.hide(); ui.invalidate(); ui.invalidate();
   assert.equal(reads, 1);
@@ -199,8 +207,18 @@ test("project materials resume after a hidden update and stop receiving updates 
   assert.equal(ui.title()!.textContent, "2");
   ui.invalidate(); await settle();
   assert.equal(ui.title()!.textContent, "3");
+  ui.invalidate();
+  const editing = ui.field();
+  ui.type("Edited");
+  late.resolve(); await settle();
+  const sameField = editing === ui.field();
+  ui.list.find(n => n.tagName === "FORM")!.dispatch("submit");
+  ui.panel.hide(); ui.invalidate(); ui.panel.show();
+  pending.resolve(); await settle();
+  assert.deepEqual([sameField, saves, reads, ui.title()!.textContent], [true, 1, 5, "Edited"]);
+  assert.ok(ui.list.find(n => n.className === "knowledge-title" && n.textContent === "b5"));
   ui.panel.close(); ui.invalidate();
-  assert.equal(reads, 3);
+  assert.equal(reads, 5);
 });
 
 for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {

@@ -326,7 +326,7 @@ const waiting = (card: KnowledgeCardRecord) => card.state === "pending" && !card
  */
 function latestReads() {
   let newest = 0, replacing = 0, writes = 0;
-  async function run<T>(more: boolean, read: () => Promise<T>, apply: (data: T) => void): Promise<boolean> {
+  async function run<T>(more: boolean, read: () => Promise<T>, apply: (data: T) => boolean): Promise<boolean> {
     if (more && replacing) return false;
     const ticket = ++newest, before = writes;
     if (!more) replacing = ticket;
@@ -335,8 +335,7 @@ function latestReads() {
       if (ticket !== newest) return false;
       // The same page is still wanted but its snapshot predates a confirmed change.
       if (before !== writes) return run(more, read, apply);
-      apply(data);
-      return true;
+      return apply(data);
     } catch (error) { if (ticket === newest) throw error; return false; }
     finally { if (replacing === ticket) replacing = 0; }
   }
@@ -407,8 +406,10 @@ export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed[
   const backendState = () => BACKEND_STATES.includes(stateFilter.value) ? stateFilter.value : "";
 
   let loadFailed = false;
-  const load = (more = false): Promise<boolean> =>
+  const load = (more = false, background = false): Promise<boolean> =>
     reading.run(more, () => api<Overview>("/overview?offset=" + (more ? cards.length : 0) + (backendState() ? "&state=" + backendState() : "")), data => {
+      // An editor may have gained focus while an update was in flight. Leave its node and composition intact.
+      if (background && deferRefresh()) return false;
       loadFailed = false;
       cards = more ? [...cards, ...data.cards] : data.cards;
       total = data.total; recent = data.recent.receipts; modelReady = data.model_ready; listing = data.listing;
@@ -416,23 +417,30 @@ export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed[
       errorBox.hidden = true;
       drawQuota(root, data.quota, data.quota.reached || cards.some(card => card.state === "over_quota"));
       drawList(); drawReceipts(root, recent, cards, data.recent.total);
+      return true;
     }).catch((error: unknown) => {
+      if (background && deferRefresh()) return false;
       loadFailed = true;
       drawList();
       throw error;
     });
-  async function reload(): Promise<void> {
+  async function reload(background = false): Promise<void> {
     stale = false;
     const had = cards.length;
-    if (!await load()) return;
-    await loadThrough(had);
+    if (!await load(false, background)) return;
+    await loadThrough(had, background);
   }
   const writing = () => { const detail = list.querySelector?.("[data-knowledge-detail]"); return !!detail && (detail.contains(document.activeElement) || detail.hasAttribute("data-knowledge-dirty")); };
+  const deferRefresh = () => {
+    if (!root.isConnected || document.hidden || submitting || (open && writing())) { stale = true; return true; }
+    return false;
+  };
   const refreshIfIdle = () => {
     if (!root.isConnected && !retain) { stopEvents(); return; }
-    if (!root.isConnected || document.hidden || submitting || (open && writing())) { stale = true; return; }
-    void reload().catch(fail);
+    if (!deferRefresh()) void reload(true).catch(fail);
   };
+  const catchUp = () => { if (stale) refreshIfIdle(); };
+  list.addEventListener("focusout", () => { if (stale) queueMicrotask(catchUp); });
   const stream = subscribeShellEvents({
     frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && (frame.topic === "sync" || frame.topic === "connections")) || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
     status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
@@ -443,13 +451,13 @@ export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed[
   };
   const stopEvents = () => { stream.close(); document.removeEventListener("visibilitychange", onVisible); };
   document.addEventListener("visibilitychange", onVisible);
-  if (retain) retain({ onShow() { if (stale) refreshIfIdle(); }, dispose: stopEvents });
+  if (retain) retain({ onShow: catchUp, dispose: stopEvents });
   else window.addEventListener("pagehide", stopEvents, { once: true });
 
-  async function loadThrough(target: number) {
+  async function loadThrough(target: number, background = false) {
     while (cards.length < Math.min(local() ? total : target, total)) {
       const before = cards.length;
-      if (!await load(true) || cards.length <= before) break;
+      if (!await load(true, background) || cards.length <= before) break;
     }
   }
   const local = () => !!queryFilter.value.trim() || stateFilter.value === "changed" || stateFilter.value === "excluded";
@@ -471,7 +479,7 @@ export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed[
       } finally { setBusy(false); }
     },
     fail, toast,
-    replaced: card => { cards = cards.map(item => subjectKey(item.subject) === subjectKey(card.subject) ? card : item); drawList(); },
+    replaced: card => { cards = cards.map(item => subjectKey(item.subject) === subjectKey(card.subject) ? card : item); drawList(); catchUp(); },
     organize: card => organize([card.subject]),
   };
 
@@ -509,7 +517,7 @@ export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed[
     list.replaceChildren(...(shown.length
       ? shown.map(card => {
           const key = subjectKey(card.subject);
-          return renderCardRow(card, selected, open === key, lastRead(card), detailHost, drawBatch, () => { open = open === key ? "" : key; drawList(); if (!open && stale) refreshIfIdle(); });
+          return renderCardRow(card, selected, open === key, lastRead(card), detailHost, drawBatch, () => { open = open === key ? "" : key; drawList(); if (!open) catchUp(); });
         })
       : unavailable ? [] : [el("li", "settings-muted knowledge-empty", listing || cards.length < total ? uiText.text("workbench.settings-knowledge.loading")
         : filtered ? uiText.text("workbench.settings-page.change-filter") : uiText.text("workbench.settings-page.nothing-here-yet"))]));

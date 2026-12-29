@@ -66,8 +66,14 @@ async function settings(request: Request, dataset: Record<string, string> = {}, 
 }
 
 test("memory settings catch up once on return and only listen until the panel closes", async () => {
-  let reads = 0;
-  const f = await settings(async () => snapshot(++reads % 2 === 1));
+  const delayed = Promise.withResolvers<void>();
+  let reads = 0, saves = 0;
+  const f = await settings(async (_path, init) => {
+    if (init) { saves++; return snapshot(false); }
+    const value = ++reads % 2 === 1;
+    if (reads === 4) await delayed.promise;
+    return snapshot(value);
+  });
   const notify = () => f.document.dispatchEvent(new CustomEvent("molis-work:memory-changed"));
   f.panel.hide(); notify(); notify();
   assert.equal(reads, 1);
@@ -75,8 +81,15 @@ test("memory settings catch up once on return and only listen until the panel cl
   assert.equal(f.auto.checked, false);
   notify(); await setImmediate();
   assert.equal(f.auto.checked, true);
+  f.auto.checked = false;
+  f.change(f.auto);
+  await setImmediate();
+  assert.equal(reads, 4);
+  f.panel.hide(); notify(); notify(); f.panel.show();
+  delayed.resolve(); await setImmediate();
+  assert.deepEqual([saves, reads, f.auto.checked], [1, 5, true], "a change during verification needs one more read, never another save");
   f.panel.close(); notify();
-  assert.equal(reads, 3);
+  assert.equal(reads, 5);
 });
 
 test("a saved memory preference remains visible after an unreadable list and retry reads only", async () => {

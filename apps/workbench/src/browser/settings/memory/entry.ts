@@ -85,6 +85,7 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
     paint();
     await load();
     busy = false;
+    if (late) again();
     paint();
     if (!done) fail(failure);
     return done;
@@ -163,6 +164,7 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
 
   const listening = new AbortController(), { signal } = listening;
   const again = () => {
+    if (signal.aborted) return;
     if (!root.isConnected && !retain) { listening.abort(); return; }
     if (!root.isConnected || busy || root.contains(document.activeElement)) { late = true; return; }
     void load();

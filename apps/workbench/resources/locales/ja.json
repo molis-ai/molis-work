@@ -6527,7 +6527,7 @@
     "workbench.connection-lines.no-match": "「{name}」は見つかりません。別の名前で検索してください。",
     "workbench.connection-lines.connect-another": "サービス一覧",
     "workbench.connection-lines.box-hint": "サービスを検索、または MCP の URL を入力",
-    "workbench.connection-lines.not-found": "「{name}」の組み込み接続はありません。MCP アドレスがあれば上に入力し、なければ書き出したファイルをプロジェクト資料に追加してください。",
+    "workbench.connection-lines.not-found": "「{name}」に一致するサービスがありません。別のキーワードで検索するか、上の欄にサービスの MCP URL を貼り付けてください。サービスから書き出したファイルをプロジェクト資料に追加することもできます。",
     "workbench.connection-lines.header-name": "認証ヘッダー名（任意）",
     "workbench.connection-lines.header-value": "認証ヘッダーの値",
     "workbench.connection-lines.waits": "認証ヘッダーはこの端末に保存し、接続時にサービスへ送信します。接続のタイムアウトは{connect}、未使用時は{idle}後に切断します。",

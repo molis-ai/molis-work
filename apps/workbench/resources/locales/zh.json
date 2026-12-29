@@ -6572,7 +6572,7 @@
     "workbench.connection-lines.no-match": "没有找到「{name}」，请换个名称搜索。",
     "workbench.connection-lines.connect-another": "服务目录",
     "workbench.connection-lines.box-hint": "搜索服务或粘贴 MCP 地址",
-    "workbench.connection-lines.not-found": "暂未内置「{name}」的连接方式。如有其 MCP 地址，可直接填在上方；否则可先从中导出文件，再添加到项目资料中。",
+    "workbench.connection-lines.not-found": "服务目录中没有找到「{name}」。请换个关键词，或在上方粘贴服务的 MCP 地址。也可以从服务中导出文件，添加到项目资料。",
     "workbench.connection-lines.header-name": "认证请求头名称（可选）",
     "workbench.connection-lines.header-value": "认证请求头值",
     "workbench.connection-lines.waits": "认证请求头保存在本机，连接时会发给该服务。{connect} 内未连上则超时，空闲 {idle} 后断开。",

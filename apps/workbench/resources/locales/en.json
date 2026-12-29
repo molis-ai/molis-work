@@ -7128,7 +7128,7 @@
     "workbench.connection-lines.no-match": "No match for “{name}”. Try a different name.",
     "workbench.connection-lines.connect-another": "Service directory",
     "workbench.connection-lines.box-hint": "Search services or paste an MCP URL",
-    "workbench.connection-lines.not-found": "There’s no built-in connection for “{name}”. If it has an MCP address, enter it above; otherwise, export files from it and add them to Project materials.",
+    "workbench.connection-lines.not-found": "No services matched “{name}”. Try another keyword or paste the service’s MCP URL above. You can also export files from the service and add them to Project materials.",
     "workbench.connection-lines.header-name": "Authentication header name (optional)",
     "workbench.connection-lines.header-value": "Authentication header value",
     "workbench.connection-lines.waits": "The authentication header is stored locally and sent to this service. Connection timeout: {connect}. Disconnect after {idle} of inactivity.",

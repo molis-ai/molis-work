@@ -736,7 +736,8 @@ test("124-2: the box finds a service by name, asks an address for its header and
   assert.equal(await page.evaluate(shown("wechat")), true);
   assert.equal(await page.evaluate(shown("notion")), false, "one way to connect at a time");
   await page.fill(`${box} [data-box-input]`, "场地系统");
-  assert.match(await text(page, below("none")), /暂未内置「场地系统」的连接方式/);
+  assert.equal(await text(page, below("message")), word("zh", "workbench.connection-lines.not-found").replace("{name}", "场地系统"));
+  assert.equal(await page.evaluate(`${below("none")}.checkVisibility()`), true);
   assert.equal(await page.evaluate(shown("wechat")), false);
 
   await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");

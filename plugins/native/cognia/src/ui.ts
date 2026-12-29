@@ -127,7 +127,8 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 }
 .cognia-pane .plugin-stage-detail-bar {
   position: relative; z-index: 20; width: var(--col); margin: 0 auto; padding: 0; min-height: 56px; gap: 6px;
-  > [data-placement-slot] { margin-left: auto; }
+  > .cognia-steps, > .plugin-stage-back:has(+ .cognia-steps[hidden]) { margin-inline-end: auto; }
+  > .cognia-sources { margin-left: 0; }
   .mw-btn { font-size: 13px; padding: 0 9px; min-height: var(--control-h); gap: 5px; white-space: nowrap; }
   .mw-btn--icon-only { width: var(--control-h); padding: 0; }
   .mw-btn svg { width: 15px; height: 15px; }
@@ -166,11 +167,12 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 .cognia-body {
   font-size: 17px; line-height: 1.8; color: var(--ink);
   > * { margin: 0 0 16px; }
-  p { white-space: pre-wrap; br { display: none; } }
+  p { white-space: pre-wrap; text-wrap: pretty; br { display: none; } }
   :is(li, blockquote) > p { margin: 0 0 8px; &:last-child { margin-bottom: 0; } }
   table { display: block; overflow: auto; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
   :is(th, td) { padding: 7px 14px 7px 0; overflow-wrap: normal; text-align: start; vertical-align: top; }
   :is(th, td):last-child { width: 100%; padding-right: 0; }
+  td:has(.cognia-cite) { text-wrap: balance; }
   tr + tr, tbody tr:first-child { border-top: 1px solid var(--line); }
   th { color: var(--muted); font-size: 13px; font-weight: 500; }
   :is(h3, h4, h5, h6) { margin: 32px 0 8px; font-size: 17px; line-height: 1.5; font-weight: var(--weight-title, 600); }

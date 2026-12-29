@@ -5,7 +5,8 @@ import { act, e, isOver, shortDay } from "./words.js";
 const more = (left: number) => left ? `<span class="memory-ask__more">${e(say("workbench.memory-page.ask-more", { count: left }))}</span>` : "";
 
 /** One question at a time: what waits for the person here, in the words of what would happen. */
-export function askHtml(board: MemoryBoard, waiting: readonly MemoryCandidate[]): string {
+export function askHtml(board: MemoryBoard, waiting: readonly MemoryCandidate[] | null): string {
+  if (waiting === null) return `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.asks-unread"))} ${store.failure ? "" : act(say("workbench.memory-page.read-again"), "reload", "", { disabled: store.reading })}</p>`;
   const [one] = waiting;
   if (!one) return "";
   const old = one.supersedes ? board.rows.find(row => row.memory_id === one.supersedes) : undefined;

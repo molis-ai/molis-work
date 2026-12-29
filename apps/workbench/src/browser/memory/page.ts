@@ -59,7 +59,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
   };
   /** What waits for the person in the category in front. A suggestion for no card, or for one that is gone, waits with what is unfiled. */
   const waitingHere = (board: MemoryBoard) => { const here = category(board), cards = cardsById(board);
-    return (board.waiting ?? []).filter(one => (one.new_card?.category_id ?? (one.card_id ? cards.get(one.card_id)?.category.category_id : undefined)) === here?.category_id); };
+    return board.waiting?.filter(one => (one.new_card?.category_id ?? (one.card_id ? cards.get(one.card_id)?.category.category_id : undefined)) === here?.category_id) ?? null; };
 
   function results(board: MemoryBoard): string {
     const query = state.query ?? "", rows = found(board, query), cards = cardsById(board);
@@ -79,7 +79,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const here = category(board), rows = store.rows(), cards = cardsById(board);
     const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true)).join("")
       : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false);
-    const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
+    const empty = !board.rows.length && board.waiting?.length === 0 && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
     const adding = here && drafts.get(here.category_id);
     const add = here ? adding ? `<form class="memory-add" data-memory-add="${e(here.category_id)}"><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required autocomplete="off" value="${e(adding.words.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
         <label>${e(say("workbench.memory-page.keeps"))}<input class="mw-input" name="keeps" autocomplete="off" value="${e(adding.words.keeps)}" placeholder="${e(say("workbench.memory-page.keeps-example"))}"></label>
@@ -87,7 +87,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
       : act(say("workbench.memory-page.add-card"), "add-card", "", { variant: "ghost", icon: "plus", className: "memory-fold" }) : "";
     return `<header class="memory-head"><div><h1>${e(here?.name ?? say("workbench.memory-page.unfiled"))}</h1><p>${e(here ? here.from ? say(here.from.installed ? "workbench.memory-page.category-from" : "workbench.memory-page.category-left", { name: here.from.name }) : say("workbench.memory-page.category-own") : say("workbench.memory-page.unfiled-hint"))}</p></div>
       <div class="memory-tools">${glyphAct(say("workbench.memory-page.find-key"), "search", "find")}${glyphAct(board.waiting?.length ? say("workbench.memory-page.tidied-waiting", { count: board.waiting.length }) : say("workbench.memory-page.tidied"), "history", "tidied", "", board.waiting?.length ? { className: "memory-dot" } : {})}${here ? glyphAct(say("workbench.memory-page.category-settings"), "settings", "category-settings", here.category_id) : ""}${glyphAct(say("workbench.memory-page.add-category"), "plus", "add-category")}</div></header>
-      ${board.waiting === null ? `<p class="memory-none" role="alert">${e(say("workbench.memory-page.asks-unread"))}</p>` : askedBeside ? "" : askHtml(board, waitingHere(board))}${empty}${filed}${add}
+      ${askedBeside ? "" : askHtml(board, waitingHere(board))}${empty}${filed}${add}
       <p class="memory-keys">${e(say("workbench.memory-page.keys", { select: "X" }))}</p>`;
   }
 

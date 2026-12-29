@@ -210,7 +210,7 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.equal(store.undoBatches().size, 0);
 });
 
-async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[] } }) => Promise<unknown>) {
+async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[] } }) => Promise<unknown>, locale: "zh" | "en" | "ja" = "zh") {
   const document = Object.assign(new EventTarget(), { documentElement: { lang: "en" } });
   const events = new Map<string, (event: unknown) => void>(), notices: string[] = [];
   const root = {
@@ -218,9 +218,9 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
     addEventListener: (name: string, fn: (event: unknown) => void) => events.set(name, fn),
     querySelector: () => null, contains: () => false, innerHTML: "", scrollTop: 0,
   };
-  const page = { ...root, addEventListener() {}, closest: () => null };
+  const page = { ...root, addEventListener: (name: string, fn: (event: unknown) => void) => events.set("page-" + name, fn), closest: () => null };
   const realm = {
-    ...globals(), document,
+    ...globals(), document, format: { date: String }, t: { text: pageText(locale) },
     window: Object.assign(new EventTarget(), { molisToast: (message: string) => notices.push(message) }),
     molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }),
     molisMemorySide: undefined as typeof import("../apps/workbench/src/browser/memory/side.js").mountMemorySide | undefined,
@@ -234,7 +234,8 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
   const press = (memoryAct: string, memoryArg = "") => events.get("click")!({ target: { closest: () => ({ dataset: { memoryAct, memoryArg } }) } });
   const refresh = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed")); await setImmediate(); };
   const edit = (was: string, textContent: string) => events.get("focusout")!({ target: { closest: () => ({ dataset: { memoryEdit: "text", was }, textContent, isConnected: true }) } });
-  return { root, page, notices, press, edit, refresh, show, document };
+  const pressPage = (memoryAct: string) => events.get("page-click")!({ target: { closest: (query: string) => query === "[data-memory-act]" ? { dataset: { memoryAct } } : null } });
+  return { root, page, notices, press, pressPage, edit, refresh, show, document };
 }
 
 const memoryRow = (text: string) => ({ memory_id: "m", spaces: ["*"], state: "active", text, cards: [], character: null });
@@ -371,4 +372,114 @@ for (const visit of ["same", "elsewhere", "back", "closed", "retry"]) test("an e
   if (stayed) assert.ok(root.innerHTML.includes(after.text));
   if (visit === "elsewhere") assert.ok(root.innerHTML.includes(other.text));
   if (visit === "back") assert.ok(root.innerHTML.includes(t.text("workbench.memory-page.gone")));
+});
+
+test("memory history retries preserve a draft and picked words, then stay with the original visit", async () => {
+  const at = "2026-11-09T07:56:00Z", item = { ...memoryRow("red green blue"), evidence: [], created_at: at, version: 2 };
+  const other = { ...memoryRow("other record"), memory_id: "other", evidence: [], version: 1 };
+  const calls: string[] = [], late = Promise.withResolvers<void>();
+  let fail = true, hold = false;
+  const { root, press, show, edit, refresh } = await memoryViews(async path => {
+    calls.push(path);
+    if (path === "/api/memory/board") return { ...boardOf(""), rows: [item, other] };
+    if (path === "/api/memory/items/m") return { item };
+    if (path === "/api/memory/items/other") return { item: other };
+    if (path === "/api/memory/change") throw new Error("save-offline");
+    assert.equal(path, "/api/memory/items/m/history");
+    if (hold) await late.promise;
+    if (fail) throw new Error("history-offline");
+    return { revisions: [{ text: "previous", at, snapshot_available: true, version: 1 }] };
+  });
+  const retry = t.text("workbench.memory-page.read-again");
+  assert.ok(root.innerHTML.includes(item.text) && root.innerHTML.includes("history-offline") && root.innerHTML.includes(retry));
+  edit(item.text, "my  draft 🍵"); await setImmediate();
+  assert.ok(root.innerHTML.includes("save-offline"));
+  fail = false; calls.length = 0;
+  press("read-one"); await setImmediate();
+  assert.deepEqual(calls, ["/api/memory/items/m", "/api/memory/items/m/history"]);
+  assert.ok(root.innerHTML.includes("my  draft 🍵") && root.innerHTML.includes("previous") && !root.innerHTML.includes(retry));
+  press("save-not", "text"); press("erase"); press("pick", "2");
+  fail = true; await refresh();
+  assert.ok(root.innerHTML.includes("••••") && root.innerHTML.includes(retry));
+  fail = false; press("read-one"); await setImmediate();
+  assert.ok(root.innerHTML.includes("••••") && !root.innerHTML.includes(retry));
+  press("erase-not"); fail = true; await refresh();
+  assert.ok(root.innerHTML.includes(item.text) && root.innerHTML.includes("previous") && root.innerHTML.includes("history-offline"));
+  hold = true; press("read-one"); await setImmediate();
+  show({ view: "one", id: other.memory_id }); await setImmediate();
+  late.resolve(); await setImmediate();
+  assert.ok(root.innerHTML.includes(other.text) && !root.innerHTML.includes("history-offline") && !root.innerHTML.includes(retry));
+});
+
+for (const area of ["tidied", "round", "work"] as const) test("memory partial read recovers in place without a false empty state: " + area, async () => {
+  const path = area === "tidied" ? "/api/memory/tidied" : "/projects/p/api/memory/sessions/assistant/w/round";
+  const work = "/api/assistant/works/w", calls: string[] = [];
+  let fail = true;
+  const { root, show, press, refresh } = await memoryViews(async (url, init) => {
+    calls.push(init?.body ? "write" : url);
+    if (url === "/api/memory/board") return boardOf("known words");
+    if (url === "/api/memory/items/m") return { item: { ...memoryRow("known words"), evidence: [], version: 1 } };
+    if (url === work) return { rounds: [{ memories_used: { used: [{ memory_id: "m", text: "known words" }] } }], work: { scope: { project_id: "p" } } };
+    assert.equal(url, path);
+    if (fail) throw new Error("area-offline");
+    return area === "tidied" ? { changes: [], pairs: [] } : { used: [], noted: [], own: [] };
+  });
+  const empty = t.text(area === "tidied" ? "workbench.memory-page.tidied-nothing" : "workbench.memory-page.round-none");
+  const retry = t.text("workbench.memory-page.read-again");
+  show(area === "tidied" ? { view: "tidied" } : area === "round" ? { view: "round", session: { kind: "assistant", id: "w", project_id: "p" } } : { view: "round", work_id: "w" });
+  await setImmediate();
+  assert.ok(root.innerHTML.includes("area-offline") && root.innerHTML.includes(retry) && !root.innerHTML.includes(empty));
+  if (area === "work") assert.ok(root.innerHTML.includes("known words"));
+  calls.length = 0; fail = false; press("read-one"); await setImmediate();
+  assert.deepEqual(calls, area === "work" ? [work, path] : [path]);
+  assert.ok(root.innerHTML.includes(area === "work" ? "known words" : empty) && !root.innerHTML.includes(retry));
+  fail = true; await refresh();
+  assert.ok(root.innerHTML.includes("area-offline") && root.innerHTML.includes(retry) && !root.innerHTML.includes(empty));
+});
+
+for (const locale of ["zh", "en", "ja"] as const) test("memory partial board retries only the list from either view: " + locale, async () => {
+  let fail = true, rows = [memoryRow("kept words")];
+  const calls: string[] = [], say = pageText(locale);
+  const { page, root, show, pressPage, press, refresh } = await memoryViews(async (url, init) => {
+    calls.push(init?.body ? "write" : url);
+    if (url === "/api/memory/board") return { ...boardOf(""), rows, waiting: fail ? null : [] };
+    if (url === "/api/memory/items/m") return { item: { ...memoryRow("kept words"), evidence: [], version: 1 } };
+    assert.equal(url, "/api/memory/tidied");
+    return { changes: [], pairs: [] };
+  }, locale);
+  const unread = say("workbench.memory-page.asks-unread"), retry = say("workbench.memory-page.read-again");
+  assert.ok(page.innerHTML.includes(unread) && page.innerHTML.includes(retry) && page.innerHTML.includes("kept words"));
+  calls.length = 0; fail = false; pressPage("reload"); await setImmediate();
+  assert.deepEqual(calls, ["/api/memory/board"]);
+  assert.ok(!page.innerHTML.includes(unread) && !page.innerHTML.includes(retry));
+  show({ view: "tidied" }); await setImmediate();
+  fail = true; rows = []; await refresh();
+  assert.ok(!page.innerHTML.includes(say("workbench.memory-page.empty-body")));
+  assert.ok(root.innerHTML.includes(unread) && root.innerHTML.includes(retry) && !root.innerHTML.includes(say("workbench.memory-page.tidied-nothing")));
+  calls.length = 0; fail = false; press("reload"); await setImmediate();
+  assert.deepEqual(calls, ["/api/memory/board"]);
+  assert.ok(root.innerHTML.includes(say("workbench.memory-page.tidied-nothing")) && !root.innerHTML.includes(retry));
+  assert.ok(page.innerHTML.includes(say("workbench.memory-page.empty-body")));
+});
+
+test("memory partial card refresh keeps its readers visible and retries only that list", async () => {
+  const card = { card_id: "c", name: "notes", keeps: "daily notes", open_when: "daily", ai_adds: false, everywhere: false };
+  const calls: string[] = [];
+  let fail = false, name = "Previous reader";
+  const { root, show, press, refresh } = await memoryViews(async (url, init) => {
+    calls.push(init?.body ? "write" : url);
+    if (url === "/api/memory/board") return { ...boardOf("words"), categories: [{ category_id: "a", name: "my category", cards: [card] }] };
+    if (url === "/api/memory/items/m") return { item: { ...memoryRow("words"), evidence: [], version: 1 } };
+    assert.equal(url, "/api/memory/card-readers?card=c");
+    if (fail) throw new Error("reader-offline");
+    return { readers: [{ reader: "assistant", name, opens: true, because: "usual", reason: null }] };
+  });
+  show({ view: "card", id: "c" }); await setImmediate();
+  assert.ok(root.innerHTML.includes(name));
+  fail = true; await refresh();
+  const retry = t.text("workbench.memory-page.read-again");
+  assert.ok(root.innerHTML.includes(name) && root.innerHTML.includes("reader-offline") && root.innerHTML.includes(retry));
+  calls.length = 0; fail = false; name = "Current reader"; press("read-one"); await setImmediate();
+  assert.deepEqual(calls, ["/api/memory/card-readers?card=c"]);
+  assert.ok(root.innerHTML.includes(name) && !root.innerHTML.includes(retry));
 });

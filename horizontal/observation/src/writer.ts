@@ -238,14 +238,15 @@ export class ObservationWriter {
     if (record.coalesce_key && !resolved.unavailable && resolved.digests.length === record.evidence.length) {
       const fold = createHash("sha256").update(record.coalesce_key).update(resolved.digests.join(",")).digest("hex");
       const at = Date.parse(record.row.occurred_at), held = this.folds.get(fold);
-      if (held && at - held.at <= COALESCE_MS) {
+      if (held && at >= held.at && at - held.at <= COALESCE_MS) {
         // A purge can retain the old call but remove every evidence link, even from another process.
-        const updated = this.run(db, "UPDATE records SET coalesced_count = COALESCE(coalesced_count, 1) + 1, coalesced_last_at = ? WHERE record_id = ? AND evidence = ?",
+        const updated = this.run(db, "UPDATE records SET coalesced_count = COALESCE(coalesced_count, 1) + 1, coalesced_last_at = MAX(COALESCE(coalesced_last_at, occurred_at), ?) WHERE record_id = ? AND evidence = ?",
           record.row.occurred_at, held.record_id, evidenceJson);
         if (Number(updated.changes) > 0) return resolved.stored_blob_bytes;
         this.folds.delete(fold);
       }
-      this.folds.set(fold, { record_id: record.row.record_id, at });
+      // A slower call that started before this window keeps its own row and leaves the newer window in place.
+      if (!held || at >= held.at) this.folds.set(fold, { record_id: record.row.record_id, at });
       if (this.folds.size > 4096) for (const [key, value] of this.folds) if (at - value.at > COALESCE_MS) this.folds.delete(key);
     }
     const row = { ...record.row, evidence: evidenceJson };

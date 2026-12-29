@@ -145,6 +145,22 @@ test("OCL-10: the same read by the same work within a minute folds into one reco
   assert.equal(records[1]!.coalesced, undefined);
 });
 
+test("OCL-10: a slow read cannot move the last read backwards or fold into a later minute", t => {
+  const start = Date.parse("2026-10-10T12:00:00.000Z"), now = start + 120_000;
+  const f = fixture(t, { now: () => new Date(now) });
+  const readAt = (offset: number) => f.layer.observed(agent(), read, done({}, { tasks: [] }, { started_at: start + offset, ended_at: now }));
+  readAt(0); readAt(30_000); readAt(10_000);
+  assert.deepEqual(f.records()[0]?.coalesced, { count: 3, last_at: new Date(start + 30_000).toISOString() });
+  readAt(-61_000); readAt(60_000); readAt(60_001);
+  const [first, slow, next, ...others] = f.records();
+  assert.ok(first && slow && next);
+  assert.equal(others.length, 0);
+  assert.deepEqual(first.coalesced, { count: 4, last_at: new Date(start + 60_000).toISOString() });
+  assert.equal(slow.occurred_at, new Date(start - 61_000).toISOString());
+  assert.equal(next.occurred_at, new Date(start + 60_001).toISOString());
+  assert.equal(slow.coalesced, undefined);
+});
+
 test("OCL-11: credential shapes are redacted before a snapshot is kept, and the snapshot says so", t => {
   const f = fixture(t);
   f.layer.observed(agent(), write, done({ header: "authorization: Bearer abc.def" }, { ok: true }));

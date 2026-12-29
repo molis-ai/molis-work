@@ -288,7 +288,7 @@
     "jelly.error.move-day-missing": "Choose a target date first.",
     "jelly.field.no-repeat": "Does not repeat",
     "jelly.repeat.back": "Back to event",
-    "jelly.repeat.done": "Done",
+    "jelly.repeat.done": "Confirm",
     "jelly.repeat.stop": "Do not repeat",
     "jelly.repeat.stopped": "Repeat stopped. Only the {date} occurrence was kept.",
     "jelly.scope.ask-change": "Which occurrences of “{title}” would you like to edit?",

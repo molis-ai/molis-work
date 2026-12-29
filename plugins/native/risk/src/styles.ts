@@ -5,12 +5,14 @@
 export const RISK_STYLES = `
 [data-risk=workbench] [hidden]{display:none!important}
 .rk{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding-block:32px 56px;padding-inline:var(--mw-page-insets,max(32px,calc((100% - var(--measure-stage,960px)) / 2)));background:var(--paper);color:var(--ink)}
-[data-risk-side] .rk{padding:8px 10px 48px}
+[data-risk-side] .rk{padding:4px 14px 32px;overflow-wrap:anywhere}
+[data-risk-side] .rk>.mw-empty:only-child{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:safe center;text-align:center;gap:12px}
+[data-risk-side] .rk>.mw-empty:only-child :is(h2,p){margin:0;line-height:1.6;text-wrap:pretty}
 .rk-back{margin-bottom:4px}
 .rk .mw-frame{height:auto;background:transparent}
 .rk .mw-frame__header{padding:8px 0 16px;align-items:center}
 .rk .mw-frame__panel{overflow:visible;padding:0}
-[data-risk-side] .rk .mw-frame__header{padding:4px 0 8px;gap:8px}
+[data-risk-side] .rk .mw-frame__header{padding:0 0 12px;gap:8px;flex-wrap:wrap}
 .rk-muted{color:var(--muted);font-size:var(--type-body-size,13px);margin:4px 0}
 .rk-loading{margin:8px 0}
 .rk-label{display:block;color:var(--muted);font-size:var(--type-note-size,12px);font-weight:var(--weight-control);margin:0 0 4px}

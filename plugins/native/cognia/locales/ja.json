@@ -246,7 +246,7 @@
     "cognia.confirm.remove-materials": "この {count} 件の資料をライブラリから外しますか？",
     "cognia.confirm.remove-note": "引用済みの版は引き続き閲覧できます。",
     "cognia.confirm.remove-action": "{count} 件を外す",
-    "cognia.dialog.done": "完了",
+    "cognia.dialog.close": "閉じる",
     "cognia.draft.group": "下書き",
     "cognia.draft.answer": "回答",
     "cognia.draft.synthesis": "まとめ",

@@ -161,8 +161,8 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
     } : {}),
     ...(source.check ? { check: async (ref: ExactActionReference, input: unknown) => { validateCharacter?.(); return source.check!(ref, input); } } : {}),
     ...(source.skillHandles ? { skillHandles: true as const } : {}),
-    ...(source.prepareReview ? { prepareReview: async (view: ActionView, input: unknown, automaticPolicy?: "reversible") => {
-      validateCharacter?.(); const held = await source.prepareReview!(view, input, automaticPolicy);
+    ...(source.prepareReview ? { prepareReview: async (...asked: Parameters<NonNullable<AgentActionClient["prepareReview"]>>) => {
+      validateCharacter?.(); const held = await source.prepareReview!(...asked);
       return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,
         ...(held.resolveDelegation ? { resolveDelegation: held.resolveDelegation.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };

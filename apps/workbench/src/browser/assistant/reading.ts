@@ -53,8 +53,8 @@ function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
   if (item.state === "started") return waiting ? "waiting" : "running";
   if (item.state === "unknown") return "unknown";
   if (item.reason === "declined") return "declined";
-  // It never began: the round was over first.
-  if (item.reason === "interrupted") return "not-run";
+  // It never began: the round was over first, or the platform stopped it for the person to say which goes first, which the round shows under its reply.
+  if (item.reason === "interrupted" || item.error_code === "mainline.subject_in_use") return "not-run";
   return item.error_code === "CANCELLED" ? "stopped" : "failed";
 }
 

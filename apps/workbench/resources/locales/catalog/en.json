@@ -3104,6 +3104,7 @@
     "workbench.catalog.matters.relation-kept": "An item with an order set",
     "workbench.catalog.matters.relation-read": "What the assistant found, and the check",
     "workbench.catalog.matters.relation-reads": "Both quotes, side by side",
+    "workbench.catalog.matters.relation-card": "A relation under the circle and in a conversation",
     "workbench.catalog.matters.differ": "Opening hours differ",
     "workbench.catalog.matters.quote-opens": "The east gate opens at 18:30. Have your booking code ready.",
     "workbench.catalog.matters.quote-enters": "Enter by the east gate at 18:00. Late tickets are not refunded.",

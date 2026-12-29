@@ -7,7 +7,7 @@ import { DISCUSSION_STYLES, renderDiscussionPane, renderDiscussionTools } from "
 
 /**
  * The right side of the workbench (decision 101; docs/design/whole-product): the tools at the right end of the bottom bar and the
- * column of blocks they open beside the work. Host layout only: which blocks are open, in what order, which are folded and how
+ * column of blocks they open beside the work. Host layout only: which blocks are open, which is active and how
  * wide the column is are kept in the tab workspace's state (`state.side`, the rules in tab-workspace-ops.ts `withSidePane`). What a
  * block shows belongs to its owner: the discussion to `discussion-pane.ts` and the shared server, the browser to the local
  * browser service, 资料 to the plugins that declare file sources, a plugin view to that plugin.
@@ -122,10 +122,10 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         <textarea class="side-browser-keys-textarea" data-browser-keys aria-label="${uiText("workbench.side-panel-browser.type-into-page")}" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
         <span class="side-browser-marker" data-browser-marker hidden aria-hidden="true"></span>
         <div class="side-browser-cover" data-browser-cover>
-          <div class="side-browser-cover-copy" data-browser-cover-copy>
+          <div>${icon("globe")}<div class="side-browser-cover-copy" data-browser-cover-copy>
             <p class="side-browser-cover-title">${uiText("workbench.side-panel-browser.enter-address-above-start-browsing")}</p>
             <p>${uiText("workbench.side-panel-browser.sign-ins-here-separate-own-browser-site-sign")}</p>
-          </div>
+          </div></div>
         </div>
         <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
       </div>
@@ -139,7 +139,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
 .side-browser-search[hidden]{display:none}
-.side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:2px 12px 8px}
 .side-browser-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-browser-tool svg{width:16px;height:16px}
 .side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
@@ -162,13 +162,14 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-keys-textarea{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;overflow:hidden;font-size:16px;pointer-events:none}
 .side-browser-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none;transition:transform var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
 .side-browser-marker[hidden]{display:none}
-.side-browser-cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.7;text-align:center}
+.side-browser-cover,.side-computer-cover{position:absolute;inset:0;display:grid;justify-items:center;align-items:safe center;overflow:auto;padding:20px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.65;text-align:center;overflow-wrap:anywhere}
 .side-browser-cover[hidden]{display:none}
-.side-browser-cover-copy{max-width:340px}
-.side-browser-cover-copy p{margin:0 0 8px}
-.side-browser-cover-title{color:var(--ink);font-size:15px;font-weight:500}
+.side-browser-cover-copy,.side-computer-cover-copy{max-width:19em;text-wrap:pretty}
+:is(.side-computer-cover,.side-browser-cover)>div>svg{width:26px;height:26px;margin-bottom:8px;stroke-width:1.5}
+:is(.side-browser-cover-copy,.side-computer-cover-copy) p{margin:0 0 6px}
+.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:14px;font-weight:600}
 .side-browser-cover .mw-btn{margin-top:8px}
-.side-browser-sheet{position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
+.side-browser-sheet{max-height:calc(100% - 24px);overflow:auto;grid-template-columns:minmax(0,1fr);position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
 .side-browser-sheet[hidden]{display:none}
 .side-browser-sheet h2{margin:0;font-size:13px;font-weight:600}
 .side-browser-sheet p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:40vh;overflow:auto}
@@ -183,10 +184,10 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
 .side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
-@container side-panel (width < 280px){
-  .side-browser-bar{flex-wrap:wrap;padding-inline:4px}
+@container side-panel (width < 380px){
+  .side-browser-bar{flex-wrap:wrap;gap:4px 2px}
   .side-browser-address{order:-1;flex-basis:100%;margin:0}
-  .side-browser-tool{flex:1 1 24px;max-width:30px;padding-inline:0}
+  .side-browser-tool{flex:1 1 24px;max-width:34px;padding-inline:0}
   .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
 }
 @media(pointer:coarse){
@@ -237,7 +238,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
   }
 }
 @media(prefers-reduced-motion:reduce){.side-browser-marker{transition:none}}
-`;
+`.replace(/\n\s*/g, "");
 
 /** Runs once per workbench document; connects the first time the browser tab shows. */
 export const SIDE_BROWSER_SCRIPT = readFileSync(new URL("../dist/side-browser-client.js", import.meta.url), "utf8");
@@ -251,7 +252,7 @@ export function renderSideComputer({ icon }: SidePanelPrimitives): string {
         <canvas data-computer-canvas aria-hidden="true"></canvas>
         <span class="side-computer-marker" data-computer-marker hidden aria-hidden="true"></span>
         <div class="side-computer-cover" data-computer-cover>
-          <div class="side-computer-cover-copy" data-computer-cover-copy>
+          <div class="side-computer-cover-copy" data-computer-cover-copy>${icon("system")}
             <p class="side-computer-cover-title">${uiText("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet")}</p>
             <p>${uiText("workbench.side-panel-computer.when-ask-assistant-use-app-computer-shows-app")}</p>
           </div>
@@ -275,28 +276,27 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;animation:side-computer-ping var(--dur-move) var(--ease-quint)}
 @keyframes side-computer-ping{from{transform:scale(1.8);opacity:0}to{transform:scale(1);opacity:1}}
 @media (prefers-reduced-motion: reduce){.side-computer-marker{animation:none}}
-.side-computer-cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:var(--paper);color:var(--muted)}
 .side-computer-cover[hidden]{display:none}
-.side-computer-cover-title{font:var(--weight-title,600) 15px/1.3 var(--font);color:var(--ink);margin:0 0 6px}
-.side-computer-strip{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid var(--line)}
+.side-computer-strip{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
 .side-computer-doing{display:flex;flex-direction:column;gap:2px;min-width:0}
 .side-computer-app{font:var(--weight-title,600) 12px/1.2 var(--font);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
-.side-computer-controls{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+.side-computer-controls{margin-inline-start:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
 .side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
 .side-computer-btn[hidden]{display:none}
 .side-computer-btn[data-computer-action="stop"]{color:var(--red)}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
 .side-computer-status[hidden]{display:none}
+.side-computer-status p{margin:0;color:var(--ink-soft)}
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
-.side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
 .side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
-`;
+`.replace(/\n\s*/g, "");
 
 export const SIDE_COMPUTER_SCRIPT = readFileSync(new URL("../dist/side-computer-client.js", import.meta.url), "utf8");
 
@@ -362,7 +362,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-browse,.side-files-preview{display:flex;flex-direction:column;min-height:0;min-width:0}
 .side-files-browse.is-over{outline:var(--focus-stroke);outline-offset:-2px;background:var(--accent-soft)}
 .side-files-browse[hidden],.side-files-preview[hidden]{display:none}
-.side-files-head{display:flex;align-items:center;gap:4px;flex:none;padding:8px;border-bottom:1px solid var(--line)}
+.side-files-head{display:flex;align-items:center;gap:4px;flex:none;padding:2px 12px 6px}
 .side-files-filter{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--muted)}
 .side-files-filter svg{width:14px;height:14px;flex:none}
 .side-files-filter input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none}
@@ -371,23 +371,23 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-tool svg{width:16px;height:16px}
 .side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
 .side-files-tool:focus-visible,.side-files-row:focus-visible,.side-files-body:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
-.side-files-list{flex:1;min-height:0;overflow:auto;padding:4px 0 12px}
+.side-files-list{flex:1;min-height:0;overflow:auto;padding:0 8px 12px}
 .side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
-.side-files-group{margin:8px 0 0}
-.side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 14px 4px;color:var(--muted);font-size:12px;font-weight:500}
-.side-files-folder{margin:0;padding:6px 14px 2px 22px;color:var(--faint,var(--muted));font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-files-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 14px 4px 22px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint)}
+.side-files-group{margin:4px 0 0}
+.side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 8px 4px;color:var(--muted);font-size:12px;font-weight:500}
+.side-files-folder{margin:0;padding:6px 8px 2px;color:var(--faint,var(--muted));font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-files-row{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:7px 8px;border:0;border-radius:9px;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint)}
 .side-files-row:hover{background:var(--nav-hover)}
 .side-files-row[aria-current=true]{background:var(--nav-active)}
 .side-files-row svg{width:15px;height:15px;flex:none;color:var(--muted)}
-.side-files-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-files-row span{flex:1;min-width:0;overflow:hidden;line-height:1.5;text-overflow:ellipsis;overflow-wrap:anywhere}
 .side-files-row small{flex:none;color:var(--faint,var(--muted));font-size:11px}
 .side-files-more{margin:4px 14px;font-size:12px}
-.side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:4px 14px 12px;border-bottom:1px solid var(--line)}
 .side-files-preview-title{display:grid;flex:1 1 15em;min-width:0}
 .side-files-preview-title strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px;font-weight:500}
-.side-files-preview-head .mw-btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
-.side-files-preview-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
+.side-files-preview-head .mw-btn{margin-left:36px;max-width:calc(100% - 36px);height:auto;white-space:normal;overflow-wrap:anywhere}
+.side-files-preview-title small{color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .side-files-preview-head .mw-btn[hidden]{display:none}
 .side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
 .side-files-handlers[hidden]{display:none}
@@ -413,17 +413,13 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-source{margin:0 0 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .side-files-link{padding:0;border:0;background:none;color:var(--accent-strong);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
-.side-files-state{max-width:42%;overflow-wrap:anywhere}
-@container side-panel (width < 265px){
-  .side-files-row[data-side-file]{display:grid;grid-template-columns:15px minmax(0,1fr) auto;gap:2px 6px;padding-inline:14px}
-  .side-files-row .side-files-state{grid-area:2/2/3/-1;max-width:none}
-}
-@container side-panel (width < 200px){
+.side-files-row[data-side-file]{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:2px 8px}
+.side-files-row[data-side-file] span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.side-files-state{grid-area:2/2/3/-1;overflow-wrap:anywhere}
+@container side-panel (width < 250px){
   .side-files-head{flex-wrap:wrap;justify-content:flex-end}
   .side-files-head .side-files-filter{flex-basis:100%}
-}
-@container side-panel (width < 180px){
-  .side-files-row[data-side-file]{grid-template-columns:15px minmax(0,1fr);padding-inline:8px}
+  .side-files-row[data-side-file]{grid-template-columns:16px minmax(0,1fr)}
   .side-files-row[data-side-file] small{grid-column:2;overflow-wrap:anywhere}
 }
 .side-files-state[data-tone=problem]{color:var(--red)}
@@ -431,7 +427,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-hit span{display:grid;gap:1px}
 .side-files-hit strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .side-files-hit em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-style:normal}
-.side-files-card{flex:none;display:grid;gap:6px;padding:10px 20px;border-bottom:1px solid var(--line);font-size:12px}
+.side-files-card{flex:none;display:grid;gap:6px;padding:12px 16px;max-height:45%;overflow:auto;background:var(--control-fill);font-size:12px}
 .side-files-card[hidden]{display:none}
 .side-files-card p{margin:0;overflow-wrap:anywhere}
 .side-files-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -485,7 +481,7 @@ dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height
  .side-files-browse[hidden]{display:flex}
  [data-side-files-preview]:not([data-returnable]) .side-files-back{display:none}
 }
-`;
+`.replace(/\n\s*/g, "");
 
 export function renderSideHelp(): string {
   return `<div class="mw-help-side" data-side-help tabindex="-1" role="region" aria-label="${uiText("workbench.side-panel-tab.help")}">
@@ -535,23 +531,23 @@ export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: Side
 }
 
 export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
-  const pages: Record<SidePage, { body: () => string; tools?: () => string; attrs?: Record<string, string>; fill?: boolean; flush?: boolean }> = {
+  const pages: Record<SidePage, { body: () => string; tools?: () => string; attrs?: Record<string, string>; flush?: boolean }> = {
     acceptance: { body: () => `<div class="work-reqs" data-acceptance-column></div>` },
     "item-contents": { body: () => `<div class="side-item-contents" data-side-item-contents></div>` },
     conversation: { body: () => `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>` },
     help: { body: () => renderSideHelp() },
     memory: { body: () => renderSideMemory() },
-    discussion: { body: () => renderDiscussionPane(primitives.icon), tools: () => renderDiscussionTools(primitives.icon), fill: true, flush: true },
-    browser: { body: () => renderSideBrowser(primitives), attrs: { "data-side-browser": "" }, fill: true, flush: true },
-    computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, fill: true, flush: true },
-    files: { body: () => renderSideFiles(primitives), attrs: { "data-side-files": "" }, fill: true, flush: true },
+    discussion: { body: () => renderDiscussionPane(primitives.icon), tools: () => renderDiscussionTools(primitives.icon), flush: true },
+    browser: { body: () => renderSideBrowser(primitives), attrs: { "data-side-browser": "" }, flush: true },
+    computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, flush: true },
+    files: { body: () => renderSideFiles(primitives), attrs: { "data-side-files": "" }, flush: true },
     tasks: { body: () => `<div class="side-tasks-list" data-background-tasks-list><p class="side-tasks-empty">${uiText("workbench.attention.loading-background-tasks")}</p></div>` },
   };
   const blocks = sideTabs(pluginTabs, views).map(entry => {
     const id = domId(entry), page = "page" in entry.mount ? pages[entry.mount.page] : null;
     const frame = "src" in entry.mount ? `<iframe title="${primitives.escapeHtml(entry.title)}" data-src="${primitives.escapeHtml(entry.mount.src)}" data-side-frame></iframe>` : "";
     return renderSideBlock({
-      id, title: entry.title, closeLabel: uiText.text("common.control.close"), ...(page?.tools ? { tools: page.tools() } : {}), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
+      id, title: entry.title, switchIcon: entry.icon, closeLabel: uiText.text("common.control.close"), ...(page?.tools ? { tools: page.tools() } : {}), fill: true, flush: !page || page.flush === true,
       body: page ? page.body() : frame, attrs: { hidden: true, ...(id === "item-contents" ? { "data-side-contextual": entry.title } : {}) }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
     });
   });
@@ -564,8 +560,18 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 @media(width > 760px){
   body.immersive-workbench[data-side-open=true]>.mw-env-badge{right:calc(var(--side-panel-width,320px) + var(--frame-gap,8px) + 16px)}
 }
-.mw-side-column .mw-side-block{min-height:230px}
-.mw-side-column .mw-side-block[data-folded]{min-height:46px}
+.mw-side-column .mw-side-block{flex:1 1 0;min-height:0}
+.mw-side-column .mw-side-block>header{padding:0 10px;gap:4px;min-height:46px}
+.mw-side-column .mw-side-block:not([data-flush])>.mw-side-block__body{padding:4px 16px 20px;overflow-wrap:anywhere}
+.mw-side-column [data-side-switch]{display:flex;align-items:center;gap:7px;padding:0 6px;font-size:14px}
+.mw-side-column [data-side-switch]:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
+[data-side-switch]>svg{flex:none;width:16px;height:16px;color:var(--ink-soft)}
+[data-side-switch]>svg:last-child{width:12px;height:12px;color:var(--muted);margin-inline-start:-3px}
+/* The same choices are also used before notifications load their sheet. */
+.mw-side-column .notice-menu{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 60px);overflow:auto}
+.mw-side-column .notice-menu__mark[data-empty]{visibility:hidden}
+[data-side-label]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(pointer:coarse){.mw-side-column [data-side-switch]{min-height:44px}}
 .mw-side-column .mw-side-block[hidden]{display:none}
 .mw-side-block__body{position:relative;container:side-panel/inline-size}
 [data-side-pane-tab]>[data-work-surface]{position:absolute;inset:0}
@@ -580,11 +586,12 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
-/* Long discussions and embedded previews share the available height. Their own content scrolls. */
-.mw-side-column:has(>[data-side-block=discussion]:not([hidden],[data-folded]))>.mw-side-block[data-fill]:not([data-folded]){flex-basis:0}
 ${DISCUSSION_STYLES}
-.side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-10px}
-.side-tasks-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}
+.side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-8px;min-height:100%}
+:is(.side-tasks-empty,.side-parked-empty,.side-ic-body>.side-ic-empty):only-child{margin:auto;text-align:center;padding:20px;color:var(--muted);font-size:13px}
+[data-side-help]{height:100%}
+[data-side-help]>.mw-help-side__title{flex:none;white-space:normal;font-size:15px}
+[data-side-help]>:is(.mw-help-side__ctx,.mw-help-side__body){padding:10px 0;background:none}
 ${BACKGROUND_TASKS_STYLES}
 .side-panel-divider{position:fixed;z-index:11;top:calc(var(--side-top) + 16px);bottom:calc(var(--side-bottom) + 16px);right:calc(var(--side-panel-width,320px) + var(--frame-gap) - 1px);width:12px;margin:0;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none}
 .side-panel-divider::after{content:"";position:absolute;top:calc(50% - 14px);left:calc(50% - 1.5px);width:3px;height:28px;border-radius:4px;background:var(--line-strong,var(--line));opacity:0;transition:opacity var(--dur-hover) var(--ease-quint)}
@@ -601,11 +608,11 @@ body.is-side-resizing{cursor:col-resize;user-select:none}
  html body[data-side-reading].immersive-workbench .assistant-panel{visibility:hidden}
  html body[data-side-reading][data-side-open=true].immersive-workbench .mw-side-column{top:var(--desktop-titlebar-height,48px);bottom:calc(var(--dock-h) + var(--frame-gap));height:auto}
  /* Talking with others takes the screen, down to the bar: half of one leaves no room for what was said. */
- html body[data-side-open=true].immersive-workbench .mw-side-column:has([data-side-block=discussion]:not([hidden],[data-folded])){top:var(--desktop-titlebar-height,48px);height:auto}
+ html body[data-side-open=true].immersive-workbench .mw-side-column:has([data-side-block=discussion]:not([hidden])){top:var(--desktop-titlebar-height,48px);height:auto}
  .mw-side-column .mw-side-block{flex:1 1 auto}
  .side-panel-divider{display:none}
 }
 @media(prefers-reduced-motion:reduce){.side-panel-divider::after{transition:none}}
-`.replace(/\n\s*/g, "");
+`.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*/g, "");
 
 export const SIDE_PANEL_SCRIPT = readFileSync(new URL("./side-arrival.js", import.meta.url), "utf8").trim();

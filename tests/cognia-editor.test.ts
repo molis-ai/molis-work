@@ -156,7 +156,7 @@ function mount(t: TestContext, locale = "zh") {
     read: (key: string) => field(key)?.value,
     write(key: string, value: string) {
       const node = field(key);
-      assert.equal(node.disabled, false);
+      assert.equal(node.disabled || node.readOnly, false);
       node.value = value;
       node.dispatchEvent({ type: key === "domain_id" ? "change" : "input" });
     },
@@ -369,18 +369,20 @@ for (const change of ["no other edit", "after saving", "before saving", "before 
   });
 }
 
-for (const [fault, resume] of [["form", "reload"], ["form", "retry"], ["form", "return"], ["basis", "retry"]]) {
+for (const [fault, resume] of [["form", "reload"], ["form", "retry"], ["form", "return"], ["basis", "retry"], ["basis before typing", "retry"]]) {
   test("D6 Cognia " + resume + " after an unreadable " + fault + " keeps the draft and the other writer's changes", async t => {
     const { p, id } = await openOriginal(t);
-    p.write("body", "My  text"); await settle();
+    const first = fault === "basis before typing", latest = { title: "Renamed", body: "Start\nElsewhere" };
+    if (!first) { p.write("body", "My  text"); await settle(); }
     p.reload();
-    const latest = p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
+    if (!first) p.store.updateMaterial(id, latest);
     const saved = p.drafts(), read = p.storage.read, error = new Error("Draft unavailable");
     const key = (fault === "form" ? "form-draft:material:" : "material-read:") + id;
     const pending = Promise.withResolvers<string | null>();
     p.storage.read = name => name === key ? pending.promise : read(name);
     const opening = p.open(id); await settle();
-    const locked = p.field("body").readOnly;
+    const locked = () => [p.field("title").readOnly, p.field("body").readOnly, p.field("domain_id").disabled, p.button.disabled];
+    const waiting = locked();
     pending.reject(error); await opening;
     p.storage.read = read;
     const kept = p.drafts(), mine = fault === "basis" ? "Continued" : "My  text";
@@ -393,11 +395,16 @@ for (const [fault, resume] of [["form", "reload"], ["form", "retry"], ["form", "
       p.store.updateMaterial(id, { title: "Later", body: latest.body });
       await p.open(id);
     } else {
-      assert.equal(p.button.disabled, true);
-      assert.equal(locked, fault === "form");
-      assert.equal(p.field("body").readOnly, fault === "form");
+      const readOnly = fault !== "basis";
+      assert.deepEqual(waiting, [readOnly, readOnly, true, true]);
+      assert.deepEqual(locked(), waiting);
       if (fault === "basis") { assert.equal(p.read("body"), "My  text"); p.write("body", mine); }
       p.retries.at(-1)!(); await settle();
+      if (first) {
+        p.write("body", mine); await settle(); await p.back();
+        p.store.updateMaterial(id, latest);
+        p.reload(); await p.open(id);
+      }
     }
     assert.equal(p.read("body"), mine);
     assert.equal(p.field("body").readOnly, false);

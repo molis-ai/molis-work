@@ -320,10 +320,14 @@ function markRead(page: CogniaPage, editing: Editing, now: Words, saved?: Materi
 async function standOnRead(page: CogniaPage, editing: Editing, material: Material | null): Promise<void> {
   const current = () => page.editing === editing && page.host.scope.alive;
   try {
+    const readBase = () => page.drafts.read<ReadBase>(readKey(editing.id));
+    let basis;
     if (!editing.kept) {
       // restore() returns false both on failure and for an empty form. Read its key once through the same cache
       // before binding the fields, so a failed read can neither write the current material nor forget the draft's base.
-      await page.drafts.read("form-draft:" + formKey(editing.id));
+      const draft = await page.drafts.read("form-draft:" + formKey(editing.id));
+      // Only recovered text already has a base. The first keystroke must keep its version even on immediate Back.
+      if (!draft.value && current()) basis = await readBase();
       if (!current() || editing.kept) return;
       const sheet = editorForm(page), fields = sheet.querySelectorAll("textarea");
       for (const field of fields) field.readOnly = false;
@@ -332,7 +336,7 @@ async function standOnRead(page: CogniaPage, editing: Editing, material: Materia
       if (!current()) return;
       if (restored) for (const field of fields) window.molisFit?.(field);
     }
-    const { value } = await page.drafts.read<ReadBase>(readKey(editing.id));
+    const { value } = basis ?? await readBase();
     if (!current()) return;
     if (editing.restoring === "draft") {
       const picker = part<HTMLSelectElement>(editorForm(page), "[name=domain_id]");

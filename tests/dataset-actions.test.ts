@@ -1723,6 +1723,52 @@ test("Undo restores the actual row removed even when a column has the same id", 
   assert.equal(f.read().rows[0]!.cells.other, "Concurrent");
 });
 
+test("DPRV-02 a save in flight keeps incoming cells and columns while a person edits another cell and removes a column", { timeout: 45_000 }, async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let held = false;
+  const saves: { removed_columns?: string[]; edited_cells?: unknown[] }[] = [];
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (init.method === "POST") saves.push(init.body as typeof saves[number]);
+    const answer = await next();
+    if (saves.length && !held && path.endsWith("/rows")) {
+      held = true;
+      await release.promise;
+      // The remote writer started with a lower counter than this page, as in the two-library test.
+      const reply = answer as { dataset: DatasetTable; items: DatasetRow[] };
+      const remote = { added_at_version: 1, changed_at_version: 1 };
+      return { ...reply, dataset: { ...reply.dataset, columns: reply.dataset.columns.map(column => ({ ...column, ...remote })) },
+        items: reply.items.map(row => ({ ...row, ...remote })) };
+    }
+    return answer;
+  } });
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  t.after(() => db.close());
+  const before = db.importCsv(f.a.id, "姓名,日期,备注\nMoon,周二,待定");
+  const [name, day, note] = before.columns.map(column => column.id) as [string, string, string];
+  const row = before.rows[0]!;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelectorAll("[data-cell]").length === 3, "open table");
+  db.update(f.a.id, { columns: [...before.columns, { id: "city", name: "地点" }],
+    rows: [{ id: row.id, cells: { ...row.cells, [name]: "May", city: "东京" } }] });
+  const type = (selector: string, text: string) => {
+    const input = f.bench.querySelector(selector)!;
+    input.value = text;
+    input.dispatchEvent({ type: "input" });
+  };
+  type("[data-dataset-title]", "排班");
+  await f.wait(() => held, "second writer's rows are in transit");
+  type(`[data-cell][data-column-id="${day}"]`, "周三");
+  f.bench.querySelectorAll("[data-column-remove]")[2]!.click();
+  release.resolve();
+  await f.wait(() => saves.length >= 2 && f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved", "second save");
+  assert.equal(toCsv(f.readStored(f.a.id)), "姓名,日期,地点\nMay,周三,东京");
+  assert.deepEqual(f.bench.querySelectorAll("[data-cell]").map(node => node.value), ["May", "周三", "东京"]);
+  assert.deepEqual(structuredClone(saves[1]!.removed_columns), [note]);
+  assert.deepEqual(structuredClone(saves[1]!.edited_cells), [{ row_id: row.id, column_id: day }]);
+});
+
 test("123-2: a save that finds another writer's change takes away only the row the person removed, never one that moved up onto the page", { timeout: 45_000 }, async t => {
   const answers: Array<{ entered: () => void; release: Promise<void> }> = [];
   const saves: Array<{ removed_rows?: string[] }> = [];

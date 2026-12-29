@@ -41,14 +41,17 @@ export const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetE
  * cell the person changed after sending stays theirs; a column or row they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Dataset => {
+  // A synced table can carry another device's item versions. Compare the receipt with what this page sent.
+  const known = new Set(sent.columns.map(column => column.id));
   const columns = itemsAfterSave(sent.columns, {
-    server: saved.columns, body: now.columns, readVersion: read.version,
+    server: saved.columns.map(column => known.has(column.id) ? column : { ...column, added_at_version: read.version + 1 }),
+    body: now.columns, readVersion: read.version,
     edited: new Set(editedColumns(sent.columns, now.columns)), same: sameColumn, bothChanged: "mine",
   }).map((column, index) => ({ ...column, order: index + 1 }));
   // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
   const sentRows = new Map(sent.rows.map(row => [row.id, row]));
   // A row this page did not have (the page was read again and moved along) is news, not one the person took away.
-  const server = saved.rows.map(row => sentRows.has(row.id) ? row : { ...row, added_at_version: read.version + 1 });
+  const server = saved.rows.map(row => sentRows.has(row.id) ? { ...row, changed_at_version: read.version + 1 } : { ...row, added_at_version: read.version + 1 });
   const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
   const rows = itemsAfterSave(sent.rows, {
     server, body: now.rows, readVersion: read.version,
@@ -122,12 +125,14 @@ function createSaver(page: DatasetPage) {
         // The space kept in the title while the next word is on its way is no change.
         const changed = { ...(draft.title.trim() !== read.title ? { title: draft.title } : {}), ...(draft.description !== read.description ? { description: draft.description } : {}) };
         const edited = editedColumns(read.columns, draft.columns), cells = editedCells(read, draft);
+        const columns = itemsForSave(read.columns, draft.columns, new Set(edited));
+        const kept = columns && new Set(columns.map(column => column.id));
         const touched = new Set([...addedRows(read.rows, draft.rows), ...cells.map(cell => cell.row_id)]);
         const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
         const { removal } = s, taking = removal !== null && removal.table === savingId && !removal.kept && !(removal.column ? draft.columns : draft.rows).some(item => item.id === removal.id);
         const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
-          columns: itemsForSave(read.columns, draft.columns, new Set(edited)),
+          columns, removed_columns: kept && read.columns.filter(column => !kept.has(column.id)).map(column => column.id),
           rows: draft.rows.filter(row => touched.has(row.id)),
           removed_rows: removed,
           ...(taking ? { keep_removed: true } : {}),

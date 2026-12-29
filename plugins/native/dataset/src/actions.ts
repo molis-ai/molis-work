@@ -62,6 +62,7 @@ const editInput = object({
   /** Only the rows added or changed; every other row stays as it is. */
   rows: array(object(rowFields, [])),
   removed_rows: array(rowId),
+  removed_columns: { ...array(id), description: "With columns, list the column IDs removed from the version you read. Use an empty list when none were removed. Other missing columns are kept." },
   /** Answer with what this edit takes out (`removed`), to be able to put it back. */
   keep_removed: { type: "boolean" },
   /** What an earlier edit took out, to be put back at its place. */

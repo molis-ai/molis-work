@@ -255,6 +255,52 @@ test("a table of more than ten thousand rows reaches another device whole, and o
   assert.equal(from.next(), null);
 });
 
+test("DPRV-02 editing after a round trip keeps the other device's cell and column regardless of its version counter", t => {
+  const root = mkdtempSync(join(tmpdir(), "dataset-edits-")), homes = [join(root, "a"), join(root, "b")];
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  for (const home of homes) ensureStorageSpace(home, space);
+  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
+  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
+  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
+  const left = a.replica(context), right = b.replica(context);
+  let revision = 0;
+  const send = (source: typeof left, other: typeof left) => {
+    for (let mutation = source.next(); mutation; mutation = source.next()) {
+      const event = { ...mutation, revision: ++revision };
+      source.receive(event);
+      other.receive(event);
+    }
+    assert.deepEqual([source.conflicts(), other.conflicts()], [[], []]);
+  };
+  const { id } = a.importCsv(a.create({}).id, "姓名,日期,备注\nMoon,周二,待定");
+  for (const title of ["排班", "下周排班", "下周排班安排"]) a.update(id, { title });
+  send(left, right);
+  const local = b.get(id);
+  assert.ok(local.version < local.columns[2]!.added_at_version!);
+  const removed = b.edit(id, { read_version: local.version, columns: local.columns.slice(0, 2), keep_removed: true });
+  assert.equal(toCsv(b.get(id)), "姓名,日期\nMoon,周二");
+  assert.equal(removed.removed!.columns[0]!.name, "备注");
+  b.edit(id, { read_version: removed.dataset.version, restore: removed.removed! });
+  assert.equal(toCsv(b.get(id)), "姓名,日期,备注\nMoon,周二,待定");
+  const read = a.get(id), row = read.rows[0]!, [name, day, note] = read.columns.map(column => column.id) as [string, string, string];
+  b.edit(id, { read_version: b.table(id).version, columns: [...local.columns, { id: "city", name: "地点" }],
+    rows: [{ id: row.id, cells: { [name]: "May", city: "东京" } }] });
+  send(right, left);
+  assert.equal(toCsv(a.get(id)), "姓名,日期,备注,地点\nMay,周二,待定,东京");
+  assert.ok(a.get(id).rows[0]!.changed_at_version! < read.version);
+  const patch = { read_version: read.version, edited: [], columns: read.columns.slice(0, 2), removed_columns: [note],
+    edited_cells: [{ row_id: row.id, column_id: day }], rows: [{ id: row.id, cells: { ...row.cells, [day]: "周三" } }] };
+  assertActionInput(datasetActions.edit.action.input_schema, { id, ...patch });
+  const saved = a.edit(id, patch);
+  assert.equal(toCsv(a.get(id)), "姓名,日期,地点\nMay,周三,东京");
+  a.edit(id, { read_version: read.version, columns: read.columns.slice(0, 2), removed_columns: [], edited: [] });
+  assert.equal(toCsv(a.get(id)), "姓名,日期,地点\nMay,周三,东京");
+  a.edit(id, { read_version: saved.dataset.version, rows: [{ id: row.id, cells: { [name]: "林", [day]: "周末" } }] });
+  assert.equal(toCsv(a.get(id)), "姓名,日期,地点\n林,周末,东京");
+  send(left, right);
+  assert.equal(toCsv(b.get(id)), toCsv(a.get(id)));
+});
+
 test("restore rejects blank ids at schema and deduplicates keys while keeping sync aggregate valid", t => {
   assert.throws(() => assertActionInput(datasetActions.edit.action.input_schema, {
     id: "t1", read_version: 1,

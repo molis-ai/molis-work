@@ -182,7 +182,7 @@ export class DatasetStore {
   edit(id: string, patch: Omit<DatasetEdit, "id">): { dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken } {
     return this.atomically(() => {
       const current = this.table(id), version = current.version + 1;
-      const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
+      const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version, patch.removed_columns) : current.columns;
       const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
       const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
       if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
@@ -748,14 +748,22 @@ function sameRow(a: DatasetRow, b: DatasetRow): boolean {
   return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (cellValue(a.cells, key) ?? "") === (cellValue(b.cells, key) ?? ""));
 }
 
+/** Sync advances this device's table version independently of incoming item stamps. For the merge alone, items in the current
+ * version have all been seen. With explicit removals, any other missing item is new to the page. Keep the stored stamps intact. */
+function forMerge<T extends { readonly id: string }>(items: readonly T[], read: number | undefined, version: number, removed?: readonly string[]): readonly T[] {
+  if (read === undefined || (!removed && read !== version - 1)) return items;
+  const gone = removed && new Set(removed);
+  return items.map(item => ({ ...item, added_at_version: gone && !gone.has(item.id) ? version : read }));
+}
+
 /**
  * A saved column list on the latest table (decision 70): columns added or changed elsewhere after the read stay, a column both
  * changed takes the person's definition (columns are never copied), and every column is stamped.
  */
-function mergeColumns(current: readonly DatasetColumn[], input: readonly DatasetColumnInput[], readVersion: number | undefined, edited: ReadonlySet<string> | undefined, version: number): DatasetColumn[] {
+function mergeColumns(current: readonly DatasetColumn[], input: readonly DatasetColumnInput[], readVersion: number | undefined, edited: ReadonlySet<string> | undefined, version: number, removed?: readonly string[]): DatasetColumn[] {
   const body = normalizeColumns(input);
   const fresh = body.filter((_, index) => !input[index]?.id).map(column => column.id);
-  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
+  const merged = mergeUnseenItems({ server: forMerge(current, readVersion, version, removed), body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
   return stampItems(current, merged.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
 }
 
@@ -775,20 +783,21 @@ function columnsBack(current: readonly DatasetColumn[], columns: readonly Datase
 function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInput[] | undefined, columns: readonly DatasetColumn[], readVersion: number | undefined,
   edited: ReadonlySet<string> | undefined, editedCells: readonly DatasetEditedCell[] | undefined, version: number): DatasetRow[] {
   let rows: readonly DatasetRow[] = current;
+  const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
   if (input !== undefined) {
     if (!Array.isArray(input)) throw invalidInput("Dataset rows must be an array");
-    const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row), ...itemKey(row) }));
+    const cellsOf = gather(editedCells ?? [], cell => cell.row_id);
+    const body = input.map((row: DatasetRowInput) => {
+      const id = row.id || crypto.randomUUID(), cells = row.cells ?? {};
+      // Keep only the specified edits for an existing row. A stamp from another device cannot tell which cells changed.
+      const changed = stored?.has(id) && cellsOf.get(id);
+      const keys = changed ? changed.map(cell => cell.column_id).filter(key => Object.hasOwn(cells, key)) : Object.keys(cells);
+      return { id, cells: Object.fromEntries(keys.map(key => [key, String(cells[key] ?? "")])), ...stamps(row), ...itemKey(row) };
+    });
     if (body.some(row => !row.id.trim())) throw invalidInput("Dataset row ids must be nonblank");
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
-    const cellsOf = gather(editedCells ?? [], cell => cell.row_id);
-    const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
-      const changed = cellsOf.get(mine.id);
-      const own = changed ? Object.fromEntries(changed.filter(({ column_id }) => Object.hasOwn(mine.cells, column_id)).map(({ column_id }) => [column_id, mine.cells[column_id]!])) : mine.cells;
-      return { ...mine, cells: { ...theirs.cells, ...own } };
-    };
-    rows = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: combine }).items;
+    rows = mergeUnseenItems({ server: forMerge(current, readVersion, version), body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: "mine" }).items;
   }
-  const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
   const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(({ id }) => [id, cellValue(row.cells, id) ?? cellValue(stored?.get(row.id)?.cells, id) ?? ""])) }));
   return stampItems(current, fitted, version, sameRow);
 }

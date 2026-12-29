@@ -207,6 +207,7 @@ test("past the grace period, undo cannot beat the next timer scan on restart or 
     scheduleActions.createOnPage, { title: "简报", instructions: "整理本周进度", request_id, ...timing });
   const once = await make("once", { at: "2026-12-14T03:00:00Z" });
   const recurring = await make("daily", { repeat: daily("11:00") });
+  const disabledFirst = await make("disabled-first", { repeat: daily("11:00") });
   const boundary = await make("boundary", { at: "2026-12-14T03:00:01Z" });
   const undo = (task: typeof once) => bench.call(scheduleActions.discard, { id: task.item.id, creation_token: task.creation_token });
   bench.set("2026-12-14T03:10:01Z");
@@ -217,9 +218,10 @@ test("past the grace period, undo cannot beat the next timer scan on restart or 
   for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"), "moving the clock back cannot restore an expired receipt");
   bench.set("2026-12-14T03:10:01Z");
   bench.due.clearInstall("schedule-install", PROJECT);
+  bench.set("2026-12-14T03:09:59Z");
   await bench.start();
-  for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));
-  assert.equal((await bench.list()).items.length, 2);
+  for (const task of [once, recurring, disabledFirst]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));
+  assert.equal((await bench.list()).items.length, 3);
   assert.equal(bench.works.size, 0);
 });
 

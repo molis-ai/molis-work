@@ -42,6 +42,8 @@ test("every registered object kind has a name in each language, the judgment rul
   for (const { title } of projectReferenceKinds(views, undefined)) assert.doesNotMatch(title, HAN);
 
   const uses = home.host.judgmentUses(project.reference);
+  const forModel = runWithLocale("zh", () => liveHostJudgmentRuleAuthoringCatalog(views, uses, home.home, false));
+  for (const { title } of forModel.subjects) assert.doesNotMatch(title, HAN, "a model reads the catalog's kinds in English");
   for (const locale of LOCALES) {
     const { subjects } = runWithLocale(locale, () => liveHostJudgmentRuleAuthoringCatalog(views, uses, home.home));
     for (const { subject_kind, title } of subjects.slice(2)) assert.equal(title, words.get(subject_kind)?.[locale], `${subject_kind} in ${locale}`);
@@ -69,7 +71,7 @@ test("a kind no search source names is left out of the judgment rule settings", 
 
 test("a kind's name takes no arguments or fallback", () => {
   const problems = (title_text: object) => inspectActionDeclarations([defineSearchEntriesAction("fixture.search.entries",
-    [{ kind: "fixture_note", title: "Fixture note", title_text: title_text as { key: string }, surface: "fixture" }], "fixture notes", [])]);
+    [{ kind: "fixture_note", title: "Fixture note", title_text: title_text as { key: string }, surface: "fixture" }], "fixture notes", [])], undefined);
   assert.deepEqual(problems({ key: "fixture.note" }), []);
   for (const wrong of [{ key: "fixture.note", args: { name: "x" } }, { key: "fixture.note", fallback: "Note" }, { key: 1 }, { literal: " " }])
     assert.match(problems(wrong).join("\n"), /search source kind fixture_note title_text must be a single-line text reference/);

@@ -2,15 +2,22 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { TodoBatch } from "../contract.js";
 import { laterOptions } from "./list-rows.js";
 import { arrive, closeMenu, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
-import { applyLabel, choiceFor, choiceKey, keptDecisions } from "./review.js";
+import { applyLabel, choiceFor, choiceKey, keptDecisions, showAppliedBatch } from "./review.js";
 
 const uiText = globalThis.t;
 
 async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[], text: string): Promise<void> {
   const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions });
+  if (!page.host.scope.alive) return;
   for (const decision of decisions) page.state.choices.delete(choiceKey(batch, decision.candidate_id));
-  await page.load();
-  page.showNote(text, { undo: { batch_id: payload.change_batch_id } });
+  const undo = { batch_id: payload.change_batch_id };
+  page.showNote(text, { undo });
+  showAppliedBatch(page, payload.batch);
+  try { await page.load(); }
+  catch (error) {
+    // A later action or an undo can already own the note while the lists are loading.
+    if (page.host.scope.alive && !isAbort(error) && page.state.undo === undo) page.showNote(uiText.text("todo.note.review-refresh-failed"), { undo });
+  }
 }
 
 async function stopPendingSave(state: TodoPage["state"]): Promise<void> {

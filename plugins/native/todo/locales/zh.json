@@ -188,6 +188,7 @@
     "todo.note.ignored-many": "已忽略 {count} 项",
     "todo.note.ignored-one": "已忽略「{title}」",
     "todo.note.not-added": "无法确认是否已添加。请先检查待办列表，避免重复添加。",
+    "todo.note.review-refresh-failed": "已保存本次选择。列表未能刷新，请重新打开「待确认」查看。",
     "todo.note.processed": "已应用：{what}",
     "todo.note.put-away": "已将「{title}」移出待确认列表。未采纳的建议仍保留在整理记录中。",
     "todo.note.remind-again": "将于 {time} 再次提醒「{title}」",

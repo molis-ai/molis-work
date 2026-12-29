@@ -188,6 +188,7 @@
     "todo.note.ignored-many": "{count} 件を見送りました",
     "todo.note.ignored-one": "「{title}」を見送りました",
     "todo.note.not-added": "追加されたか確認できませんでした。一覧を確認し、追加されていなければもう一度お試しください。",
+    "todo.note.review-refresh-failed": "選択内容を保存しました。一覧を更新できなかったため、「確認待ち」を開き直してください。",
     "todo.note.processed": "反映しました：{what}",
     "todo.note.put-away": "「{title}」を確認待ちの一覧から外しました。未採用の候補は元の整理結果に残っています。",
     "todo.note.remind-again": "「{title}」を {time} に再通知します",

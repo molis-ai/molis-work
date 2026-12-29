@@ -210,6 +210,24 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   return section;
 }
 
+function paintBatches(page: TodoPage, redraw: boolean): void {
+  const { el, state } = page;
+  const waiting = state.batches.reduce((sum, batch) => sum + batch.candidates.filter(candidate => !candidate.decision).length, 0);
+  el.reviewToggle.hidden = !state.batches.length && state.view !== "review";
+  el.reviewToggle.textContent = (el.reviewToggle.dataset.todoViewLabel ?? "") + (waiting ? ` ${waiting}` : "");
+  if (state.view === "review" && redraw) page.renderReview();
+}
+
+/** A successful write carries the updated batch. A failed reread must not leave handled suggestions actionable. */
+export function showAppliedBatch(page: TodoPage, batch: TodoBatch): void {
+  const { batches } = page.state;
+  const index = batches.findIndex(current => current.batch_id === batch.batch_id);
+  if (index < 0 || batches[index]!.revision >= batch.revision) return;
+  if (batch.status === "done") batches.splice(index, 1);
+  else batches[index] = batch;
+  paintBatches(page, true);
+}
+
 /** Organizing results waiting for the person: each candidate with its evidence, what applying it would do, and the choices to make. */
 export function installReview(page: TodoPage): void {
   const { el, state } = page;
@@ -235,9 +253,6 @@ export function installReview(page: TodoPage): void {
     if (seq !== state.batchSeq || signal?.aborted) return;
     const redraw = !signal || state.focusBatch || JSON.stringify(batches) !== JSON.stringify(state.batches);
     state.batches = batches;
-    const waiting = state.batches.reduce((sum, batch) => sum + batch.candidates.filter(candidate => !candidate.decision).length, 0);
-    el.reviewToggle.hidden = !state.batches.length && state.view !== "review";
-    el.reviewToggle.textContent = (el.reviewToggle.dataset.todoViewLabel ?? "") + (waiting ? ` ${waiting}` : "");
-    if (state.view === "review" && redraw) page.renderReview();
+    paintBatches(page, Boolean(redraw));
   };
 }

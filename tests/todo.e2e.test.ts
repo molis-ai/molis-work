@@ -581,6 +581,73 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   assert.equal(items().length, 2);
 });
 
+test("Todo keeps a confirmed review and its undo when reloading the list fails", { timeout: 120_000 }, async t => {
+  const answer = JSON.stringify({ reference_only: [], candidates: [
+    { kind: "request", title: "Check totals", owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: "Check totals" }] },
+    { kind: "suggestion", title: "Send report", evidence: [{ material: 1, excerpt: "Send report" }] },
+  ] });
+  const browser = await openGoalBrowser(t, "user", undefined, async () => answer, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
+  assert.ok(projectId && localHost);
+  const project = molisWorkHostProjectReference({ databasePath, projectId });
+  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
+  const { batch } = await user.invoke(todoOrganizeActions.extract, { materials: [{ title: "Mail", text: "Check totals. Send report." }] });
+  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
+  const open = '[data-work-surface-open="' + plugin + '"]';
+  await browser.waitFor("document.querySelector(" + JSON.stringify(open) + ")");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + open);
+  await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
+  await click("[data-todo-view=review]");
+  await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 2");
+  const pending = '[data-todo-candidate="' + batch.candidates[1]!.candidate_id + '"]';
+  await click(pending + " [data-todo-candidate-edit-toggle]");
+  const field = "document.querySelector(" + JSON.stringify(pending + " [data-todo-candidate-field=title]") + ")";
+  await waitFor(field);
+  await evaluate(`(() => {
+    const title = ${field};
+    title.value = "Send final report";
+    title.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  // Reply to the write as usual but refuse the next list read. Keep background refreshes from repairing it during the check.
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.readFailed = false;
+    window.releaseReview = () => { window.molisWorkRequest = request; };
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init.method === "GET" && String(url).split("?")[0].endsWith("/organize")) {
+        if (!init.signal) { window.readFailed = true; throw new Error("review read unavailable"); }
+        throw new DOMException("Aborted", "AbortError");
+      }
+      return request(url, init);
+    }, request);
+  })()`);
+  await click("[data-todo-apply]");
+  await waitFor("window.readFailed && !document.querySelector('[data-todo-note]').hidden");
+  const tasks = async () => (await user.invoke(todoActions.list, { view: "all" })).items.map(item => item.title);
+  assert.deepEqual(await tasks(), ["Check totals"]);
+  const selected = "document.querySelector('[data-todo-pick-candidate]').disabled";
+  assert.equal(await evaluate("document.querySelector('[data-todo-undo]').hidden"), false);
+  assert.equal(await evaluate("document.querySelector('[data-todo-note-text]').textContent"), pageText("zh", "todo")("todo.note.review-refresh-failed"));
+  assert.equal(await evaluate(selected), true);
+  assert.equal(await evaluate("document.querySelector('[data-todo-apply]').disabled"), true);
+  assert.equal(await evaluate(field + ".value"), "Send final report");
+  assert.equal(await evaluate("document.querySelector('[data-todo-ignore-rest]').hidden"), false);
+  assert.equal(await evaluate("document.querySelectorAll('[data-todo-candidate-ignore]:enabled').length"), 1);
+  await click(pending + " [data-todo-pick-candidate]");
+  await waitFor("!document.querySelector('[data-todo-apply]').disabled");
+  assert.equal(await evaluate(selected), true);
+  assert.equal(await evaluate("document.querySelector('[data-todo-ignore-rest]').hidden"), true);
+  await evaluate("window.releaseReview()");
+  await click("[data-todo-undo]");
+  await waitFor("!document.querySelector('[data-todo-apply]').disabled && !" + selected);
+  assert.deepEqual(await tasks(), []);
+  assert.equal(await evaluate(field + ".value"), "Send final report");
+  const current = (await user.invoke(todoOrganizeActions.get, { id: batch.batch_id })).batch;
+  assert.ok(current.candidates.every(candidate => !candidate.decision));
+});
+
 test("Copied Todo batches keep edits, choices and Ignore on the batch the person selected", { timeout: 120_000 }, async t => {
   const answer = JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "Check totals",
     owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: "Check totals" }] }] });

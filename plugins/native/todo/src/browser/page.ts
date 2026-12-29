@@ -29,7 +29,7 @@ interface NoteView { readonly key: string; readonly id: string }
 export interface NoteOptions { failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
 export interface CandidateChoice { picked: boolean; editing: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
 export interface CandidateDecision { candidate_id: string; action: string; edits?: Record<string, string | null | undefined>; accept_protected?: string[] }
-export interface ApplyPayload { readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
+export interface ApplyPayload { readonly batch: TodoBatch; readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
 
 export interface TodoElements {
   readonly bench: HTMLElement; readonly list: HTMLElement; readonly rowsEl: HTMLElement; readonly empty: HTMLElement; readonly loading: HTMLElement;

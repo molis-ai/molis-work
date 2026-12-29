@@ -200,6 +200,7 @@
     "todo.note.ignored-many": "Ignored {count}",
     "todo.note.ignored-one": "Ignored “{title}”",
     "todo.note.not-added": "Couldn’t confirm whether the to-do was added. Check your list before adding it again.",
+    "todo.note.review-refresh-failed": "Your choices were saved, but the list didn’t refresh. Open “To review” again to see the latest results.",
     "todo.note.processed": "Applied: {what}",
     "todo.note.put-away": "Removed “{title}” from review. The original suggestions are still on record.",
     "todo.note.remind-again": "Will remind you about “{title}” at {time}",

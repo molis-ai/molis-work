@@ -68,7 +68,7 @@ export const memoryConversationSetAction: ActionDefinition<InferActionInput<type
 };
 
 export interface MemoryHttpHost {
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "conversation" | "sessionClear">;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "sessionClear">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -198,6 +198,12 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
     const [prefs, readers, who, unfinished] = await Promise.all([call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
       call(memoryActions.readers, { scope: wanted }) as Promise<MemoryReadersView>, readerCards(), call(memoryActions.operations, {}) as Promise<MemoryOperationsPage>]);
     return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.filter(one => one.forgetting !== "not-accepted").length } };
+  }
+  // Asked again whenever a conversation's latest answer is drawn, so it reads no more than the line under that answer says.
+  if (session && parts.length === 1 && parts[0] === "kept") {
+    const host = hostOf()!, kept = await host.service.keptInSession({ actor_id: LOCAL_PERSON, project_id: null, consumer: "ui", person: true, signal: abort.signal }, session.session), project_id = projectRef?.project_id ?? null;
+    const title = kept.length && project_id ? (await host.projectNames()).find(one => one.project_id === project_id)?.display_name : undefined;
+    return { status: 200, body: { kept, place: { project_id, ...(title ? { title } : {}) } } satisfies MemoryKeptHere };
   }
   if (session && parts.length === 1 && parts[0] === "round") {
     const host = hostOf()!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];

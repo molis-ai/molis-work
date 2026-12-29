@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import type { MemoryKept } from "@molis-ai/molis-work-contracts/services/memory";
+import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+
+// Under the latest answer: what was kept since the person last spoke, in one folded line, and what can be done about it there (116-4).
+type Noted = typeof import("../apps/workbench/src/browser/memory/noted.js");
+const { keptSince, notedLine } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL }) as Noted;
+const place = { project_id: "river", title: "河岸 <放映会>" };
+const change = (memory_id: string, now: string[] | null | undefined, more: Partial<MemoryKept> = {}) => ({ change_id: "change-" + memory_id, kind: "auto_kept", memory_id, spaces: ["river"], text: "通知里别用感叹号", at: "2026-12-29T08:00:05.000Z", state: "active", undoable: true, ...(now === undefined ? {} : { now }), ...more }) as MemoryKept;
+const words = (html: string) => html.replace(/<[^>]+>/gu, "|").replace(/\|+/gu, "|"), acts = (html: string) => [...html.matchAll(/data-memory-noted="(\w+)"/gu)].map(match => match[1]);
+const line = (html: string) => words(/<summary[^>]*>(.*?)<\/summary>/u.exec(html)?.[1] ?? "").replaceAll("|", "");
+
+test("one line, closed: one memory is named, several are counted, and none draws nothing", () => {
+  assert.equal(notedLine([], place), "");
+  const one = notedLine([change("a", ["river"])], place), two = notedLine([change("a", ["river"]), change("b", ["river"], { text: "先写时间" })], place);
+  assert.equal(line(one), "已记录「通知里别用感叹号」"); assert.equal(line(two), "已记录 2 条记忆");
+  for (const html of [one, two]) { assert.equal(html.match(/<details/gu)?.length, 1); assert.doesNotMatch(html, /<details open/u); }
+  assert.match(words(two), /通知里别用感叹号.*先写时间/su, "opened, each is there in full");
+  assert.match(notedLine([change("a", ["river"], { text: "<b>粗</b>" })], place), /已记录「&lt;b&gt;粗&lt;\/b&gt;」/u);
+});
+
+test("opened, it says where a memory is used now; only the person widens it, and it can be taken back", () => {
+  const here = notedLine([change("a", ["river"])], place);
+  assert.match(here, /已保存在「河岸 &lt;放映会&gt;」。/u); assert.deepEqual(acts(here), ["everywhere", "undo"]);
+  const wide = notedLine([change("a", ["*"], { undoable: false })], place);
+  assert.match(words(wide), /适用于所有空间。/u); assert.deepEqual(acts(wide), ["undo"], "nothing left to widen");
+  assert.match(words(notedLine([change("a", [PERSONAL_SPACE_PROJECT_ID])], place)), /已保存在个人空间。/u);
+  assert.match(words(notedLine([change("a", ["river", "boat"])], place)), /适用于 2 个项目。/u);
+  assert.match(words(notedLine([change("a", ["boat"])], place)), /适用于 1 个项目。/u, "moved to another project, it is not said to be in this one");
+  assert.match(words(notedLine([change("a", undefined)], place)), /已保存在「/u, "not read just now, it is where it was kept");
+  assert.deepEqual(acts(notedLine([change("a", ["river"], { kind: "auto_replaced", undoable: false })], place)), ["everywhere"], "changed since: no way back to the older one");
+});
+
+test("taken back or forgotten since it says so, and counts only what is still kept", () => {
+  for (const one of [change("a", null), change("a", ["river"], { state: "undone" })]) { const html = notedLine([one], place); assert.equal(line(html), "已撤销，没有记录"); assert.deepEqual(acts(html), []); }
+  assert.equal(line(notedLine([change("a", null), change("b", ["river"])], place)), "已记录 1 条记忆");
+});
+
+test("only what was kept since the person last spoke, one for each memory in the order it was", () => {
+  const since = "2026-12-29T08:00:00.000Z", at = (second: number) => `2026-12-29T08:00:0${second}.000Z`;
+  const all = [change("c", ["river"], { at: at(4) }), change("b", ["river"], { at: at(3), change_id: "later", kind: "auto_replaced" }), change("b", ["river"], { at: at(2) }), change("old", ["river"], { at: "2026-12-29T07:59:59.999Z" })];
+  assert.deepEqual(keptSince(all, since).map(one => one.change_id), ["later", "change-c"]);
+  for (const kind of ["auto_disabled", "removed", "merged", "edited", "spaces"] as const) assert.deepEqual(keptSince([change("a", ["river"], { kind })], since), [], kind);
+  assert.deepEqual(keptSince(all, "2026-12-29T08:00:05.000Z"), [], "their next message begins anew");
+});
+
+test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {
+  const sent: string[] = [], timers: (() => void)[] = [], told: string[] = []; let fail = false, reloads = 0;
+  const { notedLine: draw, notedAnswers } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { dispatchEvent: (event: { type: string }) => { told.push(event.type); } }, CustomEvent,
+    window: { setTimeout: (run: () => void) => { timers.push(run); } } }) as Noted;
+  const one = change("a", ["river"]), gone = change("a", null), shown = (now: MemoryKept) => acts(draw([now], place));
+  const { takeBack, keepAfterAll } = notedAnswers({ find: () => one, reload: async () => { reloads++; },
+    post: async path => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + 60_000).toISOString() }; } });
+  await takeBack(one);
+  assert.deepEqual([shown(gone), reloads, told, sent], [["again"], 1, ["molis-work:memory-changed"], ["/forget"]]);
+  fail = true; await assert.rejects(keepAfterAll(one), /offline/); assert.deepEqual(shown(gone), ["again"]);
+  fail = false; await keepAfterAll(one); assert.equal(sent.at(-1), "/forget/gone-1/undo"); assert.deepEqual(shown(one), ["everywhere", "undo"]);
+  await takeBack(one); timers.at(-1)!(); assert.deepEqual(shown(gone), []);
+  await takeBack(change("b", ["river"], { kind: "auto_replaced" })); assert.equal(sent.at(-1), "/changes/change-b/undo", "what replaced an older one goes back to it");
+});

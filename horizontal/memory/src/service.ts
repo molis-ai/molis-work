@@ -3,7 +3,7 @@ import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseRec
 import type {
   MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
   MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
-  MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
+  MemoryHistoryResponse, MemoryItem, MemoryKept, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryRecallRequest, MemoryRecallResponse,
   MemoryScope, MemorySignalReport, MemorySignalResult, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
@@ -65,7 +65,7 @@ export class MemoryService {
       const memory_kind = input.memory_kind ?? (input.memory_id ? this.lastKnown(input.memory_id).kind : undefined);
       const record: MemoryChangeRecord = {
         change_id: caller.operation_id ? `change-${caller.operation_id}:${input.kind}:${input.memory_id ?? "all"}` : `change-${newId()}`,
-        ...(caller.operation_id ? { operation_id: caller.operation_id } : {}), ...(input.applied_version !== undefined ? { applied_version: input.applied_version } : {}),
+        ...(caller.operation_id ? { operation_id: caller.operation_id } : {}), ...(caller.session_id && !caller.person ? { session_id: caller.session_id } : {}), ...(input.applied_version !== undefined ? { applied_version: input.applied_version } : {}),
         actor_id: caller.actor_id, kind: input.kind, memory_id: input.memory_id, spaces: input.spaces, ...(memory_kind ? { memory_kind } : {}), ...(input.character_id !== undefined ? { character_id: input.character_id } : {}),
         text: input.text, by: input.by, rule: input.rule,
         ...(input.policy ? { policy: input.policy } : {}), ...(input.trigger_evidence?.length ? { trigger_evidence: input.trigger_evidence } : {}),
@@ -208,6 +208,13 @@ export class MemoryService {
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What an answer in this conversation was given. Whoever asks has shown the conversation is theirs (`bindMemorySession`). */
+  /** What was kept or changed without the person in one conversation, the latest first, each with where it is used by now. */
+  async keptInSession(caller: MemoryCaller, session: { session_id: string }): Promise<MemoryKept[]> {
+    const changes = await this.changes(caller, { session_id: session.session_id, limit: 20 });
+    if (!changes.length) return [];
+    const now = new Map((await this.list(caller)).items.map(item => [item.memory_id, item.spaces]));
+    return changes.map(change => ({ ...change, now: now.get(change.memory_id ?? "") ?? null }));
+  }
   usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
@@ -249,7 +256,7 @@ export class MemoryService {
   accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> { return this.candidateFacts.accept(caller, candidateId, input); }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 
-  changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
+  changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> { return this.writes.undo(caller, changeId); }
 
   worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }

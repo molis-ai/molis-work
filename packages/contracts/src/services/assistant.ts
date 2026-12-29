@@ -13,7 +13,7 @@ import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase,
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
-import type { MemoryChange, MemoryConversation, MemorySpaces } from "./memory.js";
+import type { MemoryConversation, MemoryKept } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
@@ -504,8 +504,8 @@ export interface AssistantHandoffCheck {
   state: "pending" | "completed" | "failed";
 }
 
-/** One change of a work, with where its memory is used now: null once the memory is gone, absent when that could not be read. */
-export type AssistantMemoryChange = MemoryChange & { now?: MemorySpaces | null };
+/** One change of a work, with where its memory is used now. */
+export type AssistantMemoryChange = MemoryKept;
 
 /** The person's terminal in a conversation while it runs: the panel a page attaches to. */
 export interface AssistantTerminal { panel_id: string }

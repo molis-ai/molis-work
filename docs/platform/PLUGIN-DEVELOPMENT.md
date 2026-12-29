@@ -491,6 +491,16 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 - **Your AI finds its way by the directory.** `list-memories` first answers with the cards that hold something it may read here (name, `open_when`, how many), and gives the memories of the one it opens. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
 - **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
 
+Your own conversation page says what the platform kept from it in one folded line right under the latest answer. Give the platform an element there each time you draw that answer, once it is over:
+
+```ts
+window.molisMemoryNoted?.(slot, { session: { kind: "coding", id, project_id, plugin_id }, since }); // `since`: when the round began that the person last spoke in
+```
+
+- The platform reads, draws and answers its buttons. The element stays hidden while nothing was kept, and holds one line however much was.
+- Leave the element out while a round goes on, and take it away when the person sends their next message.
+- Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
+
 ### What runs next
 
 **Say what your plugin does by itself.** A plugin that runs things at set times, fetches every so often or starts when something changes lists them with one read, `defineSelfRunningAction(capabilityId, title, permissions)`: for each its name, when it runs (`at`, `rule`, `every_minutes` or `watches`), its next time, whether it is on, off or waits for the person, how the last one went and where it opens. Give `stop` where one of your own actions ends it without deleting anything, and offer that action to `workflow` as well: the page asks for the person through a plugin (`actions:delegate`), and such a call is held to that audience. Answer names and times only, so that the list needs no permission to read what your plugin keeps (`feed:sources` beside `feed:read` is an example). The platform gathers every such list into the one page of what runs by itself (`automatic.read`); it knows no plugin by name, and an owner that cannot be read is named there while the rest is shown.

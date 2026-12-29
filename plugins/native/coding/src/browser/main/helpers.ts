@@ -574,6 +574,16 @@ export type ClickRule = readonly [selector: string, run: ClickRun];
 
 /** What a session was given of the person's memories and noted: the platform's block beside it (「本次会话记忆」). */
 export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", session: { kind: "coding", id, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } });
+/** Right under the latest answer once it is over: what the platform kept from this conversation since the person last spoke, in the platform's own line. */
+export function keptLine({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
+  for (const line of turns.querySelectorAll<HTMLElement>("[data-coding-kept]")) if (!over || line.parentElement !== block) line.remove();
+  const spoken = all.findLast(run => run.original_input?.written_by === "person") ?? all[0];
+  if (!over || !s.current || !spoken?.started_at) return [];
+  let line = block.querySelector<HTMLElement>(":scope > [data-coding-kept]");
+  if (!line) { line = el("div", "", "coding-reading"); line.dataset.codingKept = ""; line.hidden = true; }
+  window.molisMemoryNoted?.(line, { session: memoryOf(host, s.current).session, since: spoken.started_at });
+  return [line];
+}
 /** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */
 export function followMemory({ host, s }: Page): void {
   const now = s.current + " " + (s.lastRun && isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun.ref.run_id : "");

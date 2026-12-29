@@ -12,3 +12,6 @@ export const carrierOf = (target: RoundTarget): string => "none" in target ? tar
 /** Another conversation is in front, or this one has gone on: the block shows it if it is showing one from here. It is not opened for it. */
 export const followSide = (target: RoundTarget): void => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "memory", target, follow: true }, cancelable: true })); };
 export const openSide = (target: SideTarget): void => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "memory", target, focus: "content" }, cancelable: true })); };
+/** A conversation's memories are asked for where the conversation is. */
+export const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "kept" | "clear" | "conversation") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
+  [kind, ...(plugin_id ? [plugin_id] : []), id, what].map(encodeURIComponent).join("/")}${provider_id ? "?memory_session_provider=" + encodeURIComponent(provider_id) : ""}`;

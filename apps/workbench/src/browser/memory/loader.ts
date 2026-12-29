@@ -1,6 +1,8 @@
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
+import type { MemoryKeptHere } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryNotedAbout } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { SideShown } from "../side-tools/reviews.js";
-import { carrierOf, openSide, type RoundTarget, type SideTarget } from "./open.js";
+import { carrierOf, conversationPath, openSide, type RoundTarget, type SideTarget } from "./open.js";
 
 /** The memory block of the right side: the page's program is fetched when the block is first opened, from wherever that was asked. */
 const root = document.querySelector<HTMLElement>("[data-side-memory]");
@@ -14,6 +16,20 @@ const load = () => loading ??= globalThis.molisMemorySide ? Promise.resolve() : 
 });
 // A memory named in a conversation opens in the block beside it.
 document.addEventListener("click", event => { const named = (event.target as Element | null)?.closest?.<HTMLElement>("[data-memory-open]"); if (named) openSide({ view: "one", id: named.dataset.memoryOpen! }); });
+/** Each answer a plugin put the line under, with the latest it was asked for. */
+const lines = new WeakMap<HTMLElement, { asked: number; about: MemoryNotedAbout; draw?: ReturnType<NonNullable<typeof globalThis.molisMemoryNotedLine>> }>();
+const noted = async (slot: HTMLElement, about: MemoryNotedAbout): Promise<void> => {
+  const line = lines.get(slot) ?? { asked: 0, about }, mine = ++line.asked;
+  line.about = about; lines.set(slot, line);
+  try {
+    const read = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept"));
+    // Most conversations keep nothing: the program that draws the line is fetched for one that did.
+    if (!line.draw && !read.kept.length) return;
+    await load();
+    if (line.asked === mine) (line.draw ??= globalThis.molisMemoryNotedLine!(slot, () => noted(slot, line.about)))(about, read);
+  } catch { /* Not read just now: what stands under the answer stays as it was, and the next time the answer is drawn it is asked again. */ }
+};
+window.molisMemoryNoted = (slot, about) => { void noted(slot, about); };
 let last: SideTarget | undefined;
 const KEPT = "molis-memory-side", VIEWS = new Set(["one", "card", "category", "tidied", "round"]);
 const remembered = (): SideTarget => {

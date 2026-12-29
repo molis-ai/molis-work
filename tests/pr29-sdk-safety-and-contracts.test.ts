@@ -34,6 +34,7 @@ import { CONTENT_TAGS, NON_TEXT_TAGS } from "@molis-ai/molis-work-plugin-sdk/bro
 import { createAgentSubtaskSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import {
   directoryPackProblems,
+  escapeHtml,
   formatDate,
   icon,
   installTextForTest,
@@ -360,6 +361,24 @@ test("3C #26: action declarations refuse contradictory command + read while real
   assert.deepEqual([pagesActions.ai.operation, pagesActions.ai.action.kind, pagesActions.ai.action.effect], ["query", "query", "read"]);
   assert.deepEqual([issuesActions.suggestName.operation, issuesActions.suggestName.action.kind, issuesActions.suggestName.action.effect], ["query", "query", "read"]);
   assert.deepEqual([promptOverrideActions.preview.operation, promptOverrideActions.preview.action.kind, promptOverrideActions.preview.action.effect], ["query", "query", "read"]);
+});
+
+test("HTML previews keep slashes in ordinary attributes and produce the same link in both renderers", () => {
+  const url = "https://example.test/guide/2026";
+  // The preview embeds this exact function. Bound the work independently of the test runner.
+  const parsed = vm.runInNewContext(`(${sanitizeHtmlFragment.toString()})(markup)`, {
+    URL, markup: `<a title=Q4/2026 href="${url}">Notes</a>`,
+  }, { timeout: 1000 });
+  assert.equal(parsed, sanitizeHtmlFragment(`<a title="Q4/2026" href="${url}">Notes</a>`));
+  assert.ok(parsed.includes('title="Q4/2026"'));
+
+  const renderClient = new Function(`${FILE_PREVIEW_CLIENT_SCRIPT}; return renderFilePreview;`)() as typeof renderFilePreviewHtml;
+  const primitives = { escape: escapeHtml, text: (key: string) => key };
+  const file = { title: "Notes.md", media_type: "text/markdown", encoding: "utf8" as const, data: `[Q4/2026](${url})`, truncated: false };
+  const preview = renderFilePreviewHtml(file, primitives);
+  assert.equal(renderClient(file, primitives), preview);
+  assert.ok(preview.includes(`href="${url}"`));
+  assert.ok(preview.includes('rel="noopener noreferrer"'));
 });
 
 test("3C #27 (BL-381): shared contracts HTML sanitizer matches SDK tag vocabularies and protects file previews", () => {

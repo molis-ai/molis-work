@@ -4,7 +4,6 @@ import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-co
 import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiTransferLook, UiTransferPoint, UiTransferTone, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";
 import type { PluginIconName } from "./ui/html.js";
 
@@ -92,9 +91,6 @@ export type StreamTextResult = {
   /** Blocks their owner brought up to date in place (`grow`), counted among neither the kept nor the replaced. */
   grown: number;
 };
-
-/** Under which answer of which conversation `window.molisMemoryNoted` stands: `since`, when the round began that the person last spoke in. */
-export type MemoryNotedAbout = { session: MemorySessionTarget; since: string };
 
 /** The words a copy button answers with; an icon-only button reads them out and shows a check or a cross. */
 export type CopyLabels = { done?: string; failed?: string };
@@ -576,9 +572,6 @@ declare global {
     molisFollow?: (scroller: HTMLElement, options?: { onChange?: (state: FollowState) => void }) => ScrollFollower;
     /** Render a live reply from sanitized HTML or, with `plain: true`, literal text. Keep unchanged blocks in place. */
     molisStreamText?: (container: HTMLElement, html: string, options?: StreamTextOptions) => StreamTextResult;
-    /** `window.molisMemoryNoted(slot, about)`: says in `slot`, right under a conversation's latest answer once that is over, what the platform
-     * kept in the person's memory from it, folded into one line. Call it whenever that answer is drawn; the platform reads, draws and answers. */
-    molisMemoryNoted?: (slot: HTMLElement, about: MemoryNotedAbout) => void;
     /** `window.molisCopy(button, text, labels)`: writes the text and answers on the button; resolves whether the clipboard took it. */
     molisCopy?: (button: HTMLElement, source: string | (() => string | Promise<string>), labels?: CopyLabels) => Promise<boolean>;
     /** `window.molisAnnounce(text, options)`: reads `text` out once through the page's one announcer (copy results, a size changed by keys);

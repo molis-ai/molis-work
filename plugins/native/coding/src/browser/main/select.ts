@@ -4,7 +4,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, planKey } from "../dom.js";
 import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
-import { controls, followMemory, keptLine, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
+import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
 import { stopLive, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
@@ -363,7 +363,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   placePictures(page, block, run, ordered);
   const cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
   ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
-  if (last) ordered.push(...keptLine(page, block, over, all));
+  if (last) ordered.push(...keptPlace(page, block, over, all));
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
   placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);
   placeTray(page, block, run, all, ordered);

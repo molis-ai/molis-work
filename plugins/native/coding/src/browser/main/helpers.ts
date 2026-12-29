@@ -468,6 +468,8 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   showReviews?: ShowReviews;
   /** The platform draws its network menu in the place given, for the conversation shown (`UiPageNetwork`). */
   showNetwork(place: Element, session: { readonly runtime_id: string; readonly session_id: string } | null): void;
+  /** The platform says in the place given what it kept in the person's memory from the conversation shown (`UiPageMemory`). */
+  showKept(place: Element, about: { readonly session_id: string; readonly scene: string; readonly since: string } | null): void;
   openItem(kind: string, id: string, title?: string): void;
   openBeside?(kind: string, id?: string, title?: string): void;
   openPlugin?(kind: string): void;
@@ -575,15 +577,15 @@ export type ClickRule = readonly [selector: string, run: ClickRun];
 
 /** What a session was given of the person's memories and noted: the platform's block beside it (「本次会话记忆」). */
 export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", session: { kind: "coding", id, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } });
-/** Right under the latest answer once it is over: what the platform kept from this conversation since the person last spoke, in the platform's own line. */
-export function keptLine({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
-  for (const line of turns.querySelectorAll<HTMLElement>("[data-coding-kept]")) if (!over || line.parentElement !== block) line.remove();
-  const since = over ? spokenSince(all) : undefined;
-  if (!s.current || !since) return [];
-  let line = block.querySelector<HTMLElement>(":scope > [data-coding-kept]");
-  if (!line) { line = el("div", "", "coding-reading"); line.dataset.codingKept = ""; line.hidden = true; }
-  window.molisMemoryNoted?.(line, { session: memoryOf(host, s.current).session, since });
-  return [line];
+/** The place right under the latest answer, once it is over: there the platform says what it kept from this conversation since the person last spoke. */
+export function keptPlace({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
+  const since = over && s.current ? spokenSince(all) : undefined;
+  let place = turns.querySelector<HTMLElement>("[data-coding-kept]");
+  if (place && (!since || place.parentElement !== block)) { host.showKept(place, null); place.remove(); place = null; }
+  if (!since) return [];
+  if (!place) { place = el("div", "", "coding-kept"); place.dataset.codingKept = ""; block.append(place); }
+  host.showKept(place, { session_id: s.current, scene: "coding", since });
+  return [place];
 }
 /** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */
 export function followMemory({ host, s }: Page): void {

@@ -491,16 +491,15 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 - **Your AI finds its way by the directory.** `list-memories` first answers with the cards that hold something it may read here (name, `open_when`, how many), and gives the memories of the one it opens. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
 - **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
 
-Your own conversation page says what the platform kept from it in one folded line right under the latest answer. Give the platform an element there each time you draw that answer, once it is over:
+Your own conversation page keeps an empty place right under its latest answer, and the platform says there, in one folded line, what it kept from that conversation (`UiPageMemory`). Ask each time you draw that answer, once it is over:
 
 ```ts
-window.molisMemoryNoted?.(slot, { session: { kind: "coding", id, project_id, plugin_id }, since }); // `since`: when the round began that the person last spoke in
+host.memory.show(place, { session_id, scene: "coding", since }); // `scene`: your Manifest's `memory_scene`; `since`: when the round began that the person last spoke in
 ```
 
-- The platform reads, draws and answers its buttons. The element stays hidden while nothing was kept, and holds one line however much was.
-- Leave the element out while a round goes on, and take it away when the person sends their next message.
+- The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and nothing else: not what was kept, nor what the person did with it. It takes no height while nothing was kept.
+- Give the place back with `null` when a round goes on or another conversation is shown.
 - `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
-- Only a page that is part of the workbench has this call. A page in a frame of its own (an installed plugin's) does not have it yet, so keep the `?.`.
 - Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
 
 ### What runs next

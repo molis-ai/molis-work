@@ -1,8 +1,8 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { MemoryForgetting, MemoryKept, MemoryKeptHere } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryForgetting, MemoryKept, MemoryKeptHere, MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import type { MemoryNotedAbout } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { escapeHtml, renderButton, renderProcessLine } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { conversationPath } from "./open.js";
 
 /**
  * 「已记录…」 (116-4): what a conversation kept in the person's memory since they last spoke, said once under the latest answer, by the same
@@ -90,7 +90,7 @@ export function notedAnswers({ post, find, reload: reread }: NotedPorts) {
     forgotten.delete(change.change_id);
     await reload();
   };
-  return { takeBack, keepAfterAll, listen(root: HTMLElement, signal?: AbortSignal): void {
+  return { takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener("click", event => {
       const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-noted]"), change = pressed && find(pressed.dataset.memoryChange!);
       if (!pressed || !change?.memory_id) return;
@@ -98,27 +98,29 @@ export function notedAnswers({ post, find, reload: reread }: NotedPorts) {
       pressed.disabled = true;
       void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : ask("/change", { memory_id: change.memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(reload))
         .catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }).finally(() => { pressed.disabled = false; });
-    }, signal ? { signal } : {});
+    }, { signal });
   } };
 }
 
-/** The line in a plugin's conversation: the plugin says under which answer it stands, and the platform reads, draws and answers for it. */
-export function mountNoted(slot: HTMLElement, reread: () => Promise<void>): (about: MemoryNotedAbout, read: MemoryKeptHere) => void {
-  let shown: { about: MemoryNotedAbout; read: MemoryKeptHere } | undefined;
-  const draw = () => {
-    if (!shown) return;
-    const line = notedLine(keptSince(shown.read.kept, shown.about.since), shown.read.place);
-    paintReading(slot, line);
-    slot.hidden = !line;
+/**
+ * The line of one plugin's conversation, in a place of the shell's own: read anew each time it is asked for, and when memories change elsewhere on
+ * the page. Not read just now, what stands there stays as it was; only a press of the person's own is told that its outcome could not be read back.
+ */
+export function mountNoted(place: HTMLElement, signal: AbortSignal): (about: { session: MemorySessionTarget; since: string }) => Promise<void> {
+  let about: { session: MemorySessionTarget; since: string } | undefined, read: MemoryKeptHere | undefined, asked = 0;
+  const draw = () => { if (about && read) paintReading(place, notedLine(keptSince(read.kept, about.since), read.place)); };
+  const reread = async () => {
+    if (!about) return;
+    const mine = ++asked, found = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since), { signal });
+    if (mine === asked && !signal.aborted) { read = found; draw(); }
   };
-  // Done but not read back: what this page knows of it is drawn, and the person is told that the rest may be behind.
-  notedAnswers({ reload: () => reread().catch(error => { draw(); throw error; }), find: id => shown?.read.kept.find(one => one.change_id === id),
-    post: (path, body) => molisWorkRequest(`${shown!.about.session.project_id ? "/projects/" + encodeURIComponent(shown!.about.session.project_id) : ""}/api/memory${path}`, { body }) }).listen(slot);
-  // Changed on the memory page or in the block beside the conversation, the line says what is so now, for as long as its answer is on the page.
-  const elsewhere = (event: Event) => {
-    if (!slot.isConnected) document.removeEventListener("molis-work:memory-changed", elsewhere);
-    else if ((event as CustomEvent<{ from?: string }>).detail?.from === "memory") void reread().catch(() => undefined);
+  notedAnswers({ reload: () => reread().catch(error => { draw(); throw error; }), find: id => read?.kept.find(one => one.change_id === id),
+    post: (path, body) => molisWorkRequest(`${about!.session.project_id ? "/projects/" + encodeURIComponent(about!.session.project_id) : ""}/api/memory${path}`, { body }) }).listen(place, signal);
+  document.addEventListener("molis-work:memory-changed", event => { if ((event as CustomEvent<{ from?: string }>).detail?.from === "memory") void reread().catch(() => undefined); }, { signal });
+  return async next => {
+    // Another conversation, or the person's next message: what was said of the last answer is not said of this one.
+    if (about && (about.session.id !== next.session.id || about.since !== next.since)) { read = undefined; paintReading(place, ""); }
+    about = next;
+    await reread().catch(() => undefined);
   };
-  document.addEventListener("molis-work:memory-changed", elsewhere);
-  return (about, read) => { shown = { about, read }; draw(); };
 }

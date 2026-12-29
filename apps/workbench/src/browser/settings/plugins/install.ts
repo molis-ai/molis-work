@@ -105,7 +105,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     panel.append(
       group(readText("workbench.settings-plugins.your-memories"), "", [
         ...reads.map((read) => row(readText("workbench.settings-plugins.memory-reads", { from: read.from, category: read.category }), read.reason)),
-        ...goes_by.map((one) => row(readText("workbench.settings-plugins.memory-goes-by", { card: one.card }), one.reason)),
+        ...goes_by.map((one) => row(readText("workbench.settings-plugins.memory-goes-by", { card: one.card }), readText("workbench.settings-plugins.memory-goes-by-note", { reason: one.reason }))),
         ...brings.map((one) => row(readText("workbench.settings-plugins.memory-brings", { category: one.name }), one.cards.length ? readText("workbench.settings-plugins.memory-brings-cards", { cards: globalThis.listArg(one.cards) }) : "")),
       ]),
     );

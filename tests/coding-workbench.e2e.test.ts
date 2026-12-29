@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
+import { hoverBoardControl, openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -36,6 +36,14 @@ test("Coding keeps one model action above the input until setup succeeds, withou
   // Whether the round only looks is one press over the box, and what is written stays.
   await b.evaluate(codingLookOnly(true));
   await b.waitFor(CODING_ONLY_LOOKS);
+  const pressed = `${codingControl("look-only")}:enabled[aria-pressed=true]`;
+  const look = `document.querySelector('${pressed}')`;
+  const foreground = `['[data-slot=button-label]', 'svg'].map(part => getComputedStyle(${look}.querySelector(part)).color)`;
+  await b.waitFor(`${look}?.matches(':not(:hover)') && !${look}.getAnimations().length`);
+  const resting = await b.evaluate<string[]>(foreground);
+  await hoverBoardControl(b, pressed);
+  assert.deepEqual(await b.evaluate(foreground), resting, "the pressed Read-only label and eye keep their contrasting ink on hover");
+  assert.ok(!resting.includes(await b.evaluate<string>(`getComputedStyle(${look}).backgroundColor`)));
   assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
   for (const width of [1440, 320]) {
     await b.setViewport(width, width === 320 ? 844 : 960, width === 320);

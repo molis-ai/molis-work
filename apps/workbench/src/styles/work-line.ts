@@ -79,7 +79,7 @@ const WL_SHEET_0 = /* @__PURE__ */ (() => `
 .work-stack-body .work-decision-changes>li>svg{display:none}
 .work-stack-body .work-decision-changes>li>span{display:grid;grid-template-columns:minmax(4em,max-content) minmax(0,1fr);gap:14px;white-space:normal}
 .work-stack-body .work-decision-changes b{color:var(--muted);font-weight:400}
-.work-stack-body .mw-btn .mw-btn__key{min-width:0;margin-inline-start:2px;padding:0;border:0;background:transparent;box-shadow:none;font-size:11px;opacity:.6}
+.work-stack-body .mw-btn .mw-btn__key{min-width:0;margin-inline-start:2px;padding:0;border:0;background:transparent;box-shadow:none;font-size:11px;color:inherit}
 /* The owner's card without its frame: its name, its state and the way to it are this row's own. Nothing where it says no more than that. */
 .work-stack-object :is(.surface-correction-reason,.mw-presentation__band,.mw-presentation__more,.mw-preview-card>strong,[data-presentation-action$=":open"]){display:none}
 .work-stack-object :is(.home-row,.mw-presentation.mw-presentation--card,.mw-presentation.mw-presentation--card>*){margin:0;padding:0;border:0;background:none;box-shadow:none}

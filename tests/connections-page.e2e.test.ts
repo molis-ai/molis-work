@@ -1101,6 +1101,51 @@ test("ASC-80 ASC-81: saving an earlier key keeps later edits until the person su
   assert.deepEqual(exceptions, []);
 });
 
+test("ASC-78: a one-time sign-in keeps its real outcome when refreshing the page fails", { timeout: 120_000 }, async t => {
+  for (const status of ["cancelled", "failed", "expired", "connected"] as const) {
+    const setup: NonNullable<MolisWorkSettingsView["connector_setup"]> = {
+      id: AUTHORIZATION, status: "pending", connection_id: KEY, expires_at: Date.now() + 300_000,
+      setup: { service_id: "gitlab", method: "oauth", display_name: "Office" },
+    };
+    const browser = await openPage(t, setup); if (!browser) return;
+    const { page, origin, next, answer, exceptions } = browser;
+    await page.command("Page.navigate", { url: origin + "/settings/connections?setup=" + AUTHORIZATION });
+    const poll = await next();
+    assert.equal(poll.url, `/api/settings/connectors/authorizations/${AUTHORIZATION}`);
+    // Fail the first HTML reread only. The next read returns the Host's final state.
+    await page.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = (url, options) => {
+        if (new URL(url, location.href).pathname !== '/settings/connections') return real(url, options);
+        window.fetch = real;
+        return Promise.resolve(Response.json({}, { status: 503 }));
+      };
+    })()`);
+    setup.status = status;
+    answer(poll, { status });
+    const retry = "[data-pending-setup] [data-protocol-result] button";
+    await page.wait(`document.querySelectorAll('${retry}').length === 1`);
+    const result = await text(page, "document.querySelector('[data-pending-setup] [data-protocol-result]')");
+    const success = status === "connected";
+    assert.equal(result.includes(word("zh", "workbench.connectors-settings.account-authorized-but-page-failed-refresh-reload-connection")), success);
+    if (!success) {
+      assert.ok(!result.includes(word("zh", "workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh")));
+      const reason = status === "cancelled" ? "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"
+        : status === "expired" ? "workbench.connectors-settings.signing-timed-out-nothing-changed-here-can-connect"
+        : "workbench.connectors-settings.sign-didn-t-finish-nothing-changed-here-if";
+      assert.equal(await text(page, "document.querySelector('[data-connector-feedback]')"), word("zh", reason));
+    }
+    await page.click(retry);
+    await page.wait("!document.querySelector('[data-pending-setup]')");
+    const feedback = await text(page, "document.querySelector('[data-connector-feedback]')");
+    assert.equal(feedback.includes(word("zh", "workbench.connectors-settings.signed-below-what-account-can-do-now")), success);
+    assert.ok(feedback.includes(word("zh", success
+      ? "workbench.settings-connector-request.connection-saved-check-use-its-capabilities-verify-what"
+      : "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check")));
+    assert.deepEqual(exceptions, []);
+  }
+});
+
 test("ASC-80: a completed one-time key request cannot send later edits", { timeout: 120_000 }, async t => {
   const setup = { id: AUTHORIZATION, status: "prepared", connection_id: KEY, expires_at: Date.now() + 300_000,
     setup: { service_id: "wechat", method: "token", display_name: "Office" } } as const;

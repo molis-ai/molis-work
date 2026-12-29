@@ -158,14 +158,15 @@ function createUsageLoader(box: HTMLElement) {
 }
 
 /** The page as the Host draws it now, in the language it is shown in. */
-async function readConnectorPage(box: HTMLElement, url: string): Promise<HTMLElement | null> {
+async function readConnectorPage(box: HTMLElement, url: string, updated = false): Promise<HTMLElement | null> {
   let locale, html;
   do {
     locale = document.documentElement.dataset.uiLanguageTag;
     html = await molisWorkRequest<string>(url, {
       as: "text",
       headers: { Accept: "text/html" },
-      fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
+      fallback: globalThis.t.text(updated ? "workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"
+        : "workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"),
     });
     if (!box.isConnected) return null;
   } while (locale !== document.documentElement.dataset.uiLanguageTag);
@@ -190,7 +191,7 @@ async function reloadConnectorPage(
     connectorRemember(noticeKey, { service: id, ...notice });
     connectorRemember(draftKey(id), null);
   }
-  const next = fresh ?? await readConnectorPage(box, pageUrl(id));
+  const next = fresh ?? await readConnectorPage(box, pageUrl(id), Boolean(notice));
   if (!next) return;
   next.dataset.openConnector = id;
   page.replaced?.(box, next);
@@ -467,14 +468,18 @@ function watchConnectorAuthorization(
     message: globalThis.t.text("workbench.connectors-settings.signed-below-what-account-can-do-now"),
     ...(replaces ? { replaces } : {}),
   };
-  const refreshFailed = (error: unknown) => {
+  const refreshFailed = (error: unknown, ended?: string) => {
     finish();
     const result = resultFor(area);
-    output(result, globalThis.t.text("workbench.connectors-settings.account-authorized-but-page-failed-refresh-reload-connection"), true);
+    const feedback = box.dataset.setupId && box.querySelector<HTMLElement>("[data-connector-feedback]");
+    if (feedback) feedback.textContent = ended ?? notice.message;
+    output(result, globalThis.t.text(ended
+      ? "workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"
+      : "workbench.connectors-settings.account-authorized-but-page-failed-refresh-reload-connection"), true);
     if (error) {
       const detail = make("p");
       molisWorkRequest.show(detail, error);
-      result.append(detail);
+      if (detail.textContent !== result.textContent) result.append(detail);
     }
     const retry = make("button");
     retry.type = "button";
@@ -482,7 +487,7 @@ function watchConnectorAuthorization(
     retry.textContent = globalThis.t.text("workbench.connectors-settings.reload-connection-info");
     retry.addEventListener("click", async () => {
       busy(retry, true);
-      try { await reload(service, notice); } catch (err) { refreshFailed(err); }
+      try { await reload(service, ended ? undefined : notice); } catch (err) { refreshFailed(err, ended); }
     });
     result.append(retry);
   };
@@ -499,18 +504,13 @@ function watchConnectorAuthorization(
     ended: (status) => {
       finish();
       step(area, "login", 0, status === "cancelled" ? "cancelled" : "failed");
-      if (box.dataset.setupId) { reload(service).catch(refreshFailed); return; }
-      output(
-        resultFor(area),
-        globalThis.t.text(
-          status === "cancelled"
-            ? "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"
-            : status === "expired"
-              ? "workbench.connectors-settings.signing-timed-out-nothing-changed-here-can-connect"
-              : "workbench.connectors-settings.sign-didn-t-finish-nothing-changed-here-if",
-        ),
-        status !== "cancelled",
-      );
+      const message = globalThis.t.text(status === "cancelled"
+        ? "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"
+        : status === "expired"
+          ? "workbench.connectors-settings.signing-timed-out-nothing-changed-here-can-connect"
+          : "workbench.connectors-settings.sign-didn-t-finish-nothing-changed-here-if");
+      if (box.dataset.setupId) { void reload(service).catch(error => refreshFailed(error, message)); return; }
+      output(resultFor(area), message, status !== "cancelled");
     },
     refreshFailed,
     alive: () => box.isConnected,

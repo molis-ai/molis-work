@@ -195,10 +195,11 @@ export function diffPage(host: Host): void {
   };
   bindDiffFolds(body, { signal: lifetime.signal, onReveal: fold => opened.add(fold) });
   let first = true, stale = false;
-  const selectSource = (group: DiffInputGroup) => {
+  const selectSource = (group: DiffInputGroup, fileIndex?: number) => {
+    // A click on the visible list belongs to that source even while another source is loading.
+    // Reopening the same source from the directory keeps its last file, including a pending choice.
+    index = fileIndex ?? (group === chosen ? index : group === shown?.view.group ? shown.index : 0);
     chosen = group;
-    index = 0;
-    opened.clear();
     // Selection can arrive while the directory is handing this page back to its visible lifetime.
     if (!view || view.aborted || !lifetime.visible) { stale = true; return; }
     void load();
@@ -214,7 +215,7 @@ export function diffPage(host: Host): void {
     const at = (selector: string) => (event.target as Element).closest<HTMLElement>(selector);
     const file = at('[data-action="code.show-file"]'), source = at("[data-diff-source]"), mode = at("[data-diff-layout]"), copy = at("[data-diff-copy]");
     if (at("[data-companion-open]")) host.messages.send({ type: "molis:side-open", tab: "files", focus: true });
-    else if (file) { index = Number(file.dataset.changeIndex); opened.clear(); void load(); }
+    else if (file && shown?.view.group) selectSource(shown.view.group, Number(file.dataset.changeIndex));
     else if (source) selectSource(source.dataset.diffSource as DiffInputGroup);
     else if (mode) setLayout(mode.dataset.diffLayout === "split" ? "split" : "unified");
     else if (copy && shown) void window.molisCopy?.(copy, patchOf(shown.view), { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });

@@ -92,6 +92,10 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     await frame.waitFor(selected(1, "diff.review.rejected"));
     await frame.click('[data-change-index="2"]');
     await frame.waitFor(selected(2, "diff.review.applied"));
+    await frame.evaluate("window.reads = 0");
+    await frame.click('[data-diff-source="change-set"]');
+    await frame.waitFor("window.reads > 0 && document.querySelector('[data-companion]').getAttribute('aria-busy') === 'false'");
+    assert.ok(await frame.evaluate(selected(2, "diff.review.applied")));
     assert.equal(await frame.evaluate(`document.body.innerText.includes(${JSON.stringify(read("diff.review.rejected"))})`), false);
   } finally { await browser.close(); }
 });

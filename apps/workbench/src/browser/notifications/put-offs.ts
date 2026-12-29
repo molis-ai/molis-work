@@ -26,19 +26,41 @@ export function waitingOf(subject: ActionSubject, title: string, behind: readonl
  * than when it was put off, or until they take it back; the Host keeps it, and says so with every read of what waits.
  */
 export function createPutOffs(request: UiRequest, waiting: () => Waiting[], changed: () => void, again: () => void) {
-  let off: readonly NotificationPutOff[] = [], taken: unknown, changedAt = -1, sending = 0;
+  let off: readonly NotificationPutOff[] = [], taken: unknown, changedAt = -1;
+  const pending = new Map<string, Promise<NotificationPutOff | undefined>>();
   const heldBy = ({ subject, mark }: Pick<Waiting, "subject" | "mark">) => off.find(one => one.object_id === subject.id && one.mark === mark);
   const here = () => document.body.dataset.projectId || PERSONAL_SPACE_PROJECT_ID;
-  const send = (object_id: string, until: string | null, with_?: Pick<Waiting, "mark" | "asks" | "also">) => { sending++; return request("/api/notifications", { body: { until, object_id, partition_id: here(), ...with_ } })
-    .finally(() => { sending--; changedAt = performance.now(); }).then(again); };
-  /** `put`: until when, and how it stood then; null takes it back. */
-  const keep = (id: string, put: { readonly until: string; readonly one: Waiting } | null) => {
-    const before = off;
-    off = [...off.filter(other => other.object_id !== id), ...(put ? [{ partition_id: here(), object_id: id, mark: put.one.mark, until: put.until }] : [])];
+  const show = (id: string, entry?: NotificationPutOff) => {
+    off = [...off.filter(other => other.object_id !== id), ...(entry ? [entry] : [])];
     changed();
-    void send(id, put?.until ?? null, put ? { mark: put.one.mark, asks: put.one.asks, also: put.one.also } : undefined).catch(failure => { off = before; changed(); request.toast?.(document.querySelector("[data-toast]") as never, failure); });
   };
-  const set = (one: Waiting, until: string) => keep(one.subject.id, { until, one });
+  // Show the person's latest choice at once. A take-back cannot reach the Host before the put-off it undoes.
+  const keep = (id: string, put: { readonly until: string; readonly one: Waiting } | null, automatic = false) => {
+    const partition_id = here();
+    const next = put ? { partition_id, object_id: id, mark: put.one.mark, until: put.until } : undefined;
+    const save = async (previous?: NotificationPutOff) => {
+      try {
+        await request("/api/notifications", { body: { until: put?.until ?? null, object_id: id, partition_id,
+          ...(put ? { mark: put.one.mark, asks: put.one.asks, also: put.one.also } : {}) } });
+        return next;
+      } catch (failure) {
+        if (!automatic) request.toast?.(document.querySelector("[data-toast]") as never, failure);
+        return previous;
+      } finally { changedAt = performance.now(); }
+    };
+    const prior = pending.get(id);
+    const write = prior ? prior.then(save) : save(off.find(entry => entry.object_id === id));
+    pending.set(id, write);
+    if (!automatic) show(id, next);
+    return write.then(saved => {
+      if (pending.get(id) !== write) return;
+      pending.delete(id);
+      if (!automatic && saved !== next) show(id, saved);
+      // A refused automatic release waits for the next regular read, without starting a retry loop.
+      if (!automatic || saved === next) again();
+    });
+  };
+  const set = (one: Waiting, until: string) => { void keep(one.subject.id, { until, one }); };
   let releasing = false;
   return {
     has: (one: Pick<Waiting, "subject" | "mark">) => heldBy(one) !== undefined,
@@ -48,7 +70,7 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
       taken = read;
       const put = read.put_off.filter(one => one.partition_id === here());
       // While a change is on its way no read can tell how it is after it.
-      if (sending || started < changedAt || JSON.stringify(put) === JSON.stringify(off)) return false;
+      if (pending.size || started < changedAt || JSON.stringify(put) === JSON.stringify(off)) return false;
       off = put; return true;
     },
     /**
@@ -58,10 +80,10 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
      */
     release(whole: boolean, unread: readonly string[]): void {
       const now = new Map(waiting().map(one => [one.subject.id, one.mark])), silent = (mark: string) => unread.some(id => mark.includes(JSON.stringify(id)));
-      const held = releasing ? undefined : off.find(one => !silent(one.mark) && (now.has(one.object_id) ? now.get(one.object_id) !== one.mark : whole && one.mark.startsWith(ASKED)));
+      const held = releasing ? undefined : off.find(one => !pending.has(one.object_id) && !silent(one.mark) && (now.has(one.object_id) ? now.get(one.object_id) !== one.mark : whole && one.mark.startsWith(ASKED)));
       if (!held) return;
       releasing = true;
-      void send(held.object_id, null).catch(() => { /* It is asked again with the next read. */ }).finally(() => { releasing = false; });
+      void keep(held.object_id, null, true).finally(() => { releasing = false; });
     },
     all: () => off,
     put: set,
@@ -70,6 +92,6 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
       program => from.isConnected ? program.openWaitingLater(from, within, until => { put?.(); set(one, until); }, closed, inPlace) : undefined,
       failure => { request.toast?.(document.querySelector("[data-toast]") as never, failure); return undefined; }),
     rows: () => renderLaterGroup(waiting().flatMap(one => { const held = heldBy(one); return held ? [{ id: one.subject.id, title: one.title, when: held.until === NOTIFICATION_LATER_CHANGED ? t.text("workbench.notification.later-changed") : backAt(held.until) }] : []; })),
-    back(id: string) { if (off.some(one => one.object_id === id)) keep(id, null); },
+    back(id: string) { if (off.some(one => one.object_id === id)) void keep(id, null); },
   };
 }

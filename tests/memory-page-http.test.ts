@@ -134,9 +134,9 @@ test("what the platform kept from a conversation is told under its latest answer
   const [mine] = await until(async () => { const changes = (await view()).memory_changes; return changes?.length ? changes : undefined; }), [round] = (await view()).rounds;
   assert.deepEqual([mine!.kind, mine!.text, mine!.now], ["auto_kept", said.assistant, [project]]); assert.ok(mine!.at >= round!.started_at, "kept after the person said it, so it is of this answer");
   const sessionOf = async () => (await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", {})).body.session.session_id, id = await sessionOf(), other = await sessionOf();
-  began = new Date().toISOString();
+  const began = new Date().toISOString();
   const at = (session: string, since = began) => `/api/memory/sessions/coding/${CODING}/${session}/kept?since=${encodeURIComponent(since)}`, kept = (session: string, since?: string) => f.call<MemoryKeptHere>(project, at(session, since));
-  const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, prefix + `/sessions/${id}/runs`, { task: said.coding, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, prefix + `/sessions/${id}/runs`, { task: said.coding, original_input: { input_id: crypto.randomUUID(), text: said.coding }, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const here = await until(async () => { const { body } = await kept(id); return body.kept.length ? body : undefined; }), [one] = here.kept;
   assert.deepEqual([one!.kind, one!.text, one!.now, one!.undoable], ["auto_kept", said.coding, [project], true]); assert.equal(here.place.project_id, project); assert.ok(here.place.title);

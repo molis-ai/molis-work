@@ -228,6 +228,7 @@
     "inbox.ui.ai-actions": "AI で処理",
     "inbox.ui.message-summary": "メッセージの概要",
     "inbox.ui.no-preview": "プレビューはありません",
-    "inbox.ui.original-actions": "元のメッセージの操作"
+    "inbox.ui.original-actions": "元のメッセージの操作",
+    "inbox.ui.open-todo": "作成したタスクを見る"
   }
 }

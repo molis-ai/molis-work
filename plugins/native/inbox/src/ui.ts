@@ -120,7 +120,7 @@ export const INBOX_STYLES = `
   @container plugin-stage (max-width: 720px) {
     .inbox-row { grid-template-columns: 44px minmax(0, 1fr); }
     .inbox-done { width: 44px; height: 44px; }
-    body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { padding-left: 2px; }
+    body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { padding-left: 2px; min-height: 44px; }
     .inbox-drag { display: none; }
     body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] .inbox-list > .inbox-empty.mw-empty { padding-top: 32px; }
   }
@@ -130,6 +130,7 @@ export const INBOX_STYLES = `
     .inbox-bar { gap: 6px 12px; }
     .inbox-scroll > .inbox-col { padding-top: 12px; }
     .inbox-actions { gap: 6px; }
+    .inbox-actions > .mw-btn, .inbox-pager > .mw-btn { min-width: 44px; min-height: 44px; }
     .inbox-actions > .mw-btn { gap: 4px; padding-inline: 8px; }
   }
   @container inbox-detail (max-width: 520px) {
@@ -153,6 +154,7 @@ export const INBOX_STYLES = `
     .inbox-scroll > .inbox-col { padding-top: 4px; }
   }
   @media (pointer: coarse) {
+    body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { min-height: 44px; }
     .inbox-reading .mw-btn, .inbox-source-tools > summary, .inbox-actions .mw-menu__item { min-width: 44px; min-height: 44px; }
     .inbox-row { grid-template-columns: 44px minmax(0, 1fr); }
     .inbox-done { width: 44px; height: 44px; }

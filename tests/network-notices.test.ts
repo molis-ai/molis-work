@@ -19,7 +19,7 @@ test("Settings links the docs page that lists every outbound class, in the inter
   const origin = `http://127.0.0.1:${address.port}`;
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(homeDirectory, { recursive: true, force: true }); });
   const link = (html: string) => /<a href="([^"]+)"[^>]*>([^<]*)<\/a>/u.exec(/data-network-doc[^>]*>([\s\S]*?)<\/p>/u.exec(html)?.[1] ?? "");
-  const zhPage = await (await fetch(`${origin}/settings/connectors`)).text();
+  const zhPage = await (await fetch(`${origin}/settings/connections`)).text();
   // The link sits in the page heading, before the catalog, and the page has no footnote at its foot (the settings convention).
   const heading = /<header class="settings-heading">([\s\S]*?)<\/header>/u.exec(zhPage)?.[1] ?? "";
   assert.match(heading, /<h1 id="settings-title">外部连接<\/h1>/u);
@@ -29,12 +29,12 @@ test("Settings links the docs page that lists every outbound class, in the inter
   const zh = link(zhPage);
   assert.equal(zh?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
   assert.equal(zh?.[2], "Molis Work 的联网地址");
-  const enPage = await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "en-US" } })).text();
+  const enPage = await (await fetch(`${origin}/settings/connections`, { headers: { "accept-language": "en-US" } })).text();
   assert.match(enPage, /<h1 id="settings-title">External connections<\/h1>/u);
   const en = link(enPage);
   assert.equal(en?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
   assert.equal(en?.[2], "Where Molis Work connects");
-  const jaPage = await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "ja-JP" } })).text();
+  const jaPage = await (await fetch(`${origin}/settings/connections`, { headers: { "accept-language": "ja-JP" } })).text();
   assert.match(jaPage, /<h1 id="settings-title">外部接続<\/h1>/u);
   const ja = link(jaPage);
   assert.equal(ja?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");

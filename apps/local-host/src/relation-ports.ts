@@ -30,16 +30,17 @@ export function relationPorts(host: {
         else if (agent?.conversation?.takes_work) kindOf.set(plugin_uuid, { kind: takenWorkKind(plugin_uuid), by_session: true });
       }
       const { agents, adapter } = await runtime() ?? {};
-      const placeOf = async (session_id: string): Promise<{ subject?: ActionSubject; item_id?: string }[]> => {
+      const placeOf = async (session_id: string): Promise<Omit<RelationPlaces, "session">> => {
         const works = host.works?.(), own = works?.ofSession(caller.actor_id, session_id), work = own ?? works?.carriedIn(caller.actor_id, session_id);
-        const places = work ? [work.work_item_id ? { item_id: work.work_item_id } : { subject: { kind: ASSISTANT_WORK_KIND, id: work.work_id } }] : [];
-        if (own) return places;
+        const subject = work && { kind: ASSISTANT_WORK_KIND, id: work.work_id }, places: { subject?: ActionSubject; item_id?: string }[] = subject ? [work.work_item_id ? { item_id: work.work_item_id } : { subject }] : [];
+        if (own && subject) return { conversation: subject, places };
         await adapter?.collaboration?.boards?.handouts.load(session_id).catch(() => undefined);
         const at = agents?.conversation(session_id), its = at && kindOf.get(at.owner.plugin_id), id = its?.by_session ? session_id : at?.item_id;
-        return [...places, ...(its && id !== undefined ? [{ subject: { kind: its.kind, id } }] : [])];
+        const there = its && id !== undefined ? { kind: its.kind, id } : undefined, conversation = subject ?? there;
+        return { ...(conversation ? { conversation } : {}), places: [...places, ...(there ? [{ subject: there }] : [])] };
       };
       const read = new Map<string, Promise<RelationPlaces>>();
-      const one = (session: string) => { const before = read.get(session), found = before ?? placeOf(session).then(places => ({ session, places })); if (!before) read.set(session, found); return found; };
+      const one = (session: string) => { const before = read.get(session), found = before ?? placeOf(session).then(at => ({ session, ...at })); if (!before) read.set(session, found); return found; };
       const found = await Promise.all(sessions.map(async session => [session, await Promise.all([session, ...await agents?.allAbove(session).catch(() => []) ?? []].map(one))] as const));
       return { found: new Map(found), kinds: new Set([ASSISTANT_WORK_KIND, ...[...kindOf.values()].map(({ kind }) => kind)]) };
     },

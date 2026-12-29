@@ -292,7 +292,7 @@ export interface SideOps {
 }
 export interface SideHost {
   ops: SideOps;
-  getState(): SideState;
+  getState(): Pick<WorkspaceState, "side" | "exclusive">;
   save?(): void;
   remember?: (record: ClosedTab, reopen: () => boolean) => void;
   removed?(plugin: string): boolean;

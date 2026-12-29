@@ -30,11 +30,14 @@ export function installMatters(host: MattersHost) {
   let loading: Promise<Matters> | undefined;
   const program = () => loading ??= (import(settingsPath("matters")) as Promise<typeof import("./entry.js")>).then(entry => entry.createMatters(host), error => { loading = undefined; throw error; });
   const failed = (error: unknown) => host.toast(error, true);
+  let seen: HTMLElement | undefined;
   document.addEventListener("molis-work:system-view-changed", event => {
     const detail = (event as CustomEvent<{ active: { owner: string } | null; open: { owner: string; tab_id: string }[] }>).detail, tab = detail.open.find(one => one.owner === MATTERS_OWNER);
+    seen = undefined;
     if (!tab) { void loading?.then(matters => matters.show(null)); return; }
     const root = document.querySelector<HTMLElement>(`[data-system-tab="${CSS.escape(tab.tab_id)}"]`);
     if (!root?.isConnected) return;
+    seen = root;
     // A tab behind another in its pane is open and not in view.
     void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
   });
@@ -60,6 +63,8 @@ export function installMatters(host: MattersHost) {
       if (root) void program().then(matters => { if (menu === root) matters.menu(root); }).catch(failed);
       else void loading?.then(matters => { if (!menu) matters.menu(null); }, () => {});
     },
+    /** The line of matters is before the person now, on its page or in the project's panel. */
+    showing: () => menu !== null || Boolean(!document.hidden && seen?.isConnected && seen.checkVisibility()),
     expand() { void program().then(matters => matters.wide()).catch(failed); },
   };
 }

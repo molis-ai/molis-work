@@ -37,7 +37,7 @@ test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
   assert.deepEqual(STUDIO_MEMBERS.map(member => member.role_id), ["designer", "frontend", "backend", "migration", "qa"]);
   // A part never holds a tool of a role that the round handing it out does not.
   assert.ok(STUDIO_MEMBERS.every(member => member.host_tools.every(tool => builder.host_tools!.includes(tool))));
-  // P1-22: the internal working snapshot does not ask the model to localize its reply language.
+  // P1-22: the internal compaction prompt does not ask the model to localize its reply language.
   const compaction = PLUGIN_STUDIO_PROMPTS.find(prompt => prompt.prompt_id === "plugin-studio-compaction")!;
   assert.equal(compaction.reply_language, "none");
 });

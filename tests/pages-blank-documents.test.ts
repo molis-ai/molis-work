@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
+import { editedBlocks } from "../plugins/native/pages/dist/editor-block-ids.js";
 import { pagesManifest, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -58,7 +59,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
 const text = (value: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: value }] }] });
 
-interface Doc { id: string; title: string; body: unknown; version: number; goal_id: string; fixed_ordinal: number }
+interface Doc { id: string; folder_id?: string; title: string; body: unknown; version: number; goal_id: string; fixed_ordinal: number }
 
 type EditorConfig = {
   doc: unknown;
@@ -69,6 +70,8 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [], templates: Record<string, unknown>[] = [];
   let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0, disposed = 0;
+  const removed = { id: "f1", title: "参考资料".repeat(1050), document_ids: ["OLD"] };
+  const toast = { message: "", undo: undefined as (() => void) | undefined }, restored: unknown[] = [];
   const runtime = { project, beforeConfirm: async () => {} };
   // Disposing a page must release its editor without deleting its draft.
   const lifetime = fakeLifetime({ close() { assert.fail("the page registered a closing action"); } });
@@ -110,7 +113,7 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
         emptyDoc: () => EMPTY, canShow: () => true,
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
         mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; editor = given; return { id: "editor" }; },
-        destroy() { disposed++; }, endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
+        destroy() { disposed++; }, endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks,
       },
     },
   });
@@ -134,7 +137,7 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
     }
     if (method === "GET" && parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (method === "GET" && parsed.pathname.endsWith("/pages/templates")) return json({ items: templates, next_cursor: null, unreadable: 0, default_missing: false });
-    if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true, removed: { id: "f1", title: "资料", document_ids: [] } });
+    if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true, removed });
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
     if (!current) return json({ error: "missing" }, 404);
@@ -157,6 +160,11 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
   let onRefresh: (event: RefreshEvent) => void | Promise<void>;
   // The frame's shared confirmation box: its request (when it has one) runs first, as in the page.
   mountPagesClient(pagesHost(lifetime, { root: workbench, projectId: () => runtime.project, onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
+    showToast: (message: string, options: { undo?: () => void }) => Object.assign(toast, { message, undo: options.undo }),
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      if (ref.capability_id === "goals.collection.read") return { goals: [] };
+      restored.push({ ref, input });
+    },
     confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => {
       await runtime.beforeConfirm();
       if (!await confirm()) return false;
@@ -172,7 +180,7 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
     await flush();
   };
   return {
-    store, calls, templates, titleInput, note, fire, parts, importButton, importPart, submitImport, lifetime, runtime, disposed: () => disposed,
+    store, calls, templates, toast, removed, restored, titleInput, note, fire, parts, importButton, importPart, submitImport, lifetime, runtime, disposed: () => disposed,
     refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
     createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0], current = () => true) => editor!.onCreateFromAi(input, current),
@@ -243,53 +251,51 @@ test("113-6 Pages reads only the named document, discards a revoked read and pre
   } finally { page.restore(); }
 });
 
-test("LOGIC-02 and LOGIC-03 unsaved edits are stored before a star, a folder change, or the placement bar moving the open document", async t => {
-  const page = await mounted(t, [{ ...existing("OLD", "原稿"), folder_id: "f1" } as Doc & { folder_id: string }]);
-  try {
-    await page.fire(click("button[data-page-id]", { pageId: "OLD" }));
-    await page.write({ title: "改过的标题" }, false);
-    await page.fire(click("[data-pages-star-editor]"));
-    assert.equal(page.store.get("OLD")?.title, "改过的标题");
+for (const action of ["star", "move", "delete folder", "placement"] as const) {
+  test(`LOGIC-02 and LOGIC-03 save edits to the open document before ${action}`, async t => {
+    const page = await documentPage(t, [{ ...existing("OLD", "原稿"), ...(action === "move" ? {} : { folder_id: "f1" }) }]);
+    await page.select("OLD");
+    await page.write({ title: "新标题" }, false);
+    if (action === "star") await page.fire(click("[data-pages-star-editor]"));
+    if (action === "move") {
+      await page.fire(click("[data-pages-move]", { pagesMove: "OLD" }));
+      await page.fire(click("[data-pages-move-to]", { pagesMoveTo: "folder-2" }));
+    }
+    if (action === "delete folder") await page.fire(click("[data-pages-folder-delete]", { pagesFolderDelete: "f1" }));
+    if (action === "placement") {
+      const settle: Promise<unknown>[] = [];
+      window.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: "move", object: { kind: "pages_document", id: "OLD" }, settle } }));
+      assert.equal(settle.length, 1);
+      await Promise.all(settle);
+    }
+    assert.equal(page.store.get("OLD")?.title, "新标题");
     assert.equal(page.calls.some(call => call.body.code === "pages.conflict"), false);
-    const starAt = page.calls.findIndex(call => call.body.starred === true);
-    const saveAt = page.calls.findIndex(call => call.body.title === "改过的标题");
-    assert.ok(saveAt >= 0 && saveAt < starAt, "the title is saved before the star");
-  } finally { page.restore(); }
+    if (action === "placement") return;
+    const after = page.calls.findIndex(({ body, path }) => action === "star" ? body.starred === true : action === "move" ? body.folder_id === "folder-2" : path.endsWith("/folders/f1/delete"));
+    const save = page.calls.findIndex(call => call.body.title === "新标题");
+    assert.ok(save >= 0 && save < after);
+    if (action === "delete folder") {
+      assert.ok(page.toast.message.length <= 4000);
+      page.toast.undo!();
+      await flush();
+      assert.deepEqual(page.restored, [{ ref: { capability_id: "pages.folders.restore" }, input: { folder: page.removed } }]);
+    }
+  });
+}
 
-  const moved = await mounted(t, [existing("OLD", "原稿")]);
-  try {
-    await moved.fire(click("button[data-page-id]", { pageId: "OLD" }));
-    await moved.write({ title: "先保存再移动" }, false);
-    await moved.fire(click("[data-pages-move]", { pagesMove: "OLD" }));
-    await moved.fire(click("[data-pages-move-to]", { pagesMoveTo: "folder-2" }));
-    assert.equal(moved.store.get("OLD")?.title, "先保存再移动");
-    const folderAt = moved.calls.findIndex(call => call.body.folder_id === "folder-2");
-    const saveAt = moved.calls.findIndex(call => call.body.title === "先保存再移动");
-    assert.ok(saveAt >= 0 && saveAt < folderAt);
-  } finally { moved.restore(); }
-
-  const folder = await mounted(t, [{ ...existing("OLD", "原稿"), folder_id: "f1" } as Doc & { folder_id: string }]);
-  try {
-    await folder.fire(click("button[data-page-id]", { pageId: "OLD" }));
-    await folder.write({ title: "删文件夹前先保存" }, false);
-    await folder.fire(click("[data-pages-folder-delete]", { pagesFolderDelete: "f1" }));
-    assert.equal(folder.store.get("OLD")?.title, "删文件夹前先保存");
-    const deleteAt = folder.calls.findIndex(call => call.path.includes("/folders/"));
-    const saveAt = folder.calls.findIndex(call => call.body.title === "删文件夹前先保存");
-    assert.ok(saveAt >= 0 && deleteAt > saveAt);
-  } finally { folder.restore(); }
-
-  const placed = await mounted(t, [existing("OLD", "原稿")]);
-  try {
-    await placed.fire(click("button[data-page-id]", { pageId: "OLD" }));
-    await placed.write({ title: "移走之前写完" }, false);
-    const settle: Array<Promise<unknown>> = [];
-    (globalThis as { window: { dispatchEvent(event: unknown): void } }).window.dispatchEvent({ type: "molis:placement-flush", detail: { mode: "move", object: { kind: "pages_document", id: "OLD" }, settle } });
-    await Promise.all(settle);
-    await flush();
-    assert.equal(placed.store.get("OLD")?.title, "移走之前写完");
-    assert.equal(settle.length, 1);
-  } finally { placed.restore(); }
+test("a targeted folder refresh leaves an unnamed folder blank when renaming", async t => {
+  const page = await documentPage(t);
+  intercept("/folders/f1", () => json({ subject: { id: "f1", kind: "pages_folder" }, title: zh("pages.folder.untitled"), content: "" }));
+  await page.refresh({ subjects: [{ kind: "pages_folder", id: "f1" }] });
+  const dialog = page.parts.get("[data-pages-name]")! as FakeNode & { onclose(): void };
+  const input = element();
+  input.value = "stale";
+  dialog.querySelector = selector => selector === "[data-name-input]" ? input : element();
+  const pending = page.fire(click("[data-pages-folder-rename]", { pagesFolderRename: "f1" }));
+  await flush();
+  assert.equal(input.value, "");
+  dialog.onclose();
+  await pending;
 });
 
 const zh = pageTextForPacks("zh", chinesePagePacks("pages"));
@@ -854,6 +860,52 @@ test("editing the body preserves a multiline title and a hidden goal, and a late
     message: zh("pages.error.project-changed"),
   });
   assert.equal(page.calls.length, count);
+});
+
+test("Pages checks an interrupted save before reverting a title, preserving a concurrent paragraph", async t => {
+  const doc = existing("A", "Original", text("Before"));
+  const page = await documentPage(t, [doc, existing("B", "Other")]);
+  await page.select("A");
+  let lost = true, offline = false;
+  intercept("/pages/A", async (send, init) => {
+    if (offline) throw new Error("Offline");
+    const response = await send();
+    if (lost && init.method === "POST") { lost = false; throw new Error("Lost reply"); }
+    return response;
+  });
+  await page.write({ title: "Another" });
+  const stored = page.store.get("A")!;
+  assert.equal(stored.title, "Another");
+  const body = text("Elsewhere");
+  page.store.set("A", { ...stored, body, version: stored.version + 1 });
+  offline = true;
+  await page.write({ title: "Original" });
+  assert.equal(page.titleInput.value, "Original");
+  offline = false;
+  await page.write({ title: "Original" });
+  assert.deepEqual(page.calls.filter(call => call.path.endsWith("/pages/A") && call.method === "POST").map(call => call.body.title), ["Another", "Original"]);
+  await page.select("B");
+  await page.select("A");
+  page.assertOpen({ title: "Original", body });
+});
+
+for (const committed of [true, false]) test(`Pages skips a redundant retry after ${committed ? "a lost receipt" : "a failed edit undone locally"}`, async t => {
+  const page = await documentPage(t, [existing("A", "Original", text("Before"))]);
+  await page.select("A");
+  let writes = 0;
+  intercept("/pages/A", async (send, init) => {
+    if (init.method !== "POST" || ++writes !== 1) return send();
+    if (committed) await send();
+    throw new Error("Lost reply");
+  });
+  const draft = { title: "Draft", body: text("After") };
+  await page.write(draft);
+  const final = committed ? draft : { title: "Original", body: text("Before") };
+  await page.write(final);
+  page.assertOpen(final);
+  assert.equal(writes, 1);
+  assert.equal(page.store.get("A")!.title, final.title);
+  assert.deepEqual(page.store.get("A")!.body, final.body);
 });
 
 test("P1-09 lightweight title edit omits body and saveOnDraftFlush persists dirty drafts before reload", async t => {

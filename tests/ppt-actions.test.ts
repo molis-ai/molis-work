@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import type { UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { buildPptx, pptActions as actions, pptContentActions, pptManifest, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { buildPptx, createPptActionHandlers, PPT_DATABASE, PptStore, pptActions as actions, pptContentActions, pptManifest, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -602,147 +605,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
   const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
 
-  // The shipped module builds its workbench in this test document.
-  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-  const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
-  const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-  const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
-  class FakeEl extends EventTarget {
-    readonly tagName: string;
-    readonly attrs = new Map<string, string>();
-    readonly childNodes: FakeEl[] = [];
-    parentNode: FakeEl | null = null;
-    value = "";
-    disabled = false;
-    open = false;
-    scrollTop = 0;
-    offsetWidth = 0;
-    type = "";
-    title = "";
-    private _text = "";
-    readonly style: Record<string, string> = {};
-    readonly dataset: Record<string, string | undefined>;
-    readonly classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): boolean; contains(c: string): boolean };
-    constructor(tag: string) {
-      super();
-      this.tagName = tag.toUpperCase();
-      this.dataset = new Proxy({} as Record<string, string | undefined>, {
-        get: (_, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
-        set: (_, prop, val) => { if (typeof prop === "string") { if (val === undefined) this.attrs.delete("data-" + toKebab(prop)); else this.attrs.set("data-" + toKebab(prop), String(val)); } return true; },
-        deleteProperty: (_, prop) => { if (typeof prop === "string") this.attrs.delete("data-" + toKebab(prop)); return true; },
-        has: (_, prop) => typeof prop === "string" && this.attrs.has("data-" + toKebab(prop)),
-      });
-      const classes = () => new Set((this.attrs.get("class") ?? "").split(/\s+/u).filter(Boolean));
-      const writeClasses = (set: Set<string>) => { if (set.size) this.attrs.set("class", [...set].join(" ")); else this.attrs.delete("class"); };
-      this.classList = {
-        add: (...names) => { const s = classes(); for (const n of names) if (n) s.add(n); writeClasses(s); },
-        remove: (...names) => { const s = classes(); for (const n of names) s.delete(n); writeClasses(s); },
-        toggle: (name, force) => { const s = classes(); const next = force ?? !s.has(name); if (next) s.add(name); else s.delete(name); writeClasses(s); return next; },
-        contains: name => classes().has(name),
-      };
-    }
-    get hidden() { return this.attrs.has("hidden"); }
-    set hidden(v: boolean) { if (v) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
-    get className() { return this.attrs.get("class") ?? ""; }
-    set className(v: string) { if (v) this.attrs.set("class", v); else this.attrs.delete("class"); }
-    get textContent(): string { return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text; }
-    set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
-    get innerHTML() { return this._text; }
-    set innerHTML(markup: string) { this.childNodes.length = 0; this._text = ""; for (const node of parseHtml(markup)) this.appendChild(node); }
-    get children() { return Object.assign([...this.childNodes], { item: (i: number) => this.childNodes[i] ?? null }); }
-    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
-    setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); if (name === "value") this.value = String(value); }
-    removeAttribute(name: string) { this.attrs.delete(name); }
-    hasAttribute(name: string) { return this.attrs.has(name); }
-    toggleAttribute(name: string, force?: boolean) { const next = force ?? !this.attrs.has(name); if (next) this.attrs.set(name, ""); else this.attrs.delete(name); return next; }
-    appendChild(child: FakeEl) { if (child.parentNode) child.remove(); child.parentNode = this; this.childNodes.push(child); return child; }
-    append(...nodes: Array<FakeEl | string>) { for (const n of nodes) { if (typeof n === "string") this._text += n; else this.appendChild(n); } }
-    replaceChildren(...nodes: Array<FakeEl | string>) { for (const c of this.childNodes) c.parentNode = null; this.childNodes.length = 0; this._text = ""; this.append(...nodes); }
-    remove() { if (!this.parentNode) return; const idx = this.parentNode.childNodes.indexOf(this); if (idx >= 0) this.parentNode.childNodes.splice(idx, 1); this.parentNode = null; }
-    focus() {}
-    scrollIntoView() {}
-    matches(selector: string): boolean {
-      return selector.split(",").map(s => s.trim()).filter(Boolean).some(part => {
-        const tokens = part.split(/\s+/u);
-        if (!matchSimple(this, tokens.at(-1)!)) return false;
-        let cur = this.parentNode;
-        for (let i = tokens.length - 2; i >= 0; i--) {
-          while (cur && !matchSimple(cur, tokens[i]!)) cur = cur.parentNode;
-          if (!cur) return false;
-          cur = cur.parentNode;
-        }
-        return true;
-      });
-    }
-    closest(selector: string): FakeEl | null { let cur: FakeEl | null = this; while (cur) { if (cur.matches(selector)) return cur; cur = cur.parentNode; } return null; }
-    querySelectorAll(selector: string): FakeEl[] {
-      const found: FakeEl[] = [];
-      const walk = (node: FakeEl) => { for (const child of node.childNodes) { if (child.matches(selector)) found.push(child); walk(child); } };
-      walk(this);
-      return found;
-    }
-    querySelector(selector: string): FakeEl | null { return this.querySelectorAll(selector)[0] ?? null; }
-    override dispatchEvent(event: Event): boolean {
-      let cur: FakeEl | null = this;
-      Object.defineProperty(event, "target", { value: this, configurable: true });
-      while (cur) { EventTarget.prototype.dispatchEvent.call(cur, event); if (!event.bubbles) break; cur = cur.parentNode; }
-      return !event.defaultPrevented;
-    }
-  }
-  function matchSimple(el: FakeEl, sel: string): boolean {
-    let rest = sel;
-    const tag = /^[a-zA-Z0-9-]+/u.exec(rest);
-    if (tag) { if (el.tagName !== tag[0].toUpperCase()) return false; rest = rest.slice(tag[0].length); }
-    while (rest.length) {
-      if (rest.startsWith(".")) {
-        const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
-        if (!el.classList.contains(m[1]!)) return false;
-        rest = rest.slice(m[0].length);
-      } else if (rest.startsWith("[")) {
-        const m = /^\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest)!;
-        const val = el.attrs.get(m[1]!);
-        const expected = m[2] ?? m[3] ?? m[4];
-        if (val === undefined) return false;
-        if (expected !== undefined && val !== expected) return false;
-        rest = rest.slice(m[0].length);
-      } else break;
-    }
-    return true;
-  }
-  function parseHtml(markup: string): FakeEl[] {
-    const roots: FakeEl[] = [], stack: FakeEl[] = [];
-    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/gu;
-    for (const match of markup.matchAll(tokenRe)) {
-      if (match[4] !== undefined) {
-        const top = stack.at(-1);
-        if (top && !top.childNodes.length && match[4]) top.textContent = decode(match[4]);
-        continue;
-      }
-      const closing = match[1] === "/", tag = match[2]!.toLowerCase(), attrStr = match[3] ?? "";
-      if (closing) { while (stack.length && stack.at(-1)!.tagName !== tag.toUpperCase()) stack.pop(); stack.pop(); continue; }
-      const el = new FakeEl(tag);
-      for (const a of attrStr.matchAll(/([a-zA-Z0-9:_-]+)(?:="([^"]*)"|='([^']*)')?/gu)) {
-        const val = a[2] !== undefined ? decode(a[2]) : a[3] !== undefined ? decode(a[3]) : "";
-        el.setAttribute(a[1]!, val);
-        if (a[1] === "disabled") el.disabled = true;
-      }
-      const parent = stack.at(-1);
-      if (parent) parent.appendChild(el); else roots.push(el);
-      if (!VOID.has(tag) && !attrStr.trimEnd().endsWith("/")) stack.push(el);
-    }
-    return roots;
-  }
-  void toCamel;
-
-  const docRoot = new FakeEl("div");
-  const root = new FakeEl("section");
-  docRoot.appendChild(root);
-  const doc = Object.assign(new EventTarget(), {
-    documentElement: { lang: "zh" },
-    querySelector: (s: string) => docRoot.querySelector(s),
-    querySelectorAll: (s: string) => docRoot.querySelectorAll(s),
-    createElement: (tag: string) => new FakeEl(tag),
-  });
+  const { FakeEl, doc, docRoot, root } = createPptDom();
   const win = new EventTarget();
   const stop = new AbortController();
   const cleanups: Array<() => void> = [];
@@ -1069,14 +932,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   const confirmCalls: string[] = [];
 
-  const { FakeEl, doc, docRoot, root } = createPptDom();
-  const timers = new Map<number, () => void>();
-  let nextTimer = 1;
-  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
-  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const stop = new AbortController();
-  t.after(() => stop.abort());
-  const win = new EventTarget();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const molisWorkRequest = async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
     const method = init?.method ?? "GET";
     const pathname = new URL(url, "http://local").pathname;
@@ -1108,52 +964,30 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     }
     return { items: [stored], next_cursor: null, ai_available: true };
   };
-  const ctx = vm.createContext({
-    document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
-    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
-    AbortController, AbortSignal, URL, crypto, Error,
-    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
-    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
-    clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
-  });
-  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
-  const host = {
-    root,
-    pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
-    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
-    onRefresh: () => () => {},
-    actionAvailability: async () => ({ available: true }),
-    download: async () => true,
-    confirmBox: async (dialog: { querySelector(selector: string): { textContent: string | null } | null }, _ok: unknown, run?: () => Promise<unknown>) => {
+  const { click, field, settle, type } = await openPptClient(t, deckA.id, molisWorkRequest, {
+    confirmBox: async (dialog, _ok, run) => {
       confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
-      if (run) await run();
+      await run?.();
       return true;
     },
-  };
-  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
-  await settle();
-
-  // Open deckA.
-  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
+  });
+  const autosave = async () => { t.mock.timers.tick(400); await settle(); };
 
   // 1. P1-23: Adding a slide persists title: "" instead of localized "未命名幻灯片".
-  docRoot.querySelector("[data-ppt-add-slide]")!.dispatchEvent(new Event("click", { bubbles: true }));
-  flushTimers();
-  await settle();
+  await click("[data-ppt-add-slide]");
+  await autosave();
   assert.equal(stored.slides.length, 2);
   assert.equal(stored.slides[1]!.title, "", "newly added slide persists empty title rather than localized placeholder");
 
   // 2. P1-20: keep the model's reply in the open dialog. The output limit takes precedence over a format error.
-  docRoot.querySelector("[data-ppt-outline-open]")!.dispatchEvent(new Event("click", { bubbles: true }));
-  docRoot.querySelector('[data-ppt-outline-mode="ai"]')!.dispatchEvent(new Event("click", { bubbles: true }));
-  const outlineTextarea = docRoot.querySelector("[data-ppt-outline-text]")!;
+  await click("[data-ppt-outline-open]");
+  await click('[data-ppt-outline-mode="ai"]');
+  const outlineTextarea = field("[data-ppt-outline-text]");
   outlineTextarea.value = "生成一份季度复盘大纲";
-  const outlineDialog = docRoot.querySelector("[data-ppt-outline-dialog]")!;
-  const outlineError = docRoot.querySelector("[data-ppt-outline-error]")!;
+  const outlineDialog = field("[data-ppt-outline-dialog]");
+  const outlineError = field("[data-ppt-outline-error]");
   for (truncated of [false, true]) {
-    docRoot.querySelector("[data-ppt-outline-form]")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    field("[data-ppt-outline-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await settle();
     assert.equal(outlineDialog.open, true);
     assert.equal(outlineTextarea.value, "生成一份季度复盘大纲");
@@ -1161,81 +995,45 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     assert.equal(outlineError.textContent, notice + "PAID_RAW_OUTLINE_REPLY");
     assert.equal(stored.slides.length, 2);
   }
-  docRoot.querySelector("[data-ppt-outline-close]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await click("[data-ppt-outline-close]");
 
   // 3. P1-21: saveError clears on fresh edit; Back asks confirmation instead of trapping; Delete bypasses failed save.
-  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
   failSave = true;
-  titleInput.value = "超长标题失败";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  flushTimers();
-  await settle();
-  assert.equal(docRoot.querySelector("[data-ppt-kept]")!.hasAttribute("data-draft-kept"), false);
+  type("[data-ppt-title]", "超长标题失败");
+  await autosave();
+  assert.equal(field("[data-ppt-kept]").hasAttribute("data-draft-kept"), false);
 
   failSave = false;
-  titleInput.value = "修复后保存";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  flushTimers();
-  await settle();
+  type("[data-ppt-title]", "修复后保存");
+  await autosave();
   assert.equal(stored.title, "修复后保存", "fresh edit clears saveError and saves cleanly");
-  assert.equal(docRoot.querySelector("[data-ppt-kept]")!.hasAttribute("data-draft-kept"), true);
+  assert.equal(field("[data-ppt-kept]").hasAttribute("data-draft-kept"), true);
 
   // Trigger saveError again -> Back confirms discard and closes editor (not trapped!).
   failSave = true;
-  titleInput.value = "离开前失败";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  flushTimers();
-  await settle();
-  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
-  assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, true, "Back exits editor after confirm despite saveError");
+  type("[data-ppt-title]", "离开前失败");
+  await autosave();
+  await click("[data-ppt-back]");
+  assert.equal(field("[data-ppt-stage-workspace]").hidden, true, "Back exits editor after confirm despite saveError");
   assert.ok(confirmCalls.length >= 1, "Back asked leave-confirm");
 
   // Reopen, trigger saveError -> Delete posts /delete directly without calling save first.
-  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
-  titleInput.value = "删除前失败";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  flushTimers();
-  await settle();
+  await click(`[data-ppt-id="${deckA.id}"]`);
+  type("[data-ppt-title]", "删除前失败");
+  await autosave();
   calls.length = 0;
-  docRoot.querySelector("[data-ppt-delete]")!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
+  await click("[data-ppt-delete]");
   assert.ok(calls.some(c => c.url.endsWith("/delete")), "Delete succeeds despite saveError");
   assert.equal(calls.some(c => c.method === "POST" && c.url === `/ppt/${deckA.id}`), false, "Delete does not call save before deleting");
 });
 
 test("P1-72: molis-work:model-ready localizes availability via text_key and falls back to ppt.outline.no-model without leaking ai.reason", async t => {
   const mount = async (sub: test.TestContext, textScript: string) => {
-    const { FakeEl, doc, docRoot, root } = createPptDom();
-    const win = new EventTarget();
-    const stop = new AbortController();
-    sub.after(() => stop.abort());
-    const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
     let availability: ActionAvailability = { available: true };
-    const molisWorkRequest = async () => ({ items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null });
-    const ctx = vm.createContext({
-      document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
-      HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
-      AbortController, AbortSignal, URL, crypto, Error,
-      CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
-      setTimeout: () => 0, clearTimeout: () => {},
-      molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
-    });
-    vm.runInContext(textScript, ctx);
-    const host = {
-      root,
-      pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
-      scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
-      onRefresh: () => () => {},
-      actionAvailability: async () => availability,
-      download: async () => true,
-      confirmBox: async () => true,
-    };
-    (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
-    await settle();
-    const aiBtn = docRoot.querySelector('[data-ppt-outline-mode="ai"]')!;
-    const reasonEl = docRoot.querySelector("[data-ppt-outline-ai-reason]")!;
+    const { field, doc, settle } = await openPptClient(sub, null,
+      async () => ({ items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null }),
+      { textScript, actionAvailability: async () => availability });
+    const aiBtn = field('[data-ppt-outline-mode="ai"]'), reasonEl = field("[data-ppt-outline-ai-reason]");
     return async (next: ActionAvailability, expected: string | null, forbidden?: string) => {
       availability = next;
       doc.dispatchEvent(new Event("molis-work:model-ready"));
@@ -1316,11 +1114,6 @@ test("P1-72: molis-work:model-ready localizes availability via text_key and fall
 });
 
 test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard and ignores AbortError", async t => {
-  const { FakeEl, doc, docRoot, root } = createPptDom();
-  const win = new EventTarget();
-  const stop = new AbortController();
-  t.after(() => stop.abort());
-  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   const deckA = {
     id: "deck-leave", project_id: "p", title: "季度汇报", description: "",
     color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
@@ -1329,54 +1122,21 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
   };
   let saveFailure: Error | null = null;
   let confirmCalls = 0;
-  const timers = new Map<number, () => void>();
-  let nextTimer = 1;
-  const molisWorkRequest = async (url: string, init?: { method?: string }) => {
-    const pathname = new URL(url, "http://local").pathname;
-    if (pathname === `/ppt/${deckA.id}` && init?.method === "POST") {
-      if (saveFailure) throw saveFailure;
-      return { presentation: deckA };
-    }
-    if (pathname === `/ppt/${deckA.id}`) return { presentation: deckA };
-    return { items: [deckA], next_cursor: null, ai_available: true };
-  };
-  const ctx = vm.createContext({
-    document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
-    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
-    AbortController, AbortSignal, URL, crypto, Error,
-    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
-    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
-    clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
-  });
-  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
-  const host = {
-    root,
-    pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
-    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
-    onRefresh: () => () => {},
-    actionAvailability: async () => ({ available: true }),
-    download: async () => true,
-    confirmBox: async () => { confirmCalls += 1; return false; },
-  };
-  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
-  await settle();
-
-  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
+  const { field, type, click } = await openPptClient(t, deckA.id, async (url, init) => {
+    if (new URL(url, "http://local").pathname !== `/ppt/${deckA.id}`) return { items: [deckA], next_cursor: null, ai_available: true };
+    if (saveFailure && init?.method === "POST") throw saveFailure;
+    return { presentation: deckA };
+  }, { confirmBox: async () => { confirmCalls += 1; return false; } });
 
   // 1. Save fails when clicking Back without prior autosave failure -> cancelling discard leaves error note visible.
-  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
-  const note = docRoot.querySelector("[data-ppt-note]")!;
+  const note = field("[data-ppt-note]");
   note.hidden = true;
   note.textContent = "";
   saveFailure = Object.assign(new Error("演示文稿保存受限"), { status: 413, code: "http.too_large" });
-  titleInput.value = "未保存的标题";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
+  type("[data-ppt-title]", "未保存的标题");
+  await click("[data-ppt-back]");
   assert.equal(confirmCalls, 1, "asked before discarding failed save");
-  assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, false, "cancelling discard keeps deck open");
+  assert.equal(field("[data-ppt-stage-workspace]").hidden, false, "cancelling discard keeps deck open");
   assert.equal(note.hidden, false, "save failure note stays visible after user stays on deck");
   assert.equal(note.textContent, "演示文稿保存受限");
 
@@ -1384,81 +1144,33 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
   note.hidden = true;
   note.textContent = "";
   saveFailure = Object.assign(new Error("Aborted"), { name: "AbortError" });
-  titleInput.value = "再次编辑触发中止";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
+  type("[data-ppt-title]", "再次编辑触发中止");
+  await click("[data-ppt-back]");
   assert.equal(confirmCalls, 1, "AbortError does not prompt discard confirmation");
   assert.equal(note.hidden, true, "AbortError does not surface a save failure note");
   assert.equal(note.textContent, "");
 });
 
-test("PPT sends the space kept at the end of a deck or slide title once, not again with the next save", async t => {
-  const { FakeEl, doc, docRoot, root } = createPptDom();
-  const stop = new AbortController(), timers = new Map<number, () => void>(), posts: Array<Record<string, unknown>> = [];
-  t.after(() => stop.abort());
-  let nextTimer = 1, stored = {
-    id: "deck-space", project_id: "p", title: "季度", description: "", color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
-    slides: [{ id: "s1", title: "封面", bullets: ["要点"], notes: "", order: 1 }], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
-  };
-  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const molisWorkRequest = async (url: string, init?: { method?: string; body?: { title?: string; slides?: typeof stored.slides } }) => {
-    if (!new URL(url, "http://local").pathname.endsWith("/deck-space")) return { items: [stored], next_cursor: null, ai_available: true };
-    if (init?.method === "POST") {
-      posts.push(JSON.parse(JSON.stringify(init.body)));
-      stored = { ...stored, title: (init.body?.title ?? stored.title).trim(), slides: (init.body?.slides ?? stored.slides).map(slide => ({ ...stored.slides[0]!, ...slide, title: (slide.title ?? stored.slides[0]!.title).trim() })), version: stored.version + 1 };
-    }
-    return { presentation: stored };
-  };
-  const ctx = vm.createContext({
-    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
-    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
-    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v },
-    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; }, clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
-  });
-  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
-  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
-    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path, onRefresh: () => () => {},
-    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) }, actionAvailability: async () => ({ available: true }),
-  });
-  await settle();
-  docRoot.querySelector('[data-ppt-id="deck-space"]')!.dispatchEvent(new Event("click", { bubbles: true }));
-  await settle();
-  const type = async (selector: string, value: string) => {
-    const field = docRoot.querySelector(selector)!;
-    field.value = value;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    const due = [...timers.values()];
-    timers.clear();
-    for (const fn of due) fn();
-    await settle();
-  };
-  await type("[data-ppt-title]", "季度汇报 ");
-  await type("[data-ppt-slide-title]", "封面页 ");
-  assert.deepEqual([posts[0]!.title, posts[1]!.edited, docRoot.querySelector("[data-ppt-title]")!.value], ["季度汇报 ", ["s1"], "季度汇报 "]);
-  await type("[data-ppt-description]", "说明");
-  const { title, edited, slides, description } = posts.at(-1)!;
-  assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
-});
-
 async function openPptClient(t: test.TestContext, id: string | null,
   request: (url: string, init?: { method?: string; body?: Record<string, unknown> }) => Promise<unknown>,
-  show: UiFailureView["show"] = FAILURE_VIEW.show) {
+  options: { show?: UiFailureView["show"]; confirmBox?: UiPluginClientHost<Element, HTMLDialogElement>["confirmBox"]; textScript?: string; actionAvailability?: () => Promise<ActionAvailability> } = {}) {
   const { FakeEl, doc, docRoot, root } = createPptDom();
   const stop = new AbortController();
   t.after(() => stop.abort());
   let refresh!: (event: RefreshEvent) => Promise<void>;
+  const toasts: { message: string; undo?: () => void }[] = [];
   const ctx = vm.createContext({
     document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
     AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v }, setTimeout, clearTimeout,
-    molisWorkRequest: Object.assign(request, { show }),
+    molisWorkRequest: Object.assign(request, { show: options.show ?? FAILURE_VIEW.show }),
   });
-  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  vm.runInContext(options.textScript ?? pageTextScript("zh", "ppt"), ctx);
   (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
     root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
     onRefresh: (listener: typeof refresh) => { refresh = listener; return () => {}; },
+    confirmBox: options.confirmBox, actionAvailability: options.actionAvailability,
+    showToast: (message: string, options: { undo?: () => void }) => toasts.push({ message, undo: options.undo }),
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
   });
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -1466,8 +1178,125 @@ async function openPptClient(t: test.TestContext, id: string | null,
   const click = async (selector: string) => { field(selector).dispatchEvent(new Event("click", { bubbles: true })); await settle(); };
   await settle();
   if (id) await click(`[data-ppt-id="${id}"]`);
-  return { field, click, settle, refresh, stop };
+  const type = (selector: string, value: string) => {
+    field(selector).value = value;
+    field(selector).dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const save = async () => {
+    const pending: Promise<void>[] = [];
+    doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (write: Promise<void>) => pending.push(write) } }));
+    await Promise.all(pending);
+    await settle();
+  };
+  return { field, click, settle, refresh, stop, toasts, type, save, doc };
 }
+
+async function editableDeck(t: test.TestContext, initial = slides) {
+  const db = memoryPluginDatabase(PPT_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new PptStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "p");
+  const deck = store.update(store.create({ title: "季度" }).id, { slides: initial });
+  const handlers = createPptActionHandlers(ownPartitionStores(run => run(store)));
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: "owner", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS },
+    plugins: [{
+      id: PPT_PLUGIN_ID, actions: [actions.update, actions.outline].map(action => ({ ...action, provider: { provider_id: PPT_PLUGIN_ID, kind: "plugin", title: pptManifest.name }, availability: { available: true } })),
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
+    }],
+  });
+  const posts: Record<string, unknown>[] = [], fault = { lost: false, offline: false };
+  const read = () => store.get(deck.id);
+  const client = await openPptClient(t, deck.id, async (url, init) => {
+    const path = new URL(url, "http://local").pathname;
+    if (path === "/ppt") return { items: [read()], next_cursor: null, ai_available: true };
+    if (fault.offline) throw new Error("Offline");
+    if (init?.method !== "POST") return { presentation: read() };
+    const { project_id: _project, ...data } = structuredClone(init.body!);
+    posts.push(data);
+    const result = await boundActions.invoke(path.endsWith("/outline") ? actions.outline : actions.update, { id: deck.id, ...data });
+    if (fault.lost) { fault.lost = false; throw Object.assign(new Error("Interrupted"), { recovery: "check_result" }); }
+    return result;
+  });
+  return { ...client, store, deck, posts, fault, read };
+}
+
+test("PPT sends the space kept at the end of a deck or slide title once, not again with the next save", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { type, settle, field, posts } = await editableDeck(t);
+  const save = async () => { t.mock.timers.tick(400); await settle(); };
+  type("[data-ppt-title]", "季度汇报 ");
+  await save();
+  type("[data-ppt-slide-title]", "封面页 ");
+  await save();
+  assert.deepEqual([posts[0]!.title, posts[1]!.edited, field("[data-ppt-title]").value], ["季度汇报 ", ["opening"], "季度汇报 "]);
+  type("[data-ppt-description]", "说明");
+  await save();
+  const { title, edited, slides, description } = posts.at(-1)!;
+  assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
+});
+
+test("PPT checks an interrupted save before reverting a deck and slide title without losing a concurrent change", async t => {
+  const { type, save, field, click, deck, store, posts, fault, read } = await editableDeck(t);
+  const edit = (title: string, slide: string) => { type("[data-ppt-title]", title); type("[data-ppt-slide-title]", slide); };
+  fault.lost = true;
+  edit("Draft", "New");
+  await save();
+  assert.equal(read().title, "Draft");
+  store.update(deck.id, { description: "Elsewhere" });
+  fault.offline = true;
+  edit(deck.title, "开场");
+  await save();
+  assert.equal(field("[data-ppt-title]").value, deck.title);
+  fault.offline = false;
+  edit(deck.title, "开场");
+  await save();
+  assert.deepEqual(posts.map(post => post.title), ["Draft", deck.title]);
+  assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划"]);
+  await click("[data-ppt-back]");
+  await click(`[data-ppt-id="${deck.id}"]`);
+  assert.deepEqual([field("[data-ppt-title]").value, field("[data-ppt-description]").value], [deck.title, "Elsewhere"]);
+});
+
+test("PPT checks do not overwrite another writer's changes to the same slide", async t => {
+  const { type, save, deck, store, fault, read } = await editableDeck(t);
+  fault.lost = true;
+  type("[data-ppt-slide-title]", "A first edit");
+  await save();
+  store.update(deck.id, { slides: [{ ...slides[0]!, title: "Elsewhere" }, slides[1]!] });
+  type("[data-ppt-slide-title]", "My revision");
+  await save();
+  assert.deepEqual(read().slides.map(slide => [slide.title, slide.copy_of]),
+    [["My revision", undefined], ["Elsewhere", "opening"], ["后续计划", undefined]]);
+});
+
+for (const change of ["addition", "rename", "pending edit"]) test(`PPT outline replaces the reviewed deck only (${change})`, async t => {
+  const { click, type, field, deck, store, refresh, stop, settle, read } = await editableDeck(t);
+  if (change === "pending edit") type("[data-ppt-slide-title]", "My opening");
+  await click("[data-ppt-outline-open]");
+  field("[data-ppt-outline-text]").value = "## Plan";
+  field("[data-ppt-outline-replace]").checked = true;
+  if (change !== "pending edit") {
+    store.update(deck.id, change === "rename" ? { title: "Renamed" } : { slides: [...slides, { title: "Elsewhere", bullets: [], notes: "" }] });
+    await refresh({ trigger: "manual", signal: stop.signal });
+  }
+  field("[data-ppt-outline-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  const kept = change === "addition" ? ["开场", "后续计划", "Elsewhere"] : change === "rename" ? ["开场", "后续计划"] : [];
+  assert.deepEqual(read().slides.map(slide => slide.title), [...kept, "Plan"]);
+  if (change === "rename") assert.equal(read().title, "Renamed");
+});
+
+test("PPT deleting a long-titled slide still allows undo and restores the entire title", async t => {
+  const title = "周报".repeat(2100);
+  const { click, toasts, save, read } = await editableDeck(t, [{ ...slides[0]!, title }, slides[1]!]);
+  await click("[data-slide-remove]");
+  await save();
+  assert.deepEqual(read().slides.map(slide => slide.title), ["后续计划"]);
+  assert.ok(toasts[0]!.message.length <= 4000);
+  toasts[0]!.undo!();
+  await save();
+  assert.deepEqual(read().slides.map(slide => slide.title), [title, "后续计划"]);
+});
 
 test("PPT outline document retry reads fresh pages and keeps the exact source and pasted text", async t => {
   const deck = { id: "deck", project_id: "p", title: "Brief", description: "", version: 1, slides,
@@ -1488,10 +1317,10 @@ test("PPT outline document retry reads fresh pages and keeps the exact source an
     if (reads.length > 2 && !cursor) return { items: [docFor("B", "Another")], next_cursor: "next", unavailable_reason: null };
     return { items: [docFor("A", cursor ? "Updated" : "First")], next_cursor: null, unavailable_reason: null };
   };
-  const { field, click, settle, refresh, stop } = await openPptClient(t, deck.id, request, (target, failure, fallback, steps) => {
+  const { field, click, settle, refresh, stop } = await openPptClient(t, deck.id, request, { show: (target, failure, fallback, steps) => {
     FAILURE_VIEW.show(target, failure, fallback);
     retry = steps?.retry;
-  });
+  } });
   await click("[data-ppt-outline-open]");
   const pasted = "A  line\nB";
   field("[data-ppt-outline-text]").value = pasted;
@@ -1604,10 +1433,10 @@ for (const operation of ["create", "open", "more", "search"]) test(`PPT director
     if (fail) throw Object.assign(new Error("Offline"), { recovery: writing ? "check_result" : "retry" });
     if (pathname === "/ppt") return { items: searchParams.has("cursor") ? [nextDeck] : [directoryDeck, nextDeck], next_cursor: null, ai_available: false };
     return { presentation: pathname === "/ppt/first" ? directoryDeck : nextDeck };
-  }, (target, error, fallback, steps) => {
+  }, { show: (target, error, fallback, steps) => {
     FAILURE_VIEW.show(target, error, fallback);
     retry = operation === "create" ? steps?.check_result : steps?.retry;
-  });
+  } });
   if (operation === "search") {
     field("[data-ppt=workbench]").dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: nextDeck.id } }));
     await settle();

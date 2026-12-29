@@ -75,6 +75,7 @@ export interface PptState {
   selected: Ppt | null;
   /** The deck as the Host last returned it: a save says what changed since, and which version it read. */
   read: Ppt | null;
+  unconfirmed?: Ppt;
   slideKey: string;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Edits made, and the edits a save has taken: a deck is unsaved while the first is ahead of the second. */
@@ -269,7 +270,7 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
       if (isAbort(error)) return;
       // The same retry as on the save line, where the failure names it.
       const retry = () => { if (s.saveError !== error) return; s.saveError = null; void page.save().catch(page.showSaveFailure); };
-      updateNote(page, "save", true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry }));
+      updateNote(page, "save", true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry, check_result: retry }));
     },
     showNote(text, isError, owner) {
       updateNote(page, owner ?? "", Boolean(isError && text), !text, note => { note.textContent = text || ""; });

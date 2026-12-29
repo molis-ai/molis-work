@@ -1,5 +1,5 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createRecordList, isAbort, showListFailure } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRecordList, isAbort, showListFailure, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -13,6 +13,11 @@ const DECK_FIELDS = ["title", "description", "color_primary", "color_background"
 const content = (slide: Slide) => JSON.stringify([slide.title.trim(), slide.bullets, slide.notes, slide.image ?? null, slide.chart ?? null, slide.copy_of ?? null]);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
+
+/** What the person reviewed before an outline, independent of the save stamps and the outer spaces the Host trims. */
+export const sameDeckContent = (a: Ppt, b: Ppt) => a.id === b.id &&
+  DECK_FIELDS.every(field => field === "title" ? a.title.trim() === b.title.trim() : a[field] === b[field]) &&
+  a.slides.length === b.slides.length && a.slides.every((slide, index) => slide.id === b.slides[index]!.id && sameSlide(slide, b.slides[index]!));
 
 async function readListPage(page: PptPage, more: boolean, signal: AbortSignal): Promise<void> {
   const { directory } = page.s;
@@ -162,6 +167,7 @@ function resetEditorState(page: PptPage): void {
   const { s } = page;
   clearTimeout(s.saveTimer);
   s.editRev = s.savedRev = 0;
+  delete s.unconfirmed;
   s.saveError = null;
   s.saveRun = null;
   s.removedId = null;
@@ -226,18 +232,40 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
   while (s.selected && s.savedRev < s.editRev) {
     if (seq !== s.editorSeq) return null;
     const savingId = s.selected.id;
-    const revision = s.editRev;
-    const draft = page.liveRecord(), read = s.read ?? s.selected;
+    let read = s.read ?? s.selected;
     try {
+      const attempt = s.unconfirmed;
+      if (attempt) {
+        const { presentation } = await page.request<{ presentation: Ppt }>("GET", deckUrl(page, savingId));
+        if (seq !== s.editorSeq || s.selected?.id !== savingId || s.removedId === savingId) return null;
+        // Reapply what the lost write asked for, then what was typed since, including a change back to the old value.
+        const pending = afterSave(read, read, attempt, presentation);
+        adopt(page, read, attempt, pending);
+        read = presentation;
+      }
+      const revision = s.editRev, draft = page.liveRecord();
       // Sent with the version this page read and the slides changed since: what another writer added or changed meanwhile stays.
       // A deck field goes only when the person changed it, so a page that read earlier does not put back what another writer changed.
       const changed = Object.fromEntries(DECK_FIELDS.filter(field => (field === "title" ? draft.title.trim() : draft[field]) !== read[field]).map(field => [field, draft[field]]));
       const edited = editedSlides(read.slides, draft.slides);
-      const slides = itemsForSave(read.slides, draft.slides, new Set(edited));
+      const touched = new Set(edited), slides = itemsForSave(read.slides, draft.slides, touched);
+      if (!slides && !Object.keys(changed).length) {
+        s.read = read;
+        delete s.unconfirmed;
+        s.savedRev = revision;
+        if (s.noteOwner === "save") page.showNote("", false);
+        continue;
+      }
+      // Reading to check a lost reply did not show the person a conflicting slide. Keep both versions in that case.
+      const version = attempt && editedSlides(attempt.slides, read.slides).some(id => touched.has(id)) ? attempt.version : read.version;
       const payload = await page.request<{ presentation: Ppt }>("POST", deckUrl(page, savingId),
-        { ...changed, slides: sentVisuals(read.slides, slides), read_version: read.version, edited });
+        { ...changed, slides: sentVisuals(read.slides, slides), read_version: version, edited }).catch((error: unknown) => {
+          if (stepOf(error) === "check_result" && seq === s.editorSeq) s.unconfirmed = { ...draft, version };
+          throw error;
+        });
       if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
       s.savedRev = revision;
+      delete s.unconfirmed;
       s.read = payload.presentation;
       if (s.removedId === savingId) {
         if (s.savedRev === s.editRev) return null;

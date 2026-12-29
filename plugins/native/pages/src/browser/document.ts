@@ -1,4 +1,5 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createSaveWatcher, fieldAfterSave, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { fieldText } from "../whole-characters.js";
 import { pageTail } from "./page.js";
@@ -105,7 +106,8 @@ async function readLibrary(page: PagesPage, target?: InvalidateTarget, signal = 
       : readAllPages("", path => page.api<Page<PagesRecord>>("GET", path, undefined, signal), signal),
     subjects ? readChanged([...folderIds], async id => {
       const folder = await page.api<ActionSubjectContext>("GET", "/folders" + pageTail(id), undefined, signal);
-      return { id: folder.subject.id, title: folder.title };
+      // The subject title is a display name. Its content is the original, possibly empty, folder name.
+      return { id: folder.subject.id, title: folder.content };
     }, signal) : readAllPages("/folders", path => page.api<Page<Folder>>("GET", path, undefined, signal), signal),
   ]);
   if (signal?.aborted) return;
@@ -300,6 +302,27 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
  */
 export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
+    const attempt = page.unconfirmed;
+    let unresolved: Draft | undefined;
+    if (attempt?.id === draft.id && page.sel?.id === draft.id) {
+      // Reconcile before computing a diff. An edit back to the old title or paragraph may itself need a write.
+      const { document } = await page.api<DocumentAnswer>("GET", pageTail(draft.id));
+      if (page.unconfirmed !== attempt) return document;
+      if (document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
+      assertReadable(page, document);
+      if (document.version !== attempt.server_version) {
+        const changed = page.Editor.editedBlocks(attempt.body, attempt.base);
+        const missing = changed && page.Editor.editedBlocks(attempt.body, document.body);
+        if (missing && (!changed?.length || changed.some(id => missing.includes(id)))) {
+          unresolved = attempt;
+        } else {
+          // Keep a title not yet stored as well as any later typing.
+          const pending = document.title !== attempt.title.trim() && fieldText(page.titleInput.value, attempt.title) === attempt.title;
+          adoptSaved(page, pending ? { ...attempt, title: attempt.baseTitle } : attempt, document);
+        }
+      }
+      if (!unresolved) delete page.unconfirmed;
+    }
     if (page.roomKey && page.sel?.id === draft.id && page.editor) {
       const result = page.roomReadOnly ? "read-only" : await page.Editor.confirmSave(page.editor);
       if (result === "read-only") throw new Error(uiText.text("pages.realtime.save-read-only"));
@@ -313,8 +336,11 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
     const sending = page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const goalId = page.sel?.id === draft.id ? page.pendingGoalId : undefined;
     // The space kept in the box while the next word is on its way is not a change to send.
-    const titleChanged = sending.title.trim() !== sending.baseTitle;
-    const edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
+    const titleChanged = sending.title.trim() !== sending.baseTitle || Boolean(unresolved && unresolved.title.trim() !== sending.title.trim());
+    let edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
+    // If the attempted blocks differ on disk, leave concurrent changes to the store's three-way merge.
+    const later = unresolved && page.Editor.editedBlocks(sending.body, unresolved.body);
+    if (later) edited = [...new Set([...(edited ?? []), ...later])];
     if (goalId === undefined && !titleChanged && edited === null && page.sel?.id === sending.id) {
       setDraftKept(page, true);
       return page.sel;
@@ -324,8 +350,12 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
       ...(titleChanged ? { title: sending.title } : {}),
       ...(edited !== null ? { body: sending.body, edited_blocks: edited } : {}),
       read_version: sending.server_version,
+    }).catch((error: unknown) => {
+      if (stepOf(error) === "check_result" && page.sel?.id === sending.id) page.unconfirmed = sending;
+      throw error;
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
+    if (page.unconfirmed === attempt) delete page.unconfirmed;
     return adoptSaved(page, sending, payload.document);
   });
   page.saveQueue = run.then(() => undefined, () => undefined);
@@ -344,6 +374,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   page.saveTimer = 0;
   page.filling = true;
   page.sel = record;
+  delete page.unconfirmed;
   page.pendingGoalId = undefined;
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false; delete workspace.dataset.missing;
@@ -411,6 +442,7 @@ export function closeEditor(page: PagesPage) {
   clearTimeout(page.saveTimer);
   unwatchSave(page);
   page.sel = null; page.editorEpoch += 1;
+  delete page.unconfirmed;
   page.pendingGoalId = undefined;
   syncEditorChrome(page);
   setCreationToken(page);

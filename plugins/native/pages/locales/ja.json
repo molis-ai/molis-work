@@ -388,6 +388,7 @@
     "pages.export.web": "Web ページ",
     "pages.export.pictures-left-out": "{count} 点の画像を読み取れなかったため、ファイルに含まれていません。",
     "pages.folder.delete": "フォルダーを削除",
+    "pages.folder.deleted-short": "フォルダーを削除しました。中のドキュメントは未分類に移動しました。",
     "pages.folder.deleted": "フォルダー「{title}」を削除しました。中のドキュメントは未分類に移動しました。",
     "pages.folder.move": "フォルダーへ移動",
     "pages.folder.name": "フォルダー名",

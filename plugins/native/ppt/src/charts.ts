@@ -44,7 +44,14 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
       try { return await directory.invoke<WorkflowSummary>(actionReferenceOf(station.asked), { item_id: choice.item_id, ...more }); }
       catch (error) { throw actionErrorKind(error) === "not_found" ? gone() : error; }
     };
-    const { title, columns, ...whole } = await ask({}), group = columns.find(({ key }) => key === choice.group_by);
+    // The first grouped page already contains the total. A separate earlier read may describe an older table.
+    const grouped = { by: choice.group_by, page_size: GROUPS_AT_ONCE };
+    const whole = choice.group_by === undefined ? await ask({}) : await ask(grouped).catch(async (error: unknown) => {
+      // A provider may reject a vanished group before returning the columns. Only then ask which columns remain.
+      if (actionErrorKind(error) === "invalid" && !(await ask({})).columns.some(column => column.key === choice.group_by)) throw noColumn();
+      throw error;
+    });
+    const { title, columns } = whole, group = columns.find(({ key }) => key === choice.group_by);
     if (choice.group_by === undefined) return { title, columns, chart: null };
     const value = choice.value == null ? null : columns.find(({ key, numeric }) => key === choice.value && numeric);
     if (!group || value === undefined) throw noColumn();
@@ -55,14 +62,23 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
       if (sum === undefined || sum !== null && !isDecimal(sum)) throw invalid();
       return sum;
     };
-    const points: PptChartPoint[] = [];
+    const points: PptChartPoint[] = [], total = figure(whole);
     const groups = readPages(async request => {
-      const answer = await ask({ ...request, by: group.key, page_size: GROUPS_AT_ONCE });
-      if (!answer.groups || answer.groups.omitted) throw invalid();
+      const answer = request.cursor === undefined ? whole : await ask({ ...request, ...grouped });
+      if (!answer.groups || answer.groups.omitted || answer.row_count !== whole.row_count || figure(answer) !== total) throw invalid();
       return answer.groups;
     }, signal ?? new AbortController().signal);
-    for await (const page of groups) for (const item of page.items) points.push({ label: item.value, value: figure(item) });
-    return { title, columns, chart: { points: drawn(points), total: figure(whole), taken_at,
+    let count = 0;
+    for await (const page of groups) for (const item of page.items) {
+      count += item.row_count;
+      points.push({ label: item.value, value: figure(item) });
+    }
+    if (count !== whole.row_count) throw invalid();
+    if (value && whole.groups?.next_cursor != null) {
+      const sums = points.flatMap(({ value }) => value === null ? [] : [{ value, times: 1 }]);
+      if (total === null ? sums.length : !sums.length || decimalSum([...sums, { value: total, times: -1 }]) !== "0") throw invalid();
+    }
+    return { title, columns, chart: { points: drawn(points), total, taken_at,
       source: { table: { provider_id: choice.provider_id, item_id: choice.item_id, title }, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
   };
   return {

@@ -107,13 +107,18 @@ export function installChat(page: LingguangPage): void {
     page.showAsk(false);
     s.shownMessages = undefined;
   };
+  const handingOver = new Set<string>();
   page.handOver = async purpose => {
     const id = s.selected?.id, place = host.placeKey;
     if (!id) return;
     const text = purpose === "delegate" ? el.askInput.value.trim() : "";
     if (purpose === "delegate" && !text) { el.askInput.focus(); return; }
+    const key = JSON.stringify([id, purpose, text]);
+    if (handingOver.has(key)) return;
+    handingOver.add(key);
     try { await page.save(); }
     catch (error) { page.showFailure(error, uiText.text("lingguang.save.failed")); return; }
+    finally { handingOver.delete(key); }
     if (page.life.alive && host.placeKey === place && s.selected?.id === id) handOverSpark(page, purpose, text);
   };
   page.copySparks = (button, ids) => copySparkItems(page, button, ids);
@@ -133,12 +138,13 @@ export function installChat(page: LingguangPage): void {
   });
 
   page.refreshConversation = async signal => {
-    const id = s.conversation?.id;
-    if (!id || s.sending) return;
+    const conversation = s.conversation, id = conversation?.id;
+    if (!id || s.sending) return false;
     const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(id)}`, undefined, signal);
-    if (signal.aborted || s.conversation?.id !== id || s.sending) return;
+    if (signal.aborted || s.conversation !== conversation || s.sending) return false;
     renderContext(el.views.hidden ? payload.sparks : []);
     renderMessages(payload.messages);
+    return true;
   };
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
@@ -185,7 +191,7 @@ export function installChat(page: LingguangPage): void {
   let controller: AbortController | null = null;
   // The same words sent again to the same conversation are the same request: one key until it is saved, so a reply the Host already
   // saved (its answer lost on the way) is never asked for and saved a second time.
-  let attempt: { readonly fingerprint: string; readonly key: string } | null = null;
+  const attempts = new Map<string, { readonly body: string; readonly key: string }>();
   const stop = required<HTMLElement>(el.chatForm, "[data-lingguang-chat-stop]");
   stop.addEventListener("click", () => controller?.abort());
   el.chatForm.addEventListener("submit", async event => {
@@ -207,8 +213,9 @@ export function installChat(page: LingguangPage): void {
     talk()?.toLatest();
     controller = new AbortController();
     stop.hidden = false;
-    const fingerprint = JSON.stringify([conversationId, body]);
-    if (attempt?.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
+    const previous = attempts.get(conversationId);
+    const attempt = { body, key: previous?.body === body ? previous.key : crypto.randomUUID() };
+    attempts.set(conversationId, attempt);
     try {
       const payload = await molisWorkRequest.stream<ConversationPayload | null>(host.pluginRoute(`${api}/conversations/${encodeURIComponent(conversationId)}/messages`), {
         body: { body }, key: attempt.key, signal: controller.signal, scope: page.life,
@@ -221,7 +228,7 @@ export function installChat(page: LingguangPage): void {
         },
       });
       if (!payload) throw new Error(uiText.text("lingguang.chat.not-saved"));
-      attempt = null;
+      attempts.delete(conversationId);
       waiting = null;
       if (s.conversation?.id !== conversationId) return;
       s.conversation = payload.conversation;
@@ -234,15 +241,20 @@ export function installChat(page: LingguangPage): void {
       unsent.set(conversationId, [body, unsent.get(conversationId)].filter(Boolean).join("\n"));
       if (s.conversation?.id !== conversationId) return;
       showWords();
+      const current = () => s.conversation?.id === conversationId && attempts.get(conversationId) === attempt && !s.sending;
       if (isAbort(error)) page.showNote(uiText.text("lingguang.chat.stopped"));
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words are in the box either way.
       // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
       else page.showFailure(error, undefined, {
         check_result: () => {
-          attempt = null;
-          void page.refreshConversation(page.life.signal).then(() => page.showNote(""), (next: unknown) => page.showFailure(next));
+          if (!current()) return;
+          void page.refreshConversation(page.life.signal).then(checked => {
+            if (!checked || !current()) return;
+            attempts.delete(conversationId);
+            page.showNote("");
+          }, (next: unknown) => { if (current()) page.showFailure(next); });
         },
-        retry: () => el.chatForm.requestSubmit(),
+        retry: () => { if (current() && el.chatInput.value === body) el.chatForm.requestSubmit(); },
       });
     } finally {
       s.sending = false;

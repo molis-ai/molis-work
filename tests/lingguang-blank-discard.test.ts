@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import test from "node:test";
 
+import type { UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
@@ -24,7 +25,7 @@ interface FakeNode {
   classList: { toggle(): void; add(): void; remove(): void };
   setAttribute(name?: string, value?: string): void; toggleAttribute(name?: string, force?: boolean): boolean; getAttribute(): null; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
   querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
-  focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
+  focus(): void; select(): void; remove(): void; removeEventListener(): void; showModal(): void; close(): void;
   addEventListener(type: string, fn: (event: unknown) => void): void;
 }
 function element(): FakeNode {
@@ -33,7 +34,7 @@ function element(): FakeNode {
     classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, toggleAttribute(_name, force) { return force ?? false; }, getAttribute() { return null; },
     append(...nodes) { node.children.push(...nodes); }, replaceChildren(...nodes) { node.children = nodes.flat(); },
     querySelector() { return element(); }, querySelectorAll() { return []; }, closest() { return null; }, contains() { return false; },
-    focus() {}, select() {}, removeEventListener() {}, showModal() {}, close() {},
+    focus() {}, select() {}, remove() {}, removeEventListener() {}, showModal() {}, close() {},
     addEventListener(type, fn) { node.listeners[type] = fn; },
   };
   return node;
@@ -56,6 +57,7 @@ const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
   history?: readonly { role: string; body: string }[];
+  afterWrite?: () => void;
   beforeAnswer?: (path: string, method: string) => Promise<void>;
   list?: () => Response | null;
   discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string }; describe?: () => Response | null } = {}) {
@@ -104,7 +106,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
-      return json({ conversation: { id: "C1", spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
+      return json({ conversation: { id: ids.join(","), spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
@@ -130,6 +132,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       const next = { ...current, title, body: read ? mergeWritten({ base: read.body, mine: written, theirs: current.body }) : written,
         updated_at: `2026-10-09T00:00:${String(clock).padStart(2, "0")}.000Z` };
       store.set(id, next);
+      options.afterWrite?.();
       return json({ spark: next, previous: current });
     }
     const answer = json({ spark: options.onGet ? options.onGet(current) : current });
@@ -267,17 +270,82 @@ test("Lingguang keeps Assistant materials and drafts with the idea they came fro
   assert.equal(ask.value, note, "attaching without sending keeps the unsubmitted request here");
 });
 
+test("Lingguang reuses a lost reply's key after a failed check and another conversation, until the send succeeds", async t => {
+  const page = await ideaPage(t, [spark("A", "Window"), spark("B", "Lamp")]);
+  const fetch = globalThis.fetch, keys: string[] = [];
+  let check: (() => void) | undefined;
+  const show: UiFailureView["show"] = (_, _error, _fallback, steps) => { check = steps?.check_result; };
+  t.mock.method((globalThis as unknown as { molisWorkRequest: UiFailureView }).molisWorkRequest, "show", show);
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/conversations/A")) throw new Error("Offline");
+    if (!String(url).endsWith("/messages")) return fetch(url, init);
+    keys.push(new Headers(init?.headers).get("x-molis-work-idempotency-key")!);
+    if (keys.length <= 2) throw new Error("Lost reply");
+    const result = { conversation: { id: String(url).split("/").at(-2) }, sparks: [], messages: [] };
+    return new Response(JSON.stringify({ type: "result", result }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
+  };
+  const send = async (id: string) => {
+    await page.openRow(id);
+    await page.fire(click(BRAINSTORM));
+    page.field("chat-input").value = "How much light?";
+    await page.field("chat").listeners.submit!({ preventDefault() {} });
+  };
+  await send("A");
+  assert.ok(check);
+  check();
+  await flush();
+  assert.equal(page.field("chat-input").value, "How much light?");
+  await send("A");
+  await send("B");
+  await send("A");
+  await send("A");
+  assert.ok(keys[0]);
+  assert.equal(keys.length, 5);
+  assert.equal(keys[1], keys[0], "a failed check does not resolve the send");
+  assert.notEqual(keys[2], keys[0]);
+  assert.equal(keys[3], keys[0], "talking elsewhere does not resolve it either");
+  assert.notEqual(keys[4], keys[0], "a new send after success is independent");
+});
+
 test("Lingguang leaves the next Assistant request intact while the first one waits for a save", async t => {
   const page = await ideaPage(t, [spark("A", "Window")]);
   await page.openRow("A");
   const ask = page.field("ask-input");
   ask.value = "Which direction?\n  Keep the original.";
   await page.write({ body: "South" });
-  const pending = page.field("ask").listeners.submit!({ preventDefault() {} });
+  const submit = () => page.field("ask").listeners.submit!({ preventDefault() {} });
+  const pending = [submit(), submit()];
   ask.value = "Another question";
-  await pending;
+  await Promise.all(pending);
   assert.deepEqual(page.offers.map(offer => offer.text), ["Which direction?\n  Keep the original."]);
   assert.equal(ask.value, "Another question");
+});
+
+for (const remote of ["After\nElsewhere\n", "Elsewhere\n"]) test(`Lingguang reverts a lost save and keeps a concurrent ${remote.startsWith("After") ? "addition" : "replacement"}`, async t => {
+  let lost = true, offline = false;
+  const page = await ideaPage(t, [spark("A", "Original", "Before\n")], {
+    afterWrite() { if (lost) { lost = false; throw new Error("Lost reply"); } },
+    onGet(current) { if (offline) throw new Error("Offline"); return current; },
+  });
+  await page.openRow("A");
+  await page.write({ title: "Another", body: "After\n" });
+  await page.saveNow();
+  assert.equal(page.context()?.unsaved, true);
+  const stored = page.store.get("A")!;
+  assert.equal(stored.title, "Another");
+  assert.equal(stored.body, "After\n");
+  page.store.set("A", { ...stored, body: remote });
+  offline = true;
+  await page.write({ title: "Original", body: "Before\n" });
+  await page.saveNow();
+  assert.equal(page.context()?.unsaved, true, "a failed check leaves the draft pending");
+  offline = false;
+  await page.saveNow();
+  assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/sparks/A")).length, 2);
+  await page.press("back");
+  await page.openRow("A");
+  assert.equal(page.field("title").value, "Original");
+  assert.equal(page.field("body").value, "Before\nElsewhere\n");
 });
 
 test("Lingguang reselecting the open row keeps the unsaved editor", async t => {
@@ -488,16 +556,16 @@ test("it is the server's copy that decides: a spark written elsewhere meanwhile 
   } finally { page.restore(); }
 });
 
-test("a failed tidy-up is silent: the spark stays and the person still gets back to the list", async () => {
-  const page = await mounted([], { discard: () => json({ error: "暂时丢不掉" }, 503) });
-  try {
-    await page.fire(click("[data-lingguang-capture]"));
-    await page.fire(click("[data-lingguang-back]"));
-    assert.equal(page.discards().length, 1);
-    assert.equal(page.store.get("S1")?.status, "inbox");
-    assert.equal(page.part("[data-lingguang-note]").textContent, "");
-    assert.equal(page.part("[data-lingguang-stage-workspace]").hidden, true);
-  } finally { page.restore(); }
+for (const leaving of ["back", "hide", "fold"]) test(`a failed tidy-up on ${leaving} is silent and keeps the idea`, async t => {
+  const page = await ideaPage(t, [], { discard: () => json({ error: "暂时丢不掉" }, 503) });
+  await page.press("capture");
+  if (leaving === "hide") { page.lifetime.hideSurface(); await page.elapse(); }
+  else if (leaving === "fold") await page.workbenchSelectsNothing(true);
+  else await page.press("back");
+  assert.equal(page.discards().length, 1);
+  assert.equal(page.store.get("S1")?.status, "inbox");
+  assert.equal(page.field("note").textContent, "");
+  if (leaving !== "hide") assert.equal(page.editorOpen(), false);
 });
 
 test("a spark that went into a brainstorm is in use: leaving it does not throw it away", async () => {
@@ -538,30 +606,20 @@ test("when the workbench hides the page for another plugin, the blank spark is t
   } finally { page.restore(); }
 });
 
-test("hiding the page leaves alone a spark with words, one that was already there, and one written to elsewhere meanwhile", async () => {
-  const written = await mounted([]);
-  try {
-    await written.fire(click("[data-lingguang-capture]"));
-    await written.write({ body: "刚冒出来的想法" });
-    written.lifetime.hideSurface(); await written.elapse();
-    assert.equal(written.discards().length, 0);
-    assert.equal(written.editorOpen(), true, "words on screen: nothing is closed under the person");
-  } finally { written.restore(); }
-  const old = await mounted([spark("OLD", "")]);
-  try {
-    await old.openRow("OLD");
-    old.lifetime.hideSurface(); await old.elapse();
-    assert.equal(old.discards().length, 0);
-    assert.equal(old.editorOpen(), true);
-  } finally { old.restore(); }
-  const elsewhere = await mounted([], { onGet: current => ({ ...current, body: "助理刚替你记了一句" }) });
-  try {
-    await elsewhere.fire(click("[data-lingguang-capture]"));
-    elsewhere.lifetime.hideSurface(); await elsewhere.elapse();
-    assert.equal(elsewhere.discards().length, 0);
-    assert.equal(elsewhere.store.get("S1")?.status, "inbox");
-  } finally { elsewhere.restore(); }
-});
+for (const leaving of ["hide", "fold"]) {
+  for (const kind of ["written", "old", "elsewhere"]) test(`Lingguang keeps the idea on ${leaving} (${kind})`, async t => {
+    const page = await ideaPage(t, kind === "old" ? [spark("OLD", "")] : [], kind === "elsewhere"
+      ? { onGet: current => ({ ...current, body: "助理刚替你记了一句" }) } : {});
+    if (kind === "old") await page.openRow("OLD");
+    else await page.press("capture");
+    if (kind === "written") await page.write({ body: "刚冒出来的想法" });
+    if (leaving === "fold") await page.workbenchSelectsNothing(true);
+    else { page.lifetime.hideSurface(); await page.elapse(); }
+    assert.equal(page.discards().length, 0);
+    assert.equal(page.store.get(kind === "old" ? "OLD" : "S1")?.status, "inbox");
+    if (leaving === "hide" && kind !== "elsewhere") assert.equal(page.editorOpen(), true);
+  });
+}
 
 test("words saved and then erased inside the save delay: the erasure is saved before the spark is judged, so it is blank and goes", async () => {
   // The judgement reads the Host's copy. Closing the editor without saving first would throw away the erasure and judge the old words.
@@ -592,17 +650,6 @@ test("a tab or window that is only hidden is not leaving", async () => {
     assert.equal(page.discards().length, 0);
     assert.equal(page.editorOpen(), true);
     assert.equal(page.store.get("S1")?.status, "inbox");
-  } finally { page.restore(); }
-});
-
-test("a failed tidy-up on hiding is silent: the spark stays", async () => {
-  const page = await mounted([], { discard: () => json({ error: "暂时丢不掉" }, 503) });
-  try {
-    await page.fire(click("[data-lingguang-capture]"));
-    page.lifetime.hideSurface(); await page.elapse();
-    assert.equal(page.discards().length, 1);
-    assert.equal(page.store.get("S1")?.status, "inbox");
-    assert.equal(page.part("[data-lingguang-note]").textContent, "");
   } finally { page.restore(); }
 });
 
@@ -731,45 +778,13 @@ test("QEA-143 selecting the retained spark shows its folded editor without repla
   } finally { page.restore(); }
 });
 
-test("when the workbench folds the page, a spark with words, one that was already there, one written to elsewhere, one in a brainstorm and a refused discard all stay", async () => {
-  const written = await mounted([]);
-  try {
-    await written.fire(click("[data-lingguang-capture]"));
-    await written.write({ body: "刚冒出来的想法" });
-    await written.workbenchSelectsNothing(true);
-    assert.equal(written.discards().length, 0);
-    assert.equal(written.store.get("S1")?.status, "inbox");
-  } finally { written.restore(); }
-  const old = await mounted([spark("OLD", "")]);
-  try {
-    await old.openRow("OLD");
-    await old.workbenchSelectsNothing(true);
-    assert.equal(old.discards().length, 0);
-  } finally { old.restore(); }
-  const elsewhere = await mounted([], { onGet: current => ({ ...current, body: "助理刚替你记了一句" }) });
-  try {
-    await elsewhere.fire(click("[data-lingguang-capture]"));
-    await elsewhere.workbenchSelectsNothing(true);
-    assert.equal(elsewhere.discards().length, 0);
-    assert.equal(elsewhere.store.get("S1")?.status, "inbox");
-  } finally { elsewhere.restore(); }
-  const brainstorm = await mounted([]);
-  try {
-    await brainstorm.fire(click("[data-lingguang-capture]"));
-    await brainstorm.fire(click(BRAINSTORM));
-    await brainstorm.workbenchSelectsNothing(true);
-    assert.equal(brainstorm.discards().length, 0);
-    assert.equal(brainstorm.store.get("S1")?.status, "inbox");
-  } finally { brainstorm.restore(); }
-  const refused = await mounted([], { discard: () => json({ error: "暂时丢不掉" }, 503) });
-  try {
-    await refused.fire(click("[data-lingguang-capture]"));
-    await refused.workbenchSelectsNothing(true);
-    assert.equal(refused.discards().length, 1);
-    assert.equal(refused.store.get("S1")?.status, "inbox");
-    assert.equal(refused.editorOpen(), false);
-    assert.equal(refused.part("[data-lingguang-note]").textContent, "");
-  } finally { refused.restore(); }
+test("when the workbench folds the page a spark in a brainstorm stays", async t => {
+  const page = await ideaPage(t, []);
+  await page.press("capture");
+  await page.fire(click(BRAINSTORM));
+  await page.workbenchSelectsNothing(true);
+  assert.equal(page.discards().length, 0);
+  assert.equal(page.store.get("S1")?.status, "inbox");
 });
 
 // lingguang.discard carries the updated_at of the copy that decided. Words another caller

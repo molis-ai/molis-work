@@ -7,6 +7,7 @@ import { deckTitle, deckUrl, type Failure, type Ppt, type PptPage, type Slide } 
 import { openChartPicker, openFinal, openPicturePicker } from "./pickers.js";
 
 const uiText = globalThis.t;
+const toastText = (message: string, short: () => string) => message.length <= 4_000 ? message : short();
 
 type Reply = { presentation: Ppt };
 
@@ -297,7 +298,8 @@ function removeSlide(page: PptPage, button: HTMLElement): void {
   // The button pressed went with its slide: the focus goes to the slide being written.
   page.el.slideList.querySelector<HTMLElement>(".is-selected [data-slide-select]")?.focus({ preventScroll: true });
   page.queueSave();
-  page.host.showToast(uiText.text("ppt.slide.removed", { title: removed.title || uiText.text("ppt.slide.untitled") }), {
+  const message = uiText.text("ppt.slide.removed", { title: removed.title || uiText.text("ppt.slide.untitled") });
+  page.host.showToast(toastText(message, () => uiText.text("ppt.slide.removed-short")), {
     undo: () => void putSlideBack(page, deckId, removed, before, wasShown).catch(page.showFailure),
   });
 }

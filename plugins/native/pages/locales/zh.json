@@ -388,6 +388,7 @@
     "pages.export.web": "网页",
     "pages.export.pictures-left-out": "有 {count} 张图片无法读取，未包含在导出文件中。",
     "pages.folder.delete": "删除文件夹",
+    "pages.folder.deleted-short": "文件夹已删除，其中的文档已移至未分类。",
     "pages.folder.deleted": "已删除文件夹「{title}」，其中的文档已移至未分类。",
     "pages.folder.move": "移到文件夹",
     "pages.folder.name": "文件夹名称",

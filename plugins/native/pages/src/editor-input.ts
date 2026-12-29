@@ -1,5 +1,5 @@
 import { dropHoveredGroup, dropSelectedBlock, duplicateHoveredGroup, hoverKey, hoveredGroup, nudgeEditor } from "./editor-block-menu.js";
-import { baseKeymap, chainCommands, setBlockType } from "prosemirror-commands";
+import { baseKeymap, chainCommands } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
 import { undoInputRule } from "prosemirror-inputrules";
 import { confirmCodeFence } from "./input-rules.js";
@@ -293,7 +293,14 @@ function headingCommand(level: 1 | 2 | 3): Command {
       dispatch?.(grouped);
       return true;
     }
-    return setBlockType(pagesSchema.nodes.heading, { level, note: state.selection.$from.parent.attrs.note })(state, dispatch);
+    // Esc can select a whole container. Preserve the note and identity of each text block inside it.
+    const tr = state.tr;
+    for (const { $from, $to } of state.selection.ranges) {
+      tr.setBlockType($from.pos, $to.pos, pagesSchema.nodes.heading, block => ({ ...block.attrs, level }));
+    }
+    if (!tr.docChanged) return false;
+    dispatch?.(tr.scrollIntoView());
+    return true;
   };
 }
 

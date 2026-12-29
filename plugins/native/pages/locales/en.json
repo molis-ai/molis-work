@@ -400,6 +400,7 @@
       }
     },
     "pages.folder.delete": "Delete folder",
+    "pages.folder.deleted-short": "Folder deleted. Its documents were moved to Unfiled.",
     "pages.folder.deleted": "Deleted folder “{title}”. Its documents were moved to Unfiled.",
     "pages.folder.move": "Move to folder",
     "pages.folder.name": "Folder name",

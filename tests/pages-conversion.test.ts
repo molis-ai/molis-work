@@ -3,10 +3,11 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { Mark, Node } from "prosemirror-model";
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
+import { editorToolDefinitions } from "../plugins/native/pages/dist/editor-input.js";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { convertedBlocks, convertedNodes } from "@molis-ai/molis-work-plugin-pages";
 import {
-  applyHeading, applyListSelection, deleteRow, deleteSpan, dragRows, duplicateRow, duplicateSpan, linkAt, outdentListItem, previewDrop,
+  selectEnclosingBlock, applyListSelection, deleteRow, deleteSpan, dragRows, duplicateRow, duplicateSpan, linkAt, outdentListItem, previewDrop,
   insertImage, nudgeColumnShare, outdentFromContainer, pasteHtml, pasteMarkdown, pasteUrl, replaceAllFindHits, replaceFindHit, setLink,
   turnBlockInto, turnRowInto, turnSpanInto, unwrapAtStart, unwrapColumns, collapseEmptyColumn,
 } from "@molis-ai/molis-work-plugin-pages";
@@ -299,6 +300,30 @@ test("a bookmark or picture carries a note only if it takes the empty paragraph'
   assert.equal(linked.doc.textContent, "原段");
 });
 
+const headingTool = (level: number) => editorToolDefinitions(key => key).find(tool => tool.id === "h" + level)!.run!;
+
+test("the heading toolbar keeps the selected block's note through undo and redo", () => {
+  const doc = docOf(p("Heading", [], "Details"), p("Other", [], "Elsewhere"));
+  const before = run(stateAt(doc, "Heading"), selectEnclosingBlock);
+  assert.ok(before.selection instanceof NodeSelection);
+  for (const level of [1, 2, 3]) {
+    const after = run(before, headingTool(level));
+    assert.equal(after.doc.firstChild?.attrs.level, level);
+    assert.equal(after.doc.firstChild?.attrs.note, "Details");
+    assert.ok(after.doc.lastChild?.eq(doc.lastChild!));
+    roundTrip(before, after);
+  }
+});
+
+test("the heading toolbar uses each paragraph's own note inside a selected callout", () => {
+  const doc = docOf(s.node("callout", { note: "Wrapper" }, [p("Left", [], "A"), p("Right", [], "B")]));
+  const before = EditorState.create({ doc, selection: NodeSelection.create(doc, 0), plugins: [history()] });
+  const after = run(before, headingTool(2));
+  assert.deepEqual(after.doc.firstChild!.content.content.map(node => [node.type.name, node.attrs.note]), [["heading", "A"], ["heading", "B"]]);
+  assert.equal(after.doc.firstChild!.attrs.note, "Wrapper");
+  roundTrip(before, after);
+});
+
 test("a text selection in a column or callout changes only that text block", () => {
   const containers = [
     s.node("column_list", null, [s.node("column", { width: 0.75 }, [p("第一段")]), s.node("column", { width: 1.25 }, [p("第二段")])]),
@@ -308,7 +333,7 @@ test("a text selection in a column or callout changes only that text block", () 
     const doc = docOf(container, p("外部"));
     const at = textPos(doc, "第一段");
     const before = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + 2), plugins: [history()] });
-    const after = changed(before, applyHeading(before, 1) ?? turnRowInto(before, "heading1"));
+    const after = run(before, headingTool(1));
     assert.equal(after.doc.firstChild?.type, container.type);
     assert.deepEqual(after.doc.firstChild?.attrs, container.attrs);
     assert.equal(after.doc.textContent, "第一段第二段外部");

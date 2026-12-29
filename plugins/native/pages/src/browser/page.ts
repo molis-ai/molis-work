@@ -1,6 +1,6 @@
 import type { PagesTemplateChoice } from "../templates.js";
 import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { Goal, PagesEditor, PagesEditorApi, PagesFolder, PagesHost, PagesLifetime, PagesRecord, PagesRequest, SurfaceDetail, Translate } from "./dom.js";
+import type { Draft, Goal, PagesEditor, PagesEditorApi, PagesFolder, PagesHost, PagesLifetime, PagesRecord, PagesRequest, SurfaceDetail, Translate } from "./dom.js";
 import type { PagesImport, PagesImportFile } from "../action-schema.js";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PagesFocus } from "../focus.js";
@@ -113,6 +113,7 @@ export interface PagesPage {
   /** The open document's body cannot be shown by this editor: read-only, never autosaved (see fillEditor). */
   unshowable: boolean;
   saveQueue: Promise<unknown>;
+  unconfirmed?: Draft;
   /** The save line beside the title (`followSave`), for the open document, and the write it follows. */
   autosave: AutosaveController | null;
   writing: Promise<unknown> | null;

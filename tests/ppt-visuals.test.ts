@@ -2,8 +2,10 @@
 import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { datasetActions, DATASET_ACTION_PERMISSIONS, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createPptCharts } from "../plugins/native/ppt/dist/charts.js";
+import { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_ARTIFACT_TYPE_ID, type PptChart, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { buildPptx, chartMarks, pptActions, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, PptStore, slideBoxes } from "@molis-ai/molis-work-plugin-ppt";
@@ -215,6 +217,37 @@ async function project(t: TestContext) {
   return { client, as, deck, slide_id, table };
 }
 const states = async (client: Awaited<ReturnType<typeof project>>["client"], id: string) => (await client.invoke(pptActions.checkCharts, { id })).charts.map(({ state }) => state);
+
+test("a slide takes its total and bars from the same reading and refuses a changed total between pages", async () => {
+  const reads: (string | undefined)[] = [];
+  let second: "none" | "new-row" | "new-value" | "same" = "none";
+  const caller: ActionCallContext = { actor_id: "actor", principal: { kind: "human", entry: "workbench" }, project_id: "p", audience: "workflow", permissions: DATASET_ACTION_PERMISSIONS };
+  const { actions, boundActions } = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{
+    id: DATASET_PLUGIN_ID, actions: [datasetContentActions.list, datasetContentActions.summary!].map(action => ({
+      ...action, provider: { provider_id: DATASET_PLUGIN_ID, kind: "plugin", title: "Tables" }, availability: { available: true } })),
+    invoke: (_ref, input) => {
+      const { by, cursor } = input as { by?: string; cursor?: string };
+      reads.push(by);
+      const paged = second !== "none", row_count = !by ? 1 : cursor && second === "new-row" ? 3 : 2;
+      const sums = (sum: string) => [{ key: "hours", sum }];
+      const item = { value: cursor ? "B" : "A", row_count: paged ? 1 : row_count, sums: sums(!paged ? "0.3" : !cursor ? "0.1" : second === "new-value" ? "0.4" : "0.2") };
+      const columns = [{ key: "team", title: "Team", numeric: false }, { key: "hours", title: "Hours", numeric: true }];
+      return { title: "Team", columns, row_count, sums: sums("0.3"),
+        groups: by ? { items: [item], next_cursor: paged && !cursor ? "more" : null } : null };
+    },
+  }] });
+  const charts = createPptCharts({ ...boundActions, check: async () => {}, invoke: <Output>(ref: ActionReference, input: unknown) => actions.invoke(caller, ref, input) as Promise<Output> });
+  const choice = { provider_id: DATASET_PLUGIN_ID, item_id: "people", group_by: "team" };
+  const { chart } = await charts.read(choice);
+  assert.deepEqual([chart!.total, chart!.points, reads], ["2", [{ label: "A", value: "2" }], ["team"]]);
+  second = "new-row";
+  await assert.rejects(charts.read(choice), { code: "actions.output_invalid" });
+  const hours = { ...choice, value: "hours" };
+  second = "new-value";
+  await assert.rejects(charts.read(hours), { code: "actions.output_invalid" });
+  second = "same";
+  assert.deepEqual((await charts.read(hours)).chart!.points, [{ label: "A", value: "0.1" }, { label: "B", value: "0.2" }]);
+});
 
 test("a chart adds up its table in code, keeps its figures while the table changes, and takes new ones only when refreshed", async t => {
   const { client, deck, slide_id, table } = await project(t);

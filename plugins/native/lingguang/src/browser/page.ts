@@ -72,6 +72,7 @@ export interface Elements {
 export interface EditorBase {
   record: Spark;
   read: { title: string; body: string; stored: string };
+  unconfirmed?: { title: string; body: string };
   /** The title can be retried as an undo until the person types a different one. */
   undoTitle?: { from: string; title: string; shown: string };
 }
@@ -161,7 +162,7 @@ export interface LingguangPage {
   askLink(): Promise<string | null>;
   keepReading(reading: Reading, fallbackTitle: string, origin: string, opening: Opening): Promise<void>;
   // Installed by the chat part.
-  refreshConversation(signal: AbortSignal): Promise<void>;
+  refreshConversation(signal: AbortSignal): Promise<boolean>;
   /** Talks about these sparks; about the open one, its text stays one press away. */
   openBrainstorm(ids: readonly string[]): Promise<void>;
   closeBrainstorm(): void;

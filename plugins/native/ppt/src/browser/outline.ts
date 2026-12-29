@@ -1,5 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPages, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { sameDeckContent } from "./editor.js";
 import type { OutlineDocument } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
 import { deckUrl, pagePath, type Failure, type OutlineAttempt, type Ppt, type PptPage } from "./page.js";
@@ -15,6 +16,7 @@ interface OutlineContext {
   readonly q: <T extends Element>(selector: string) => T | null;
   readonly choices: Map<string, OutlineDocument>;
   session: number;
+  reviewed: Ppt | null;
   sourceRead: number;
   lastChoice: string;
   asked: { readonly fingerprint: string; readonly key: string } | null;
@@ -148,7 +150,8 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
   const { page, box, q, choices } = ctx;
   const { s } = page;
   const open = s.selected;
-  if (!open || s.outline) return;
+  const reviewed = ctx.reviewed;
+  if (!open || !reviewed || s.outline) return;
   const textarea = q<HTMLTextAreaElement>("[data-ppt-outline-text]");
   const text = (textarea?.value || "").trim();
   const selection = s.outlineKind === "page" ? q<HTMLSelectElement>("[data-ppt-outline-page]")?.value : undefined;
@@ -168,7 +171,9 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     await page.save();
     if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
     const record = page.open();
-    const body = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: record.version };
+    // Only a save of the deck already on screen may advance the version approved for replacement.
+    const changed = replace && reviewed.version !== record.version && !sameDeckContent(reviewed, record);
+    const body = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: changed ? reviewed.version : record.version };
     const fingerprint = JSON.stringify([record.id, attempt.mode, body]);
     if (ctx.asked?.fingerprint !== fingerprint) ctx.asked = { fingerprint, key: crypto.randomUUID() };
     const payload = await page.request<OutlineReply>("POST", deckUrl(page, record.id, attempt.mode === "ai" ? "/outline-ai" : "/outline"),
@@ -204,15 +209,16 @@ export function installOutline(page: PptPage): void {
   const box = el.outBox;
   // Already localized by the server (`ppt.list`) or from `ActionAvailability.text_key` (`model-ready`); fall back to the generic prompt.
   const noModel = () => s.aiUnavailableReason || uiText.text("ppt.outline.no-model");
-  const ctx = box ? {
+  const ctx: OutlineContext | null = box ? {
     page,
     box,
     q: <T extends Element>(selector: string): T | null => box.querySelector<T>(selector),
     choices: new Map<string, OutlineDocument>(),
     session: 0,
+    reviewed: null,
     sourceRead: 0,
     lastChoice: "",
-    asked: null as { readonly fingerprint: string; readonly key: string } | null,
+    asked: null,
   } : null;
 
   const drafts = new Map<string, string>();
@@ -247,6 +253,7 @@ export function installOutline(page: PptPage): void {
     if (!ctx || !open) return;
     ++ctx.session;
     endOutline(page);
+    ctx.reviewed = page.liveRecord();
     if (draftId !== open.id) {
       const text = ctx.q<HTMLTextAreaElement>("[data-ppt-outline-text]");
       if (text) {
@@ -286,6 +293,6 @@ export function installOutline(page: PptPage): void {
     if (mode && !mode.disabled) { s.outlineMode = mode.dataset.pptOutlineMode === "ai" ? "ai" : "local"; page.paintOutlineModes(); }
   });
   ctx.box.addEventListener("cancel", () => endOutline(page));
-  ctx.box.addEventListener("close", () => { if (!ctx.box.open) endOutline(page); });
+  ctx.box.addEventListener("close", () => { if (!ctx.box.open) { ctx.reviewed = null; endOutline(page); } });
   el.outlineForm?.addEventListener("submit", (event) => { event.preventDefault(); ++ctx.session; void submitOutline(ctx); });
 }

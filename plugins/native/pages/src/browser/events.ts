@@ -15,6 +15,7 @@ import { bindListKeyboard, listFailed, pickTo, renderList, toggleFolder } from "
 import { readTeamPage } from "./shared.js";
 
 const uiText = globalThis.t;
+const toastText = (message: string, short: () => string) => message.length <= 4_000 ? message : short();
 
 /** One request for each, in the order shown. What went through is read back even when a later one is refused. */
 async function forEach(page: PagesPage, records: readonly PagesRecord[], send: (record: PagesRecord) => Promise<unknown>) {
@@ -162,7 +163,8 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     const id = folderDelete.dataset.pagesFolderDelete!;
     if (page.sel?.folder_id === id) await saveOpen(page, page.sel.id);
     const { removed } = await page.api<{ removed: PagesRemovedFolder }>("POST", "/folders/" + encodeURIComponent(id) + "/delete", {});
-    page.host.showToast?.(uiText.text("pages.folder.deleted", { title: removed.title || uiText.text("pages.folder.untitled") }), { undo: () => {
+    const message = uiText.text("pages.folder.deleted", { title: removed.title || uiText.text("pages.folder.untitled") });
+    page.host.showToast?.(toastText(message, () => uiText.text("pages.folder.deleted-short")), { undo: () => {
       void page.host.invokeAction({ capability_id: "pages.folders.restore" }, { folder: removed }).then(() => loadList(page))
         .catch((error) => noteFailure(page, error, uiText.text("pages.error.request")));
     } });

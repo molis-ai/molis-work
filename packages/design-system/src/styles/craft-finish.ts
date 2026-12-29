@@ -205,6 +205,9 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .info-context-row[hidden] { display: none; }
   ${ASSIST} .info-context-row > dt { flex: none; color: var(--muted); }
   ${ASSIST} .info-context-row > dd { min-width: 0; margin: 0; overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  ${ASSIST} .info-context-row[data-context-role] > dd { display: flex; align-items: center; gap: 8px; }
+  ${ASSIST} [data-context-role] > dd > span { display: flex; flex: none; }
+  ${ASSIST} [data-context-role] > dd > span:first-child { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* 「⋯ › 详情」: the rest of what is known about the work, in the column's place, with the way back. */
   ${ASSIST} .info-details { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; background: var(--popover); box-shadow: 0 0 0 1px var(--line), var(--shadow-raised, var(--lift-1)); overflow: hidden; }
   ${ASSIST} .info-details[hidden] { display: none; }

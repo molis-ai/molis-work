@@ -31,7 +31,6 @@ import type { SentWithTurn } from "./assistant-turn-context.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
@@ -47,6 +46,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
   setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
+  /** What a session the person handed over says, asked of its owner once more for the plugin they chose; none where it may not be read any more. */
+  handedSession?(work_id: string, material: Pick<ReadMaterial, "material_id" | "handed_over">): Promise<string | undefined>;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */
   attachments?: AssistantAttachmentPort;
   /** The person's own terminals in these conversations; absent where no page can show one. */
@@ -295,6 +296,8 @@ export const addFollowUpInput = { type: "object", required: ["text", "label"],
     at: { type: "string", format: "date-time", title: "First run time", title_text: { key: "workbench.assistant-followup.field-at" }, description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
     repeat: { ...recurrenceRuleSchema, title: "Repeat", title_text: { key: "workbench.assistant-followup.field-repeat" }, description: "Omit to run once. Otherwise the rule it repeats by, from the day of at and always at that clock time." },
     label: { type: "string", title: "Schedule label", title_text: { key: "workbench.assistant-followup.field-label" }, pattern: "\\S" },
+    hands_to: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, title: "Whom it hands work to", title_text: { key: "workbench.assistant-followup.field-hands-to" },
+      description: "The exact ID of each available delegate in another plugin that the scheduled turn will need. The person is asked now to let work go there for good, since nobody may be there to answer when it runs. asks_then names whom they may be asked about then all the same: tell them." },
   },
 } as const;
 
@@ -448,14 +451,8 @@ export function storedCharacter(value: AssistantCharacter | undefined): Assistan
 
 export function assertStoredCharacter(value: AssistantCharacter | undefined): void {
   if (value !== undefined && !storedCharacter(value)) {
-    throw assistantErrors.character_unavailable("Stored character selection is unavailable", { key: "workbench.assistant.error.character-unavailable" }, { action: readWorkbenchText("workbench.assistant.error.choose-character") });
+    throw assistantErrors.character_unavailable("Stored character selection is unavailable", { key: "workbench.assistant.error.character-unavailable" });
   }
-}
-
-export function characterSelectionView(value: AssistantCharacter | undefined, executor: AssistantWork["executor"]): Pick<AssistantWork, "character" | "character_selection_required"> {
-  const character = storedCharacter(value);
-  if (character) return { character };
-  return value !== undefined && executor.kind === "assistant" ? { character_selection_required: true } : {};
 }
 
 /** One role of the catalog the person may choose here, an original of theirs in a project too; its availability says whether it can be chosen now. */
@@ -470,17 +467,18 @@ export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantChara
   return { character, ...availability };
 }
 
-/**
- * A work as the platform's hand-outs see a conversation. A part handed to another plugin is that plugin's conversation, in the session its
- * rounds run in; one the person has given to anyone else since is no longer the part that was handed out.
- */
+/** The plugin that took this part, and its session of it; null for the Assistant's own. */
+export const carriedBy = ({ executor }: Pick<StoredWork, "executor">): { plugin_id: string; session_id: string } | null =>
+  executor.kind === "plugin" && executor.session_id ? { plugin_id: executor.plugin_id, session_id: executor.session_id } : null;
+
+/** A work as the platform's hand-outs see a conversation. A part handed to another plugin is that plugin's conversation, in the session its rounds run in. */
 export const conversationOf = (work: StoredWork): DispatchConversation => {
   const { delegated_by: from, executor, character } = work, to = from?.taken;
-  const there = to && executor.kind === "plugin" && executor.plugin_id === to.plugin_id && executor.session_id && executor.runtime_session_id
+  const there = to && executor.kind === "plugin" && executor.session_id && executor.runtime_session_id
     ? { runtime_session_id: executor.runtime_session_id, taken: { plugin_id: to.plugin_id, session_id: executor.session_id } } : undefined;
   return { id: work.work_id, title: work.title, session_id: to ? there?.runtime_session_id ?? null : work.session_id, space: workPartition(work),
     ...(work.taskboard_id ? { board: work.taskboard_id } : {}), ...(from ? { handed_on: from.taskboard_id } : {}),
-    ...(work.archived ? { gone: "archived" as const } : (to ? there : executor.kind === "assistant") ? {} : { gone: "elsewhere" as const }),
+    ...(work.archived ? { archived: true as const } : {}),
     ...(from?.taken_back_at ? { taken_back: true as const } : {}), ...(work.continuation_hold ? { held: work.continuation_hold } : {}),
     role: to ? to.role : character ? { id: roleKey(character.ref)!, character_id: character.character_id } : null, ...(there ? { taken: there.taken } : {}) };
 };

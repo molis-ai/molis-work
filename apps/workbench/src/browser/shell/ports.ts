@@ -68,9 +68,6 @@ export interface MarketHost extends PageHost {
   saveUiState(): void;
   setMobileView(view: string): void;
   openPlugin(plugin: string): void;
-  executors(): ReturnType<
-    NonNullable<ReturnType<typeof import("../assistant/island.js").createAssistant>>["executors"]
-  >;
 }
 export interface SearchHost extends PageHost {
   home?: boolean;

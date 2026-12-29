@@ -19,7 +19,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
   const taker = { on: true, /** Its rounds change files. */ changes: false, /** It has a way that changes nothing too. */ looks: false, /** By conversation, what the person set it to work as since it was opened. */ modes: new Map<string, "make" | "look">(), /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when?: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many rounds hold each plugin up as the one that does them. */ kept: new Map<string, number>(), get up(): number { return this.kept.get(TAKER) ?? 0; }, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything, or puts something into a round: a test changes the world there. */
-    before: async (_what: "open" | "start" | "tell"): Promise<void> => {} };
+    before: async (_what: "open" | "start" | "tell"): Promise<void> => {}, /** Told of every look at one of its conversations. */ looked: () => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
   /** By round, what whoever started it tells the person itself. */
   const told = new Map<string, readonly WorkExecutorTelling[]>();
@@ -45,6 +45,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     return { run_id: ref.run_id };
   };
   const read = async (id: string): Promise<WorkExecutorSession> => {
+    taker.looked();
     const { adapter } = at(), session = runtimeOf(id), view = await adapter.readSession(session), runs = await Promise.all(view.runs.map(run => adapter.read(run))), phase = runs.at(-1)?.phase;
     // It says itself that a turn that ended is not its end while it waits for something of its own.
     standing();

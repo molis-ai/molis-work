@@ -43,13 +43,9 @@ export function applyRound(round: Round, changes: readonly AssistantRoundChange[
  * subscription. A new session or a reconnect reads its own pages. */
 export function replaceWindow(previous: View | null, view: View) {
   if (!previous || previous.work.work_id !== view.work.work_id || !view.earlier_rounds) return view;
-  // Only assistant rounds page. The executor window is already complete and can
-  // contain older sessions on either side of the assistant cursor.
-  const start = previous.rounds.findIndex(round => round.executor !== "plugin" && round.run_id === view.earlier_rounds);
-  if (start <= 0) return view;
-  const earlier = previous.rounds.slice(0, start).filter(round => round.executor !== "plugin");
+  const earlier = previous.rounds.slice(0, Math.max(0, previous.rounds.findIndex(round => round.run_id === view.earlier_rounds)));
   if (!earlier.length) return view;
-  const rounds = [...earlier, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at));
+  const rounds = [...earlier, ...view.rounds];
   // The new view has the objects of its own rounds. What the earlier ones were given and made stays with them, as it was last read.
   const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), related = (object: View["objects"][number]) => object.relation + nameOf(object.subject), known = new Set(view.objects.map(related));
   const theirs = new Set(earlier.flatMap(round => [...(round.made ?? []).map(item => nameOf(item.subject)), ...round.materials.flatMap(item => item.object ? [nameOf(item.object)] : [])]));
@@ -67,7 +63,7 @@ interface Reader {
   offline(lost: boolean): void;
   reconnected(id: string): void;
   removed(id: string): void;
-  handedOver(): void;
+  ended(): void;
 }
 
 /** The chooser can show personal work while a different project is selected. Its
@@ -122,7 +118,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         if (event.type === "clear") return removed();
         if (event.type === "end") {
           stop();
-          reader.handedOver();
+          reader.ended();
           return;
         }
         if (event.type === "snapshot") {

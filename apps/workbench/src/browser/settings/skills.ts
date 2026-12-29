@@ -246,7 +246,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
       readText(
         scopeId
           ? "workbench.settings-skills.choose-skills-for-this-project"
-          : "workbench.settings-skills.choose-skills-for-your-personal-space",
+          : "workbench.settings-skills.choose-global-defaults",
       ),
     ),
     el("p", "settings-muted", readText("workbench.settings-skills.off-never-use-auto-let-ai-choose-manual")),

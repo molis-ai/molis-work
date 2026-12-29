@@ -10252,7 +10252,7 @@
     "workbench.settings-skills.assistant-and-plugins": "アシスタントと{list}",
     "workbench.settings-skills.body-changed": "本文が変更されました",
     "workbench.settings-skills.choose-skills-for-this-project": "このプロジェクトで使うスキルを選択",
-    "workbench.settings-skills.choose-skills-for-your-personal-space": "個人スペースで使うスキルを選択",
+    "workbench.settings-skills.choose-global-defaults": "スキルの共通設定",
     "workbench.settings-skills.connect-the-required-service-first": "先に必要な外部サービスを接続してください。",
     "workbench.settings-skills.connector-categories": "必要な外部サービスカテゴリ",
     "workbench.settings-skills.global-skill": "全体のスキル",

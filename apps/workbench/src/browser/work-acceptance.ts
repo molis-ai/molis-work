@@ -22,27 +22,32 @@ import type { WorkTasks } from "./work-tasks.js";
 
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }
-type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView };
+type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView; turn: number };
 type AcceptanceUi = RequirementColumnUi & {
   failure?: unknown;
+  additions?: Map<string, string>;
   writingAt?: { version: number; delivery: string | null; requirement?: AcceptanceRequirementState };
 };
 
 const acceptanceKey = (target: AcceptanceTarget) => `${target.provider_id}\u001f${target.subject.kind}\u001f${target.subject.id}`;
 
-function createAcceptanceReader(route: (path: string) => string, request: UiRequest, known: Map<string, KnownAcceptance>, getWriteSeq: () => number) {
+function createAcceptanceReader(route: (path: string) => string, request: UiRequest, known: Map<string, KnownAcceptance>) {
+  let turn = 0;
+  // A later read or write wins for this deliverable alone. Saving another cannot hide an answer to a recheck.
+  const remember = (target: AcceptanceTarget, view: AcceptanceView, at = ++turn) => {
+    const key = acceptanceKey(target), current = known.get(key);
+    if (current && current.turn > at) return current.view;
+    known.set(key, { target, view, turn: at });
+    return view;
+  };
   let queued = new Map<string, { target: AcceptanceTarget; reply: Promise<AcceptanceView>; done(view: AcceptanceView): void; failed(error: unknown): void }>();
   const flush = () => {
-    const batch = [...queued.values()], started = getWriteSeq(); queued = new Map();
+    const batch = [...queued.values()], started = ++turn; queued = new Map();
     (request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
-      ({ views }) => batch.forEach((one, index) => {
-        const key = acceptanceKey(one.target), current = known.get(key);
-        if (started === getWriteSeq() || !current) { known.set(key, { target: one.target, view: views[index]! }); one.done(views[index]!); }
-        else one.done(current.view);
-      }),
+      ({ views }) => batch.forEach((one, index) => one.done(remember(one.target, views[index]!, started))),
       error => batch.forEach(one => one.failed(error)));
   };
-  return (target: AcceptanceTarget): Promise<AcceptanceView> => {
+  const read = (target: AcceptanceTarget): Promise<AcceptanceView> => {
     const key = acceptanceKey(target), waiting = queued.get(key);
     if (waiting) return waiting.reply;
     if (!queued.size) queueMicrotask(flush);
@@ -51,6 +56,7 @@ function createAcceptanceReader(route: (path: string) => string, request: UiRequ
     queued.set(key, { target, reply, done, failed });
     return reply;
   };
+  return { read, written: remember };
 }
 
 function drawAcceptanceColumn(
@@ -78,7 +84,7 @@ function drawAcceptanceColumn(
 }
 
 /** `after`: what of the column's forms is still open when it is done; none, unless it says. */
-type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
+type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi, addition?: { id: string; retry: boolean }) => Promise<void>;
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
@@ -89,8 +95,10 @@ function bindAcceptanceColumnInputs(
   const add = (field: HTMLTextAreaElement) => {
     const words = field.value.trim();
     if (!words) { field.focus(); return; }
-    const id = `req-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
-    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{ id, statement: words, requires_person: false }] }));
+    const additions = getUi().additions!, previous = additions.get(words);
+    const id = previous ?? `req-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    additions.set(words, id);
+    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{ id, statement: words, requires_person: false }] }), undefined, { id, retry: !!previous });
   };
   const revise = (base: AcceptanceRequirementState, statement: string) => {
     void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{
@@ -117,7 +125,7 @@ function bindAcceptanceColumnInputs(
     const ui = getUi();
     if (target.matches("[data-acceptance-attach-cancel]")) { setUi({ ...ui, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-cancel]")) { setUi({ ...ui, returning: null, editing: null, adding: false, attaching: null, error: "" }); draw(); }
-    else if (target.matches("[data-acceptance-add]")) { setUi({ ...ui, adding: true, returning: null, editing: null, attaching: null, error: "" }); draw(); }
+    else if (target.matches("[data-acceptance-add]")) { setUi({ ...ui, adding: true, additions: new Map(), returning: null, editing: null, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-new-send]")) { const field = column.querySelector<HTMLTextAreaElement>("[data-acceptance-new]"); if (field) add(field); }
     else if (target.matches("[data-acceptance-note-send], [data-acceptance-text-send]")) send(target);
     else if (!one) return;
@@ -198,23 +206,22 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
  */
 export function installAcceptance(route: (path: string) => string, request: UiRequest, openObject: (subject: ActionSubject) => void): { overview(slot: HTMLElement, targets: () => AcceptanceTarget[]): AcceptanceOverview; refresh(): void } {
   const known = new Map<string, KnownAcceptance>(), slots = new Set<() => void>();
-  let writeSeq = 0;
   const paintSlots = () => { for (const paint of slots) paint(); };
   const post = (path: string, body: unknown) => request(route(`/api/acceptance/${path}`), { body }) as Promise<AcceptanceView>;
-  const read = createAcceptanceReader(route, request, known, () => writeSeq);
+  const { read, written } = createAcceptanceReader(route, request, known);
   const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
   const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
   let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
   // Event cards may read a newer version without updating the open column.
   let displayed: KnownAcceptance | undefined;
   const forms = new Map<string, AcceptanceUi>();
-  const drafts = new Map<string, { value: string; writingAt: AcceptanceUi["writingAt"] }>();
+  const drafts = new Map<string, { value: string } & Pick<AcceptanceUi, "writingAt" | "additions">>();
   const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
   const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
   const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
   const remember = () => {
     const left = field();
-    if (left && left.value !== left.defaultValue) drafts.set(drawnForm, { value: left.value, writingAt: uiOf(open).writingAt });
+    if (left && left.value !== left.defaultValue) drafts.set(drawnForm, { value: left.value, writingAt: uiOf(open).writingAt, additions: uiOf(open).additions });
   };
   const setUi = (next: AcceptanceUi) => {
     if (!open) return;
@@ -227,7 +234,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const draw = () => {
     displayed = open ? known.get(open) : undefined;
     const key = formKey(), draft = drafts.get(key);
-    if (open && draft) forms.set(open, { ...uiOf(open), writingAt: draft.writingAt });
+    if (open && draft) forms.set(open, { ...uiOf(open), writingAt: draft.writingAt, additions: draft.additions });
     [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), key, drawn, drawnForm);
     if (draft) {
       const back = field();
@@ -268,17 +275,23 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   });
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
-  const act: Act = async (work, after) => {
+  const act: Act = async (work, after, addition) => {
     const targetKey = open, now = displayed, submitting = drawnForm;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
     forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
+    // Replaying an existing requirement would edit it, including words since changed in another window.
+    const checked = async () => {
+      const view = await read(now.target);
+      return addition && view.requirements.some(one => one.id === addition.id);
+    };
     try {
-      const updated = await work(now);
-      writeSeq++; known.set(targetKey, { target: now.target, view: updated });
+      if (!addition?.retry || !await checked()) {
+        try { written(now.target, await work(now)); }
+        catch (error) { if (!await checked().catch(() => false)) throw error; }
+      }
       if (!after) drafts.delete(submitting);
       forms.set(targetKey, { ...(after ? after(uiOf(targetKey)) : none()), busy: false, error: "" });
     } catch (error) {
-      await read(now.target).catch(() => undefined);
       forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
     }
     if (open === targetKey) draw();

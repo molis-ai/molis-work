@@ -49,7 +49,7 @@ import { hostLog, activeLocale } from "@molis-ai/molis-work-host-base";
 import { exportablePackage, hasPackage } from "../installed-release.js";
 import { activeSkillScenePlugins, builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../plugin-scenes.js";
 import { liveObservation } from "../observation-live.js";
-import { pluginReachesPersonalSpace } from "../personal-space.js";
+import { canReachPersonalSpaceAsset } from "@molis-ai/molis-work-service-permissions";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { scopeInstallations, scopeInstallationsFor } from "../scope-installations.js";
@@ -441,7 +441,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
   const systemPacks = () => prepare ? systemSkillPacks(systemSkillsDirectory) : [];
   const withSkills: SkillCatalogPorts["withSkills"] = async (caller, use, view) => {
     const listed = await list(source, caller), { reference } = listed;
-    const installations = pluginReachesPersonalSpace(source.localHost?.permissions?.service, caller, "skills.catalog.list")
+    const installations = canReachPersonalSpaceAsset(source.localHost?.permissions?.service, caller, "skills.catalog.list")
       ? listed.installations : listed.installations.filter(row => row.scope !== "home");
     const directory = await source.host.inspectActions(caller, reference, prepare);
     const activeScenes = activeSkillScenePlugins(installations, caller.locale);

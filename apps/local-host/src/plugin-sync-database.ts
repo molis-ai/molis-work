@@ -14,7 +14,7 @@ import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionCont
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
-import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
+import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, rewrittenReplicaDatabase, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "@molis-ai/molis-work-service-attention";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -364,19 +364,10 @@ export function pluginSyncBusinessRecord(manifest: PluginManifest, declaration: 
   return { plugin_id: manifest.plugin_uuid, version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
 }
 
-export function pluginSyncDatabase(db: ReplicaDatabase, namespace: string): ReplicaDatabase {
-  const sql = (value: string) => value.replace(/\breplica_/gu, namespace + '_replica_')
+export const pluginSyncDatabase = (db: ReplicaDatabase, namespace: string): ReplicaDatabase => rewrittenReplicaDatabase(db, value =>
+  value.replace(/\breplica_/gu, namespace + '_replica_')
     .replace(/\baggregate_editor_versions\b/gu, namespace + '_aggregate_editor_versions')
-    .replace(/\bsync_context\b/gu, namespace + '_context');
-  return {
-    get isTransaction() { return db.isTransaction; },
-    get inTransaction() { return db.inTransaction; },
-    get isOpen() { return db.isOpen; },
-    get open() { return typeof db.open === 'boolean' ? db.open : undefined; },
-    exec: text => db.exec(sql(text)),
-    prepare: text => db.prepare(sql(text)),
-  };
-}
+    .replace(/\bsync_context\b/gu, namespace + '_context'));
 
 /**
  * Clears the originals of deleted records that a partition's libraries have kept for 30 days (`services.sync.retain`), whether sync is

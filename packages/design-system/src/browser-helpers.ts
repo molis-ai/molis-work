@@ -5,7 +5,20 @@ export { installComposerLoader } from "./browser/composer-install.js";
 export { createTypedDateInteraction } from "./interaction-client.js";
 export { createReceiptClient } from "./input-receipts-client.js";
 export { voiceField, type VoiceField } from "./voice-field.js";
+export type { ComposerParentPickerRequest } from "./browser/composer-state.js";
 export { captureTransferSnapshot, readTransferSource, pressLook, rememberPresses, type TransferPress, type TransferSource } from "./transfer-snapshot.js";
+
+/** Keeps a `renderSlider` track and its `<output>` with the thumb: one listener for the document, since a frame's CSP allows no inline handler. */
+export function bindSliderProgress(): void {
+  document.addEventListener("input", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.type !== "range" || target.dataset.slot !== "slider") return;
+    const min = Number(target.min || 0), max = Number(target.max || 100), span = max - min;
+    target.style.setProperty("--slider-progress", `${span === 0 ? 0 : ((Number(target.value) - min) / span) * 100}%`);
+    const output = target.closest(".mw-slider-field")?.querySelector("output");
+    if (output) output.value = target.value;
+  });
+}
 
 /** Apply the new look immediately and fade the previous page colour over the live page. */
 export function createLookFade(): (commit: () => void) => boolean {

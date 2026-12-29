@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, normalizeWritePath, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 
@@ -71,30 +71,6 @@ export interface RoundChecks {
   readonly writeByStep: ReadonlyMap<Step, WriteCheck>;
   /** Files changed, and nothing was run or checked since. Never said of a round whose after-write checks were not read, nor of one with subtasks: what they ran is in their own records. */
   readonly none: boolean;
-}
-
-/** Pure POSIX path normalization shared by `activity.target` and `turn_changes` so `./`, `..`, `//`, and workspace-root prefixes agree. */
-function normalizeWritePath(raw: string, root?: string): string {
-  const slash = raw.trim().replaceAll("\\", "/");
-  if (!slash) return "";
-  const collapse = (input: string): string => {
-    const abs = input.startsWith("/");
-    const parts: string[] = [];
-    for (const segment of input.split("/")) {
-      if (!segment || segment === ".") continue;
-      if (segment === "..") {
-        if (parts.length && parts.at(-1) !== "..") parts.pop();
-        else if (!abs) parts.push("..");
-      } else parts.push(segment);
-    }
-    return (abs ? "/" : "") + parts.join("/");
-  };
-  let normalized = collapse(slash);
-  if (root) {
-    const normalizedRoot = collapse(root.trim().replaceAll("\\", "/")).replace(/\/+$/u, "");
-    if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) normalized = normalized.slice(normalizedRoot.length + 1);
-  }
-  return normalized.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
 }
 
 const isAbsolutePath = (value: string): boolean => value.startsWith("/") || /^[a-zA-Z]:\//u.test(value);

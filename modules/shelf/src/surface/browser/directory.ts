@@ -1,6 +1,6 @@
 import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard, showAdmissionError } from "./admit.js";
+import { addSample, admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard, showAdmissionError } from "./admit.js";
 import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { hasFile, itemById, items, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
@@ -43,12 +43,7 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-sample]")) {
     event.preventDefault();
     hideMenu();
-    try {
-      const payload = await post<SnapshotAnswer>(page, "/sample");
-      applySnapshot(page, payload.snapshot, payload.item?.item_id);
-    } catch (error) {
-      showAdmissionError(page, error);
-    }
+    await addSample(page);
     return true;
   }
   if (closest(event, "[data-shelf-clip-more]")) {

@@ -1,11 +1,9 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { ActionError, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeBinding, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
 import { createAtomicFileDocument, ensureOwnerFilesBase, ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { syncDocumentFiles } from "./sync-owner-connections.js";
@@ -26,20 +24,6 @@ export function isPersonalSpace(project: { project_id: string }): boolean {
 export const spaceName = (space: { readonly project_id: string; readonly display_name: string }): string => isPersonalSpace(space) ? personalSpaceTitle() : space.display_name;
 
 export { PERSONAL_SPACE_PROJECT_ID };
-
-/**
- * Delegates to the single authoritative UPS personal-space asset policy (`canReachPersonalSpaceAsset` in `horizontal/permissions`,
- * Decision 88 D4, user 2026-12-08): person and AI callers (assistant, workflow, external MCP) are exempt; only plugin callers are gated.
- * Defaults to `"tick_shared"` (reverse direction of the personal-space switch: Home-wide Skills and connected services).
- */
-export function pluginReachesPersonalSpace(
-  service: Pick<UnifiedPermissionService, "check"> | undefined,
-  caller: ActionCallContext,
-  capabilityId: string,
-  mode: PersonalSpaceAssetMode = "tick_shared",
-): boolean {
-  return canReachPersonalSpaceAsset(service, caller, capabilityId, mode);
-}
 
 /** A live Host surface owns this admission. It is not an identity stored in a plugin or a database. */
 const surfaces = homeBinding<{ spaceId: string; assertCurrent(): void }>("personal-space-authority");

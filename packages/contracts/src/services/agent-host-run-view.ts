@@ -668,6 +668,30 @@ export interface AgentRunView {
   ended_at: string | null;
 }
 
+/** Canonical POSIX form for matching file-change paths across write calls and `turn-changes`, before redaction. */
+export function normalizeWritePath(raw: string, root?: string): string {
+  const slash = raw.trim().replaceAll("\\", "/");
+  if (!slash) return "";
+  const collapse = (input: string): string => {
+    const abs = input.startsWith("/");
+    const parts: string[] = [];
+    for (const segment of input.split("/")) {
+      if (!segment || segment === ".") continue;
+      if (segment === "..") {
+        if (parts.length && parts.at(-1) !== "..") parts.pop();
+        else if (!abs) parts.push("..");
+      } else parts.push(segment);
+    }
+    return (abs ? "/" : "") + parts.join("/");
+  };
+  let normalized = collapse(slash);
+  if (root) {
+    const normalizedRoot = collapse(root.trim().replaceAll("\\", "/")).replace(/\/+$/u, "");
+    if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) normalized = normalized.slice(normalizedRoot.length + 1);
+  }
+  return normalized.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
+}
+
 /** What one turn of a Run wrote: each file's size, the SHA-256 of its bytes on disk, and the checkpoint before it. */
 export interface AgentTurnChanges {
   /** The runtime's turn number within the Run, from 0. */

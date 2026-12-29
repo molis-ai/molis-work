@@ -1,4 +1,5 @@
 import { readLocaleText } from "../micro-rules.js";
+import { bindSliderProgress } from "../browser-helpers.js";
 import { announce, installAnnouncer } from "./announce.js";
 import type {
   AutosaveController,
@@ -476,17 +477,6 @@ function molisEnhanceDateInputs(root: ParentNode = document): void {
       wrap.append(clearBtn);
     }
   }
-}
-
-function bindSliderProgress(): void {
-  document.addEventListener("input", (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement) || target.type !== "range" || target.dataset.slot !== "slider") return;
-    const min = Number(target.min || 0), max = Number(target.max || 100), span = max - min;
-    target.style.setProperty("--slider-progress", `${span === 0 ? 0 : ((Number(target.value) - min) / span) * 100}%`);
-    const output = target.closest(".mw-slider-field")?.querySelector("output");
-    if (output) output.value = target.value;
-  });
 }
 
 window.molisBusy ??= molisBusy;

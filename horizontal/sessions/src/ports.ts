@@ -18,6 +18,7 @@ import {
   type ExternalSessionEntry,
   type ExternalSessionHistoryInput,
   type ExternalSessionSourceStatus,
+  type ExternalSessionHistoryOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { SessionDirectoryIdentity } from "./attribution.js";
 
@@ -46,7 +47,7 @@ export interface SessionSourceFailureInfo {
   readonly retryable: boolean;
 }
 
-const sourceFailureWords = {
+export const sourceFailureWords = {
   tool_missing: "workbench.sessions.reason-tool-missing",
   version_mismatch: "workbench.sessions.reason-version-mismatch",
   timed_out: "workbench.sessions.reason-timed-out",
@@ -331,16 +332,7 @@ export interface AdapterSourceContext {
   ports: SessionsPorts;
 }
 
-export interface AdapterReadOutput {
-  entries: ExternalSessionEntry[];
-  older_cursor: string | null;
-  newer_cursor: string | null;
-  matches: Array<{ position: string; ranges: Array<[number, number]> }>;
-  search: { scanned_all: boolean; next_cursor: string | null } | null;
-  read_state: "complete" | "partial";
-  stopped: { code: string; at: string | null; retryable: boolean } | null;
-  activity: ExternalSessionActivity;
-}
+export type AdapterReadOutput = Omit<ExternalSessionHistoryOutput, "session_key" | "session" | "trust">;
 
 /** Attribution's opening sample is independent of the UI's newest history page. Never accepted by the public history action. */
 export type AdapterHistoryInput = Omit<ExternalSessionHistoryInput, "session_key"> & {

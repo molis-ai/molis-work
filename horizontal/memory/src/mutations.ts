@@ -37,6 +37,22 @@ export function createMemoryEdits(ports: {
   now(): Date; date(at: string): string; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable"> & { character_id: string | null }): MemoryChangeRecord;
 }) {
+  /** Records an edit the backend made: the operation's mark, the revision and the change the person sees, all at once. */
+  const settle = async (caller: MemoryCaller, located: Located, entry: Located["entry"], operation: "renew" | "reclassify", at: string,
+    said: Pick<MemoryChangeRecord, "reason" | "undo">): Promise<MemoryChangeResult> => {
+    const facts = fromEntryMeta(entry)!;
+    const mark = ports.operations.find(caller, `${operation}:${entry.memory_id}`)!;
+    await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+    const change = ports.ledger.transaction(() => {
+      ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
+      ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
+      disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
+        text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version, ...said });
+    });
+    return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
+  };
+
   const renew = async (caller: MemoryCaller, located: Located, at: string): Promise<MemoryChangeResult> => {
     if (!caller.memory_session && (located.entry.meta.session_ref || located.entry.meta.classification?.lifecycle === "session"))
       throw memoryErrors.invalid("Session renewal requires the original binding", { key: "workbench.memory.error.session-only" });
@@ -47,18 +63,7 @@ export function createMemoryEdits(ports: {
       ...ports.operations.condition(caller, `renew:${located.entry.memory_id}`, { kind: "renew",
         memory_id: located.entry.memory_id, expected_version: baseVersion, formal_expires_at: expiry }) };
     const entry = await ports.backend.withCaller(caller).renew({ ...where, expires_at_ms: Date.parse(expiry) });
-    const facts = fromEntryMeta(entry)!;
-    const mark = ports.operations.find(caller, `renew:${entry.memory_id}`)!;
-    await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
-    const change = ports.ledger.transaction(() => {
-      ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
-      ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
-      disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
-        text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version,
-        reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
-    });
-    return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
+    return settle(caller, located, entry, "renew", at, { reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
   };
 
   const reclassify = async (caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> => {
@@ -82,17 +87,7 @@ export function createMemoryEdits(ports: {
     const backend = ports.backend.withCaller(caller);
     const entry = request.text === undefined && request.applies === undefined ? await backend.setMeta({ ...where, meta })
       : await backend.update({ ...where, change: { text, meta } });
-    const facts = fromEntryMeta(entry)!;
-    const mark = ports.operations.find(caller, `reclassify:${entry.memory_id}`)!;
-    await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
-    const change = ports.ledger.transaction(() => {
-      ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
-      ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
-      disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
-        text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
-    });
-    return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
+    return settle(caller, located, entry, "reclassify", at, { reason: null, undo: { action: "restore", version: where.expected_version } });
   };
 
   return {

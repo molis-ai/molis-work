@@ -1,7 +1,7 @@
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   cx, escapeHtml, fileKindExtension, icon, renderAttrs, renderBadge, renderButton, renderCheckLine,
-  renderCommandChip, renderCommandPrompt, renderComposer, renderField, renderFileKind, renderInput,
+  renderCommandChip, renderCommandPrompt, renderComposer, renderDialogFrame, renderField, renderFileKind, renderInput,
   renderInteractionNextSteps, renderMenu, renderMenuItem, renderPopover, renderPreviewCard,
   renderSheet, renderSpinner, renderStateRing, t, uiTextOrFallback,
   type AttrValue, type MwComposerOptions, type PluginIconName, type StateRingState,
@@ -63,26 +63,10 @@ export function renderDialog(options: {
   attrs?: Record<string, AttrValue>;
   closeLabel?: string;
 }): string {
-  const close = renderButton({
-    variant: "ghost",
-    size: "icon",
-    icon: "x",
-    iconOnly: true,
-    label: options.closeLabel ?? defaultCloseLabel(),
-    className: "mw-dialog__close",
-    attrs: { "data-dialog-close": true },
+  return renderDialogFrame({
+    ...options, kind: "mw-dialog", slot: options.alert ? "alert-dialog" : "dialog",
+    className: cx(options.alert && "mw-dialog--alert", options.className), closeLabel: options.closeLabel ?? defaultCloseLabel(),
   });
-  return `<dialog class="${cx("mw-dialog", options.alert && "mw-dialog--alert", options.className)}" data-slot="${
-    options.alert ? "alert-dialog" : "dialog"
-  }" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
-    <form method="dialog" class="mw-form mw-dialog__shell">
-      <header class="mw-form__header"><div><h2 id="${escapeHtml(options.labelledBy)}">${escapeHtml(options.title)}</h2>${
-        options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
-      }</div>${close}</header>
-      <div class="mw-form__body">${options.body}</div>
-      <footer class="mw-form__footer">${options.footer}</footer>
-    </form>
-  </dialog>`;
 }
 
 export function renderAlertDialog(options: Parameters<typeof renderDialog>[0]): string {

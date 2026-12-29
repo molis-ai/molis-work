@@ -14,7 +14,7 @@ import {
   connectorPluginSlotUsagesHandler, connectorUsagesAction, connectorUsagesHandler, connectorUsagesSwitchAction, connectorUsagesSwitchHandler,
   type PluginSlotDirectory,
 } from "./actions-slots.js";
-import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
+import { CONTINUE_SETUP_LINK, connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
 import { connectorHost } from "./connector-host.js";
 import {
   CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_RECORDS_READ, CUSTOM_MCP_SERVICE,
@@ -207,11 +207,7 @@ export const connectorSetupAction: ActionDefinition<InferActionInput<typeof setu
       summary: "Service connection setup is ready",
       summary_text: { owner: "workbench", key: "workbench.action-result.connector-setup-prepared" },
       title_pointer: "/setup/display_name",
-      link: {
-        label: "Continue setup",
-        label_text: { owner: "workbench", key: "workbench.action-result.continue-setup" },
-        href_template: "/settings/connections?setup={/authorization_id}",
-      },
+      link: CONTINUE_SETUP_LINK,
       pending_connection: { authorization_pointer: "/authorization_id" },
     },
   },

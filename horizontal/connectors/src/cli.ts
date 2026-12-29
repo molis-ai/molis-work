@@ -513,6 +513,12 @@ export async function connectPreparedCli(home: string, id: string, control: CliC
   } catch (error) { pending.fail(); throw error; }
 }
 
+/** Where the person goes on with a setup an action prepared. */
+export const CONTINUE_SETUP_LINK = {
+  label: "Continue setup",
+  label_text: { owner: "workbench", key: "workbench.action-result.continue-setup" },
+  href_template: "/settings/connections?setup={/authorization_id}",
+} as const;
 const setupActionMetadata = { scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
 
 export const connectorCliActions: {
@@ -526,11 +532,7 @@ export const connectorCliActions: {
       summary: "CLI connection request is ready",
       summary_text: { owner: "workbench", key: "workbench.action-result.connector-cli-prepared" },
       title_pointer: "/setup/display_name",
-      link: {
-        label: "Continue setup",
-        label_text: { owner: "workbench", key: "workbench.action-result.continue-setup" },
-        href_template: "/settings/connections?setup={/authorization_id}",
-      },
+      link: CONTINUE_SETUP_LINK,
     },
   } },
   connect: { capability_id: "connectors.cli.connect", operation: "command", action: { ...setupActionMetadata, effect: "exec", external: true,
@@ -593,11 +595,7 @@ export const connectorLocalActions: {
       summary: "Local MCP setup is ready",
       summary_text: { owner: "workbench", key: "workbench.action-result.connector-local-prepared" },
       title_pointer: "/setup/display_name",
-      link: {
-        label: "Continue setup",
-        label_text: { owner: "workbench", key: "workbench.action-result.continue-setup" },
-        href_template: "/settings/connections?setup={/authorization_id}",
-      },
+      link: CONTINUE_SETUP_LINK,
     },
   } },
   execute: { capability_id: "connectors.local.execute", operation: "command", action: { ...setupActionMetadata, effect: "exec", external: true,

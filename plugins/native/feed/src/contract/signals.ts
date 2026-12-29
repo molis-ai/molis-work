@@ -1,4 +1,4 @@
-import type { RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import type { ConnectorSignalDraft, RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorHostApi, ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 export interface SignalPage { limit?: number; offset?: number }
@@ -7,19 +7,12 @@ export interface SignalAdapterRef {
 }
 export const SIGNAL_CONTENT_REPLICA_ID = "signals_content";
 
-export interface SignalDraft {
+export interface SignalDraft extends ConnectorSignalDraft {
   project_id: string;
   source_id: string;
   provider_dedupe_id: string;
-  kind: string;
-  /** Provider event time. A poll without source time still has an observation timestamp. */
-  occurred_at: string | null;
-  observed_at: string;
-  payload: Record<string, unknown>;
-  content_refs?: string[];
   raw_event_id: string;
   adapter: SignalAdapterRef;
-  provenance: Record<string, unknown>;
 }
 
 export interface SignalRecord extends SignalDraft {

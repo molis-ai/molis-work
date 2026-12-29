@@ -12,6 +12,7 @@ import type {
   AgentTurnChanges,
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { normalizeWritePath } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PrologueUsageReceipt } from "../inference.js";
@@ -205,30 +206,6 @@ const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
 const desktopObservations = new WeakMap<PrologueStreamState, Set<string>>();
 const streamRoots = new WeakMap<PrologueStreamState, string>();
 const streamFileNumbers = new WeakMap<PrologueStreamState, Map<string, number>>();
-
-/** Canonical POSIX form for matching file-change paths across write calls and `turn-changes`, before redaction. */
-export function normalizeWritePath(raw: string, root?: string): string {
-  const slash = raw.trim().replaceAll("\\", "/");
-  if (!slash) return "";
-  const collapse = (input: string): string => {
-    const abs = input.startsWith("/");
-    const parts: string[] = [];
-    for (const segment of input.split("/")) {
-      if (!segment || segment === ".") continue;
-      if (segment === "..") {
-        if (parts.length && parts.at(-1) !== "..") parts.pop();
-        else if (!abs) parts.push("..");
-      } else parts.push(segment);
-    }
-    return (abs ? "/" : "") + parts.join("/");
-  };
-  let normalized = collapse(slash);
-  if (root) {
-    const normalizedRoot = collapse(root.trim().replaceAll("\\", "/")).replace(/\/+$/u, "");
-    if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) normalized = normalized.slice(normalizedRoot.length + 1);
-  }
-  return normalized.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
-}
 
 export function fileNumberFor(state: PrologueStreamState, rawPath: string): number | undefined {
   const key = normalizeWritePath(rawPath, streamRoots.get(state));

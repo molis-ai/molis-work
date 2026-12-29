@@ -244,7 +244,7 @@ export function renderNoticeList(options: {
   </section>`;
 }
 
-export function renderSheet(options: {
+interface DialogFrameOptions {
   labelledBy: string;
   title: string;
   description?: string;
@@ -253,18 +253,21 @@ export function renderSheet(options: {
   className?: string;
   attrs?: Record<string, AttrValue>;
   closeLabel?: string;
-}): string {
+}
+
+/** The frame a dialog and a sheet share: a titled head with its close button, the body and the foot. `kind` names the shape. */
+export function renderDialogFrame(options: DialogFrameOptions & { kind: "mw-dialog" | "mw-sheet"; slot: string; closeLabel: string }): string {
   const close = renderButton({
     variant: "ghost",
     size: "icon",
     icon: "x",
     iconOnly: true,
-    label: options.closeLabel ?? trySharedUiText("common.control.close") ?? "×",
+    label: options.closeLabel,
     className: "mw-dialog__close",
     attrs: { "data-dialog-close": true },
   });
-  return `<dialog class="${cx("mw-sheet", options.className)}" data-slot="sheet" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
-    <form method="dialog" class="mw-form mw-sheet__shell">
+  return `<dialog class="${cx(options.kind, options.className)}" data-slot="${options.slot}" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
+    <form method="dialog" class="mw-form ${options.kind}__shell">
       <header class="mw-form__header"><div><h2 id="${escapeHtml(options.labelledBy)}">${escapeHtml(options.title)}</h2>${
         options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
       }</div>${close}</header>
@@ -272,6 +275,10 @@ export function renderSheet(options: {
       <footer class="mw-form__footer">${options.footer}</footer>
     </form>
   </dialog>`;
+}
+
+export function renderSheet(options: DialogFrameOptions): string {
+  return renderDialogFrame({ ...options, kind: "mw-sheet", slot: "sheet", closeLabel: options.closeLabel ?? trySharedUiText("common.control.close") ?? "×" });
 }
 
 export function renderPopover(options: {

@@ -1,5 +1,6 @@
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { ComposerParentPickerRequest } from "@molis-ai/molis-work-design-system/browser";
 import type { ComposerChip, ComposerCommand, ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
@@ -111,15 +112,6 @@ function applyBarColumn(width: number, left?: number, over?: number): void {
   if (Number.isFinite(over)) style.setProperty("--mw-bar-over", Math.round(over!) + "px");
 }
 
-interface PickerOpenRequest {
-  readonly mode: "sources" | "mention";
-  readonly layer: "ai" | "plain";
-  readonly query?: string;
-  readonly near?: { readonly kind: string; readonly id: string } | null;
-  readonly anchor?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
-  readonly labels?: { readonly searching?: string; readonly nothing?: string; readonly unavailable?: string; readonly title?: string };
-}
-
 /** Opens the trusted parent-hosted `+` source / `@` mention picker overlay for local framed composers. */
 export function childComposerSourcePicker(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
   let sequence = 0;
@@ -134,7 +126,7 @@ export function childComposerSourcePicker(port: MessagePort, scope: FrameScope, 
     entry.resolve(message.picked ?? null);
   };
   port.addEventListener("message", listen);
-  const open = (request: PickerOpenRequest, signal?: AbortSignal): Promise<ComposerSourcePickItem | null> =>
+  const open = (request: ComposerParentPickerRequest, signal?: AbortSignal): Promise<ComposerSourcePickItem | null> =>
     new Promise<ComposerSourcePickItem | null>(resolve => {
       if (!scope.alive || signal?.aborted) { resolve(null); return; }
       const call = ++sequence;

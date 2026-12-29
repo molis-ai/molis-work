@@ -24,7 +24,7 @@ export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { createPluginPlatform, bindDeclaredDefaults, type PluginPlatform } from "./plugin-platform.js";
 export { HOME_DATABASE_TABLES, homeStores, describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal } from "./home-stores.js";
-export { pluginReachesPersonalSpace, bindPersonalSpaceAuthority } from "./personal-space.js";
+export { bindPersonalSpaceAuthority } from "./personal-space.js";
 export {
   actionPermission, createHostPermissions, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants,
   recordInstallConsent, recordProjectEnabledConsentAtHome, servicePermission, type HostEnabledPlugins,

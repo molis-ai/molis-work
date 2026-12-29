@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { actionPermission, createMolisWorkLocalHost, pluginReachesPersonalSpace } from "@molis-ai/molis-work-app-local-host/testing";
+import { actionPermission, createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionRevokedEvent, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { canReachPersonalSpaceAsset } from "@molis-ai/molis-work-service-permissions";
@@ -270,13 +270,13 @@ test("Decision 88 D4 perm-04 single UPS personal-space asset policy exempts AI (
   for (const [label, exemptCaller] of [["human", humanCaller], ["assistant", assistantCaller], ["workflow", workflowCaller], ["mcp", mcpCaller]] as const) {
     assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "functions.describe", "own_space_only"), true, `${label}: own_space_only exempt under D4`);
     assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "skills.catalog.list", "tick_shared"), true, `${label}: tick_shared exempt under D4`);
-    assert.equal(pluginReachesPersonalSpace(service, exemptCaller, "skills.catalog.list"), true, `${label}: pluginReachesPersonalSpace exempt under D4`);
+    assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "skills.catalog.list"), true, `${label}: canReachPersonalSpaceAsset exempt under D4`);
   }
 
   // Only plugin callers in unticked p1 are blocked across BOTH personal-space asset modes and actionPermission.
   assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "functions.describe", "own_space_only"), false, "unticked p1 plugin refused own_space_only");
   assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "skills.catalog.list", "tick_shared"), false, "unticked p1 plugin refused tick_shared");
-  assert.equal(pluginReachesPersonalSpace(service, projectPluginCaller, "skills.catalog.list"), false, "unticked p1 plugin refused via pluginReachesPersonalSpace");
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "skills.catalog.list"), false, "unticked p1 plugin refused via canReachPersonalSpaceAsset");
   assert.equal(permits(projectPluginCaller, personalAction, provider), false, "unticked p1 plugin refused space: personal via actionPermission");
 
   // Personal space's own enabled plugin reaches both modes and actionPermission.
@@ -299,7 +299,7 @@ test("Decision 88 D4 perm-04 single UPS personal-space asset policy exempts AI (
   await service.patchToggle(human, { scope: personalScope, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
   await service.patchToggle(human, { scope: personalScope, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
 
-  assert.equal(pluginReachesPersonalSpace(service, projectPluginCaller, "skills.catalog.list"), true, "ticked p1 plugin reaches tick_shared");
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "skills.catalog.list"), true, "ticked p1 plugin reaches tick_shared");
   assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "functions.describe", "own_space_only"), false, "ticked p1 plugin still refused own_space_only");
   assert.equal(permits(projectPluginCaller, personalAction, provider), false, "ticked p1 plugin still refused space: personal via actionPermission");
   assert.equal(service.check({

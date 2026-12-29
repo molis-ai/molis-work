@@ -96,6 +96,16 @@ export function showAdmissionError(page: ShelfPage, error: unknown): void {
   renderBar(page, page.lastBarKind);
 }
 
+/** Puts the example on the shelf and chooses it. */
+export async function addSample(page: ShelfPage): Promise<void> {
+  try {
+    const payload = await post<SnapshotAnswer>(page, "/sample");
+    applySnapshot(page, payload.snapshot, payload.item?.item_id);
+  } catch (error) {
+    showAdmissionError(page, error);
+  }
+}
+
 function sayHint(page: ShelfPage, text: string, ms?: number): void {
   page.stickyHint = text;
   renderBar(page, page.lastBarKind);

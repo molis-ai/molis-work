@@ -1,3 +1,4 @@
+import { bindSliderProgress } from "@molis-ai/molis-work-design-system/browser";
 import { mount } from "../contextual/pane.js";
 import { sharedSurfaces } from "../contextual/api.js";
 import type { MakeToolbar } from "../contextual/view.js";
@@ -16,15 +17,7 @@ interface FrameUi {
 }
 
 export function startFrame(ui: FrameUi) {
-  // CSP-safe delegated progress & <output> sync for SDK renderSlider() inside plugin frames (no inline oninput).
-  document.addEventListener("input", (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement) || target.type !== "range" || target.dataset.slot !== "slider") return;
-    const min = Number(target.min || 0), max = Number(target.max || 100), span = max - min;
-    target.style.setProperty("--slider-progress", `${span === 0 ? 0 : ((Number(target.value) - min) / span) * 100}%`);
-    const output = target.closest(".mw-slider-field")?.querySelector("output");
-    if (output) output.value = target.value;
-  });
+  bindSliderProgress();
   sharedSurfaces();
   globalThis.molisFrameUi = () => {
     ui.installControls();

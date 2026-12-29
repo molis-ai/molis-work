@@ -25,7 +25,6 @@ import {
 export {
   ACTIVITY_PREVIEW_CHARS,
   emptyPrologueStreamState,
-  normalizeWritePath,
   POST_TERMINAL_EVENTS,
   prologuePhaseOf,
   runStreamState,

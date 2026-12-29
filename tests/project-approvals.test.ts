@@ -9,7 +9,7 @@ import { ActionService, withCallId, withTrustedDecision } from "@molis-ai/molis-
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
-  PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+  PROJECT_APPROVALS_SCHEMA_SQL, canReachPersonalSpaceAsset, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { capability, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, type UnifiedPermissionService, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
@@ -30,7 +30,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   actionPermission, AssistantStore, charactersProvider, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins,
-  type HostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, pluginReachesPersonalSpace,
+  type HostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference,
   recordInstallConsent, recordProjectEnabledConsentAtHome, seedDemoBoard, servicePermission, SkillAuthoringService, webSearchActions,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { openCharacters } from "./fixtures/characters-store.js";
@@ -1581,7 +1581,7 @@ test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another s
   const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
   const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
   t.after(() => { releaseP1(); releasePersonal(); });
-  const reaches = (caller: ActionCallContext) => pluginReachesPersonalSpace(service, caller, "skills.catalog.list");
+  const reaches = (caller: ActionCallContext) => canReachPersonalSpaceAsset(service, caller, "skills.catalog.list");
   assert.equal(reaches(calling(uuid, "p1")), false, "p1 not ticked");
   assert.equal(reaches(calling(own, "personal")), true, "the personal space's own plugin");
   assert.equal(reaches({ actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), true, "the person");

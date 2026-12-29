@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { joinClips, saveSettings, showAdmissionError } from "./admit.js";
+import { addSample, joinClips, saveSettings } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
 import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
@@ -92,12 +92,7 @@ const pickClick: Handler = async (page, event) => {
   if (closest(event, "[data-shelf=directory]")) return false;
   if (closest(event, "[data-shelf-pick]") || closest(event, "[data-shelf-act=pick]")) { page.fileInput?.click(); return true; }
   if (!closest(event, "[data-shelf-sample]")) return false;
-  try {
-    const payload = await post<SnapshotAnswer>(page, "/sample");
-    applySnapshot(page, payload.snapshot, payload.item?.item_id);
-  } catch (error) {
-    showAdmissionError(page, error);
-  }
+  await addSample(page);
   return true;
 };
 

@@ -23,10 +23,11 @@ const shared = {
   unavailable: 'common.error.unavailable',
 } as const satisfies Record<(typeof SYNC_ERROR_KINDS)[keyof typeof SYNC_ERROR_KINDS], string>;
 
+/** The words for a reason: its own, else what every refusal of that kind says. */
+export const syncErrorKey = (kind: SyncFailureReason, reason: string): string => syncErrorTextKey(reason) ?? shared[SYNC_ERROR_KINDS[`sync_${kind}`]];
+
 export function syncError(kind: SyncFailureReason, reason: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText): ActionError {
-  const code = `sync_${kind}` as const;
-  const key = syncErrorTextKey(reason) ?? shared[SYNC_ERROR_KINDS[code]];
-  return errors[code]('Sync journal operation refused: ' + reason, text ?? { key },
+  return errors[`sync_${kind}`]('Sync journal operation refused: ' + reason, text ?? { key: syncErrorKey(kind, reason) },
     { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
 }
 
@@ -182,9 +183,8 @@ function assertReplicaNamespace(namespace: string): void {
   }
 }
 
-export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
-  assertReplicaNamespace(namespace);
-  const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');
+/** The same connection with every statement rewritten by `sql` first. */
+export function rewrittenReplicaDatabase(db:ReplicaDatabase,sql:(text:string)=>string):ReplicaDatabase {
   return {
     get isTransaction() { return db.isTransaction; },
     get inTransaction() { return db.inTransaction; },
@@ -193,6 +193,10 @@ export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):R
     exec:text=>db.exec(sql(text)),
     prepare:text=>db.prepare(sql(text)),
   };
+}
+export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
+  assertReplicaNamespace(namespace);
+  return rewrittenReplicaDatabase(db,text=>text.replace(/\breplica_/g,namespace+'_replica_'));
 }
 
 const REPLICA_SCHEMA_SQL = `

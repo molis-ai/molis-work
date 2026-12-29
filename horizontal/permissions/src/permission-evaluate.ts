@@ -196,7 +196,7 @@ export function isPersonalSpaceAssetExempt(caller: Pick<ActionCallContext, "audi
 /**
  * Single authoritative UPS gate for a plugin subject reaching a personal-space asset (Decision 88 D4, `C-11`, `C-09`).
  * Consumed by both `actionPermission` (`"own_space_only"` for `action.space === "personal"`) and
- * `canReachPersonalSpaceAsset` / `pluginReachesPersonalSpace` (`"tick_shared"` for Home-wide Skills and connected services).
+ * `canReachPersonalSpaceAsset` (`"tick_shared"` for Home-wide Skills and connected services).
  */
 export function personalSpacePluginAllowed(
   service: Pick<UnifiedPermissionService, "check"> | undefined,

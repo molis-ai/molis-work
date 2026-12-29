@@ -1,6 +1,6 @@
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelEvent, ModelRequestObserved, PrologueErrorCode } from "@prologue/sdk";
-import { actionOfSource, type AgentRoundSkill, type AgentRunRef, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionOfSource, normalizeWritePath, type AgentRoundSkill, type AgentRunRef, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { WORKSPACE_FILE_SUBJECT_KIND, workspaceFileSubjectId } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
@@ -10,7 +10,6 @@ import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { modelFailureReason, promptIncludesCache, type ModelFailureFacts, type PrologueUsageReceipt } from "../inference.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import type { PrologueModelConfiguration } from "./prologue-node-kit.js";
-import { normalizeWritePath } from "./prologue-stream-state.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
 /** Why a kind of runtime event makes no work record. */

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { UI_TRANSFER_LIMITS, type UiTransferLook, type UiTransferPoint, type UiTransferTone } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+import { UI_TRANSFER_LIMITS, type UiTransferTone } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+import type { MolisCraftTransferOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { clipText, readTransferSource, type TransferSource } from "../transfer-snapshot.js";
 
 /**
@@ -13,16 +14,7 @@ import { clipText, readTransferSource, type TransferSource } from "../transfer-s
  * longer with distance up to `--dur-moment`), `--transfer-arc` (how high it arcs, as a share of the distance), `--transfer-token`
  * (the token's size) and, on the place, `--transfer-catch` (how far a small place springs).
  */
-export interface TransferOptions {
-  /** What the source looks like, where the element does not say it (or in place of an element). */
-  readonly snapshot?: UiTransferLook;
-  /** Where the source was pressed: a wide row gathers around it. */
-  readonly point?: UiTransferPoint;
-  /** How many went together; the flight carries `+N` for the others. */
-  readonly count?: number;
-  /** Transfers with the same key within `coalesceMs` fly as one. Defaults to the same source element and the same place. */
-  readonly coalesceKey?: string;
-  readonly tone?: UiTransferTone;
+export interface TransferOptions extends MolisCraftTransferOptions {
   /**
    * How the place answers, for a place that is not an element of this document (a point in a plugin's frame, which catches it
    * itself): called where the place would otherwise catch it, flown or not.

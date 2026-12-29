@@ -82,9 +82,9 @@ export class WaitingJudgments {
   }
 
   /** Judges everything that waits, messages before the entries they may have made. */
-  async all(caller?: ActionCallContext): Promise<void> {
-    await this.inOrder([() => this.judge(this.waiting().filter(row => ITEM_QUESTIONS.includes(row.question)), caller),
-      () => this.judge(this.waiting().filter(row => !ITEM_QUESTIONS.includes(row.question)), caller)]);
+  async all(caller?: ActionCallContext, itemIds?: ReadonlySet<string>): Promise<void> {
+    await this.inOrder([() => this.judge(this.waiting().filter(row => ITEM_QUESTIONS.includes(row.question) && (!itemIds || itemIds.has(row.subject_id))), caller),
+      () => this.judge(this.waiting().filter(row => !ITEM_QUESTIONS.includes(row.question) && (!itemIds || this.isEntryOf(row.subject_id, itemIds))), caller)]);
   }
 
   async entries(entryIds: readonly string[], caller?: ActionCallContext): Promise<void> {

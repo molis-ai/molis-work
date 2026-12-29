@@ -49,6 +49,7 @@ export interface FeedUiSource extends SourceRecord {
   readonly ignored_count: number;
   /** Messages that could not be read in and wait for a retry. */
   readonly set_aside: number;
+  readonly missing: number;
   readonly ui_kind: FeedUiProvider;
   readonly type_label: string;
   readonly status_kind: "active" | "attention" | "syncing" | "paused";

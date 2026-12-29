@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -20,7 +20,13 @@ import type { RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/pl
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
-import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
+import { createDemoFeedApplication, feedDatabaseOf } from "./fixtures/feed-assembly.js";
+import { accountSourceRecord } from "./fixtures/feed-account-source.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedRouteHandlers, createFeedSourceHandlers,
+  createFeedSourceSyncLease, feedSourceActions, type FeedRouteHandlerPorts } from "@molis-ai/molis-work-plugin-feed";
+import { createRuntimeConnectorSync } from "../plugins/native/feed/dist/runtime-connector.js";
 
 function openFeedStore(databasePath: string): LocalProjectDatabase {
   const store = new LocalProjectDatabase(databasePath);
@@ -88,6 +94,220 @@ function createSource(store: LocalProjectDatabase): string {
 }
 
 const connectorWith = driverConnector;
+
+/** The real account listener, source actions and page route. Two accounts deliberately have the same display name. */
+function accountDelivery(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "feed-account-delivery-")), file = join(directory, "project.db");
+  seedDemoBoard(file);
+  const store = openFeedStore(file), projectId = DEMO_PROJECT_ID, sql = fromProjectConnection(feedDatabaseOf(store.db, projectId));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const judged: string[] = [], feed = createDemoFeedApplication(store.db, { homeJudgment: async row => { judged.push(row.id); } }, projectId);
+  const source = feed.sources.upsert(accountSourceRecord("gmail", { status: "active" })), id = source.source_id;
+  const calls = { polls: 0, checks: 0, adapted: [] as string[], events: [] as ConnectorRawEvent[], allowed: true, account: "first",
+    fail: "two", provideScope: true, pause: async () => {} };
+  const message = (key: string): ConnectorRawEvent => ({
+    ...rawEvent(key, { at: key }), payload: { externalId: key, title: key, summary: "summary", body: key + "  original\ntext", attention: false },
+  });
+  const scope = () => calls.account + "|" + feed.sources.get(projectId, id).config.scope;
+  const authorize = () => { if (!calls.allowed) throw new ActionError("actions.forbidden", "No grant", { text_key: "common.error.forbidden" }); };
+  const services = {
+    connections: { describe: async () => ({ bound: true, state: "connected", display_name: "same", origin: "oauth" }) },
+    connector: {
+      open: async () => ({ adapter: adapter().adapter }),
+      async pull(_input: unknown, options?: { onDeliveryScope?(scope: string): void }) {
+        if (calls.provideScope) options?.onDeliveryScope?.(scope());
+        return { receipt_id: "local", driver_id: "gmail", started_at: source.imported_at, completed_at: source.imported_at,
+          result: { ok: true, mode: "live", events: calls.events, cursor_after: { page: ++calls.polls } } };
+      },
+      async verifyDelivery(request: { delivery_scope: string }) {
+        calls.checks++;
+        authorize();
+        assert.deepEqual(request, { slot_id: "gmail", integration_id: "gmail", record_key: id,
+          settings: { scope: feed.sources.get(projectId, id).config.scope }, delivery_scope: request.delivery_scope });
+        if (request.delivery_scope !== scope()) throw new ActionError("connector.source_pull.connection_changed", "Changed", { text_key: "common.error.invalid" });
+      },
+      async adapt({ event }: { event: ConnectorRawEvent }) {
+        calls.adapted.push(event.raw_event_id);
+        await calls.pause();
+        if (event.provider_dedupe_id === calls.fail) throw new Error("Interrupted");
+        return adapter().toSignalDraft(event, { project_id: projectId, source_id: id });
+      },
+    },
+  };
+  const lease = createFeedSourceSyncLease(), signals = new SignalsModule(sql);
+  const actions = typedActionClient(new ActionService());
+  const caller = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
+    project_id: projectId, permissions: FEED_ACTION_PERMISSIONS };
+  t.after(actions.registerProvider({ provider: { provider_id: FEED_PLUGIN_ID, title: "Feed", kind: "plugin", project_id: projectId },
+    definitions: FEED_SOURCE_ACTIONS, handlers: createFeedSourceHandlers(projectId, { feed: () => feed, sources: () => assert.fail("No public source"),
+      connectorSync: context => createRuntimeConnectorSync({ feed, caller: context, projectId, sql, signals: signals.commands, services: services as never,
+        commit: async operation => { authorize(); return sql.transaction(operation); }, acquireSync: lease, appendEvent: () => {} }) }) }));
+  const routes = createFeedRouteHandlers({ actions: { invoke: ((definition, input) => actions.invoke(caller, definition, input)) as FeedRouteHandlerPorts["actions"]["invoke"] } });
+  return {
+    calls, message, feed, source, judged,
+    sync: (key: string, setAside = false) => actions.invoke(caller, feedSourceActions.sync, { source_id: id, idempotency_key: key, retry_set_aside: setAside }),
+    retry: async () => (await routes["feed.sources.action"]!({ params: { source_id: id, action: "retry" },
+      request: { method: "POST", pathname: "", query: new URLSearchParams(), body: {} } })).body,
+    snapshot: () => feed.directory(projectId, { limit: 50, offset: 0 }),
+    missing: () => feed.directory(projectId, { limit: 50, offset: 0 }).missing[id] ?? 0,
+    items: () => feed.snapshot(projectId).feed_items.filter(item => item.source_id === id),
+    rows: () => sql.all("SELECT * FROM listener_deliveries WHERE source_id = ? ORDER BY rowid", id),
+    history: () => [sql.all("SELECT * FROM listener_instances WHERE source_id = ?", id), sql.all("SELECT * FROM feed_source_runs WHERE source_id = ?", id)],
+  };
+}
+
+test("account delivery: a refresh leaves missing messages for a local retry and a retry cannot run twice", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = ["one", "two", "three"].map(f.message);
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  f.calls.fail = "";
+  assert.equal(f.missing(), 2);
+  const pending = f.rows().slice(1);
+  f.calls.events = [];
+  await f.sync("empty");
+  f.calls.events = [f.message("four")];
+  await f.sync("fresh");
+  assert.deepEqual(f.rows().slice(1, 3), pending);
+  assert.deepEqual(f.items().map(item => item.title).sort(), ["four", "one"]);
+  assert.equal(f.missing(), 2);
+  const history = f.history(), checks = f.calls.checks;
+  assert.ok(!JSON.stringify([history, f.snapshot()]).includes("first|"));
+  const unrelated = f.feed.ingestItem({ source: f.source, externalId: "unrelated", title: "later", summary: "", occurredAt: null }).item;
+  const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  f.calls.pause = async () => { entered.resolve(); await gate.promise; };
+  const retry = f.retry();
+  await Promise.race([entered.promise, retry.then(() => assert.fail("No adaptation"))]);
+  try {
+    await assert.rejects(f.retry(), { code: "feed.source_sync_interrupted" });
+    await assert.rejects(f.sync("racing"), { code: "feed.source_sync_interrupted" });
+  } finally { gate.resolve(); }
+  assert.deepEqual(await retry, { recovered: 2, blocked: 0, conflicts: 0, set_aside: 0 });
+  assert.deepEqual(await f.retry(), { recovered: 0, blocked: 0, conflicts: 0, set_aside: 0 });
+  assert.equal(f.calls.checks - checks, 1, "one retained check per scope");
+  assert.equal(f.missing(), 0);
+  assert.equal(f.calls.polls, 3);
+  assert.deepEqual(f.history(), history);
+  assert.deepEqual(f.items().map(item => item.title).sort(), ["four", "later", "one", "three", "two"]);
+  for (const title of ["two", "three"]) {
+    const row = f.items().find(item => item.title === title)!;
+    assert.equal(f.feed.getItem(DEMO_PROJECT_ID, row.item_id).body, title + "  original\ntext");
+    assert.equal(f.judged.filter(id => id === row.item_id).length, 1);
+  }
+  assert.ok(!f.judged.includes(unrelated.item_id), "a retry does not pay for other waiting judgments");
+  assert.ok(f.rows().every(row => row.delivery_scope === null));
+});
+
+test("account delivery: a fresh redelivery uses only the new event in the original scope and never overwrites a newer version", async t => {
+  const f = accountDelivery(t), original = f.message("two");
+  f.calls.events = [original, f.message("three")];
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  f.calls.fail = "";
+  const fresh = { ...original, payload: { ...original.payload, title: "Freshly delivered" } };
+  const newer = { ...f.message("three"), raw_event_id: "newer", payload: { ...f.message("three").payload, title: "Newer version" } };
+  f.calls.events = [fresh, newer];
+  await f.sync("same");
+  assert.equal(f.missing(), 0);
+  assert.equal(f.calls.checks, 1);
+  f.calls.events = [original, f.message("three")];
+  await f.sync("duplicates");
+  assert.deepEqual(await f.retry(), { recovered: 0, blocked: 0, conflicts: 0, set_aside: 0 });
+  assert.deepEqual(f.items().map(row => row.title).sort(), ["Freshly delivered", "Newer version"]);
+});
+
+for (const sameEvent of [true, false]) {
+  test("account delivery: two accounts keep both originals for one message id, same event " + sameEvent, async t => {
+    const f = accountDelivery(t), first = f.message("two");
+    f.calls.events = [first];
+    await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+    const pending = f.rows()[0]!;
+    f.calls.account = "second";
+    f.calls.fail = "";
+    const second = { ...first, raw_event_id: sameEvent ? first.raw_event_id : "different-id",
+      payload: { ...first.payload, title: "Second account", body: "Second  original\ntext" } };
+    f.calls.events = [second, f.message("four")];
+    await f.sync("another-account");
+    assert.deepEqual(f.items().map(item => item.title).sort(), ["Second account", "four"]);
+    assert.equal(f.missing(), 1);
+    assert.equal(f.rows()[0]!.raw_event_json, pending.raw_event_json);
+    const before = [f.rows(), f.history(), f.items()];
+    for (const account of ["second", "first", "first"]) {
+      f.calls.account = account;
+      assert.deepEqual(await f.retry(), { recovered: 0, blocked: 0, conflicts: 1, set_aside: 0 });
+    }
+    await assert.rejects(f.sync("first"), { text_key: "feed.error.delivery-conflict" });
+    assert.deepEqual([f.rows(), f.history(), f.items()], before);
+    assert.equal(f.calls.polls, 2);
+    f.calls.events = [first, f.message("five")];
+    await f.sync("current-account");
+    assert.equal(f.missing(), 1);
+    assert.deepEqual(f.items().map(item => item.title).sort(), ["Second account", "five", "four"]);
+    const secondItem = f.items().find(item => item.title === "Second account")!;
+    assert.equal(f.feed.getItem(DEMO_PROJECT_ID, secondItem.item_id).body, second.payload.body);
+  });
+}
+
+test("account delivery: mixed scopes leave the blocked group intact and retry the matching one", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = [f.message("two")];
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  const previous = f.rows()[0];
+  f.calls.account = "second";
+  f.calls.fail = "three";
+  f.calls.events = [f.message("three")];
+  await assert.rejects(f.sync("second"), { code: "feed.source_sync_interrupted" });
+  f.calls.fail = "";
+  assert.equal(f.missing(), 2);
+  assert.deepEqual(await f.retry(), { recovered: 1, blocked: 1, conflicts: 0, set_aside: 0 });
+  assert.deepEqual(f.rows()[0], previous);
+  assert.equal(f.missing(), 1);
+  assert.deepEqual(f.items().map(row => row.title), ["three"]);
+  f.calls.account = "first";
+  f.calls.events = [];
+  await f.sync("first");
+  assert.equal(f.missing(), 0, "an explicitly resumed operation can still finish after verification");
+  assert.deepEqual(f.items().map(row => row.title).sort(), ["three", "two"]);
+});
+
+test("account delivery: repeated failures move to the existing set-aside queue without losing the original range", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = [f.message("two")];
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  for (let i = 0; i < 3; i++) await assert.rejects(f.retry(), { code: "listener.delivery_failed", text_key: "feed.run.existing-kept-retry-later" });
+  assert.deepEqual(await f.retry(), { recovered: 0, blocked: 0, conflicts: 0, set_aside: 1 });
+  assert.equal(f.missing(), 0);
+  assert.equal(f.snapshot().set_aside[f.source.source_id], 1);
+  f.calls.fail = "";
+  f.calls.account = "second";
+  await assert.rejects(f.sync("set-aside", true), { text_key: "feed.error.delivery-scope" });
+  assert.equal(f.calls.polls, 1);
+  f.calls.account = "first";
+  f.calls.events = [];
+  await f.sync("set-aside", true);
+  assert.deepEqual(f.items().map(row => row.title), ["two"]);
+});
+
+for (const change of ["account", "scope", "missing", "revoked", "during"] as const) {
+  test("account delivery: a retry fails closed after " + change, async t => {
+    const f = accountDelivery(t);
+    f.calls.provideScope = change !== "missing";
+    f.calls.events = [f.message("two")];
+    await assert.rejects(f.sync("original"), { code: "feed.source_sync_interrupted" });
+    f.calls.fail = "";
+    if (change === "account") f.calls.account = "second";
+    if (change === "scope") f.feed.sources.upsert({ ...f.source, config: { scope: "different" } });
+    if (change === "revoked") f.calls.allowed = false;
+    if (change === "during") f.calls.pause = async () => { f.calls.allowed = false; };
+    const before = [f.rows(), f.history(), f.items()];
+    if (change === "revoked" || change === "during") await assert.rejects(f.retry(), { code: "actions.forbidden" });
+    else assert.deepEqual(await f.retry(), { recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
+    assert.equal(f.missing(), 1);
+    assert.deepEqual([f.rows(), f.history(), f.items()], before);
+    assert.equal(f.calls.adapted.length, change === "during" ? 2 : 1);
+    await assert.rejects(f.sync("original"));
+    assert.equal(f.calls.polls, 1, "the same operation cannot ask the provider again after a failed check");
+    assert.deepEqual([f.rows(), f.history(), f.items()], before);
+  });
+}
 
 test("FAS-01: rejected Signal drafts leave records, revisions and events unchanged", () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-signal-refusal-"));

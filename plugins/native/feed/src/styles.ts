@@ -50,6 +50,9 @@ ${F} .feed-source-nav small svg { flex: none; width: 12px; height: 12px; }
 ${F} .feed-source-nav small.is-ready svg { color: var(--tone-done, var(--green)); }
 ${F} .feed-source-nav small.is-attention { color: var(--tone-attention, var(--amber)); }
 ${F} .feed-source-nav em { font-style: normal; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+${F} .feed-source-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 8px 8px 38px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+${F} .feed-source-retry strong { flex: 1; min-width: 7em; font-weight: var(--weight-control, 500); color: var(--tone-attention, var(--amber)); }
+${F} .feed-source-retry span { flex-basis: 100%; }
 
 /* One source: its messages, settings and capture rules are three tabs under the menu. */
 ${F} .feed-source-tabs { display: flex; gap: 16px; flex-wrap: wrap; }

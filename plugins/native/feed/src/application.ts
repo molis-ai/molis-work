@@ -16,7 +16,7 @@ import {
   getListenerRunByOperationId,
   listListenerRuns,
   readListenerCheckpoint,
-  countSetAsideDeliveries,
+  countMissingDeliveries, countSetAsideDeliveries,
   recoverInterruptedListenerRuns,
   saveListenerRun,
   SignalsModule,
@@ -73,7 +73,8 @@ export class FeedApplication {
       runs.push(...latest.items);
       run_cursors[source.source_id] = latest.next_cursor;
     }
-    return { sources, ...feedItems, runs, run_cursors, set_aside: this.ports.listener.countSetAside(), out_rules: this.ports.outRules?.list(projectId) ?? [] };
+    return { sources, ...feedItems, runs, run_cursors, set_aside: this.ports.listener.countSetAside(), missing: this.ports.listener.countMissing(),
+      out_rules: this.ports.outRules?.list(projectId) ?? [] };
   }
 
   runPage(projectId: string, request: PageRequest, sourceId?: string) {
@@ -201,9 +202,9 @@ export class FeedApplication {
     return this.judgments.own(() => { for (const item of items) this.capture.afterIngest(item); }, caller, items).then(() => ({ evaluated: items.length }));
   }
 
-  /** Judges everything still waiting (`waiting-judgments.ts`). */
-  flushPendingJudgments(caller?: ActionCallContext): Promise<void> {
-    return this.judgments.all(caller);
+  /** A pull judges everything waiting. A local retry judges only its recovered messages. */
+  flushPendingJudgments(caller?: ActionCallContext, itemIds?: ReadonlySet<string>): Promise<void> {
+    return this.judgments.all(caller, itemIds);
   }
 
   flushPendingInboxJudgments(entryIds: readonly string[], caller?: ActionCallContext): Promise<void> {
@@ -300,6 +301,7 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
       saveRun: run => saveListenerRun(sql, run),
       recoverInterruptedRuns: before => recoverInterruptedListenerRuns(sql, before),
       countSetAside: () => countSetAsideDeliveries(sql),
+      countMissing: () => countMissingDeliveries(sql),
       checkpoint: (projectId, sourceId, at) => readListenerCheckpoint(sql, projectId, sourceId, at),
       writeCursor: (projectId, sourceId, cursor, at) => writeListenerCursor(sql, projectId, sourceId, cursor, at),
       deleteSourceState: (sourceId) => deleteListenerSourceState(sql, sourceId),

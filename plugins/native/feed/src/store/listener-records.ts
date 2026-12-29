@@ -34,6 +34,8 @@ export interface Delivery {
   project_id: string;
   source_id: string;
   operation_id: string;
+  delivery_scope: string | null;
+  resolution: string | null;
   event: ConnectorRawEvent;
   state: "pending" | "retry_wait" | "accepted" | "quarantined";
   attempt: number;
@@ -62,16 +64,20 @@ export const LISTENER_SCHEMA_SQL = `
       raw_event_json TEXT NOT NULL,
       cursor_after_json TEXT,
       adapter_plugin_id TEXT NOT NULL,
+      delivery_scope TEXT,
+      resolution TEXT,
       state TEXT NOT NULL CHECK (state IN ('pending', 'retry_wait', 'accepted', 'quarantined')),
       attempt INTEGER NOT NULL DEFAULT 0,
       signal_id TEXT,
       last_error_code TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      PRIMARY KEY (source_id, raw_event_id)
+      PRIMARY KEY (source_id, raw_event_id, operation_id)
     );
     CREATE INDEX IF NOT EXISTS listener_deliveries_recovery_idx
       ON listener_deliveries(source_id, state, updated_at, raw_event_id);
+    CREATE INDEX IF NOT EXISTS listener_deliveries_message_idx
+      ON listener_deliveries(source_id, provider_dedupe_id);
 
     -- The run ledger belongs to Listener Host and names its Source by id only: the Source table is modules/sources' own, and
     -- a Source's runs are forgotten explicitly (deleteListenerSourceState), never through another owner's foreign key.
@@ -101,15 +107,22 @@ export const LISTENER_SCHEMA_SQL = `
  * Messages set aside after failing to be read in, as `held`. One whose newer version has since come in is no longer missing: reading the
  * old one in now would take the item back.
  */
-const SET_ASIDE_SQL = `listener_deliveries AS held WHERE held.state = 'quarantined' AND NOT EXISTS (SELECT 1 FROM listener_deliveries AS newer
-  WHERE newer.source_id = held.source_id AND newer.provider_dedupe_id = held.provider_dedupe_id AND newer.state = 'accepted' AND newer.rowid > held.rowid)`;
+const SET_ASIDE_SQL = `listener_deliveries AS held WHERE held.state = 'quarantined' AND held.resolution IS NOT 'superseded'`;
 
+// Count and retry the same messages, once per original scope. Acceptance settles only earlier versions from that scope.
+const MISSING_SQL = `listener_deliveries AS held WHERE held.state IN ('pending', 'retry_wait') AND held.resolution IS NOT 'superseded' AND NOT EXISTS (
+  SELECT 1 FROM listener_deliveries AS newer WHERE newer.source_id = held.source_id
+    AND newer.provider_dedupe_id = held.provider_dedupe_id AND newer.delivery_scope IS held.delivery_scope AND newer.rowid > held.rowid)`;
+
+// Two accounts can supply exactly the same event id while the first copy is still waiting.
+const SAME_EVENT_SQL = `source_id = ? AND raw_event_id = ? AND (delivery_scope IS ? OR state = 'accepted' OR resolution = 'superseded')`;
 const INSERT_LISTENER_DELIVERY_SQL = `
   INSERT OR IGNORE INTO listener_deliveries (
     source_id, operation_id, raw_event_id, provider_dedupe_id,
-    raw_event_json, cursor_after_json, adapter_plugin_id,
+    raw_event_json, cursor_after_json, adapter_plugin_id, delivery_scope,
     state, attempt, signal_id, last_error_code, created_at, updated_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, ?)
+  ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM listener_deliveries WHERE ${SAME_EVENT_SQL})
 `;
 
 export function readListenerCheckpoint(
@@ -148,6 +161,11 @@ export function writeListenerCursor(
 /** How many messages of each source are set aside. */
 export function countSetAsideDeliveries(db: FeedSql): Record<string, number> {
   return Object.fromEntries(db.all<{ source_id: string; total: number }>(`SELECT held.source_id AS source_id, COUNT(*) AS total FROM ${SET_ASIDE_SQL} GROUP BY held.source_id`)
+    .map(row => [row.source_id, Number(row.total)]));
+}
+
+export function countMissingDeliveries(db: FeedSql): Record<string, number> {
+  return Object.fromEntries(db.all<{ source_id: string; total: number }>(`SELECT held.source_id, COUNT(*) AS total FROM ${MISSING_SQL} GROUP BY held.source_id`)
     .map(row => [row.source_id, Number(row.total)]));
 }
 
@@ -253,9 +271,21 @@ export function readPendingDeliveries(db: FeedSql, projectId: string, sourceId: 
   return (db.all(`
     SELECT * FROM listener_deliveries
     WHERE source_id = ? AND operation_id = ?
-      AND state IN ('pending', 'retry_wait')
+      AND state IN ('pending', 'retry_wait') AND resolution IS NULL
     ORDER BY rowid
   `, sourceId, operationId) as Row[]).map(row => mapDelivery(row, projectId));
+}
+
+/** Only references and scope checks up front. The raw bodies stay in the database until a verified retry takes them one at a time. */
+export function missingDeliveries(db: FeedSql, sourceId: string, operationId?: string) {
+  return db.all<{ raw_event_id: string; delivery_scope: string | null; resolution: string | null }>(`SELECT held.raw_event_id, held.delivery_scope, held.resolution FROM ${MISSING_SQL}
+    AND held.source_id = ?${operationId === undefined ? "" : " AND held.operation_id = ?"} ORDER BY held.rowid`,
+    sourceId, ...(operationId === undefined ? [] : [operationId]));
+}
+
+export function stillMissing(db: FeedSql, delivery: Delivery): boolean {
+  return !!db.get(`SELECT 1 FROM ${MISSING_SQL} AND held.source_id = ? AND held.raw_event_id = ? AND held.operation_id = ?`,
+    delivery.source_id, delivery.event.raw_event_id, delivery.operation_id);
 }
 
 export function readSetAsideDeliveries(db: FeedSql, projectId: string, sourceId: string): Delivery[] {
@@ -263,11 +293,9 @@ export function readSetAsideDeliveries(db: FeedSql, projectId: string, sourceId:
     .map(row => mapDelivery(row, projectId));
 }
 
-export function readDelivery(db: FeedSql, projectId: string, sourceId: string, rawEventId: string): Delivery {
-  const row = db.get(`
-    SELECT * FROM listener_deliveries
-    WHERE source_id = ? AND raw_event_id = ?
-  `, sourceId, rawEventId) as Row | undefined;
+export function readDelivery(db: FeedSql, projectId: string, sourceId: string, rawEventId: string, scope?: string | null): Delivery {
+  const row = db.get(`SELECT * FROM listener_deliveries WHERE ${SAME_EVENT_SQL} ORDER BY state = 'accepted' DESC LIMIT 1`,
+    sourceId, rawEventId, scope ?? null);
   if (!row) throw listenerErrors.delivery_failed("Raw event was not persisted", { key: "common.error.invalid" });
   return mapDelivery(row, projectId);
 }
@@ -282,11 +310,13 @@ export function persistListenerDeliveries(
     adapter: FeedRawEventAdapter;
   },
   events: ConnectorRawEvent[],
-): void {
+  scope?: string,
+): Set<string> {
   const at = now().toISOString();
-  db.transaction(() => {
+  return db.transaction(() => {
+    const added = new Set<string>();
     for (const event of events) {
-      db.run(INSERT_LISTENER_DELIVERY_SQL,
+      const result = db.run(INSERT_LISTENER_DELIVERY_SQL,
         input.source_id,
         input.operation_id,
         event.raw_event_id,
@@ -294,33 +324,47 @@ export function persistListenerDeliveries(
         JSON.stringify(event),
         event.cursor_after === undefined ? null : JSON.stringify(event.cursor_after),
         input.adapter.adapter.plugin_id,
+        scope ?? null,
         at,
         at,
+        input.source_id,
+        event.raw_event_id,
+        scope ?? null,
       );
+      if (result.changes) added.add(event.raw_event_id);
     }
+    return added;
   });
 }
 
 export function markDeliveryAccepted(
   db: FeedSql,
-  sourceId: string,
-  rawEventId: string,
+  delivery: Delivery,
   signalId: string,
   event: ConnectorRawEvent,
   at: string,
 ): void {
+  const { source_id: sourceId, operation_id, delivery_scope } = delivery;
+  // Compare scopes while both are known. A different account's original stays available and cannot replace the received message.
+  db.run(`
+    UPDATE listener_deliveries SET resolution = CASE WHEN delivery_scope IS ? THEN 'superseded' ELSE 'conflict' END,
+      delivery_scope = CASE WHEN delivery_scope IS ? THEN NULL ELSE delivery_scope END
+    WHERE source_id = ? AND provider_dedupe_id = ? AND state <> 'accepted' AND resolution IS NOT 'superseded'
+      AND (delivery_scope IS NOT ? OR rowid < (
+        SELECT rowid FROM listener_deliveries WHERE source_id = ? AND raw_event_id = ? AND operation_id = ?))
+  `, delivery_scope, delivery_scope, sourceId, event.provider_dedupe_id, delivery_scope, sourceId, event.raw_event_id, operation_id);
   db.run(`
     UPDATE listener_deliveries
-    SET state = 'accepted', attempt = attempt + 1, signal_id = ?, raw_event_json = ?,
+    SET state = 'accepted', attempt = attempt + 1, signal_id = ?, raw_event_json = ?, delivery_scope = NULL,
         last_error_code = NULL, updated_at = ?
-    WHERE source_id = ? AND raw_event_id = ?
-  `, signalId, JSON.stringify(event), at, sourceId, rawEventId);
+    WHERE source_id = ? AND raw_event_id = ? AND operation_id = ?
+  `, signalId, JSON.stringify(event), at, sourceId, event.raw_event_id, operation_id);
+  db.changed?.("source", sourceId, ["self"], "same");
 }
 
 export function markDeliveryFailed(
   db: FeedSql,
-  sourceId: string,
-  rawEventId: string,
+  delivery: Delivery,
   quarantined: boolean,
   attempt: number,
   at: string,
@@ -328,8 +372,10 @@ export function markDeliveryFailed(
   db.run(`
     UPDATE listener_deliveries
     SET state = ?, attempt = ?, last_error_code = ?, updated_at = ?
-    WHERE source_id = ? AND raw_event_id = ?
-  `, quarantined ? "quarantined" : "retry_wait", attempt, quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed", at, sourceId, rawEventId);
+    WHERE source_id = ? AND raw_event_id = ? AND operation_id = ?
+  `, quarantined ? "quarantined" : "retry_wait", attempt, quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed", at,
+  delivery.source_id, delivery.event.raw_event_id, delivery.operation_id);
+  if (quarantined) db.changed?.("source", delivery.source_id, ["self"], "same");
 }
 
 export function acquireListenerLease(
@@ -404,6 +450,8 @@ function mapDelivery(row: Row, projectId: string): Delivery {
     project_id: projectId,
     source_id: text(row.source_id),
     operation_id: text(row.operation_id),
+    delivery_scope: optionalText(row.delivery_scope),
+    resolution: optionalText(row.resolution),
     event: parseJson<ConnectorRawEvent>(row.raw_event_json, {
       raw_event_id: text(row.raw_event_id),
       provider_dedupe_id: text(row.provider_dedupe_id),

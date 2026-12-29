@@ -20,6 +20,15 @@ export function renderFeedWorkbench(model: FeedUiModel): string {
   </section>`;
 }
 
+function missingMessages(source: FeedUiSource | undefined, p: FeedUiPrimitives, rail = false): string {
+  if (!source?.missing) return "";
+  const disabled = !source.enabled || source.status === "paused" || source.status === "disconnected" || source.status_kind === "syncing";
+  const name = uiText.text("feed.ui.missing-count", { count: source.missing }), hint = uiText.text("feed.ui.missing-hint");
+  const control = `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-runtime-action="retry" data-source-id="${p.escape(source.source_id)}"${disabled ? " disabled" : ""}>${uiText("feed.ui.retry")}</button>`;
+  return rail ? `<div class="feed-source-retry" role="group" aria-label="${p.escape(source.name)}"><strong>${p.escape(name)}</strong>${control}<span>${p.escape(hint)}</span></div>`
+    : renderSettingRow({ name, hint, control });
+}
+
 function renderFeedSourceRail(model: FeedUiModel): string {
   const p = model.primitives;
   const groups = groupedFeedStageEntries(model);
@@ -27,7 +36,7 @@ function renderFeedSourceRail(model: FeedUiModel): string {
     <header><span>${uiText("feed.ui.source")}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></header>
     <button class="feed-source-nav is-selected" type="button" data-feed-task="all" data-feed-task-toggle="all" aria-current="page"><span class="feed-source-nav-icon">${p.icon("rss")}</span><span><strong>${uiText("feed.ui.all-messages")}</strong><small>${uiText("feed.ui.latest-updates-all-sources")}</small></span><em>${model.facets?.reduce((sum, row) => sum + row.count, 0) ?? model.entries.length}</em></button>
     ${groups.length ? `<div class="feed-rail-label">${uiText("feed.ui.my-sources")}</div>` : ""}
-    <nav>${groups.map(group => { const source = model.sources.find(s => s.source_id === group.sourceId); const mark = feedTaskStatusMark(group.statusKind); const missing = source?.set_aside ? uiText.text("feed.ui.not-read-in-count", { count: source.set_aside }) : ""; return `<button class="feed-source-nav" type="button" data-feed-task="${p.escape(group.sourceId)}" data-feed-task-toggle="${p.escape(group.sourceId)}" data-feed-source-name="${p.escape(group.label)}" title="${p.escape(source ? [source.account_label, source.status_label, source.last_fetch_label, missing].filter(Boolean).join(" · ") : '')}" data-feed-source-state="${p.escape(group.statusKind)}"${pullRebuilds(source) ? " data-feed-source-rebuild" : ""} data-feed-source-can-sync="${Boolean(source && source.enabled && source.status !== "disconnected")}"><span class="feed-source-nav-icon">${p.icon(sourceIconName(group.provider))}</span><span><strong>${p.escape(group.label)}</strong><small class="is-${mark.tone}">${renderStateRing({ state: source?.status === "disconnected" ? "disconnected" : mark.state })}${p.escape(source?.status_label || uiText.text("feed.ui.saved-messages"))}${source ? ` · ${p.escape(source.account_label || source.schedule_label)}` : ''}${missing ? ` · ${p.escape(missing)}` : ''}</small></span><em>${model.facets?.filter(row => group.sourceId === "other" ? !model.sources.some(source => source.source_id === row.source_id) : row.source_id === group.sourceId).reduce((sum, row) => sum + row.count, 0) ?? group.entries.length}</em></button>`; }).join('')}</nav>
+    <nav>${groups.map(group => { const source = model.sources.find(s => s.source_id === group.sourceId); const mark = feedTaskStatusMark(group.statusKind); const missing = source?.set_aside ? uiText.text("feed.ui.not-read-in-count", { count: source.set_aside }) : ""; return `<button class="feed-source-nav" type="button" data-feed-task="${p.escape(group.sourceId)}" data-feed-task-toggle="${p.escape(group.sourceId)}" data-feed-source-name="${p.escape(group.label)}" title="${p.escape(source ? [source.account_label, source.status_label, source.last_fetch_label, missing].filter(Boolean).join(" · ") : '')}" data-feed-source-state="${p.escape(group.statusKind)}"${pullRebuilds(source) ? " data-feed-source-rebuild" : ""} data-feed-source-can-sync="${Boolean(source && source.enabled && source.status !== "disconnected")}"><span class="feed-source-nav-icon">${p.icon(sourceIconName(group.provider))}</span><span><strong>${p.escape(group.label)}</strong><small class="is-${mark.tone}">${renderStateRing({ state: source?.status === "disconnected" ? "disconnected" : mark.state })}${p.escape(source?.status_label || uiText.text("feed.ui.saved-messages"))}${source ? ` · ${p.escape(source.account_label || source.schedule_label)}` : ''}${missing ? ` · ${p.escape(missing)}` : ''}</small></span><em>${model.facets?.filter(row => group.sourceId === "other" ? !model.sources.some(source => source.source_id === row.source_id) : row.source_id === group.sourceId).reduce((sum, row) => sum + row.count, 0) ?? group.entries.length}</em></button>${missingMessages(source, p, true)}`; }).join('')}</nav>
   </aside>`;
 }
 
@@ -335,6 +344,7 @@ function renderSourceSettings(source: FeedUiSource, model: FeedUiModel): string 
       control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="${source.enabled ? "pause" : "resume"}" data-source-id="${id}">${uiText(source.enabled ? "feed.ui.pause-source" : "feed.ui.resume-source")}</button>` })
     + (connector ? renderSettingRow({ name: uiText.text("feed.ui.disconnect-account"), hint: uiText.text("feed.ui.disconnect-account-hint"),
       control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="disconnect" data-source-id="${id}">${uiText("feed.ui.disconnect-account")}</button>` }) : "")
+    + missingMessages(source, p)
     + (source.set_aside ? renderSettingRow({ name: uiText.text("feed.ui.not-read-in-count", { count: source.set_aside }), hint: uiText.text("feed.ui.not-read-in-hint"),
       control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="sync" data-source-retry-set-aside data-source-id="${id}"${canSync ? "" : " disabled"}>${uiText("feed.ui.retry")}</button>` }) : "")
     + `<p class="mw-settings-subhead">${uiText("feed.ui.last-pull")}</p><div class="mw-settings-section__block feed-source-runs">${renderSourceRuns(source, p)}</div>` });

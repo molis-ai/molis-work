@@ -45,6 +45,7 @@ export const ACTION_TEXT = {
   "feed.sources.stop": ["feed.actions.sources-stop.title", "feed.actions.sources-stop.description"],
   "feed.sources.disconnect": ["feed.actions.sources-disconnect.title", "feed.actions.sources-disconnect.description"],
   "feed.sources.sync": ["feed.actions.sources-sync.title", "feed.actions.sources-sync.description"],
+  "feed.sources.retry": ["feed.actions.sources-retry.title", "feed.actions.sources-retry.description"],
   "feed.items.admission": ["feed.actions.items-admission.title", "feed.actions.items-admission.description"],
   "feed.items.material": ["feed.actions.items-material.title", "feed.actions.items-material.description"],
   "feed.items.content": ["feed.actions.items-content.title", "feed.actions.items-content.description"],

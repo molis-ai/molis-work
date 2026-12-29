@@ -185,7 +185,7 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
   const tasks = ["source-1", "source-2"].map(id => new Node("button", { "data-feed-task": id }, [new Node("strong")]));
   const root = new Node("div", {}, [...tasks, ...controls]);
   const data = {
-    snapshot: { sources: [], items: [], facets: [], runs: [], run_cursors: {}, out_rules: [], set_aside: {}, next_cursor: null },
+    snapshot: { sources: [], items: [], facets: [], runs: [], run_cursors: {}, out_rules: [], set_aside: {}, missing: {}, next_cursor: null },
     source_messages: {}, source_catalog: [], connector_auth: { github: { bound: false }, gmail: { bound: false } },
     attention_entries: [], source_presentations: {}, rule_authoring_here: false,
   };
@@ -262,6 +262,42 @@ test("retrying the messages that were not read in asks the pull for them, and on
   await settle();
   await page.click(pull);
   assert.deepEqual(page.underWay("POST", "/sources/source-1/sync").body, {});
+});
+
+test("the missing-message retry stays with the chosen source, refreshes the count and reports blocked messages", async t => {
+  const button = new Node("button", { "data-source-runtime-action": "retry", "data-source-id": "source-1" });
+  const page = await feedPage(t, [button]);
+  await page.click(button);
+  await page.click(button);
+  const asked = page.underWay("POST", "/sources/source-1/retry");
+  assert.deepEqual(asked.body, {});
+  assert.equal(page.sent.length, 1);
+  await page.moveOn();
+  const reads = page.reads.count;
+  asked.answer({ recovered: 2, blocked: 1, conflicts: 0, set_aside: 0 });
+  await settle();
+  assert.ok(page.reads.count > reads);
+  assert.deepEqual(page.toasts, ['feed.sources.retry-recovered {"count":2} feed.sources.retry-blocked {"count":1}']);
+  await page.click(button);
+  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
+  await settle();
+  assert.equal(page.toasts.at(-1), 'feed.sources.retry-blocked {"count":1}');
+  await page.click(button);
+  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 0, blocked: 0, conflicts: 1, set_aside: 0 });
+  await settle();
+  assert.equal(page.toasts.at(-1), 'feed.sources.retry-conflicts {"count":1}');
+  await page.click(button);
+  const next = page.underWay("POST", "/sources/source-1/retry");
+  const beforeError = page.reads.count;
+  next.refuse(new Error("authorization required"));
+  await settle();
+  assert.equal(button.disabled, false);
+  assert.equal(page.toasts.at(-1), "authorization required");
+  assert.ok(page.reads.count > beforeError);
+  await page.click(button);
+  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
+  await settle();
+  assert.equal(page.toasts.at(-1), 'feed.sources.retry-recovered {"count":1}');
 });
 
 test("a pull after the service forgot the position asks for a new one, from the settings and from the header", async t => {

@@ -104,6 +104,7 @@ export interface FeedApplicationPorts extends FeedJudgmentPorts {
     recoverInterruptedRuns(before: string): number;
     /** How many messages of each source are set aside. */
     countSetAside(): Record<string, number>;
+    countMissing(): Record<string, number>;
     checkpoint(projectId: string, sourceId: string, at: string): ListenerCheckpoint;
     writeCursor(projectId: string, sourceId: string, cursor: unknown, at: string): void;
     deleteSourceState(sourceId: string): void;

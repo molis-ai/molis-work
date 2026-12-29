@@ -21,6 +21,7 @@ import {
   listenerFailures,
   markDeliveryAccepted,
   markDeliveryFailed,
+  missingDeliveries,
   persistListenerDeliveries,
   readDelivery,
   readListenerCheckpoint,
@@ -31,6 +32,7 @@ import {
   resetListenerCheckpoint,
   saveListenerRun,
   sha256,
+  stillMissing,
   updateListenerCheckpointFailure,
   writeListenerCursor,
   type Delivery,
@@ -40,6 +42,7 @@ import type { FeedSql } from "./sql.js";
 
 export {
   LISTENER_SCHEMA_SQL,
+  countMissingDeliveries,
   countSetAsideDeliveries,
   deleteListenerSourceState,
   getListenerRunByOperationId,
@@ -62,11 +65,17 @@ interface ListenerRunInput {
   intent?: Record<string, unknown>;
   signal?: AbortSignal;
   beforeEffect?(): Promise<void>;
+  onStart?(): void;
   /** The person asked to try the messages set aside again, before this pull asks for new ones. */
   retry_set_aside?: boolean;
 }
 
 interface ListenerHostOptions {
+  /** Only Runtime account listeners can resume local deliveries outside their original operation. */
+  account?: {
+    scope(): string | undefined;
+    verify(scope: string): Promise<void>;
+  };
   now?: () => Date;
   leaseMs?: number;
   maxDeliveryAttempts?: number;
@@ -114,11 +123,56 @@ export class ListenerHost implements ListenerHostApi {
     return recoverInterruptedListenerRuns(this.db, this.now().toISOString());
   }
 
+  /** The platform pins each verified scope until the caller commits. No result for a missing or changed scope. */
+  private async verified(deliveries: readonly { delivery_scope: string | null }[]): Promise<Set<string>> {
+    const scopes = new Set<string>();
+    for (const scope of new Set(deliveries.map(row => row.delivery_scope))) {
+      if (!scope || !this.options.account) continue;
+      try { await this.options.account.verify(scope); }
+      catch (error) {
+        if (error instanceof ActionError && error.code === "connector.source_pull.connection_changed") continue;
+        throw error;
+      }
+      scopes.add(scope);
+    }
+    return scopes;
+  }
+
+  /** The caller holds this source's lease. No poll, run or checkpoint write belongs to a retry. */
+  async retry(projectId: string, sourceId: string, adapter: FeedRawEventAdapter, beforeEffect: () => Promise<void>) {
+    const waiting = missingDeliveries(this.db, sourceId), eligible = waiting.filter(row => !row.resolution);
+    const verified = await this.verified(eligible);
+    let recovered = 0, blocked = 0, setAside = 0;
+    for (const row of eligible) {
+      if (!row.delivery_scope || !verified.has(row.delivery_scope)) { blocked++; continue; }
+      const delivery = readDelivery(this.db, projectId, sourceId, row.raw_event_id, row.delivery_scope);
+      if (await this.acceptDelivery(delivery, adapter, beforeEffect, true)) recovered++;
+      else setAside++;
+    }
+    return { recovered, blocked, conflicts: waiting.length - eligible.length, set_aside: setAside };
+  }
+
   async run(input: ListenerRunInput): Promise<ListenerRunReceipt> {
     const beforeEffect = async () => { await input.beforeEffect?.(); input.signal?.throwIfAborted(); };
     await beforeEffect();
     const prior = this.getRunByOperationId(input.project_id, input.operation_id);
     if (prior?.phase === "terminal") return { ...prior, replayed: true, accepted: [] };
+
+    // Check the original account and range before even restarting the run. A refusal cannot turn into a fresh poll.
+    const held = input.retry_set_aside ? readSetAsideDeliveries(this.db, input.project_id, input.source_id) : [];
+    const pending = this.options.account ? missingDeliveries(this.db, input.source_id, input.operation_id)
+      : readPendingDeliveries(this.db, input.project_id, input.source_id, input.operation_id);
+    const all = [...held, ...pending];
+    if (all.some(row => row.resolution === "conflict")) {
+      throw listenerErrors.delivery_failed("Message id already received in another scope", { key: "feed.error.delivery-conflict" });
+    }
+    const verified = await this.verified(all);
+    if (this.options.account && all.length) {
+      if (all.some(row => !row.delivery_scope || !verified.has(row.delivery_scope))) {
+        throw listenerErrors.delivery_failed("Cannot verify the original account or delivery scope", { key: "feed.error.delivery-scope" });
+      }
+      await beforeEffect();
+    }
 
     const startedAt = prior?.started_at ?? this.now().toISOString();
     let run: ListenerRunRecord = {
@@ -139,13 +193,17 @@ export class ListenerHost implements ListenerHostApi {
       updated_at: this.now().toISOString(),
     };
     // The lease and the running record are one write: a lease without a run, or a run without its lease, is not a state anyone reads.
-    run = await this.write(() => { acquireListenerLease(this.db, input.source_id, input.operation_id, this.now(), this.options); return this.saveRun(run); });
+    run = await this.write(() => {
+      input.onStart?.();
+      acquireListenerLease(this.db, input.source_id, input.operation_id, this.now(), this.options);
+      return this.saveRun(run);
+    });
     let leased = true;
     const accepted: ListenerRunReceipt["accepted"] = [];
 
     /** Reads one delivery in; one that has now failed too often is set aside and the pull goes on. */
-    const take = async (delivery: Delivery): Promise<void> => {
-      const processed = await this.acceptDelivery(delivery, input.adapter, beforeEffect);
+    const take = async (delivery: Delivery, keepCursor = false): Promise<void> => {
+      const processed = await this.acceptDelivery(delivery, input.adapter, beforeEffect, keepCursor);
       if (!processed) return;
       accepted.push(processed);
       if (processed.receipt.created) run.created_count += 1;
@@ -153,13 +211,11 @@ export class ListenerHost implements ListenerHostApi {
     };
 
     try {
-      if (input.retry_set_aside) {
-        // The cursor is already past these: a retried one must not move it back.
-        for (const delivery of readSetAsideDeliveries(this.db, input.project_id, input.source_id)) {
-          await take({ ...delivery, event: { ...delivery.event, cursor_after: undefined } });
-        }
+      for (const delivery of held) await take(delivery, true);
+      for (const row of pending) {
+        if ("event" in row) await take(row);
+        else await take(readDelivery(this.db, input.project_id, input.source_id, row.raw_event_id, row.delivery_scope), true);
       }
-      for (const delivery of readPendingDeliveries(this.db, input.project_id, input.source_id, input.operation_id)) await take(delivery);
 
       // A provider that stops at its batch limit says `more`. The next batch is read in this run, after this one is committed with its
       // cursor, so a failure or a cancel between batches keeps what was read.
@@ -186,16 +242,26 @@ export class ListenerHost implements ListenerHostApi {
         const { events, cursor_after, more } = connectorReceipt.result;
         cursorAfter = cursor_after;
         read += events.length;
-        await this.write(() => persistListenerDeliveries(this.db, () => this.now(), input, events));
+        const scope = this.options.account?.scope();
+        const added = await this.write(() => persistListenerDeliveries(this.db, () => this.now(), input, events, scope));
         for (const event of events) {
-          const delivery = readDelivery(this.db, input.project_id, input.source_id, event.raw_event_id);
+          const delivery = readDelivery(this.db, input.project_id, input.source_id, event.raw_event_id, scope);
           // Read in already, or set aside: a pull tries neither again, and the cursor passes both.
-          if (delivery.state === "accepted" || delivery.state === "quarantined") {
+          if (delivery.state === "accepted" || delivery.state === "quarantined" || delivery.resolution) {
             if (delivery.state === "accepted") run.deduped_count += 1;
             if (event.cursor_after !== undefined) await this.write(() => this.advanceCursor(input.project_id, input.source_id, event.cursor_after));
             continue;
           }
-          await take(delivery);
+          if (this.options.account && !added.has(event.raw_event_id)) {
+            // A genuine provider redelivery uses this response only, never the saved body of an earlier pull.
+            if (!scope || delivery.delivery_scope !== scope || delivery.event.provider_dedupe_id !== event.provider_dedupe_id
+              || !stillMissing(this.db, delivery)) continue;
+            if (!verified.has(scope)) {
+              await this.options.account.verify(scope);
+              verified.add(scope);
+            }
+            await take({ ...delivery, event });
+          } else await take(delivery);
         }
         if (!more) break;
         if (!seen.size) seen.add(cursorKey(checkpoint.cursor));
@@ -291,6 +357,7 @@ export class ListenerHost implements ListenerHostApi {
     delivery: Delivery,
     adapter: FeedRawEventAdapter,
     beforeEffect: () => Promise<void>,
+    keepCursor = false,
   ): Promise<{ event: ConnectorRawEvent; receipt: SignalReceipt } | null> {
     return acceptListenerDelivery({
       db: this.db,
@@ -298,7 +365,7 @@ export class ListenerHost implements ListenerHostApi {
       options: this.options,
       now: () => this.now(),
       write: operation => this.write(operation),
-      advanceCursor: (projectId, sourceId, cursor) => this.advanceCursor(projectId, sourceId, cursor),
+      advanceCursor: (projectId, sourceId, cursor) => { if (!keepCursor) this.advanceCursor(projectId, sourceId, cursor); },
     }, delivery, adapter, beforeEffect);
   }
 
@@ -381,7 +448,7 @@ async function acceptListenerDelivery(
     const read = { ...delivery.event, payload: withoutText(delivery.event.payload) };
     const accepted = (receipt: SignalReceipt) => {
       const at = now().toISOString();
-      markDeliveryAccepted(db, delivery.source_id, delivery.event.raw_event_id, receipt.signal.signal_id, read, at);
+      markDeliveryAccepted(db, delivery, receipt.signal.signal_id, read, at);
       if (delivery.event.cursor_after !== undefined) {
         advanceCursor(delivery.project_id, delivery.source_id, delivery.event.cursor_after);
       }
@@ -405,12 +472,12 @@ async function acceptListenerDelivery(
     const quarantined = nextAttempt >= (options.maxDeliveryAttempts ?? 5);
     const at = now().toISOString();
     await write(() => {
-      markDeliveryFailed(db, delivery.source_id, delivery.event.raw_event_id, quarantined, nextAttempt, at);
+      markDeliveryFailed(db, delivery, quarantined, nextAttempt, at);
       // Set aside (its raw event kept), it holds the source no longer: the cursor passes it and the messages after it come in.
       if (quarantined && delivery.event.cursor_after !== undefined) advanceCursor(delivery.project_id, delivery.source_id, delivery.event.cursor_after);
     });
     if (quarantined) return null;
-    throw listenerErrors.delivery_failed("No signal receipt for the raw event", { key: "common.error.invalid" });
+    throw listenerErrors.delivery_failed("No signal receipt for the raw event", { key: "feed.run.existing-kept-retry-later" });
   }
 }
 

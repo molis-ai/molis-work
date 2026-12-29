@@ -3,6 +3,7 @@ import { isAbortError, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
+import type { FeedRetryResult } from "../source-sync-support.js";
 import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../constants.js";
 import type { FeedPage } from "./factory.js";
 
@@ -423,6 +424,25 @@ export function feedSources(page: FeedPage) {
         const check = page.guard();
         const action = runtime.dataset.sourceRuntimeAction || "sync";
         const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync!;
+        if (action === "retry") {
+          let result: FeedRetryResult;
+          try { result = await page.api<FeedRetryResult>("/sources/" + encodeURIComponent(id) + "/retry", "POST", {}); }
+          catch (error) {
+            // Earlier messages may already be in. Keep the error and reread the count.
+            page.failed(check, error, () => { page.error(error); void changed().catch(page.error); });
+            return;
+          }
+          const { recovered, blocked, conflicts, set_aside } = result;
+          const incomplete = Boolean(blocked || conflicts || set_aside);
+          const message = [];
+          if (recovered || !incomplete) message.push(uiText.text("feed.sources.retry-recovered", { count: recovered }));
+          if (blocked) message.push(uiText.text("feed.sources.retry-blocked", { count: blocked }));
+          if (conflicts) message.push(uiText.text("feed.sources.retry-conflicts", { count: conflicts }));
+          if (set_aside) message.push(uiText.text("feed.sources.retry-set-aside", { count: set_aside }));
+          host.showToast(message.join(" "), incomplete);
+          await page.reread(check, changed());
+          return;
+        }
         const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", runtime.hasAttribute("data-source-retry-set-aside") ? { retry_set_aside: true }
           // `pullRebuilds`: this pull finds a new position.
           : runtime.hasAttribute("data-source-rebuild") ? { mode: "rebuild_cursor" } : {});

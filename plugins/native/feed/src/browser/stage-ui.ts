@@ -180,6 +180,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
     item_count: source.item_count,
     ignored_count: view.data.snapshot.facets.filter((row) => row.source_id === source.source_id).reduce((sum, row) => sum + row.ignored, 0),
     set_aside: view.data.snapshot.set_aside[source.source_id] ?? 0,
+    missing: view.data.snapshot.missing[source.source_id] ?? 0,
     ui_kind: uiKind,
     type_label: source.kind === "web_query" ? uiText.text("feed.sources.web-search") : entry?.setup ? entry.name : (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
     status_kind: statusKind,

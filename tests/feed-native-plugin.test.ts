@@ -98,6 +98,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     item_count: 0,
     ignored_count: 0,
     set_aside: 0,
+    missing: 0,
     ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
@@ -451,6 +452,23 @@ test("a source with a message that could not be read in says so where it is list
   assert.doesNotMatch(drawFeed({ surface: "workbench", model: model({ sources: [source()] }) }), /data-source-retry-set-aside/);
 });
 
+test("an interrupted account pull shows its missing count and local retry beside the source and in settings", () => {
+  const account = source({ kind: "gmail", ui_kind: "gmail", sync_kind: "gmail", missing: 2, status: "error" });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const text = pageText(locale, "feed"), count = text("feed.ui.missing-count", { count: 2 });
+    const html = drawFeed({ surface: "workbench", model: model({ sources: [account] }) }, locale);
+    for (const place of [html.slice(0, html.indexOf("</nav>")), taskConfigPanel(html, "source-a")]) {
+      assert.ok(place.includes(count), locale);
+      assert.ok(place.includes(text("feed.ui.missing-hint")), locale);
+      assert.ok(place.includes('data-source-runtime-action="retry" data-source-id="source-a"'), locale);
+      assert.ok(!place.includes("data-source-retry-set-aside"));
+    }
+  }
+  const draw = (overrides: Partial<typeof account>) => drawFeed({ surface: "workbench", model: model({ sources: [{ ...account, ...overrides }] }) });
+  assert.ok(!draw({ missing: 0 }).includes('data-source-runtime-action="retry"'));
+  assert.ok(draw({ status: "disconnected" }).includes('data-source-runtime-action="retry" data-source-id="source-a" disabled'));
+});
+
 test("Feed capture rule selector loads the shared directory instead of embedding a function list", () => {
   const overlays = drawFeed({
     surface: "workbench",
@@ -727,7 +745,7 @@ test("Missing page data gives Feed's own explanation to the browser in each lang
 
 test("A demo project whose Feed holds nothing is given no invented sources or messages (E-3)", () => {
   const built = buildFeedStageUiModel({
-    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {}, set_aside: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
+    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {}, set_aside: {}, missing: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
       connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } }, "/projects/demo");
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
@@ -754,6 +772,7 @@ test("P1-65: missing presentation for a disabled Gmail or catalog-presented conn
         facets: [],
         run_cursors: {},
         set_aside: {},
+        missing: {},
       },
       attention_entries: [],
       source_catalog: [{ id: "linear-issues", name: "Linear", presentation: "linear:issues" }],

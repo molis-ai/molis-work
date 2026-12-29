@@ -33,6 +33,8 @@ export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out
   run_cursors: Record<string, string | null>;
   /** Messages of each source that could not be read in and wait for a retry. */
   set_aside: Record<string, number>;
+  /** Messages still awaiting import after an interrupted account pull. */
+  missing: Record<string, number>;
 };
 export interface FeedStageData extends UiStageProjection {
   readonly snapshot: FeedDirectorySnapshot;
@@ -59,8 +61,9 @@ const snapshotSchema = {
     facets: rows(["source_id", "label", "count", "ignored"]), next_cursor: cursorSchema,
     runs: rows(["run_id"]), run_cursors: { type: "object", additionalProperties: cursorSchema }, out_rules: rows(["rule_id"]),
     set_aside: { type: "object", additionalProperties: { type: "integer" } },
+    missing: { type: "object", additionalProperties: { type: "integer" } },
   },
-  required: ["sources", "items", "runs", "run_cursors", "out_rules", "next_cursor", "facets", "set_aside"],
+  required: ["sources", "items", "runs", "run_cursors", "out_rules", "next_cursor", "facets", "set_aside", "missing"],
 };
 const connectionsSchema = {
   type: "object",

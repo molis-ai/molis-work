@@ -1276,6 +1276,39 @@ test("an account source deleted with its messages kept and added again starts ov
   assert.deepEqual([again.source_id, again.last_sync_at], [source_id, null]);
 });
 
+test("account delivery: a real account binding and grant must still match before retry, a new label does not matter", async t => {
+  const f = await connecting(t), first = f.connect(), other = f.connect();
+  f.bind(first.connection_id);
+  const retry = (permissions: string[] = SYNC) => f.client.invoke(caller(permissions).context, feedSourceActions.retry, { source_id: f.sourceId });
+  const pending = () => f.feedDb.prepare("SELECT * FROM listener_deliveries WHERE source_id = ?").all(f.sourceId);
+  const interrupt = async (pull: () => Promise<unknown>) => {
+    f.feedDb.exec("CREATE TRIGGER refuse_item BEFORE INSERT ON feed_items BEGIN SELECT RAISE(ABORT, 'test interruption'); END");
+    try { await assert.rejects(pull(), { code: "feed.source_sync_interrupted" }); }
+    finally { f.feedDb.exec("DROP TRIGGER refuse_item"); }
+  };
+  await interrupt(() => f.sync());
+  const before = pending();
+  assert.equal(before.length, 1);
+  assert.equal(f.items(), 0);
+  await assert.rejects(retry(SYNC.filter(permission => permission !== "connections:use")), { code: "actions.forbidden" });
+  f.bind(other.connection_id, first.connection_id);
+  assert.deepEqual(await retry(), { recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
+  assert.deepEqual(pending(), before);
+  assert.equal(f.items(), 0);
+  f.bind(first.connection_id, other.connection_id);
+  withConnectorConnections(f.home, store => store.rename(first.connection_id, "New name"));
+  assert.deepEqual(await retry(), { recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
+  assert.equal(f.items(), 1);
+  const second = f.of("feed-another-source");
+  second.bind(first.connection_id);
+  await interrupt(() => second.sync());
+  withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, SECRET + "-new"));
+  const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.retry, { source_id: second.sourceId });
+  assert.deepEqual(result, { recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
+  assert.equal(second.items(), 0);
+  assert.equal(f.calls.length, 2, "only the two explicit syncs went to the provider");
+});
+
 test("RAC-1026 an account the person changes while a pull is running ends the pull refused: nothing is written, not even the bookkeeping", async t => {
   let swap = () => {};
   const f = await connecting(t, { sync: () => swap() }), account = f.connect(), other = f.connect("Other");
@@ -1333,18 +1366,20 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
 test("RAC-1025 each Runtime Feed action that uses an account declares what it needs", () => {
   for (const permission of ["connections:use", "sources:pull_connector"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), `${permission} is declared`);
   const declared = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
-  for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(feedSourceActions.sync).includes(permission), `a sync declares ${permission}`);
+  for (const action of [feedSourceActions.sync, feedSourceActions.retry]) {
+    for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(action).includes(permission), `${action.capability_id} declares ${permission}`);
+  }
   for (const releases of [feedSourceActions.disconnect, feedSourceActions.delete]) assert.ok(declared(releases).includes("connections:use"), `${releases.capability_id} releases the binding`);
   assert.ok(declared(feedInboxActions.material).includes("connections:use"));
   // 4e-2f: the actions that give an item's retained text, and those that judge a new item by it, declare evidence:read; the status of accounts does not.
   for (const definition of [feedQueryActions.snapshot, feedQueryActions.item, feedInboxActions.material, feedInboxActions.content, feedContentActions.read, feedRuleActions.previewJudgment,
-    feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate,
+    feedSourceActions.sync, feedSourceActions.retry, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate,
     // FI-C-03: the Goal's linked material is the item's text, and a recommendation holds only for the text judged.
     feedQueryActions.linkedContext, feedRuleActions.recommendations]) assert.ok(declared(definition).includes("evidence:read"), definition.capability_id);
   for (const definition of [feedQueryActions.connections, feedItemActions.promote]) assert.ok(!declared(definition).includes("evidence:read"), definition.capability_id);
   // The actions that wait for a scene's judgment are concurrent, and the scene is declared with what its callbacks write.
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
-  for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
+  for (const definition of [feedSourceActions.sync, feedSourceActions.retry, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
   assert.deepEqual(feedManifest.judgment_uses!.map(use => use.use_id), ["feed.capture"]);
   for (const permission of ["judgments:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
   // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.

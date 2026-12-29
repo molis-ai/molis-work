@@ -221,6 +221,47 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await screenshot("after-delete");
 });
 
+test("Todo protects an edit made while a confirmed deletion is in flight", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
+  assert.ok(projectId && localHost);
+  const project = molisWorkHostProjectReference({ databasePath, projectId });
+  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
+  const { item } = await user.invoke(todoActions.create, { title: "确认报价" });
+  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
+  const row = `[data-todo-row="${item.id}"] .todo-title`;
+  await waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await click(row);
+  await waitFor("document.querySelector('.todo-more summary')?.checkVisibility()");
+  await click(".todo-more summary");
+  await click("[data-todo-delete]");
+  await waitFor("document.querySelector('[data-todo-confirm]').open");
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    const hold = new Promise(resolve => { window.releaseDelete = () => { window.molisWorkRequest = request; resolve(); }; });
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init.method === "POST" && String(url).split("?")[0].endsWith("/delete")) {
+        window.deleteBegan = true;
+        await hold;
+      }
+      return request(url, init);
+    }, request);
+  })()`);
+  try {
+    await click("[data-todo-confirm] [data-confirm-ok]");
+    await waitFor("window.deleteBegan");
+    await user.invoke(todoActions.update, { id: item.id, notes: "以最终报价为准" });
+  } finally { await evaluate("window.releaseDelete()"); }
+  await waitFor("!document.querySelector('[data-todo-confirm]').open || document.querySelector('[data-todo-confirm] [role=alert]')?.checkVisibility()");
+  const saved = await user.invoke(todoActions.get, { id: item.id });
+  assert.equal(saved.item.notes, "以最终报价为准");
+  assert.equal(saved.history.total, 2);
+  assert.equal(await evaluate("document.querySelector('[data-todo-confirm]').open"), true);
+  assert.ok((await evaluate<string>("document.querySelector('[data-todo-confirm] [role=alert]').textContent")).includes(pageText("zh", "todo")("todo.error.changed")));
+});
+
 test("Todo defers a selection only once while the batch is pending and keeps later picks", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!browser) return;

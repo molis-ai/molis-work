@@ -131,6 +131,27 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   assert.deepEqual(take(), [], "for a closed item the delete action's declared self and search topics suffice");
 });
 
+test("Todo refuses permanent deletion of a revision changed after confirmation", async t => {
+  const f = fixture(t);
+  const create = { title: "确认报价", request_id: "approved-quote" };
+  const { item } = await f.me.invoke(actions.create, create);
+  const target = { id: item.id, read_revision: item.revision };
+  const latest = await f.agent.invoke(actions.update, { id: item.id, notes: "以最终报价为准" });
+  const before = await f.me.invoke(actions.get, { id: item.id });
+  f.notices.length = 0;
+  await assert.rejects(f.me.invoke(actions.remove, target), { code: "todo.conflict", text_key: "todo.error.changed" });
+  const invalid = { ...target, read_revision: 0 };
+  await assert.rejects(f.me.invoke(actions.remove, invalid), { code: "actions.input_invalid" });
+  assert.deepEqual(f.notices, []);
+  assert.deepEqual(await f.me.invoke(actions.get, { id: item.id }), before);
+  const retry = await f.me.invoke(actions.create, create);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.item.id, item.id);
+  const checked = { ...target, read_revision: latest.item.revision };
+  assert.deepEqual(await f.me.invoke(actions.remove, checked), { deleted: true, id: item.id });
+  await assert.rejects(f.me.invoke(actions.get, { id: item.id }), { code: "todo.not_found" });
+});
+
 test("113-B2 Todo pages keep their successors when the last item read has gone", async t => {
   const f = fixture(t);
   const a = (await f.me.invoke(actions.create, { title: "回信 A", due_date: "2026-09-26" })).item;

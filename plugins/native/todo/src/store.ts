@@ -387,9 +387,10 @@ export class TodoStore extends TodoStoreBase {
     return this.atomically(() => applyArchive(this.writer(), id, archived, access, null));
   }
 
-  delete(id: string, access: TodoAccess): void {
-    const current = this.get(id, access);
+  delete(id: string, access: TodoAccess, readRevision?: number): void {
     this.atomically(() => {
+      const current = this.get(id, access);
+      if (readRevision !== undefined && readRevision !== current.revision) throw todoErrors.conflict("To-do changed since confirmation", { key: "todo.error.changed" });
       this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [id]);
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
       const removed = this.db.run("DELETE FROM todo_items WHERE id = ? AND revision = ?", [id, current.revision]);

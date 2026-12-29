@@ -195,7 +195,7 @@ const editorControls: Command = async (page, button) => {
       if (state.selected?.id !== current.id) return;
       await stopPendingSave(state);
       if (state.selected?.id !== current.id) return;
-      await page.post(current, "/delete");
+      await page.post(current, "/delete", { read_revision: current.revision });
       deleted = true;
     }, "danger");
     if (!confirmed || !deleted) return true;

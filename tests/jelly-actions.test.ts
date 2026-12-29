@@ -17,6 +17,8 @@ import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { createNotesController, type NotesDeps } from "../plugins/native/jelly/src/browser/notes.js";
+import { blankNote, type JellyState } from "../plugins/native/jelly/src/browser/util.js";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
@@ -479,6 +481,64 @@ test("an occurrence moved before its series' first date still shows in the range
   const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-10-05", rule: { unit: "week", every: 1, weekdays: [1] } } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-10-05", scope: "onlyThis", patch: { start_date: "2026-09-25" } });
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
+});
+
+test("JPRV-02 editing a note in one window preserves its new date in another, including a detached day note", async t => {
+  const { bound, caller, service } = fixture(t);
+  const day = "2026-09-03", moved = "2026-09-05";
+  const { note } = await bound.invoke(a.saveNote, { body: "讨论时间", day });
+  const state: JellyState = { tab: "notes", selected: day, anchor: day, mode: "month", dayNote: blankNote(day), note: blankNote(),
+    notes: [], noteQuery: "", notesCursor: null, noteRead: false, notesRead: false, categoriesOpen: false, notice: null,
+    categories: [], occurrences: [], loaded: null, filter: new Set(), query: "", load: "ready", error: null, draft: null, picked: new Set() };
+  let onSave: (() => Promise<void>) | undefined;
+  const host = { scope: { signal: t.signal, own() {} }, readRefusal: () => "",
+    invokeAction: async (ref: ActionReference, input: unknown) => {
+      const result = await service.invoke(caller, ref, input);
+      if (ref.capability_id === a.saveNote.capability_id) await onSave?.();
+      return result;
+    } };
+  const page = createNotesController({ host, state, view: { querySelector: () => null, querySelectorAll: () => [] },
+    paint() {}, fail(error: unknown) { throw error; } } as unknown as NotesDeps);
+  const read = async () => (await bound.invoke(a.note, { id: note.id })).note;
+  assert.ok(await page.openNote(note.id));
+  await bound.invoke(a.saveNote, { id: note.id, day: moved, body: "另一处的想法" });
+  Object.assign(state.note, { body: "这边的想法", dirty: true });
+  await page.saveNote(state.note);
+  const merged = await read();
+  assert.equal(merged.day, moved);
+  assert.equal(state.note.day, moved);
+  assert.equal(merged.body, "这边的想法\n另一处的想法");
+  assert.equal(merged.body_marks[0]?.text, "另一处的想法");
+  await bound.invoke(a.saveNote, { id: note.id, day: null });
+  Object.assign(state.note, { body: merged.body + "\n确认", dirty: true });
+  await page.saveNote(state.note);
+  assert.equal((await read()).day, null);
+  assert.ok(await page.openNote(note.id));
+  assert.equal(state.note.day, null);
+
+  // Both changed the date. A later, explicit choice still lands, including a change while the first reply is pending.
+  await bound.invoke(a.saveNote, { id: note.id, day: moved });
+  Object.assign(state.note, { day, dirty: true });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  onSave = async () => { entered.resolve(); await release.promise; };
+  const saving = page.saveNote(state.note);
+  await entered.promise;
+  assert.equal((await read()).day, day);
+  Object.assign(state.note, { day: "2026-09-12", dirty: true });
+  release.resolve();
+  await saving;
+  assert.equal((await read()).day, "2026-09-12");
+
+  state.tab = "calendar";
+  const { note: other } = await bound.invoke(a.saveNote, { day, body: "当天的另一篇" });
+  const current = (await bound.invoke(a.saveNote, { id: note.id, day })).note;
+  state.dayNote = { ...blankNote(day), note: current, body: "在日历里继续写", dirty: true };
+  await bound.invoke(a.saveNote, { id: note.id, day: moved });
+  await page.saveNote(state.dayNote);
+  assert.equal((await read()).day, moved);
+  assert.equal((await read()).body, "在日历里继续写");
+  assert.equal(state.dayNote.note?.id, other.id);
+  assert.equal(state.dayNote.body, other.body);
 });
 
 test("an agent changing a line retains a concurrent append without reviving the replaced line", async t => {
@@ -1242,7 +1302,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   const deletedBodies: string[] = [];
   let conflictOnSave = false, failRead = false;
   const noteQueries: Array<string | undefined> = [];
-  const noteSaves: Array<{ id?: string; body: string; day: string | null }> = [];
+  const noteSaves: Array<{ id?: string; body: string; day?: string | null }> = [];
   const createdItems: string[] = [];
   let failSave = false;
   let mergeNextSave: string | null = null;
@@ -1291,7 +1351,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
           }
           case "jelly.note.save": {
             const body = String(input.body ?? "");
-            noteSaves.push({ id: input.id as string | undefined, body, day: (input.day as string | null) ?? null });
+            noteSaves.push({ id: input.id as string | undefined, body, day: input.day as string | null | undefined });
             if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
             if (conflictOnSave) throw Object.assign(new Error("conflict"), { code: "jelly.conflict", status: 409 });
             const merged = mergeNextSave ?? body;
@@ -1300,7 +1360,8 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
               const existing = notes.find(n => n.id === input.id)!;
               existing.body = merged;
               existing.title = merged.split("\n")[0] ?? "";
-              existing.day = (input.day as string | null) ?? null;
+              // jelly.note.save patches the date only when supplied. Null explicitly detaches it.
+              if (input.day !== undefined) existing.day = input.day as string | null;
               existing.revision += 1;
               return { note: structuredClone(existing) };
             }
@@ -1401,6 +1462,8 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   advanceTimers(800);
   await waitIdle();
   assert.equal(noteSaves.at(-1)?.body, "日程备注");
+  assert.equal(noteSaves.at(-1)?.day, undefined, "a calendar body edit cannot override the date");
+  assert.equal(notes[0]!.day, today);
   await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
   await waitIdle();
   assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);

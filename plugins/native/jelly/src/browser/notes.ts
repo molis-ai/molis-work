@@ -172,14 +172,17 @@ async function writeNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
   editor.saving = true;
   editor.dirty = false;
   editor.failed = false;
-  const body = editor.body, previousDay = editor.note?.day ?? null;
+  const body = editor.body, day = editor.day, previousDay = editor.note?.day ?? null;
+  // A body edit leaves the date to the latest writer. Only the notes tab has a date picker.
+  const changedDay = editor === state.note && day !== previousDay;
   const read = editor.base ?? (editor.note ? { revision: editor.note.revision, body: editor.note.body } : null);
   try {
     const { note } = await call<{ note: JellyNote }>(
       host, "jelly.note.save",
-      editor.note ? { id: editor.note.id, body, day: editor.day, read_revision: read!.revision, read_body: read!.body } : { body, day: editor.day },
+      editor.note ? { id: editor.note.id, body, ...(changedDay ? { day } : {}), read_revision: read!.revision, read_body: read!.body } : { body, day },
     );
     editor.note = note;
+    if (editor === state.note && editor.day === day) editor.day = note.day;
     if (editor.body === body) {
       editor.base = undefined;
       if (note.body !== body) { editor.body = note.body; paintNoteText(ctx, editor); }
@@ -194,6 +197,12 @@ async function writeNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
     }
     if (note.day) ctx.noteDays.add(note.day);
     if (previousDay !== note.day) await refreshNoteDays(ctx).catch(ctx.fail);
+    // If the note moved while the person wrote on the calendar, finish saving their words before showing that day's next note.
+    if (editor === state.dayNote && note.day !== state.selected && !editor.dirty) {
+      state.dayNote = blankNote();
+      paintNoteStatus(ctx);
+      await loadDayNote(ctx).catch(ctx.fail);
+    }
     const needle = state.noteQuery.trim().toLowerCase();
     const matches = !needle || note.title.toLowerCase().includes(needle) || note.body.toLowerCase().includes(needle);
     state.notes = matches ? [noteSummaryOf(note), ...state.notes.filter(row => row.id !== note.id)] : state.notes.filter(row => row.id !== note.id);

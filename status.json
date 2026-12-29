@@ -1,6 +1,6 @@
 {
   "revision": "bf74867e0c0cb13d19b8be955864be61a9dbfdda",
-  "generatedAt": "2026-12-29T06:21:34Z",
+  "generatedAt": "2026-12-29T06:35:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10146,6 +10146,10 @@
     {
       "number": 4588,
       "title": "contracts 补查、plugin-runtime、host-base、design-system 精简，上层改用底层已有的方法"
+    },
+    {
+      "number": 4589,
+      "title": "Feed 的内容列表带上来源给的发布日期"
     }
   ]
 }

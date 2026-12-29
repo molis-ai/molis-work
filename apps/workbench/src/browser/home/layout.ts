@@ -1,10 +1,11 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { HomeBlock, HomeBlockWidth, HomeLayout, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_BLOCK_WIDTHS, type HomeBlockWidth } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import type { HomeBlock, HomeLayout, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 // The arrangement of the person's home as the page holds it: which blocks stand in which order, and every change to it. Nothing here draws.
 
-export const HOME_WIDTHS: readonly HomeBlockWidth[] = [2, 3, 4, 6];
+export const HOME_WIDTHS: readonly HomeBlockWidth[] = HOME_BLOCK_WIDTHS;
 export const widthOf = (block: Pick<HomeBlock, "width">): HomeBlockWidth => block.width ?? 6;
 
 const rowKey = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);

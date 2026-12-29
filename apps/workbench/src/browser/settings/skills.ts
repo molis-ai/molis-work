@@ -524,9 +524,9 @@ export const detail = (
     full.setAttribute("aria-label", readText("workbench.kit.skill-text"));
     const open = actionButton(readText("workbench.kit.source"));
     open.dataset.skBody = "";
-    controls.append(el("h4", "", readText("workbench.kit.skill-text")), open);
+    controls.append(open);
     const documentBody = el("section", "kit-skill-body");
-    documentBody.append(controls, full);
+    documentBody.append(el("h4", "", readText("workbench.kit.skill-text")), controls, full);
     box.append(documentBody);
     let raw = false, source: string | undefined;
     const show = () => {

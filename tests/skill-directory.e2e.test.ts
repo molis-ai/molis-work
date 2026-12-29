@@ -188,6 +188,17 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.click(card);
   await page.wait("!!document.querySelector('.kit-detail .mw-prose strong')");
   assert.ok(await page.evaluate("!!document.querySelector('.kit-associated strong')"));
+  const alignedSkillRows = async () => {
+    assert.ok(await page.evaluate(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const same = (...coords) => Math.max(...coords) - Math.min(...coords) <= 1;
+      const title = box(".kit-detail h3"), mode = box(".skill-segments");
+      const source = box("[data-sk-body]"), copy = box("[data-kit-act=skill-copy]");
+      return same(title.left, box(".kit-skill-use > span").left, box(".kit-skill-body h4").left, box(".kit-associated > span").left)
+        && same(mode.left, source.left) && same(mode.right, copy.right, box(".kit-associated strong").right)
+        && same(source.top, copy.top) && source.right < copy.left && copy.right <= innerWidth;
+    })()`), "skill labels and visible controls share the same edges without wrapping or clipping");
+  };
   await resize(1024);
   await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await page.evaluate("document.documentElement.removeAttribute('data-craft-still')");
@@ -197,6 +208,10 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.wait("!!document.querySelector('.kit-detail .mw-prose strong')");
   await capture("reading-dark");
   await visibleWidth();
+  await alignedSkillRows();
+  await resize(390);
+  await alignedSkillRows();
+  await capture("reading-dark-390");
   await page.command("Emulation.setEmulatedMedia", { features: [] });
   const filter = "[data-settings-nav-filter]";
   const openDirectory = async () => {
@@ -211,6 +226,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   };
   for (const width of [600, 390]) {
     await resize(width);
+    await alignedSkillRows();
     assert.equal(await page.evaluate("document.querySelector('.kit-rail').checkVisibility()"), false);
     await capture("reading-" + width);
     await visibleWidth();

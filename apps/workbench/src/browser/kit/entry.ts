@@ -43,8 +43,9 @@ const PAGE_STYLES = `
 .kit-related { display: grid; gap: 16px; min-width: 0; }
 .kit-related:empty { display: none; }
 .kit-detail > header p { margin: 0; color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
-.kit-associated { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 13px; color: var(--muted); }
-.kit-associated strong { font-weight: var(--weight-control); color: var(--ink); margin-left: 4px; overflow-wrap: anywhere; }
+.kit-associated { display: grid; gap: 12px; }
+.kit-associated > span { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.kit-associated strong { min-width: 0; max-width: 72%; text-align: end; font-weight: 400; color: var(--ink-soft); overflow-wrap: anywhere; }
 .kit-detail .mw-state-rows, .kit-detail .mw-state-rows > li, .kit-detail .mw-now { background: none; padding-inline: 0; }
 .kit-detail .mw-state-rows { gap: 8px; overflow: visible; }
 .kit-detail .mw-now { padding-block: 2px; }
@@ -52,18 +53,22 @@ const PAGE_STYLES = `
 .kit-detail .kit-chips .mw-btn { max-width: 100%; height: auto; }
 .kit-detail .kit-chips .mw-btn span { white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .kit-detail p { overflow-wrap: anywhere; }
-.kit-skill-use { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; color: var(--ink-soft); font-size: 13px; }
+/* Size both control groups from their contents. The document still uses the whole reading width. */
+.kit-reader .kit-detail[data-kit-skill] { grid-template-columns: minmax(4em, 1fr) fit-content(72%); column-gap: 12px; }
+.kit-detail[data-kit-skill] > *, .kit-skill-body > article { grid-column: 1 / -1; }
+.kit-skill-use, .kit-skill-body { display: grid; grid-template-columns: subgrid; align-items: center; }
+.kit-skill-use > span, .kit-skill-body > h4, .kit-associated > span { margin: 0; color: var(--ink); font-size: 14px; font-weight: var(--weight-control); line-height: 1.5; }
 /* Use the segmented control with native radios so arrows, focus and the saved value stay together. */
 .kit-skill-use .skill-segments { min-width: 0; margin: 0; flex-wrap: wrap; }
-.skill-segments .mw-toggle { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-weight: var(--weight-control); }
+.skill-segments .mw-toggle { display: inline-flex; flex: auto; align-items: center; justify-content: center; cursor: pointer; font-weight: var(--weight-control); }
 .skill-segments .mw-toggle:has(:checked) { color: var(--ink); background: var(--paper); box-shadow: var(--lift-1); }
 .skill-segments input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skill-segments label:has(:focus-visible) { outline: var(--focus-stroke); outline-offset: 1px; }
 .skill-segments:disabled label { opacity: .6; cursor: default; }
 @media (forced-colors: active) { .skill-segments label:has(:checked) { text-decoration: underline; } }
-.kit-skill-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding-top: 18px; border-top: 1px solid var(--hairline); }
-.kit-reading-controls { gap: 8px; }
-.kit-reading-controls h4 { margin: 0 auto 0 0; font-weight: var(--weight-title); font-size: 14px; }
+.kit-skill-body { row-gap: 12px; padding-top: 20px; border-top: 1px solid var(--hairline); }
+.kit-detail .kit-reading-controls { gap: 8px; justify-content: end; }
+.kit-reading-controls > [data-sk-body] { flex: auto; }
 .kit-reading-controls:empty { display: none; }
 .kit-detail > .kit-sec { gap: 10px; margin-block-start: 8px; }
 .kit-detail > .kit-sec > h4 { font-size: 13px; }

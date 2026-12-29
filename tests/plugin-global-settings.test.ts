@@ -22,7 +22,6 @@ import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  chordFromKeyboardEvent,
   chordLabel,
   defaultShelfDeviceSettings,
   defaultShelfHotKeys,
@@ -633,39 +632,12 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset hidden/);
 });
 
-test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare global chords", () => {
-  const chord = chordFromKeyboardEvent({
-    code: "KeyD",
-    ctrlKey: true,
-    altKey: true,
-    shiftKey: false,
-    metaKey: false,
-  });
-  assert.deepEqual(chord, { key_code: 2, carbon_modifiers: 6144 });
-  assert.equal(chordLabel(chord!), "⌃⌥D");
+test("Shelf hotkeys are labelled with their modifiers and a bare global chord is refused", () => {
   assert.equal(chordLabel({ key_code: 14, carbon_modifiers: 6144 }), "⌃⌥E");
   assert.equal(
     chordLabel({ key_code: 2, carbon_modifiers: 4096 + 2048 + 512 + 256 }),
     "⌃⌥⇧⌘D",
   );
-  assert.equal(
-    chordFromKeyboardEvent({
-      code: "ControlLeft",
-      ctrlKey: true,
-      altKey: false,
-      shiftKey: false,
-      metaKey: false,
-    }),
-    null,
-  );
-  const bare = chordFromKeyboardEvent({
-    code: "KeyD",
-    ctrlKey: false,
-    altKey: false,
-    shiftKey: false,
-    metaKey: false,
-  });
-  assert.deepEqual(bare, { key_code: 2, carbon_modifiers: 0 });
   const emptyWrite = parseSettingsWriteBody({});
   assert.ok("error" in emptyWrite);
   assert.deepEqual([emptyWrite.error.code, emptyWrite.error.text_key], ["shelf.invalid", "shelf.error.settings-empty"]);

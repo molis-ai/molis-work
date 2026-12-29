@@ -11,11 +11,6 @@ export const CARBON_SHIFT_KEY = 1 << 9;
 export const CARBON_OPTION_KEY = 1 << 11;
 export const CARBON_CONTROL_KEY = 1 << 12;
 
-export const HOTKEY_OCCUPIED = "此快捷键已被占用。";
-export const HOTKEY_RECORDING = "请按下快捷键…";
-export const HOTKEY_RESET = "默认";
-export const HOTKEY_GUIDE = "点击右侧快捷键框，然后按下新组合键。全局快捷键必须包含 ⌃、⌥、⇧ 或 ⌘。";
-
 export const SHELF_HOTKEY_SLOTS = ["toggle", "capture", "files"] as const satisfies readonly ShelfHotKeySlot[];
 
 export const MODIFIER_EVENT_CODES = [
@@ -195,24 +190,4 @@ export function parseHotkeysPatch(raw: unknown): { ok: Partial<ShelfHotKeys> } |
     patch[slot] = parsed.ok;
   }
   return { ok: patch };
-}
-
-export interface HotKeyKeyboardEvent {
-  readonly code: string;
-  readonly ctrlKey: boolean;
-  readonly altKey: boolean;
-  readonly shiftKey: boolean;
-  readonly metaKey: boolean;
-}
-
-export function chordFromKeyboardEvent(event: HotKeyKeyboardEvent): ShelfHotKeyChord | null {
-  if ((MODIFIER_EVENT_CODES as readonly string[]).includes(event.code)) return null;
-  const key_code = KEYBOARD_CODE_TO_CARBON[event.code];
-  if (key_code == null) return null;
-  let carbon_modifiers = 0;
-  if (event.ctrlKey) carbon_modifiers |= CARBON_CONTROL_KEY;
-  if (event.altKey) carbon_modifiers |= CARBON_OPTION_KEY;
-  if (event.shiftKey) carbon_modifiers |= CARBON_SHIFT_KEY;
-  if (event.metaKey) carbon_modifiers |= CARBON_CMD_KEY;
-  return { key_code, carbon_modifiers };
 }

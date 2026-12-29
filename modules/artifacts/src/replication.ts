@@ -163,13 +163,6 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
 }
 
 /** A trusted Host validates complete decoded content before creating its target project. This performs no writes. */
-export function validateArtifactReplication(input: unknown, context: ArtifactReplicationContext): PortableArtifact {
-  context.authorize();
-  const value = validateFixedVersionBundle<ArtifactVersionRecord>(input, context, true);
-  context.authorize();
-  return value;
-}
-
 export function validateProcessItemReplication(input: unknown, context: ArtifactReplicationContext): PortableProcessItem {
   context.authorize();
   const value = validateFixedVersionBundle<ProcessItemRecord>(input, context, false);

@@ -830,4 +830,3 @@ export function createMainlineService(ports: MainlineItemPorts) {
   };
 }
 
-export type MainlineService = ReturnType<typeof createMainlineService>;

@@ -13,7 +13,7 @@ import type {
   ExternalSessionSourceState,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  homeSqlitePath, openHomeBlockDatabase, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult,
+  homeSqlitePath, openHomeBlockDatabase, homeTransaction, type HomeTables, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import {
   expandHomeRelativePath,
@@ -144,7 +144,6 @@ const EXTERNAL_SESSIONS_SCHEMA = `
   );
 `;
 
-export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = { version: 1, schema: EXTERNAL_SESSIONS_SCHEMA };
 
 export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
   block: "home",

@@ -58,7 +58,6 @@ import { parseSessionScopeCapability, SessionsStore } from "./store.js";
 import { runAttributionSuggest } from "./suggest.js";
 
 export {
-  EXTERNAL_SESSIONS_BASELINE,
   EXTERNAL_SESSIONS_HOME_TABLES,
   EXTERNAL_SESSIONS_STORE,
   clearExternalSessionsProjectFile,

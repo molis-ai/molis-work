@@ -5,7 +5,7 @@ import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { portableCell, readFields, readRow, splitFields, sqlPlaceholders } from '@molis-ai/molis-work-plugin-sdk';
 import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
-import { createSqliteReplica, hasReplicaHistory, hasReplicaStateRow, initializeReplica, readReplicaExtras, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, replicaTransaction, seedReplicaStateSql, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createSqliteReplica, hasReplicaHistory, hasReplicaStateRow, readReplicaExtras, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, replicaTransaction, seedReplicaStateSql, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { putProperty } from './replica-primitives.js';
 
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
@@ -74,32 +74,6 @@ export function compileAggregateTrackingSql(definitions: readonly SyncAggregateD
     }
   }
   return statements.join('\n');
-}
-
-export function aggregateTrackingSeedSql(definitions: readonly SyncAggregateDeclaration[], namespace?: string): string {
-  const p = prefix(namespace);
-  return definitions.map(d => {
-    identifier(d.kind);
-    identifier(d.table);
-    if (d.versionColumn) identifier(d.versionColumn);
-    return `${d.versionColumn ? `INSERT INTO ${p}aggregate_editor_versions(key,version) SELECT json_array(${projectOf(d, undefined, namespace)},'${d.kind}',id),${d.versionColumn} FROM ${d.table} WHERE 1 ON CONFLICT(key) DO UPDATE SET version=MAX(version,excluded.version);` : ''}
-    INSERT INTO ${p}replica_changes(key) SELECT json_array(${projectOf(d, undefined, namespace)},'${d.kind}',id) FROM ${d.table} ORDER BY id;`;
-  }).join('\n');
-}
-
-/** Owner-declared aggregate journal. This is not a database export/discovery API. */
-export function initializeAggregateReplication(db: ReplicaDatabase, definitions: readonly AggregateDefinition[]): void {
-  const binding = db.prepare('SELECT descriptor FROM molis_storage_space WHERE singleton=1').get();
-  if (!binding || JSON.parse(String(binding.descriptor)).kind !== 'personal') return;
-  replicaTransaction(db, () => {
-    initializeReplica(db);
-    db.prepare('SELECT key,version FROM aggregate_editor_versions LIMIT 0').all();
-    const missing = definitions.filter(d => !db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(`${d.table}_aggregate_insert`));
-    if (missing.length) {
-      db.exec(aggregateTrackingSeedSql(missing));
-      db.exec(compileAggregateTrackingSql(missing));
-    }
-  });
 }
 
 export function createAggregateReplica(db: ReplicaDatabase, definitions: readonly AggregateDefinition[], context: AggregateReplicaContext): SyncReplicaAdapter {

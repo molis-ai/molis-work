@@ -26,7 +26,6 @@ export {
   mergeFixedVersionExtras,
   processItemReplicationJournalSql,
   splitFixedVersionBundle,
-  validateArtifactReplication,
   validateProcessItemReplication,
   type ArtifactReplicationContext,
   type FixedVersionExtras,

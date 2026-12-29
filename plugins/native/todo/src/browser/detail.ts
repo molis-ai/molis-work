@@ -214,10 +214,10 @@ function installPops(page: TodoPage): void {
     writePopDate(page, open.name, typed ? date || todayOf(page) : date, typed);
     paintPopDate(page, datePop, calendar, timeInput, month, open.name);
   }, listenerOptions);
-  timeInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); timeInput.blur(); page.closePop(true); } }, listenerOptions);
-  linkSearch.addEventListener("input", () => { state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }, listenerOptions);
   const popIme = createImeGuard();
   popIme.bind(host, signal);
+  timeInput.addEventListener("keydown", (event) => { if (event.key === "Enter" && !popIme.isActive(event)) { event.preventDefault(); timeInput.blur(); page.closePop(true); } }, listenerOptions);
+  linkSearch.addEventListener("input", () => { state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }, listenerOptions);
   host.addEventListener("keydown", (event) => { if (event.key === "Escape" && open && !popIme.isActive(event)) { event.stopPropagation(); page.closePop(true); } }, listenerOptions);
   host.addEventListener("focusin", (event) => { if (open && event.target instanceof Node && !open.pop.contains(event.target) && !open.anchor.contains(event.target)) page.closePop(); }, listenerOptions);
   page.$("[data-todo-scroll]").addEventListener("scroll", place, signal ? { passive: true, signal } : { passive: true });

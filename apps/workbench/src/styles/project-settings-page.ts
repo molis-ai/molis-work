@@ -6,7 +6,7 @@ import { SETTINGS_DOCUMENT_STYLES, SKILL_PACK_STYLES } from "@molis-ai/molis-wor
  * `SETTINGS_DOCUMENT_STYLES`. Pages not yet rewritten in those rows keep their grouped cards (`.settings-section`) until they are.
  */
 const PROJECT_SETTINGS_PAGE_BODY = `
-  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
+  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
   .settings-markdown :is(h1,h2,h3,h4,h5,h6) { margin: 1.4em 0 .45em; font-size: 1.12em; line-height: 1.55; color: var(--ink); }
   .settings-markdown :first-child { margin-top: 0; }
   .settings-markdown :is(ul,ol) { list-style-position: outside; padding-inline-start: 1.65em; }
@@ -172,10 +172,10 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     }
     body.project-preferences-page .settings-navigation--codex .settings-nav-back, .settings-project-identity > span { display: none; }
     .settings-project-identity { padding: 4px 8px 12px; }
-    .settings-nav-filter > input.mw-input { height: 40px; font-size: 14px; }
+    .settings-nav-filter > input.mw-input { height: 40px; font-size: 16px; }
     body.project-preferences-page .settings-navigation--codex .settings-scope-switch > a.mw-toggle { min-height: 36px; font-size: 13px; }
     body.project-preferences-page .settings-navigation--codex .settings-nav-body > a {
-      flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 14px; white-space: normal; overflow-wrap: anywhere;
+      flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 13px; white-space: normal; overflow-wrap: anywhere;
     }
     :is(body.project-preferences-page, .settings-stage) .settings-content { padding: 24px 24px 48px; scrollbar-gutter: auto; }
     body.project-preferences-page:has(.kit-reading-bar) > .project-preferences-chrome { display: none; }
@@ -190,7 +190,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
       display: flex; gap: 4px; margin-inline-start: auto; padding: 0; border: 0; box-shadow: none; flex: none;
     }
     .kit-reading-bar .settings-location > button { font-size: 13px; margin: 0; }
-    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: 44px; font-size: 14px; }
+    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: 44px; font-size: 13px; }
     .kit-detail .mw-list-detail__up:has(.kit-return) [data-slot="button-label"] { display: none; }
     .kit-detail .kit-return { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     body:has(.kit-reading-bar) .settings-navigation--codex:popover-open { inset-inline: auto 12px; }

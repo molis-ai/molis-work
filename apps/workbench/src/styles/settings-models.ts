@@ -387,10 +387,10 @@ export const CAPABILITIES_STYLES = `
   .capability-detail p { color: var(--muted); line-height: 1.65; max-width: 70ch; overflow-wrap: anywhere; }
   .capability-detail-meta { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 10px; }
   .capability-detail section { margin-top: 28px; }
-  .capability-detail section h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 500; }
+  .capability-detail section h3 { margin: 18px 0 8px; font-size: 15px; font-weight: 500; }
   .capability-facts { display: grid; grid-template-columns: fit-content(30%) minmax(0,1fr); align-items: baseline; margin: 0; padding-block: 18px; gap: 14px 28px; line-height: 1.65; }
   .capability-facts dt { font-size: 13px; color: var(--muted); }
-  .capability-facts dd { margin: 0; color: var(--ink); font-size: 14px; }
+  .capability-facts dd { margin: 0; color: var(--ink); font-size: 13px; }
   .capability-fields { margin: 0; }
   .capability-fields > div { padding: 6px 0; }
   @container kit (max-width: 420px) {

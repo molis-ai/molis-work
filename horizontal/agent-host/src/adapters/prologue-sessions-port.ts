@@ -6,7 +6,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
-import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { type ConversationBoards, ENDED_CELL } from "./prologue-conversation-board.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { queuedForLater } from "./prologue-execution-reminders.js";
 import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -149,7 +149,6 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
   if (index.continued_by) return { cancelled: [] };
   const chain = await conversationChain(deps, index);
   const chainIds = chain.map(entry => entry.ref.id);
-  let wanted: readonly string[] = [];
   const ended = await deps.conversationBoards.end(ref.session_id, async () => {
     for (const entry of chain) {
       const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
@@ -157,14 +156,14 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
     }
     await cancelSessionWaits(deps, chainIds);
     await stopConversationSubagents(deps, chain);
-    wanted = (await boardGoal(await session.objective(), await deps.conversationBoards.read(ref.session_id), ref.session_id, deps.index))?.open ?? [];
+    if (session.state !== "active") return;
+    // Before the steps go: cut off in between, the goal is still to reach, never reached by the ones already done.
+    const held = await session.objective(), board = await deps.conversationBoards.read(ref.session_id), wanted = (await boardGoal(held, board, ref.session_id, deps.index))?.open ?? [];
+    if (board.nodes.some(node => wanted.includes(node.id) && !ENDED_CELL.includes(node.state))) await session.setObjective(measuredFromHere(held!));
   });
   await cancelSessionWaits(deps, chainIds);
-  if (session.state !== "active") return ended;
   // What the person wrote down as done stays theirs: the conversation goes on with it when it is taken up again.
-  const objective = await session.objective();
-  if (!goalOf(objective)?.with_open_steps) await session.closeObjective();
-  else if ((await deps.conversationBoards.read(ref.session_id)).nodes.some(node => node.state === "cancelled" && wanted.includes(node.id))) await session.setObjective(measuredFromHere(objective!));
+  if (session.state === "active" && !goalOf(await session.objective())?.with_open_steps) await session.closeObjective();
   return ended;
 }
 

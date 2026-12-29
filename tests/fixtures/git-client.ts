@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import vm from "node:vm";
+import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { pageClientScript } from "./page-client-script.js";
@@ -340,7 +341,7 @@ export async function waitUntil(predicate: () => boolean, what: string) {
 export function mountGitClientHarness(
   t: TestContext,
   reply: (path: string, method: string, body: Record<string, unknown> | undefined, query: URLSearchParams) => unknown | Promise<unknown>,
-  options: { locale?: "zh" | "en" | "ja"; holdNextShow?: () => boolean; onShowBlocked?: () => Promise<void> } = {},
+  options: { locale?: "zh" | "en" | "ja"; sendCard?: UiPluginClientHost["sendCard"]; holdNextShow?: () => boolean; onShowBlocked?: () => Promise<void> } = {},
 ) {
   const locale = options.locale ?? "zh";
   const packs = ["workbench", "git"].map(owner => shippedPagePack(owner, locale));
@@ -471,6 +472,7 @@ export function mountGitClientHarness(
     pluginRoute: (path: string) => "/git" + path,
     headers: () => ({}),
     mountPluginClient,
+    sendCard: options.sendCard,
     onRefresh: (handler: () => unknown) => { refreshHandlers.add(handler); return () => refreshHandlers.delete(handler); },
     drafts: {
       read: async (key: string) => drafts.get(key) ?? null,

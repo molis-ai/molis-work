@@ -277,8 +277,7 @@ export const PLUGIN_MARKET_STYLES = `
   [data-plugin-event-form] .mw-form__footer { flex-wrap: wrap; }
   @media (max-width: 600px) { .plugin-event-row { align-items: flex-start; flex-direction: column; } [data-plugin-events] .mw-btn { min-height: 44px; } }
   body.immersive-workbench .plugin-market-list .mw-btn:not([hidden]) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  body.immersive-workbench .plugin-market-empty, body.immersive-workbench .plugin-market-note { margin-top: 24px; font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .plugin-market-note { margin-top: 32px; }
+  body.immersive-workbench .plugin-market-empty { margin-top: 24px; font-size: 12px; color: var(--muted); }
   @media (max-width: 600px) {
     body.immersive-workbench .plugin-market-search input { font-size: 16px; }
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }

@@ -529,9 +529,11 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     return titles;
   };
   const original = await checkSettings(["读取", "修改"]);
-  const select = await chooseEnglishInSettings(t, b);
+  const select = await openLanguageSettings(t, b);
+  // The language picker waits for its own window. Listen for the reading window's
+  // reload before clicking, or the DOM checks below can start on the departing page.
   for (const [locale, read, edit] of [["en", "Read", "Edit"], ["ja", "読み取り", "編集"], ["zh", "读取", "修改"]] as const) {
-    if (locale !== "en") await select(locale);
+    await b.navigate(() => select(locale));
     await b.waitFor(`document.documentElement?.lang === '${locale === "zh" ? "zh-CN" : locale}'`, 25000);
     await openCapabilities(edit);
     const translated = await checkSettings([read, edit]);
@@ -552,7 +554,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   const libraryTitles = `[...${JSON.stringify(ids)}, ${JSON.stringify(detail)}].map(id => document.getElementById(id)?.textContent)`;
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[2]), "新建数据表"]);
   assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create/u);
-  await select("en");
+  await b.navigate(() => select("en"));
   await b.waitFor(`document.documentElement?.lang === 'en' && !!document.getElementById(${JSON.stringify(detail)})`, 25000);
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[3]), "Create data table"]);
   assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create/u, "the same declaration stays open");

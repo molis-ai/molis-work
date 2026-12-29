@@ -11,7 +11,7 @@ import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderSettingsSurface } from "./settings-navigation.js";
+import { renderSettingsLocation, renderSettingsSurface } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
@@ -125,7 +125,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}</head>
 <body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page" data-settings-section="${escapeHtml(view.section)}"${contextProject ? ` data-project-id="${escapeHtml(contextProject.project_id)}"` : ""} data-desktop-shell="false">
   ${renderIconSprite()}
-  <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
+  <header class="project-preferences-chrome" data-tauri-drag-region="deep">${projectManager ? `<span>${uiText("workbench.settings-renderer.project-management")}</span>` : renderSettingsLocation(uiText("workbench.settings-renderer.global-settings"), icon)}<a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
   <main class="settings-shell${projectManager ? " settings-shell--standalone" : ""}">
     ${projectManager ? "" : renderSettingsNavigation(navRow, contextProject, view.projects, view.shown_plugins, view.dynamic_plugin_settings)}
     ${panel}

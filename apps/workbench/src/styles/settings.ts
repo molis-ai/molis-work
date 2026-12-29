@@ -635,14 +635,5 @@ export const SETTINGS_IA_NAV_STYLES = /* @__PURE__ */ (() => `
     .inline-settings-form { grid-template-columns: minmax(0, 1fr); }
     .inline-settings-form > button { justify-self: start; }
   }
-  @media (max-width: 760px) {
-    body.settings-page .settings-navigation.settings-navigation--codex { flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; }
-    body.settings-page .settings-navigation--codex .settings-nav-filter,
-    body.settings-page .settings-navigation--codex .settings-nav-empty { display: none; }
-    body.settings-page .settings-navigation--codex .settings-nav-back { margin: 0 8px 0 0; }
-    body.settings-page .settings-navigation--codex .settings-nav-body { flex-direction: row; align-items: center; overflow: visible; }
-    body.settings-page .settings-navigation--codex .settings-nav-group-label { display: none; }
-    body.settings-page .settings-navigation--codex .settings-nav-body > a { min-width: max-content; }
-  }
 ${CONNECTOR_EXPERIENCE_STYLES}
 `)();

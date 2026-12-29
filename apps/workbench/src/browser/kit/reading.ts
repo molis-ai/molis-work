@@ -70,8 +70,30 @@ function letterName(row: HTMLElement) {
   if (setLetters(name, text, { word: "kit-word", letter: "kit-letter" })) name.setAttribute("aria-label", text);
 }
 
+// In compact standalone settings, the reader's own Back button and the window controls
+// share a single toolbar. Keep the original button (including its activation and focus logic).
+function prepareReadingBar(body: HTMLElement) {
+  const trail = body.querySelector<HTMLElement>(".kit-detail > .mw-list-detail__trail");
+  if (!trail || trail.classList.contains("kit-reading-bar")) return;
+  const chrome = document.querySelector("body.project-preferences-page > .project-preferences-chrome");
+  const back = trail.querySelector<HTMLElement>("[data-list-up]");
+  if (!chrome || !back) return;
+  const destination = back.dataset.upEntry ?? document.querySelector('#settings-sections [aria-current="page"]')?.textContent;
+  if (destination) {
+    const action = back.querySelector('[data-slot="button-label"]')?.textContent;
+    if (action) back.setAttribute("aria-label", action);
+    const label = document.createElement("span");
+    label.className = "kit-return";
+    label.textContent = destination;
+    back.append(label);
+  }
+  trail.classList.add("kit-reading-bar");
+  trail.append(chrome.cloneNode(true));
+}
+
 /** Only split the names on the visible page and those the person has actually reached in the directory. */
 export function prepareReading(body: HTMLElement) {
+  prepareReadingBar(body);
   const rail = body.querySelector<HTMLElement>(".kit-rail");
   if (!rail) {
     body.querySelectorAll<HTMLElement>(".kit-rows .kit-row").forEach(letterName);

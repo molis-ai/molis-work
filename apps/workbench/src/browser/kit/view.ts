@@ -391,7 +391,8 @@ function sourceBlock(kit: Kit, pack: KitPack) {
 export function itemMarkup(kit: Kit, entry: KitEntry, pack: KitPack, project: string, from?: string) {
   const previous = from && from !== entry.key ? kit.byKey.get(from) : undefined;
   const up = previous ? readText("workbench.kit.back-to-entry", { name: previous.name }) : readText("workbench.ui.back");
-  const trail = renderDetailTrail({ up, path: [kindName(entry.kind)], label: readText("workbench.kit.location"), attrs: act("up") });
+  const trail = renderDetailTrail({ up, path: [kindName(entry.kind)], label: readText("workbench.kit.location"),
+    attrs: { ...act("up"), "data-up-entry": previous?.name } });
   if (entry.kind === "mcp") return trail + mcpDetail(kit, entry, pack);
   const source = sourceBlock(kit, pack);
   // The Skill editor appends its own controls before .kit-outer.

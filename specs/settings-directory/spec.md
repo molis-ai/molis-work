@@ -48,6 +48,12 @@
 
 长提示词第一次进入编辑时从开头读起。切回预览后再次编辑时保留当前选区。展开资料后，最末一项和相关操作都能看到。
 
+### 窄窗中的设置目录
+
+390 像素宽的独立设置页把所有分类排成一行按钮，当前的「技能」在屏幕外。返回项目与关闭重复，技能标题要到第 256 像素才出现。全局设置和项目设置共用顶部的目录入口。点开后在原地筛选和切换，沿用已有分组、当前项、范围和链接。关闭回到原处。右上角关闭仍回到项目，详情只保留回到列表的操作。宽窗保留常驻目录，工作台内嵌的设置面板沿用原导航。
+
+详情把原有的返回按钮、目录入口和关闭放在同一行。返回按钮显示目的地，例如「技能」或刚才打开的工具名。沿用原按钮的返回和焦点逻辑。打开目录不会中断详情编辑。
+
 ## 验收标准
 
 - **SDIR-01** 工作台和独立设置页按上表分组，每个入口只出现一次，目录中去掉「开发与诊断」和「平时用不到」。
@@ -62,10 +68,13 @@
 - **SDIR-09** 提示词和全部能力可按类别筛选并翻页。打开动作、键盘切换、返回后仍在原目录，当前动作的链接可直接打开。窄窗仍可阅读和返回，加载失败可重试或换项。
 - **SDIR-10** 用技能、提示词、工具和动作的实际页面对照首屏与窄屏。技能原文完整，正文能直接读，提示词预览、草稿、保存和恢复仍可用。工具可查看读写性质、关联角色、来源和版本。动作无需展开就能看到权限、使用位置与不可用原因，展开后可核对参数、格式和标识。检查目录内切换及直达链接。
 - **SDIR-11** 用相同条目对照浅色、深色和窄屏。能看出当前使用方式、可点的操作和可展开的资料。用键盘切换使用方式再进入原文，核对选中、焦点和保存结果。展开资料时可继续读正文，长名称和参数不会撑出页面。
+- **SDIR-12** 在 390 和 600 像素宽的独立设置页检查首屏，目录收起时不横滑，能直接看见标题和正文。展开能看到当前项，支持筛选、清空、按 Escape 和点外面收起，不丢失详情。验证全局与项目切换、窗口变宽后恢复侧栏，以及原生窗口标题栏的留白。
 
 ## 验证命令
 
 - `pnpm --filter @molis-ai/molis-work-app-workbench run build`
+- `node scripts/run-tests.mjs --test-name-pattern="approved library titles" tests/workbench-language.e2e.test.ts`，在另一个窗口切换语言，等设置和阅读窗口都完成重载，再核对助理权限和全部能力的同一动作、标题及搜索结果。
+- `node scripts/run-tests.mjs tests/project-arrival.e2e.test.ts`，检查独立窗口的标题和控件位置。
 - `node scripts/run-tests.mjs tests/skill-scenes.test.ts tests/skill-directory.e2e.test.ts`，核对装配持久化、作用范围和实际浏览器交互。提交前执行 `pnpm t1`。
 - `node scripts/run-tests.mjs tests/plugin-global-settings.test.ts tests/project-settings-stage.test.ts tests/settings-direct-access.test.ts`，核对分组、独立页渲染、当前行、直达地址及原有子页。
 - `node scripts/run-tests.mjs --test-name-pattern=settings tests/workbench-frame.e2e.test.ts`，在隔离工作台检查目录点击、范围切换和窄屏可达性。另跑 `tests/settings-storage.e2e.test.ts` 和 `tests/settings-usage.e2e.test.ts`，验证跨页切换及返回。

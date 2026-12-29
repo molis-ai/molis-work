@@ -11,7 +11,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
+test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
   const site = await serveHomeRuntime(t);
   const profile = await mkdtemp(join(tmpdir(), "skill-wall-"));
   let browser: ChromeHarness | undefined;
@@ -198,11 +198,42 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 a skill wall becomes a reading lis
   await capture("reading-dark");
   await visibleWidth();
   await page.command("Emulation.setEmulatedMedia", { features: [] });
+  const filter = "[data-settings-nav-filter]";
+  const openDirectory = async () => {
+    await page.click(".kit-detail .settings-location button");
+    await page.wait(`(() => {
+      const nav = document.querySelector(".settings-navigation:popover-open");
+      const active = nav?.querySelector('.settings-nav-body [aria-current=page]');
+      if (!active) return false;
+      const box = active.getBoundingClientRect();
+      return box.height >= 44 && active.contains(document.elementFromPoint(box.left + 20, box.top + box.height / 2));
+    })()`);
+  };
   for (const width of [600, 390]) {
     await resize(width);
     assert.equal(await page.evaluate("document.querySelector('.kit-rail').checkVisibility()"), false);
     await capture("reading-" + width);
     await visibleWidth();
+    assert.ok(await page.evaluate(`(() => {
+      const back = document.querySelector(".kit-detail [data-list-up]").getBoundingClientRect();
+      const menu = document.querySelector(".kit-detail .settings-location button").getBoundingClientRect();
+      return !document.querySelector('.settings-navigation').checkVisibility() && back.right <= menu.left
+        && Math.abs(back.top - menu.top) < 2 && document.querySelector('.kit-detail h3').getBoundingClientRect().top < 90;
+    })()`), "back and directory share one row above the title");
+    if (width === 390) {
+      await openDirectory();
+      await capture("nav-menu");
+      await page.fill(filter, "技能");
+      await page.wait("document.querySelectorAll('.settings-nav-body > a:not([hidden])').length === 1");
+      await capture("nav-search");
+      await step("Escape");
+      await page.wait("document.querySelector('.settings-navigation:popover-open') && !document.querySelector('.settings-nav-body > a[hidden]')");
+      await step("Escape");
+      await page.wait("!document.querySelector(':popover-open')");
+      await openDirectory();
+      await page.click(".kit-detail .mw-list-detail__trail");
+      assert.ok(await page.evaluate(`!document.querySelector(':popover-open') && document.querySelector('.kit-detail h3').innerText === "Iris review notes"`));
+    }
     await page.click("[data-kit-act=up]");
     await page.fill(search, "");
     await capture("wall-" + width);
@@ -211,8 +242,19 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 a skill wall becomes a reading lis
     await page.click(card);
     await page.wait("!!document.querySelector('.kit-detail .mw-prose strong')");
   }
+  await openDirectory();
   await resize(1440);
-  await go("/settings/library", ".kit-library .kit-row");
+  await page.wait("!document.querySelector(':popover-open') && document.querySelector('.settings-navigation').checkVisibility()");
+  assert.ok(await page.evaluate("[...document.querySelectorAll('.settings-location button')].every(button => !button.checkVisibility()) && !!document.querySelector('.kit-detail')"));
+  await resize(390);
+  await openDirectory();
+  await page.command("Page.enable");
+  await Promise.all([
+    browser.event("Page.loadEventFired", (_, session) => session === page.sessionId),
+    page.click(".settings-nav-body a[href^='/settings/library']"),
+  ]);
+  await page.wait("location.pathname === '/settings/library' && !!document.querySelector('.kit-library .kit-row')");
+  await resize(1440);
   await page.click('[data-kit-category="prompt"]');
   await page.click(".kit-library .kit-row");
   await page.wait("!!document.querySelector('.kit-prompt-editor .mw-prose')?.innerText");
@@ -413,7 +455,6 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 a skill wall becomes a reading lis
   await resize(1440);
   await page.click("[data-kit-category=skill]");
   await page.fill(search, "Iris review");
-  await page.command("Page.enable");
   await Promise.all([
     browser.event("Page.loadEventFired", (_, session) => session === page.sessionId),
     page.click(".kit-toolbar [type=submit]"),
@@ -454,4 +495,15 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 a skill wall becomes a reading lis
   for (const [i, skill] of skills.entries()) assert.ok(added[i]!.includes(skill.name));
   await page.click(chip + " .assistant-strip-act");
   assert.deepEqual(await names(), [added[1]]);
+
+  // With a project, top-level navigation hands settings to the workbench's own directory.
+  await resize(390);
+  await go("/projects/personal/settings/kit", "[data-work-surface=project-settings] .kit-row");
+  assert.equal(await page.evaluate("!!document.querySelector('.settings-location')"), false);
+  await page.click("[data-directory-toggle]");
+  await page.wait("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=kit][aria-current=page]')?.checkVisibility()");
+  await capture("nav-project");
+  await page.click("[data-plugin-section=project-settings] [data-directory-open=settings]");
+  await page.wait("document.querySelector('[data-work-surface=settings] [data-settings-panel=kit] .kit-row')?.checkVisibility()");
+  await capture("nav-global");
 });

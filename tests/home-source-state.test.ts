@@ -14,7 +14,7 @@ const when = "2026-11-08T08:00:00Z";
 const display = { owners: {}, rows: [] };
 const view = { since: null, readAt: when, settingsHref: () => "#", cells: {
   editing: false, open: null, figures: new Map(), drawings: new Map(), pen: newPen(),
-  picture: () => "", media: () => "", frame: () => "", drawing: () => undefined, request: () => undefined,
+  picture: () => "", media: () => "", frame: () => "", drawing: () => undefined, request: () => undefined, staysHere: () => false,
 } };
 const empty: SurfaceHomeDisplay = { composed_by: "rules", corrections_revision: "0", revision: "r", groups: [], display };
 const clock = { from: when, to: when, now: when };

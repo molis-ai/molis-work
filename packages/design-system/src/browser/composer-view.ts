@@ -258,14 +258,25 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   if (c.restored) (c.box.querySelector(".mw-composer__files") ?? c.box).insertAdjacentHTML(c.box.querySelector(".mw-composer__files") ? "afterend" : "afterbegin", renderComposerRestore(c.labels, c.restored, c.fill));
 }
 
+const offered = new WeakMap<HTMLElement, readonly string[]>();
+const suggestionsFor = (c: Composer) =>
+  !c.held && !c.phase && !c.running && !c.dictating && !c.field.value && !c.items.length && !c.restored ? c.options.suggestions?.().slice(0, 3) ?? [] : [];
+
+/** A click sends immediately. The words must still be the ones offered on this button. */
+export function chosenSuggestion(c: Composer, row: HTMLElement, index: number): string | undefined {
+  const words = offered.get(row)?.[index];
+  return words && words === suggestionsFor(c)[index] ? words : undefined;
+}
+
 /** What the person could say, in the box's first line until they write something themselves: the same keys as the Assistant's next steps. */
 function suggested(c: Composer) {
-  const said = !c.held && !c.phase && !c.running && !c.dictating && !c.field.value && !c.items.length && !c.restored ? c.options.suggestions?.().slice(0, 3) ?? [] : [];
-  const was = c.box.querySelector<HTMLElement>(":scope > .mw-composer__next"), key = JSON.stringify(said);
+  const said = suggestionsFor(c);
+  const was = c.box.querySelector<HTMLElement>(":scope > .mw-composer__next"), previous = was && offered.get(was);
   if (!said.length) { was?.remove(); return; }
-  if (was?.dataset.said === key) return;
+  if (previous?.length === said.length && said.every((words, index) => words === previous[index])) return;
   const row = document.createElement("div");
-  row.className = "mw-composer__next"; row.dataset.said = key;
+  row.className = "mw-composer__next";
+  offered.set(row, said);
   row.innerHTML = renderInteractionNextSteps(said.map((words, index) => ({ id: String(index), label: words, source: words, primary: false })), undefined, { max: said.length });
   if (was) was.replaceWith(row); else c.box.prepend(row);
 }

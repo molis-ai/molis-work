@@ -7,7 +7,7 @@ import { renderDialog } from "../primitives/index.js";
 import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, putReferences, referenceKey, retainComposer, takeOff, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
 import { composerVoice } from "./composer-voice.js";
 import { voiceStrip } from "./voice-strip.js";
-import { clearRequirement, composerMenus, firstScreen, paint, watchComposerWidth, type ComposerMenus } from "./composer-view.js";
+import { chosenSuggestion, clearRequirement, composerMenus, firstScreen, paint, watchComposerWidth, type ComposerMenus } from "./composer-view.js";
 
 let pictures = 0;
 /**
@@ -187,9 +187,10 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
     if (data.composeMenuToggle !== undefined) return menus.toggleDelivery(target);
     if (data.composerDelivery) { c.delivery = data.composerDelivery as AgentSteerMode; c.close(); field.focus(); return c.paint(); }
     if (data.composerStatusAction === "restore") return sender.restore();
-    if (data.ixStepId !== undefined && target.closest(".mw-composer__next")) {
-      const words = options.suggestions?.()[Number(data.ixStepId)];
-      if (!words || field.value) return;
+    const row = data.ixStepId !== undefined && target.closest<HTMLElement>(".mw-composer__next");
+    if (row) {
+      const words = chosenSuggestion(c, row, Number(data.ixStepId));
+      if (!words) return c.paint();
       field.value = words; window.molisFit?.(field); drafts.save();
       return void sender.send();
     }

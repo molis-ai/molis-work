@@ -132,11 +132,10 @@ export abstract class TodoStoreBase {
   }
 
   /** A receipt belongs to the wait seen before sending. Editing an unrelated field such as notes does not start a new wait. */
-  sameWaitSince(item: TodoItem, read: { revision: number; wait_change_id?: string } | undefined): boolean {
-    if (!read) return false;
-    if (!read.wait_change_id) return read.revision === item.revision;
-    const row = this.db.get(`SELECT (${latestWaitChange}) AS wait_change_id FROM todo_items WHERE id = ?`, [item.id]);
-    return row?.wait_change_id === read.wait_change_id;
+  sameWaitSince(id: string, waitChangeId: string | undefined): boolean {
+    if (!waitChangeId) return false;
+    const row = this.db.get(`SELECT (${latestWaitChange}) AS wait_change_id FROM todo_items WHERE id = ?`, [id]);
+    return row?.wait_change_id === waitChangeId;
   }
 
   /** What the same nudge asked about and is still waited on until the same day, `item` included, the oldest first. */

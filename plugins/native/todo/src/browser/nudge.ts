@@ -19,7 +19,7 @@ interface Letter {
   /** What the draft asks about, so that one nobody touched is written again once that changed. */
   about: string;
   /** What the letter asked about when Send was pressed, from then until it is known what became of it and, if it went out, written down. */
-  sending: Pick<TodoListItem, "id" | "revision" | "title" | "wait_change_id">[] | null;
+  sending: Pick<TodoListItem, "id" | "title" | "wait_change_id">[] | null;
 }
 type Drafting = "drafting" | "ready" | "no-model" | "unread" | "failed";
 
@@ -123,7 +123,8 @@ export function installNudge(page: TodoPage): void {
       const record = async () => {
         if (busy) return;
         const selected = letter.sending ?? asked(), to = letter.address.trim();
-        const ids = selected.map(item => item.id), read_revisions = selected.map(({ id, revision, wait_change_id }) => ({ id, revision, wait_change_id }));
+        const ids = selected.map(item => item.id);
+        const read_revisions = selected.flatMap(({ id, wait_change_id }) => wait_change_id ? [{ id, wait_change_id }] : []);
         if (!ids.length) return;
         busy = true;
         error.hidden = true;

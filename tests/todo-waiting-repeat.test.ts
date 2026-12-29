@@ -280,7 +280,10 @@ test("TDF-01: a delayed nudge receipt leaves a different wait alone and undoes o
     const { items: listed } = await f.me.invoke(actions.list, { person });
     const receipt = Promise.withResolvers<void>();
     const ids = items.map(item => item.id);
-    const input = { ids, read_revisions: listed.filter(item => ids.includes(item.id)).map(({ id, revision, wait_change_id }) => ({ id, revision, wait_change_id })),
+    const input = { ids, read_revisions: listed.filter(item => ids.includes(item.id)).map(({ id, wait_change_id }) => {
+      assert.ok(wait_change_id);
+      return { id, wait_change_id };
+    }),
       address: "lee@a.example", follow_up_on: "2026-12-19" };
     return { release: receipt.resolve, result: receipt.promise.then(() => f.me.invoke(todoNudgeActions.record, input)) };
   };

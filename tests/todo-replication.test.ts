@@ -91,7 +91,8 @@ test("TDF-06 a delayed nudge follows the original wait when a sync conflict is r
     const person = (await client.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
     await assert.rejects(actionsFor(here!, []).invoke(todoActions.list, { person }), { code: "actions.forbidden" });
     const sent = (await client.invoke(todoActions.list, { person })).items[0]!;
-    const record = { ids: [id], read_revisions: [{ id, revision: sent.revision, wait_change_id: sent.wait_change_id }],
+    assert.ok(sent.wait_change_id);
+    const record = { ids: [id], read_revisions: [{ id, wait_change_id: sent.wait_change_id }],
       address: sent.waiting!.contact!.address, follow_up_on: "2026-10-30" };
     there!.update(id, { notes: "Other device" }, access);
     local!.receive(f.take(1));
@@ -113,6 +114,52 @@ test("TDF-06 a delayed nudge follows the original wait when a sync conflict is r
       assert.deepEqual(here!.get(id, access).waiting, picked.waiting);
     }
   }
+});
+
+test("TDF-07 equal item revisions on different devices cannot identify a wait", async t => {
+  const f = fixture(t), [here, there] = f.stores;
+  const waiting = (who: string) => ({ who, what: "Budget", follow_up_on: "2026-10-25" });
+  const { id } = here!.create({ title: "Review", waiting: waiting("Alex") }, access).item;
+  f.replicas[1]!.receive(f.take());
+  here!.update(id, { waiting: waiting("Blair") }, access);
+  const read = actionsFor(here!), client = actionsFor(there!);
+  const person = (await read.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
+  const sent = (await read.invoke(todoActions.list, { person })).items[0]!;
+  const before = await client.invoke(todoActions.get, { id });
+  assert.deepEqual([before.item.revision, before.item.waiting!.who, sent.waiting!.who], [sent.revision, "Alex", "Blair"]);
+  const receipt = { ids: [id], address: "blair@sample.example", follow_up_on: "2026-10-30" };
+  for (const incomplete of [{ id, revision: sent.revision }, { id }]) {
+    await assert.rejects(client.invoke(todoNudgeActions.record, { ...receipt, read_revisions: [incomplete] } as never),
+      { code: "actions.input_invalid" });
+  }
+  assert.ok(sent.wait_change_id);
+  for (const read_revisions of [[], [{ id, wait_change_id: sent.wait_change_id }]]) {
+    assert.deepEqual(await client.invoke(todoNudgeActions.record, { ...receipt, read_revisions }), { items: [], batch_id: null });
+  }
+  assert.deepEqual(await client.invoke(todoActions.get, { id }), before);
+});
+
+test("TDF-07 a wait with no history stays visible and cannot hide an identifiable wait from the same receipt", async t => {
+  const f = fixture(t), [here, there] = f.stores;
+  const waiting = { who: "Alex", what: "Budget", follow_up_on: "2026-10-25" };
+  const first = here!.create({ title: "Review", waiting }, access).item;
+  const event = f.take();
+  f.replicas[1]!.receive({ ...event, value: { ...event.value as object, changes: [] } });
+  const second = here!.create({ title: "Schedule", waiting }, access).item;
+  f.replicas[1]!.receive(f.take());
+  const client = actionsFor(there!);
+  const person = (await client.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
+  const { items } = await client.invoke(todoActions.list, { person });
+  const ids = [first.id, second.id];
+  assert.deepEqual(items.map(item => item.id).sort(), [...ids].sort());
+  const before = await client.invoke(todoActions.get, { id: first.id });
+  assert.deepEqual(before.history.items, []);
+  const recorded = await client.invoke(todoNudgeActions.record, { ids, follow_up_on: null,
+    read_revisions: items.flatMap(({ id, wait_change_id }) => wait_change_id ? [{ id, wait_change_id }] : []) });
+  assert.deepEqual(recorded.items.map(item => item.id), [second.id]);
+  assert.deepEqual(await client.invoke(todoActions.get, { id: first.id }), before);
+  const manual = await client.invoke(todoNudgeActions.record, { ids: [first.id], follow_up_on: null });
+  assert.deepEqual(manual.items.map(item => item.id), [first.id]);
 });
 
 test("a day to follow up that came from another device rings here too, beside the person's own reminder, until the wait is over there", t => {

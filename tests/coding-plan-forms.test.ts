@@ -9,7 +9,7 @@ class Node extends EventTarget {
   constructor(readonly tag: string) { super(); }
   children: Node[] = [];
   parent?: Node;
-  open = false; disabled = false; textContent = ""; value = ""; className = ""; type = ""; title = "";
+  open = false; disabled = false; checked = false; textContent = ""; value = ""; className = ""; type = ""; title = "";
   dataset = {}; style = { setProperty() {} };
   append(...nodes: Node[]) { this.children.push(...nodes); for (const node of nodes) node.parent = this; }
   replaceChildren(...nodes: Node[]) { this.children = []; this.append(...nodes); }
@@ -202,4 +202,107 @@ for (const locale of ["zh", "en", "ja"]) test("Coding B7: an unknown outcome wai
   slot("accept").click();
   await setImmediate();
   assert.deepEqual(posts, [{ action: "accepted", notes: "Earlier reason", taskboard_id: "board", board_version: 4 }]);
+});
+
+const plans = codingModule("plans");
+
+function planEditor(locale = "zh") {
+  const { ctx, ports, words, messages, switchTo } = page(locale);
+  Object.assign(ctx, { HTMLTextAreaElement: class {}, structuredClone,
+    molisWorkRequest: { show(node: Node, _error: unknown, text: string) { node.textContent = text; } } });
+  const slots = new Map<string, Node>();
+  const q = (selector: string) => {
+    if (!slots.has(selector)) slots.set(selector, new Node(selector));
+    return slots.get(selector)!;
+  };
+  const slot = (name: string) => q("[data-coding-plan" + (name ? "-" + name : "") + "]");
+  const content = { title: "Plan A", steps: [
+    { title: "Read", acceptance: "Listed", story_points: 4, estimate_source: "agent" },
+    { title: "Draft", acceptance: "Ready" },
+  ], blockers: "", change_reason: "" };
+  const draft = { revision: 1, content, confirmed: null, source: { task: "Task", run_id: "run" } };
+  const posts: { path: string; method: string; content: typeof content }[] = [];
+  const reply = Promise.withResolvers<void>();
+  const client = runInContext(plans, ctx).plansClient({ ...ports, q,
+    api: async (path: string, method: string, body: { content: typeof content }) => {
+      posts.push({ path, method, ...structuredClone(body) });
+      if (posts.length === 1) await reply.promise;
+      return { plan: { ...draft, revision: posts.length + 1, content: body.content } };
+    },
+  });
+  const load = (id: string, title: string, revision = 1) => {
+    switchTo(id);
+    client.update(id, { ...draft, content: { ...content, title }, revision }, [], revision);
+  };
+  const open = () => {
+    slot("").querySelectorAll("button").find(button => button.textContent === words("coding.plan.view-adjust"))!.click();
+    assert.ok(slot("dialog").open);
+  };
+  const input = (label: string, index = 0) => slot("fields").querySelectorAll("label")
+    .filter(node => node.querySelector("span")?.textContent === words(label))[index]!.querySelector("input")!;
+  const type = (node: Node, text: string) => {
+    node.typeIn(text);
+    slot("form").dispatchEvent(new Event("input")); // EventTarget in this fixture has no parent bubbling.
+  };
+  const submit = () => slot("form").dispatchEvent(new Event("submit", { cancelable: true }));
+  load("session", content.title);
+  open();
+  return { slot, words, messages, posts, reply, load, open, input, type, submit, client };
+}
+
+test("Coding B11: incomplete waits, estimates and reasons survive reopening and still have to be corrected to submit", async () => {
+  const { slot, words, posts, reply, open, input, type, submit } = planEditor();
+  const after = () => input("coding.plan.after-field", 1), points = () => input("coding.plan.points-field", 1);
+  const reason = () => input("coding.plan.points-reason-field", 1);
+  type(after(), "1, x");
+  type(points(), "2x");
+  type(reason(), "  keep both  spaces  ");
+  slot("close").click();
+  open();
+  assert.deepEqual([after().value, points().value, reason().value], ["1, x", "2x", "  keep both  spaces  "]);
+  submit();
+  assert.equal(slot("error").textContent, words("coding.server.plan-after", { step: 2 }));
+  type(after(), "1");
+  submit();
+  assert.equal(slot("error").textContent, words("coding.server.plan-story-points"));
+  assert.equal(posts.length, 0);
+  type(points(), "3");
+  submit();
+  reply.resolve();
+  await setImmediate();
+  assert.deepEqual(posts, [{ path: "/sessions/session/plan", method: "POST", content: { title: "Plan A", steps: [
+    { title: "Read", acceptance: "Listed", story_points: 4, estimate_source: "agent" },
+    { title: "Draft", acceptance: "Ready", after: [1], story_points: 3, estimate_source: "human", estimate_reason: "keep both  spaces" },
+  ], blockers: "", change_reason: "" } }]);
+  assert.equal(slot("dialog").open, false);
+});
+
+test("Coding B11: keep the reason before the points and the checkbox apart from the unfinished waits until deliberately discarded", () => {
+  const { slot, words, posts, load, open, input, type } = planEditor();
+  type(input("coding.plan.points-reason-field", 1), "Two paths");
+  type(input("coding.plan.after-field", 1), "1, ");
+  const check = input("coding.plan.no-wait", 1);
+  check.checked = true;
+  check.dispatchEvent(new Event("change"));
+  load("other", "Another session");
+  open();
+  assert.equal(input("coding.plan.points-reason-field", 1).value, "");
+  slot("close").click();
+  load("session", "Another revision", 2);
+  open();
+  assert.equal(input("coding.plan.after-field", 1).disabled, true);
+  assert.equal(input("coding.plan.after-field", 1).value, "1, ");
+  assert.equal(input("coding.plan.points-reason-field", 1).value, "Two paths");
+  assert.equal(slot("error").textContent, words("coding.plan.newer"));
+  slot("close").click();
+  open();
+  slot("fields").querySelectorAll("button").find(button => button.textContent === words("coding.plan.discard", { revision: 2 }))!.click();
+  assert.equal(input("coding.plan.title-field").value, "Another revision");
+  assert.equal(input("coding.plan.points-reason-field", 1).value, "");
+  slot("close").click();
+  load("session", "Fresh", 3);
+  open();
+  assert.equal(input("coding.plan.title-field").value, "Fresh");
+  assert.equal(slot("error").textContent, "");
+  assert.equal(posts.length, 0);
 });

@@ -485,13 +485,19 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
   const root = new InboxDomNode("body", document);
   const inactive = () => assert.fail("Missing observer on the displayed Inbox toolbar");
   let resize: (width: number) => void = inactive;
+  let showReceipt: (created: boolean) => void = inactive;
+  class MutationObserver {
+    constructor(private readonly update: () => void) {}
+    observe(receipt: InboxDomNode) { showReceipt = created => { receipt.hidden = !created; this.update(); }; }
+    disconnect() { showReceipt = inactive; }
+  }
   class ResizeObserver {
     constructor(private readonly update: () => void) {}
     observe(bar: InboxDomNode) { resize = width => { bar.clientWidth = width; this.update(); }; }
     disconnect() { resize = inactive; }
   }
   const factory = vm.runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + INBOX_CLIENT_SCRIPT + ")", {
-    document, Element: InboxDomNode, HTMLElement: InboxDomNode, ResizeObserver, DOMParser, CSS: { escape: (v: string) => v }, AbortController, AbortSignal, DOMException,
+    document, Element: InboxDomNode, HTMLElement: InboxDomNode, ResizeObserver, MutationObserver, DOMParser, CSS: { escape: (v: string) => v }, AbortController, AbortSignal, DOMException,
     URLSearchParams, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
   });
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -529,6 +535,15 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
   assert.ok(detail().querySelector('[data-inbox-action="open"]'));
   assert.deepEqual({ detached, detailHidden: detail().hidden, workspaceHidden: workspace.hidden },
     { detached: false, detailHidden: false, workspaceHidden: false });
+  // The host may send or revoke a to-do receipt after a handled item has opened in a narrow pane.
+  const closedMenu = detail().querySelector("[data-inbox-overflow]")!;
+  const intake = detail().querySelector("[data-context-intake]")!;
+  resize(350);
+  assert.ok(!closedMenu.contains(intake), "a handled item cannot create a new to-do from More");
+  showReceipt(true);
+  assert.ok(closedMenu.contains(intake) && !intake.hidden, "an existing to-do can still be opened");
+  showReceipt(false);
+  assert.ok(!closedMenu.contains(intake) && intake.hidden, "revoking the receipt removes that choice");
   data = stage("done", ["before", "one", "two"]);
   await refresh();
   assert.deepEqual(root.querySelectorAll("[data-inbox-row]").map(button => button.dataset.inboxEntryKey), ["before", "one", "two"].map(entryKey));

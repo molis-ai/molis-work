@@ -5,13 +5,18 @@ export function fitInboxToolbar(bar: HTMLElement): () => void {
   const more = actions.querySelector<HTMLElement>("[data-inbox-more]")!;
   const overflow = actions.querySelector<HTMLElement>("[data-inbox-overflow]")!;
   const todo = actions.querySelector<HTMLElement>("[data-context-intake]")!;
+  const reopen = actions.querySelector<HTMLElement>('[data-inbox-action="open"]');
+  const receipt = reopen && todo.querySelector<HTMLElement>("[data-context-created]");
   const ai = actions.querySelector<HTMLElement>(".inbox-ai");
   const materials = actions.querySelector<HTMLElement>("[data-inbox-material-actions]");
   const choices = [...actions.querySelectorAll<HTMLElement>("[data-inbox-compose-mode]")];
   const fit = () => {
     const width = bar.clientWidth;
     if (!width) return;
-    const foldAI = width < 630, foldTodo = width < 520;
+    // Handled and ignored entries may open an existing to-do, never create one.
+    // Keep the unavailable button out of the shared menu's keyboard order as well.
+    if (receipt && todo.hidden !== receipt.hidden) todo.hidden = receipt.hidden;
+    const foldAI = width < 630, foldTodo = width < 520 && !todo.hidden;
     if (ai && materials && ai.hidden !== foldAI) {
       if (materials.matches(":popover-open")) {
         materials.hidePopover();
@@ -29,11 +34,19 @@ export function fitInboxToolbar(bar: HTMLElement): () => void {
       (foldTodo ? overflow : actions).prepend(todo);
     }
     more.hidden = !overflow.childElementCount;
+    if (more.hidden && overflow.matches(":popover-open")) {
+      overflow.hidePopover();
+      reopen?.focus({ preventScroll: true });
+    }
   };
   fit();
   const observer = new ResizeObserver(fit);
   observer.observe(bar);
-  return () => observer.disconnect();
+  if (!receipt) return () => observer.disconnect();
+  // The host can deliver or revoke a receipt without changing the width of the bar.
+  const updates = new MutationObserver(fit);
+  updates.observe(receipt, { attributes: true, attributeFilter: ["hidden"] });
+  return () => { observer.disconnect(); updates.disconnect(); };
 }
 
 export function focusedMenuChoice(active: Element | null): string | undefined {

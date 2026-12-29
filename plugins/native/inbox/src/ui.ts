@@ -90,7 +90,6 @@ export const INBOX_STYLES = `
   .inbox-pager .mw-btn:enabled { color: var(--muted); }
   .inbox-actions { flex-wrap: wrap; gap: 7px; margin-inline-start: auto; }
   .inbox-actions > .mw-btn { min-height: 34px; gap: 6px; font-size: 13px; }
-  .inbox-actions:has([data-inbox-action="open"]) > [data-context-intake]:has([data-context-created][hidden]) { display: none; }
   .inbox-actions .inbox-ai > svg:last-child { width: 13px; height: 13px; }
   .inbox-action-status { margin: 10px 0 0; font-size: 13px; color: var(--ink-soft); }
 

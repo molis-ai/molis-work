@@ -110,8 +110,12 @@ test("Inbox can recreate a task after its creation is undone in the task history
     try { return store.list({ actor: "user", actorId: "test" }).filter(item => item.title === title).map(item => item.id); }
     finally { store.close(); }
   };
-  const returnToInbox = async () => {
+  const openList = async () => {
     await b.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${inboxId}` }, sessionId));
+    await inbox.waitFor("document.querySelector('[data-inbox-view=open]')?.checkVisibility()");
+  };
+  const returnToInbox = async () => {
+    await openList();
     await inbox.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
     await inbox.click(row);
     await inbox.waitFor(`document.querySelector('${control} [data-context-create]')?.checkVisibility()`);
@@ -134,7 +138,30 @@ test("Inbox can recreate a task after its creation is undone in the task history
   assert.deepEqual(tasks(), []);
   await returnToInbox();
   assert.deepEqual(tasks(), [], "reloading the source never recreates it");
-  assert.notEqual(await create(), first);
+  const second = await create();
+  assert.notEqual(second, first);
+
+  // Handling the source must not turn a narrow menu into a way to create a second task.
+  await inbox.click(`[data-inbox-detail="${key}"] [data-inbox-action=done]`);
+  await inbox.waitFor(`document.querySelector('${row}')?.dataset.inboxStatus === 'done'`);
+  await b.setViewport(390, 844);
+  await openList();
+  await inbox.click("[data-inbox-view=done]");
+  const showMore = async (entry: string) => {
+    await inbox.click(`[data-inbox-row][data-inbox-entry-key="${entry}"] .inbox-title`);
+    await inbox.click(`[data-inbox-detail="${entry}"] [data-inbox-more]`);
+    await inbox.waitFor("document.querySelector('[data-inbox-overflow]:popover-open [data-inbox-original-choice]')?.checkVisibility()");
+  };
+  const [other] = seeded.find(([, status]) => status === "done")!;
+  await showMore(keys.get(other)!.key);
+  await inbox.waitFor("document.activeElement?.hasAttribute('data-inbox-original-choice')");
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-overflow]:popover-open [data-context-intake]')?.checkVisibility() ?? false"), false);
+  await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-collapse]");
+  await showMore(key);
+  await inbox.waitFor(`document.querySelector('${control} [data-context-created]')?.checkVisibility()`);
+  await inbox.click(control);
+  await todo.waitFor("document.querySelector('[data-todo-history-fold]')?.checkVisibility()");
+  assert.deepEqual(tasks(), [second]);
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {

@@ -5,7 +5,9 @@ import { createContext, runInContext } from "node:vm";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
-import { command, ended, readRound, wrote } from "./fixtures/coding-round.js";
+import { command, CONTEXT, ended, wrote } from "./fixtures/coding-round-data.js";
+import { createRoundReading } from "../plugins/native/coding/dist/page/round-reading.js";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -14,7 +16,7 @@ import { codingModule } from "./coding-piece.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-import type { PromptCommands } from "../plugins/native/coding/dist/browser/main/prompt-commands.js";
+import type { PromptCommands } from "../plugins/native/coding/src/browser/main/prompt-commands.js";
 
 const row = (text = "First $ARGUMENTS", origin = "project") => ({
   name: "example", description: "Review", text, takes_arguments: true, origin, location: ".molis/commands", path: "example.md", argument_hint: null,
@@ -276,7 +278,10 @@ test("the command route reports only the source that failed, preserving the othe
   assert.deepEqual(calls, ["commands.personal.list"]);
 });
 
-test("the result button starts one read-only round, without steering, rewriting the draft or switching the next send", async () => {
+test("the result button starts one read-only round, without steering, rewriting the draft or switching the next send", async t => {
+  const packs = chinesePagePacks("coding");
+  t.after(installTextForTest({ locale: "zh", packs }));
+  const reading = createRoundReading(codingTimelineWords(pageTextForPacks("zh", packs)));
   const clicks = codingModule("main/click-round");
   const ref = { session_id: "runtime-one", run_id: "r1" };
   for (const stale of [false, true]) for (const intent of ["execute", "discuss", "review", "plan"]) {
@@ -289,7 +294,7 @@ test("the result button starts one read-only round, without steering, rewriting 
     if (intent === "discuss") toggle.change!(true);
     else s.intent = intent;
     const old = structuredClone(s.configurations);
-    const [action] = readRound(run).results.flatMap(row => row.actions ?? []);
+    const [action] = reading.read(run, CONTEXT).results.flatMap(row => row.actions ?? []);
     assert.ok(action?.attrs);
     Object.assign(ctx.molisWorkRequest, { show() {} });
     const handlers = runInContext(clicks, ctx).ROUND_CLICKS;

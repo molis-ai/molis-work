@@ -2,9 +2,9 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
-import { roundChecks, waitsForCommit } from "../plugins/native/coding/dist/round-checks.js";
-import type { RunView } from "../plugins/native/coding/dist/browser/main/shapes.js";
-import { roundChangesHtml } from "../plugins/native/coding/dist/browser/change-view.js";
+import { roundChecks, waitsForCommit } from "../plugins/native/coding/src/round-checks.js";
+import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
+import { roundChangesHtml } from "../plugins/native/coding/src/browser/change-view.js";
 import { command, drawRound, ended, inWords, line, readRound, round, rows, step, wrote } from "./fixtures/coding-round.js";
 
 // 134-5 (specs/conversation-execution-ui CUI-26, CUI-28; the plan's decisions ② and ③): what stands under Coding's answer. What it changed, what its

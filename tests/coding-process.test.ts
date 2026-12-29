@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { roundPrepLine } from "../plugins/native/coding/dist/browser/main/prep-fold.js";
-import { replyInHand, roundEntries } from "../plugins/native/coding/dist/browser/main/run-entries.js";
-import { turnHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
-import type { RunView } from "../plugins/native/coding/dist/browser/main/shapes.js";
-import { shownActivity, shownChildStep } from "../plugins/native/coding/dist/shown-round.js";
-import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
+import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fold.js";
+import { replyInHand, roundEntries } from "../plugins/native/coding/src/browser/main/run-entries.js";
+import { turnHtml } from "../plugins/native/coding/src/browser/rich-text.js";
+import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
+import { shownActivity, shownChildStep } from "../plugins/native/coding/src/shown-round.js";
+import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { command, ended, line, readRound, round, rows, step, type Step } from "./fixtures/coding-round.js";
 

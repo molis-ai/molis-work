@@ -12,7 +12,7 @@ import { addedByPerson, boardOrder, handedOver, hasPartOut, isWorkPart, isWorkRo
 import { followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
 import { isPartStep } from "../dispatch/parts.js";
-import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
+import { planOfCell, readAsItStands, type SessionIndexStore } from "./prologue-session-index.js";
 import { isUnknownWrite, saidOfRuns } from "./prologue-unknown-writes.js";
 import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentConversationState, AgentGoalCheckInput, AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -163,7 +163,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
     const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
     return done_when ? { ...view, done_when } : view;
   };
-  const objectiveOf = async (id: string) => { const saved = await index.read(id); return saved && (await runtime.sessions.open(saved.ref).catch(() => undefined))?.objective(); };
+  const objectiveOf = async (id: string) => { const saved = await index.read(id); return saved && readAsItStands(async () => (await runtime.sessions.open(saved.ref).catch(() => undefined))?.objective()); };
   /** Of the runs that left a step open or failed, those that ended at a write nobody knew the outcome of, and whether the person has said since. */
   const writesOf = async (board: Board) => {
     const held = new Map(board.nodes.flatMap(node => { const run = node.state === "failed" || node.state === "running" ? node.attempts.at(-1) : undefined; return run?.run && run.state === "settled" ? [[run.run.id, run.session.id]] : []; }));

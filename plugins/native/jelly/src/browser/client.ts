@@ -4,13 +4,12 @@ import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-wor
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, noteName } from "../ui.js";
 import { bindPageEvents } from "./events.js";
 import { createNotesController, noteSummaryOf } from "./notes.js";
-import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows, type Scope } from "./util.js";
+import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, repeatPreview, ruleChanged, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows, type Scope } from "./util.js";
 import { period, renderAsk, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderShell } from "./views.js";
 
 const uiText = globalThis.t;
@@ -316,14 +315,13 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
   }
   const fields = { title: draft.title.trim(), kind: draft.kind, category_id: draft.category_id, notes: draft.notes, ...schedule };
   const entry = draft.occurrence, before = draft.series;
-  const newRule = Boolean(before && draft.rule) && (!sameRecurrenceDays(draft.rule!, before!.rule) || draft.rule!.until !== before!.rule.until
-    || draft.rule!.count !== before!.rule.count || draft.zone !== before!.time_zone);
+  const newRule = ruleChanged(draft);
   const patch = entry ? changedFields(entry, fields) : {};
   let scope: Scope = "thisAndFuture";
   // A changed rule is for this one and later ones by what it is. Any other change to one of several asks which it is for.
   if (entry?.series_id && draft.rule && !newRule && Object.keys(patch).length) {
     const date = shortDate(entry.start_date), answer = await ctx.ask({
-      title: uiText.text("jelly.scope.ask-change", { title: entry.title }), note: uiText.text("jelly.scope.ask-note", { rule: recurrenceText(before!.rule), date }),
+      title: uiText.text("jelly.scope.ask-change", { title: entry.title }), note: uiText.text("jelly.scope.ask-note", { rule: recurrenceTimingText({ rule: before!.rule }), date }),
       options: [{ label: uiText.text("jelly.scope.change-one"), hint: uiText.text("jelly.scope.change-one-hint", { date: shortDate(draft.start_date) }) },
         { label: uiText.text("jelly.scope.change-rest"), hint: uiText.text("jelly.scope.change-rest-hint", { date: shortDate(draft.start_date) }) }, { label: uiText.text("jelly.scope.change-none") }],
     });
@@ -400,7 +398,7 @@ async function deleteEntry(ctx: EntryCtx, entry: JellyOccurrence): Promise<void>
   let scope: Scope = "onlyThis";
   if (entry.series_id) {
     const rule = ctx.state.draft?.series?.rule, date = shortDate(entry.start_date);
-    const answer = await ctx.ask({ title: uiText.text("jelly.scope.ask-delete", { title: entry.title }), note: rule ? uiText.text("jelly.scope.ask-note", { rule: recurrenceText(rule), date }) : "",
+    const answer = await ctx.ask({ title: uiText.text("jelly.scope.ask-delete", { title: entry.title }), note: rule ? uiText.text("jelly.scope.ask-note", { rule: recurrenceTimingText({ rule }), date }) : "",
       options: [{ label: uiText.text("jelly.scope.delete-one", { date }) }, { label: uiText.text("jelly.scope.delete-rest") }, { label: uiText.text("jelly.scope.delete-none") }] });
     if (answer === null || answer === 2) return;
     scope = answer === 0 ? "onlyThis" : "thisAndFuture";
@@ -555,6 +553,7 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
       editor = mountRecurrenceEditor(box, {
         value: { rule, start: draft.start_date, time: draft.allDay ? null : draft.start_time, time_zone: draft.zone },
         signal: AbortSignal.any([host.scope.signal, life.signal]), timeElsewhere: true,
+        preview: proposed => repeatPreview(draft, proposed),
         onChange: () => { const done = view.querySelector<HTMLButtonElement>('[data-jelly-act="repeat-done"]'); if (done) done.disabled = !editor?.usable(); },
         ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }) } : {}),
       });

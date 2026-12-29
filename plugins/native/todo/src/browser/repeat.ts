@@ -1,8 +1,9 @@
 import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { recurrenceText, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { recurrenceTimingText, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
+import { repeatPlan } from "../shared.js";
 import { civil, isoDay, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -27,6 +28,7 @@ export function installRepeat(page: TodoPage): void {
       let saving = false;
       const editor = mountRecurrenceEditor(body.querySelector<HTMLElement>("[data-repeat-editor]")!, {
         value: { rule, start, time: item.due_date ? item.due_time : null, time_zone: null }, signal, timeElsewhere: true,
+        preview: draft => repeatPlan(item.repeat, draft, start),
         onChange: () => { done.disabled = saving || !editor.usable(); },
         ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start }) } : {}),
       });
@@ -40,7 +42,8 @@ export function installRepeat(page: TodoPage): void {
           if (!signal.aborted) page.closeSide(true);
           await page.load();
           if (state.selected?.id === item.id) await page.openDetail(item.id, true);
-          page.showNote(repeat ? uiText.text("todo.note.repeats", { rule: recurrenceText(repeat) }) : uiText.text("todo.note.repeat-stopped"), { undo: undoOf(payload) });
+          const saved = payload.item.repeat;
+          page.showNote(saved ? uiText.text("todo.note.repeats", { rule: recurrenceTimingText({ rule: saved.rule }) }) : uiText.text("todo.note.repeat-stopped"), { undo: undoOf(payload) });
         } catch (failure) {
           if (isAbort(failure)) return;
           if (signal.aborted) { page.showFailure(failure); return; }

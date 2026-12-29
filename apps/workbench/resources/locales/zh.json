@@ -3971,6 +3971,7 @@
     "common.recurrence.end-never": "永不结束",
     "common.recurrence.end-until": "按截止日期",
     "common.recurrence.end-count": "按重复次数",
+    "common.recurrence.end-both": "日期或次数，先到为准",
     "common.recurrence.end-date": "截止日期",
     "common.recurrence.end-times": "次数",
     "common.recurrence.next": "接下来的日期",

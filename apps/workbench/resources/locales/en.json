@@ -4302,6 +4302,7 @@
     "common.recurrence.end-never": "Never",
     "common.recurrence.end-until": "On a date",
     "common.recurrence.end-count": "After a number of times",
+    "common.recurrence.end-both": "Date or count, whichever comes first",
     "common.recurrence.end-date": "End date",
     "common.recurrence.end-times": "Times",
     "common.recurrence.next": "Upcoming dates",

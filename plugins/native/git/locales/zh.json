@@ -523,6 +523,7 @@
     "git.conflict.here": "当前分支",
     "git.conflict.incoming": "传入的更改",
     "git.conflict.write": "手动编辑",
+    "git.conflict.earlier": "原第 {place} 处的手写稿未放入文件。你可以复制这段文字。",
     "git.conflict.own-label": "编辑此冲突段",
     "git.conflict.used": "已采用 {side}",
     "git.conflict.used-both": "已保留双方内容",

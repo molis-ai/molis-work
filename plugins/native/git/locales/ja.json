@@ -543,6 +543,7 @@
     "git.conflict.here": "現在のブランチ",
     "git.conflict.incoming": "取り込み元",
     "git.conflict.write": "手動で編集",
+    "git.conflict.earlier": "元の競合箇所 {place} の下書きはファイルに反映されていません。ここからコピーできます。",
     "git.conflict.own-label": "この競合箇所を編集",
     "git.conflict.used": "{side} を採用",
     "git.conflict.used-both": "両方残しました",

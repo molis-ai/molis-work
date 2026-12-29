@@ -93,7 +93,16 @@ export type Choice = "ours" | "theirs" | "both" | { readonly own: string };
  * A conflicted file being settled. `base` is the file on disk this began from. The choices are made on `from` (the file as read, or the whole
  * text the person last edited), one for each of its conflicts; `text` is what they add up to, and what is sent.
  */
-export interface ConflictDraft { readonly base: string; readonly text: string; readonly from?: string; readonly picks?: readonly (Choice | null)[] }
+export interface ConflictDraft {
+  readonly base: string;
+  readonly text: string;
+  readonly from?: string;
+  readonly picks?: readonly (Choice | null)[];
+  /** Manual edits still awaiting a choice, indexed only within this exact split of the file. */
+  readonly writing?: Readonly<Record<number, string>>;
+  /** Re-splitting a file can change every index. These edits remain available only to copy. */
+  readonly earlier?: readonly { place: number; text: string }[];
+}
 export interface PreparedEdit {
   readonly operation_id: string;
   readonly action: string;

@@ -658,6 +658,7 @@
     "git.conflict.here": "Current branch",
     "git.conflict.incoming": "Incoming",
     "git.conflict.write": "Edit manually",
+    "git.conflict.earlier": "Your draft for the original conflict {place} is not in the file. You can copy it here.",
     "git.conflict.own-label": "Edit this conflict block",
     "git.conflict.used": "Kept {side}",
     "git.conflict.used-both": "Kept both",

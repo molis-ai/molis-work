@@ -94,6 +94,7 @@ function detail(): string {
       <div data-git-for="conflict">
         <div class="git-note" data-git-conflict-changed hidden>${icon("alert")}<span>${uiText("git.conflict.changed")}</span>${button("data-git-conflict-keep-edit", uiText("git.conflict.keep-edit"), { small: true })}${button("data-git-conflict-use-disk", uiText("git.conflict.use-disk"), { kind: "secondary", small: true })}</div>
         <p class="git-say" data-git-conflict-state role="status"></p>
+        <div data-git-conflict-earlier hidden></div>
         <ol class="git-code" data-git-conflict-places translate="no"></ol>
         <textarea class="mw-textarea git-raw" data-git-conflict-text data-fit rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
       </div>

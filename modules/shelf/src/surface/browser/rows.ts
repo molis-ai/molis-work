@@ -185,9 +185,12 @@ function keepSelection(page: ShelfPage): void {
   if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
   // An editor goes with its item.
   if (!page.selected) page.editing = false;
-  if (page.selectedChild && !page.selected?.children.some(child => child.relative === page.selectedChild?.relative)) page.selectedChild = null;
+  if (page.selectedChild && !page.selected?.children.some(child => child.relative === page.selectedChild?.relative)) {
+    page.selectedChild = null;
+    page.selected = null;
+  }
   page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
-  if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
+  if (page.selected && !page.selectedChild) page.selection.add(page.selected.item_id);
   if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;
   page.clipSelection = new Set([...page.clipSelection].filter((id) => clipById(page, id)));
   if (page.selClip && !page.clipSelection.has(page.selClip.clip_id)) page.clipSelection.add(page.selClip.clip_id);

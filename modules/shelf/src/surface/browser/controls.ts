@@ -37,9 +37,11 @@ export async function selectChild(page: ShelfPage, itemId: string, relative: str
   page.selClip = null;
   const folder = itemById(page, itemId);
   if (!folder) return;
+  if (page.multiMode) setMultiMode(page, false);
   page.clipSelection.clear();
   page.selected = folder;
-  page.selection = new Set([itemId]);
+  // The folder locates the child for reading. It was never picked for a batch.
+  page.selection.clear();
   page.selectedChild = { item_id: itemId, relative };
   page.pending = null;
   page.compare = false;

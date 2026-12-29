@@ -415,6 +415,17 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
     await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'Backspace',key:'Backspace',bubbles:true,cancelable:true}))");
     assert.equal(requests.includes("POST /api/platform/shelf/items/" + folder.item_id + "/hide"), false);
+    await evaluate("document.querySelector('[data-shelf-multi]').click()");
+    await waitFor("document.querySelector('[data-shelf-multi]').getAttribute('aria-pressed') === 'true'");
+    await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
+    await waitFor(`document.querySelector('[data-shelf-child="empty.txt"][aria-expanded=true]')`);
+    await evaluate("window.beforeChildRefresh = document.querySelector('[data-shelf-child]'); window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+    await waitFor("!window.beforeChildRefresh.isConnected");
+    assert.equal(await evaluate("document.querySelector('[data-shelf-multi]').getAttribute('aria-pressed')"), "false");
+    assert.equal(await evaluate("document.querySelector('.shelf-side-foot').hidden"), true);
+    assert.equal(await evaluate("document.querySelector('[data-shelf-copy-batch]').disabled"), true);
+    assert.equal(await evaluate("document.querySelector('[data-shelf-put=batch]').disabled"), true);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('[aria-selected=true]')].map(row => row.dataset.shelfChild)"), ["empty.txt"]);
   });
 });
 
@@ -693,6 +704,7 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor, command, sessionId } = browser;
   const clip = await shelf.addClipboard("复制到剪贴板的一段话 4471"); assert.ok(clip);
+  const next = await shelf.addClipboard("下一条文字 5549"); assert.ok(next);
   await command("Page.reload", {}, sessionId);
   const row = `document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}]')`;
   await waitFor(`${row} && ${moreReady}`);
@@ -711,6 +723,25 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   assert.deepEqual(await evaluate("window.copied"), ["复制到剪贴板的一段话 4471"]);
   await waitFor(`${row}.querySelector('[data-shelf-current]') && ${row}.querySelector('[data-shelf-row-action=copy]').dataset.copy === 'done'`);
   assert.equal(promoted(), before + 1, "a copy the clipboard took makes the clip current once");
+  const second = `document.querySelector('[data-shelf-clip=${JSON.stringify(next.clip_id)}]')`;
+  const menuCopy = "document.querySelector('[data-shelf-more-menu] [data-shelf-file-action=copy]')";
+  await evaluate(`${second}.click()`);
+  await waitFor(`${second}.getAttribute('aria-expanded') === 'true'`);
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor(menuCopy + "?.checkVisibility()");
+  await evaluate(menuCopy + ".click()");
+  await waitFor(`${second}.querySelector('[data-shelf-current]')`);
+  assert.deepEqual(await evaluate("window.copied"), [clip.body, next.body]);
+  assert.equal(promoted(), before + 2);
+  assert.equal(await evaluate(`!!${second}.querySelector('[data-shelf-row-action=copy]')`), true);
+  await evaluate(`${row}.click()`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('4471')");
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor(menuCopy + "?.checkVisibility()");
+  await evaluate("window.allowCopy = false; " + menuCopy + ".click()");
+  await waitFor(`${row}.querySelector('[data-shelf-row-action=copy]').dataset.copy === 'failed'`);
+  assert.equal(promoted(), before + 2);
+  assert.equal((await shelf.snapshot()).current_clip_id, next.clip_id);
 });
 
 test("a run says where it is, then which materials went in: the one left out says why on its own row", { timeout: 60_000 }, async t => {

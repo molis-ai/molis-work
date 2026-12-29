@@ -130,16 +130,26 @@ const copyClip = (button: HTMLElement, text: string): Promise<boolean> =>
 
 export async function makeClipCurrent(page: ShelfPage, clipId: string, button: HTMLElement): Promise<void> {
   const clip = clipById(page, clipId);
-  if (!clip || !await copyClip(button, clip.body)) return;
+  if (!clip) return;
+  // The menu is shared by every clip. Only its row owns the transient copy state.
+  const menu = button.dataset.shelfFileAction === "copy";
+  const row = menu ? clipButton(page, clipId) : button;
+  if (!row) return;
+  const copied = await copyClip(row, clip.body);
+  if (menu && page.selClip?.clip_id === clipId) {
+    sayHint(page, copied ? uiText.text("shelf.clips.copied") : uiText.text("shelf.clips.could-not-copy"), 2500);
+  }
+  if (!copied) return;
   const payload = await post<SnapshotAnswer>(page, "/clipboard", { text: clip.body });
+  if (menu && page.selClip?.clip_id !== clipId) return;
   page.selected = null;
   page.selection.clear();
   page.selClip = payload.clip || (payload.snapshot.clipboard || []).find((item) => item.clip_id === clipId) || clip;
   page.clipSelection = new Set([page.selClip.clip_id]);
-  const focused = document.activeElement === button;
+  const focused = document.activeElement === row;
   applySnapshot(page, payload.snapshot);
-  clipButton(page, clipId)?.replaceWith(button);
-  if (focused) button.focus({ preventScroll: true });
+  clipButton(page, clipId)?.replaceWith(row);
+  if (focused) row.focus({ preventScroll: true });
 }
 
 export async function copyFiles(page: ShelfPage, picked: readonly Item[]): Promise<void> {

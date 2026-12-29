@@ -6025,6 +6025,8 @@
     "workbench.characters.import-local": "从本机导入",
     "workbench.characters.import-location": "指定位置或包含项目规则",
     "workbench.characters.import-location-changed": "工具或文件夹已更改。请重新扫描后再导入。",
+    "workbench.characters.import-stored": "已保存「{name}」。刷新角色名单后即可查看。",
+    "workbench.characters.import-unchanged": "之前已导入「{name}」，保留了你的修改。",
     "workbench.characters.import-originals": "规则和附件将保留原文；导入过程不会运行技能脚本，也不会复制登录信息。",
     "workbench.characters.import-title": "从本机导入角色",
     "workbench.characters.imported-content": "导入内容",

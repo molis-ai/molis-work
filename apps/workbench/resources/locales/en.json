@@ -6534,6 +6534,8 @@
     "workbench.characters.import-local": "Import from this computer",
     "workbench.characters.import-location": "Choose a location or include project rules",
     "workbench.characters.import-location-changed": "The tool or folder changed. Scan again before importing.",
+    "workbench.characters.import-stored": "“{name}” was saved. Refresh the list to see the role.",
+    "workbench.characters.import-unchanged": "“{name}” was already imported. Your edits are unchanged.",
     "workbench.characters.import-originals": "Rules and attachments stay unchanged. Importing doesn’t run Skill scripts or copy sign-in information.",
     "workbench.characters.import-title": "Import a role from this computer",
     "workbench.characters.imported-content": "Imported content",

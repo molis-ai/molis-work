@@ -4441,11 +4441,16 @@ async function roleImportPage(t: import("node:test").TestContext) {
   const scans: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
   const imports: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
   const reads: string[] = [];
+  const opened: unknown[] = [];
   let offline = false;
   requestHandler = async (url, init) => {
     if (url === api + "/actions") return { actions: [] };
     if (url === "/api/skills/list") return { skills: [] };
     if (url === "/api/agent-definitions/roles") return { roles: [] };
+    if (url === api + "/roles/content") {
+      opened.push(structuredClone(init?.body));
+      return { title: "Reader", instructions: "Read  both lines", host_tools: null };
+    }
     if (url === api + "/roles") {
       reads.push(url);
       if (offline) throw new Error("Offline");
@@ -4480,7 +4485,7 @@ async function roleImportPage(t: import("node:test").TestContext) {
   };
   doc.querySelector("[data-roles-act=import]")!.click();
   await flush();
-  return { part, change, complete, scans, imports, reads, offline: (value: boolean) => { offline = value; } };
+  return { part, change, complete, scans, imports, reads, opened, offline: (value: boolean) => { offline = value; } };
 }
 
 for (const when of ["during", "after"]) test("Role import checks the source changed " + when + " scanning and sends only the new preview", async t => {
@@ -4543,4 +4548,45 @@ test("Role import keeps a manually cleared rule if the source is changed and the
   ui.part("import-confirm").click();
   assert.equal(ui.imports.length, 0);
   assert.equal(ui.scans.length, 1);
+});
+
+for (const replayed of [false, true]) test("Role import reports the receipt when the list cannot reload, replayed " + replayed, async t => {
+  const ui = await roleImportPage(t);
+  await ui.complete("A");
+  ui.part("import-confirm").click();
+  await flush();
+  ui.offline(true);
+  ui.imports[0]!.pending.resolve({ character: { character_id: "r", title: "Reader" }, replayed });
+  await flush();
+  assert.equal(ui.part("import-dialog").open, false);
+  assert.equal(ui.reads.length, 2);
+  const receipt = replayed ? "“Reader” was already imported. Your edits are unchanged." : "“Reader” was saved. Refresh the list to see the role.";
+  assert.ok(ui.part("notice").textContent.includes(receipt));
+  assert.ok(ui.part("body").textContent.includes("Offline"));
+  assert.equal(ui.opened.length, 0);
+  ui.part("body").querySelector("button")!.click();
+  await flush();
+  assert.equal(ui.reads.length, 3);
+  assert.ok(ui.part("notice").textContent.includes(receipt));
+  ui.offline(false);
+  ui.part("body").querySelector("button")!.click();
+  await flush();
+  assert.equal(ui.reads.length, 4);
+  assert.equal(ui.imports.length, 1);
+  assert.equal(ui.scans.length, 1);
+  assert.equal(ui.opened.length, 0);
+  assert.equal(ui.part("body").querySelector("[data-character-id=r] [data-roles-act=open] span")!.textContent, "Reader");
+});
+
+test("Role import still opens the confirmed role when the roster was refreshed", async t => {
+  const ui = await roleImportPage(t);
+  await ui.complete("A");
+  ui.part("import-confirm").click();
+  await flush();
+  ui.imports[0]!.pending.resolve({ character: { character_id: "r", title: "Reader" } });
+  await flush();
+  assert.equal(ui.part("import-dialog").open, false);
+  assert.equal(ui.imports.length, 1);
+  assert.deepEqual(ui.opened, [{ role: { kind: "personal", character_id: "r" } }]);
+  assert.equal(ui.part("instructions").value, "Read  both lines");
 });

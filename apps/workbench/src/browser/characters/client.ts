@@ -432,7 +432,8 @@ class RolesPage {
       reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => { this.ui.add = false; this.flash(key); },
       imported: (record, runnable, name) => { this.importing = record; if (name) this.importedAs = name; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
-      current: () => this.importing ?? undefined, named: () => this.importedAs, load: () => this.load(),
+      current: () => this.importing ?? undefined, named: () => this.importedAs,
+      load: async afterWrite => { await this.load(afterWrite); return !this.rosterStale; },
       select: id => { if (id) void this.drawer.open({ kind: "original", id }, null); }, act: action => this.act(action),
       save: async () => (await this.drawer.saveNow()) ? this.importing : null, dirty: () => this.drawer.isDirty(), note: text => this.note(text), failure: error => this.failure(error) });
   }

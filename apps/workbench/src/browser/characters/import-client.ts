@@ -87,7 +87,7 @@ export interface ImportHost {
   current: () => CharacterRecord | undefined;
   /** What @ calls this role: a member of this project, or an original only the personal space has. */
   named: () => AssistantNamed & { personal?: true };
-  load: () => Promise<void>;
+  load: (afterWrite?: "after-write") => Promise<boolean>;
   select: (id: string | null, focus?: boolean) => void;
   act: (action: () => Promise<unknown>) => Promise<void>;
   save: () => Promise<CharacterRecord | null>;
@@ -280,7 +280,12 @@ class ImportView {
     try {
       const existing = this.editing ? { existing: { character_id: this.editing.character_id } } : {};
       const result = await host.request<{ character: CharacterRecord; replayed?: boolean }>("POST", "/imports", { candidate_id: candidate.candidate_id, selection: this.selection, ...existing });
-      this.dialog.close(); await host.load(); host.select(result.character.character_id);
+      this.dialog.close();
+      if (!await host.load("after-write")) {
+        host.note(uiText.text(result.replayed ? "workbench.characters.import-unchanged" : "workbench.characters.import-stored", { name: result.character.title }));
+        return;
+      }
+      host.select(result.character.character_id);
       host.note(result.replayed ? uiText.text("workbench.characters.already-imported") : uiText.text("workbench.characters.character-saved"));
     } catch (error) {
       molisWorkRequest.show(q("import-notice"), error, uiText.text("workbench.characters.request-failed"));

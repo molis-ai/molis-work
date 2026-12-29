@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { OVERVIEW_TABLE, type OverviewBackgroundTaskRow, type PluginDatabaseTransaction, type PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, defineBackgroundTasksAction, finishMappedPage, madeOnce, overviewRows, parseJsonTupleCursor, sha256Json, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
@@ -12,6 +13,7 @@ export { IMAGES_DATABASE };
 
 export const INTERRUPTED: ImageJobFailure = "interrupted";
 
+const copyRevision = (prompt: string) => createHash("sha256").update(prompt).digest("hex");
 export const copyConflict = () => new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
 const generationConflict = () => imagesErrors.request_conflict("Image generation request ID reused with different input", { key: "images.error.generation-conflict" });
 type Row = Record<string, unknown>;
@@ -156,10 +158,12 @@ export class ImagesStore {
     return job;
   }
 
-  deleteJob(snapshot: ImageJob, retained?: { spaceId: string; images: PortableImage[]; authorize(): void }): ImageJob {
+  deleteJob(snapshot: ImageJob, retained?: { spaceId: string; images: PortableImage[]; authorize(): void }, readRevision?: string): ImageJob {
     const { id } = snapshot, job = this.getJob(id);
     if (job.status === "running") throw imagesErrors.running("Cannot delete a running image job", { key: "images.error.running" });
-    if (JSON.stringify(job) !== JSON.stringify(snapshot)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
+    if (JSON.stringify(job) !== JSON.stringify(snapshot) || (readRevision !== undefined && job.revision !== readRevision)) {
+      throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
+    }
     if (retained) {
       if (!this.sync) throw imagesErrors.invalid("Image retention requires personal sync", { key: "common.error.invalid" });
       retained.authorize();
@@ -208,7 +212,7 @@ export class ImagesStore {
       const job: ImageJob = {
         id, project_id: this.partition, request_id: `saved:${id}`, connection_id: "", connection_name: "",
         api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
-        status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
+        status: "saved", revision: copyRevision(content.prompt), images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
       };
       this.insert(job, "");
       return job;
@@ -219,13 +223,16 @@ export class ImagesStore {
     });
   }
 
-  editCopy(id: string, prompt: string): { job: ImageJob; changed: boolean } {
+  editCopy(id: string, prompt: string, readRevision?: string): { job: ImageJob; changed: boolean } {
     const job = this.getJob(id);
     if (job.status !== "saved") throw imagesErrors.invalid("Only saved image copies are editable", { key: "images.error.copy-required" });
     if (job.prompt === prompt) return { job, changed: false };
+    if (readRevision !== undefined && job.revision !== readRevision) {
+      throw imagesErrors.request_conflict("Image copy changed before editing", { key: "images.error.copy-changed" });
+    }
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);
-    return { job: { ...job, prompt }, changed: true };
+    return { job: { ...job, prompt, revision: copyRevision(prompt) }, changed: true };
   }
 
   private insert(job: ImageJob, inputHash: string): void {
@@ -254,6 +261,7 @@ export class ImagesStore {
       id: String(row.id), project_id: this.partition, request_id: String(row.request_id),
       connection_id: String(row.connection_id), connection_name: String(row.connection_name),
       api_format: row.api_format as ImageJob["api_format"], model: String(row.model), prompt: String(row.prompt),
+      ...(row.status === "saved" ? { revision: copyRevision(String(row.prompt)) } : {}),
       size: String(row.size), aspect_ratio: String(row.aspect_ratio), status: row.status as ImageJob["status"],
       images: JSON.parse(String(row.images_json)) as GeneratedImage[], error: imageJobFailure(row.error),
       created_at: String(row.created_at), finished_at: row.finished_at === null ? null : String(row.finished_at),

@@ -34,6 +34,8 @@ export interface ImageJob {
   api_format: ImageApiFormat | "";
   model: string;
   prompt: string;
+  /** The subject revision of a saved copy, to check before editing its text or deleting it. */
+  revision?: string;
   size: string;
   aspect_ratio: string;
   status: ImageJobStatus;

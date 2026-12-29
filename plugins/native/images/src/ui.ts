@@ -48,6 +48,7 @@ export const IMAGES_STYLES = `
   .images-result-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; h2 { margin: 0; margin-inline-end: auto; font-size: 20px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; } }
   .images-result-meta { font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; .images-result-heading + & { margin-block-start: -8px; } }
   .images-result-prompt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; color: var(--ink); }
+  .images-current-text { max-block-size: min(30vh, 12em); overflow: auto; }
   .images-result figure { display: grid; gap: 8px; }
   .images-enlarge { display: block; justify-self: start; max-inline-size: 100%; padding: 0; border: 0; border-radius: var(--r-card); background: transparent; cursor: zoom-in; &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; } }
   .images-result-image { display: block; max-inline-size: 100%; max-block-size: 62vh; object-fit: contain; border-radius: inherit; background: var(--surface-soft); }

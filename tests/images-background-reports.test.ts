@@ -5,14 +5,14 @@ import test, { type TestContext } from "node:test";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import { aiReadingAuthority } from "@molis-ai/molis-work-service-knowledge";
-import { ActionError, actionInputSubject, actionResultSubject, changedObjects, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionInputRevision, actionInputSubject, actionResultSubject, changedObjects, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness, fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { OVERVIEW_TABLE, type PluginStartContext, type PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readBackgroundTasks, runBackgroundTaskCommand } from "@molis-ai/molis-work-service-mainline";
-import { createImagesActionHandlers, createImagesPlugin, imagesActions, imagesCopy, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
+import { createImagesActionHandlers, createImagesPlugin, imagesActions, imagesCopy, imagesManifest, imagesRoutes, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -269,6 +269,8 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const saved = await copy(recipe);
   const draft = (await call.invoke(imagesActions.get, { id: saved.open.id })).job;
   assert.deepEqual([draft.prompt, draft.aspect_ratio, draft.connection_id, draft.status, draft.images], ["雪山", "3:2", "", "saved", []]);
+  const oldRecipe = await call.invoke(imagesActions.subject, { subject_id: draft.id });
+  const oldPicture = await call.invoke(imagesActions.subject, { subject_id: picture.id });
   const edit = imagesActions.editCopy, input = { id: draft.id, prompt: "雪山日出" };
   const agent: ActionCallContext = { ...caller, audience: "agent", principal: { kind: "assistant" } };
   for (const kind of ["image_job", "generated_image"]) {
@@ -338,7 +340,39 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.equal(files.size, 1);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
   assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
-  await call.invoke(imagesActions.delete, { id: picture.id });
+  // Another window saved both copies after this page opened its editor and deletion dialog.
+  assert.ok(context.services);
+  const routes = imagesRoutes({ ...context, actor_id: "me", services: { ...context.services, actions: {
+    ...call, availability: () => assert.fail("Unexpected route discovery"), invokeQuery: () => assert.fail("Expected a command"),
+  } } });
+  const save = (read_revision: string) => routes.find(r => r.route_id === edit.capability_id)!.handle({
+    method: "POST", pathname: "/jobs/" + draft.id + "/edit", actor_id: "me", params: { id: draft.id }, query: {},
+    body: { prompt: "我的草稿\r\n🌄", read_revision },
+  });
+  const remove = (read_revision: string) => routes.find(r => r.route_id === imagesActions.delete.capability_id)!.handle({
+    method: "DELETE", pathname: "/jobs/" + picture.id, actor_id: "me", params: { id: picture.id }, query: { read_revision }, body: null,
+  });
+  assert.equal(draft.revision, oldRecipe.revision);
+  assert.equal(picture.revision, oldPicture.revision);
+  assert.equal(actionInputRevision(edit.action, { id: draft.id, read_revision: draft.revision }, draft.id), oldRecipe.revision);
+  assert.equal(actionInputRevision(imagesActions.delete.action, { id: picture.id, read_revision: picture.revision }, picture.id), oldPicture.revision);
+  const staleEdit = await save(draft.revision), staleDelete = await remove(picture.revision);
+  const stored = (await call.invoke(imagesActions.list, {})).items;
+  assert.deepEqual([staleEdit.status, staleDelete.status, stored.find(j => j.id === draft.id)?.prompt,
+    stored.find(j => j.id === picture.id)?.prompt, files.size, notices.length], [409, 409, "雪山日出", "封面", 1, 4]);
+  assert.equal((staleEdit.body as { text_key: string }).text_key, "images.error.copy-changed");
+  assert.equal((staleDelete.body as { text_key: string }).text_key, "images.error.job-changed");
+  const latest = stored.find(j => j.id === draft.id)!;
+  assert.equal(latest.revision, revision);
+  const savedEdit = await save(latest.revision);
+  assert.equal(savedEdit.status, 200);
+  const changed = (savedEdit.body as { job: ImageJob }).job;
+  assert.notEqual(changed.revision, revision);
+  assert.equal(changed.revision, (await call.invoke(imagesActions.subject, { subject_id: draft.id })).revision);
+  assert.equal((await save(latest.revision)).status, 200, "retrying the same edit makes no second change");
+  assert.equal(notices.length, 5);
+  assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "我的草稿\r\n🌄");
+  assert.equal((await remove(current.revision)).status, 200);
   await assert.rejects(copy(uuid), { code: "images.not_found" });
   assert.equal(fileWrites, writes);
   assert.equal(files.size, 0);

@@ -254,12 +254,22 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
     caption.dataset.imagesCopyText = "";
     caption.name = "prompt";
     caption.value = job.prompt;
+    const saved = text("p", "", "images-result-prompt images-current-text");
+    saved.hidden = true;
     const status = text("p", "", "images-result-meta");
     status.hidden = true;
-    el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
+    el.result.append(saved, caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
     const key = `copy:${s.context}:${job.id}`;
     const form = formDraft(new DraftStore(page.host.drafts), key, el.result, { status });
-    s.copyDraft = { key, original: job.prompt, field: caption, form, restored: form.restore() };
+    const restored = form.restore().then(loaded => {
+      // A restored draft can cover a newer edit. Keep the current saved words in view before another save.
+      if (loaded && job.prompt) {
+        saved.textContent = uiText.text("images.result.current-text") + "\n" + job.prompt;
+        saved.hidden = false;
+      }
+      return loaded;
+    });
+    s.copyDraft = { key, original: job.prompt, field: caption, form, restored };
   } else el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
     el.result.append(text("p", `${job.aspect_ratio ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));

@@ -231,7 +231,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     /** The generation record on screen, for the placement bar and the Assistant. */
     publishContext(job) {
       const value: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("images.page.title") };
-      if (job) value.object = { kind: job.status === "saved" && job.images.length ? "generated_image" : "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: jobTitle(job) };
+      if (job) value.object = { kind: job.status === "saved" && job.images.length ? "generated_image" : "image_job", id: job.id, version: job.revision ?? `${job.status}:${(job.images || []).length}`, title: jobTitle(job) };
       root.setAttribute("data-assistant-context", JSON.stringify(value));
     },
     syncGenerate() {

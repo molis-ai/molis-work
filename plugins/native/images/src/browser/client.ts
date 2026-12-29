@@ -161,11 +161,13 @@ async function deleteJob(page: ImagesPage, target: HTMLButtonElement, id: string
   const currentContext = s.context;
   const job = s.selectedJob;
   if (job?.id !== id) return;
+  if (job.status === "saved" && !job.revision) return page.say(uiText.text("images.error.job-changed"), true);
   const title = job.images.length ? uiText.text("images.result.delete-confirm") : uiText.text("images.result.delete-record-confirm");
   if (!await page.host.confirm({ title, confirmLabel: uiText.text("images.result.delete"), tone: "danger" })) return;
   if (!page.life.alive || currentContext !== page.projectId() || s.jobId !== id) return;
   await whileBusy(page, target, async () => {
-    await page.request("DELETE", `/jobs/${encodeURIComponent(id)}`);
+    const query = job.revision ? `?${new URLSearchParams({ read_revision: job.revision })}` : "";
+    await page.request("DELETE", `/jobs/${encodeURIComponent(id)}${query}`);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.listSeq++;
     s.jobs = s.jobs.filter((item) => item.id !== id);
@@ -198,13 +200,16 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
 }
 
 async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string) {
-  const submitted = page.s.copyDraft!;
+  const submitted = page.s.copyDraft, selected = page.s.selectedJob;
+  if (!submitted || selected?.id !== id) return;
+  if (!selected.revision) return page.say(uiText.text("images.error.copy-changed"), true);
+  const read_revision = selected.revision;
   const { field } = submitted, prompt = promptText(field, submitted.original);
   const context = page.projectId();
   await whileBusy(page, target, async () => {
     field.readOnly = true;
     try {
-      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt });
+      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt, read_revision });
       // A refresh or a return to this copy can replace its editor during restoration.
       // Wait for that editor's existing read so clearing also updates the baseline of the next edit.
       const current = () => page.s.copyDraft?.key === submitted.key ? page.s.copyDraft : submitted;

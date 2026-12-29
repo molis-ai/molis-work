@@ -271,7 +271,7 @@ export class ImagesService {
     return withInterruption(this.interruptions, this.store.getJob(id));
   }
 
-  async deleteJob(projectId: string, id: string, control: ImagesControl): Promise<void> {
+  async deleteJob(projectId: string, id: string, control: ImagesControl, readRevision?: string): Promise<void> {
     requirePartition(this.options.projectId, projectId);
     const stored = this.store.getJob(id);
     if (stored.status === "running" && this.interruptions.has(stored.id)) {
@@ -284,7 +284,7 @@ export class ImagesService {
         checkName: false, missingMessage: "Cannot retain original image for deletion", missingOriginal: true,
       })),
     } : undefined;
-    const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot, retained));
+    const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot, retained, readRevision));
     // With its time goes what that time told. The record is deleted, and its files go, also when that does not work.
     try { this.options.due?.cancel(dueKey(job.id)); } catch { /* What was told stays until it is seen. */ }
     if (job.images.length) {
@@ -411,8 +411,8 @@ export class ImagesService {
     });
   }
 
-  editCopy(id: string, prompt: string, control: ImagesControl) {
-    return writeJobs(this.options, () => this.closed, control, store => store.editCopy(id, textField(prompt, "description")));
+  editCopy(id: string, prompt: string, control: ImagesControl, readRevision?: string) {
+    return writeJobs(this.options, () => this.closed, control, store => store.editCopy(id, textField(prompt, "description"), readRevision));
   }
 
   async due(entryKey: string, control: ImagesControl): Promise<PluginDueOutcome> {

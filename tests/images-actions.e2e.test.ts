@@ -450,6 +450,41 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
     await click("[data-images-back]");
     assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
     await reopen("另一处保存的描述");
+    // Let a second writer win between this window's press and the route receiving its request.
+    const local = label + " 保留草稿", remote = label + " 另一处先保存";
+    await input("[data-images-copy-text]", local);
+    await evaluate(`(() => {
+      const request = window.molisWorkRequest;
+      window.resumeImageSave = null;
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        if (init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/edit")) {
+          window.molisWorkRequest = request;
+          await new Promise(resolve => window.resumeImageSave = resolve);
+        }
+        return request(url, init);
+      }, request);
+    })()`);
+    await click("[data-images-save-copy]");
+    await waitFor("!!window.resumeImageSave");
+    await api("POST", "/jobs/" + open.id + "/edit", { prompt: remote });
+    await evaluate("window.resumeImageSave()");
+    const conflict = "document.querySelector('[data-images-note].is-error')?.checkVisibility()";
+    await waitFor(conflict);
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, remote);
+    await click("[data-images-workspace] [data-images-refresh]");
+    await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(local)
+      + " && document.querySelector('[data-images-result]')?.innerText.includes(" + JSON.stringify(remote) + ")");
+    await click("[data-images-save-copy]");
+    await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(local)
+      + " && document.querySelector('[data-images-note]:not(.is-error)')?.checkVisibility()");
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, local);
+    // The deletion is for the version visible when the dialog opened, even if an update redraws the page.
+    await click("[data-images-delete-job]");
+    await waitFor("document.querySelector('dialog[data-page-dialog=confirm]')?.open");
+    await api("POST", "/jobs/" + open.id + "/edit", { prompt: remote });
+    await click("dialog[data-page-dialog=confirm] button[type=submit]");
+    await waitFor(conflict);
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, remote);
   }
   assert.equal(calls, 1, "saving or editing a local copy never generates again");
 });

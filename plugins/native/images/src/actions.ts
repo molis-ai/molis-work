@@ -1,5 +1,4 @@
 import { definePresentationBlockAction, type PresentationBlockMedia, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { createHash } from "node:crypto";
 import { IMAGE_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import {
   ActionError,
@@ -226,7 +225,7 @@ function recentPictures(jobs: readonly ImageJob[]): PresentationBlockMedia {
     path: `/jobs/${encodeURIComponent(job.id)}/images/${encodeURIComponent(image.id)}`, alt: { literal: titleOf(job) }, subject: { kind: "image_job", id: job.id } })) };
 }
 
-const revisionOf = (job: ImageJob) => job.status === "saved" ? createHash("sha256").update(job.prompt).digest("hex") : `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
+const revisionOf = (job: ImageJob) => job.revision ?? `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
 const titleOf = (job: ImageJob) => searchText(displayTitle(job), 80) || uiText.text("images.search.record-title");
 const pictureInfo = (job: ImageJob, image: GeneratedImage) => ({
   revision: `${image.id}:${image.byte_length}${job.status === "saved" ? `:${revisionOf(job)}` : ""}`,
@@ -263,14 +262,16 @@ const mime = { enum: ["image/png", "image/jpeg", "image/webp"] };
 const modelFields = { provider_id: id, model_id: id, provider_name: text, model_name: text, api_format: format, available: { type: "boolean" }, is_default: { type: "boolean" } };
 const modelSchema = object({ ...modelFields, sizes: array(text) }, Object.keys(modelFields));
 const imageSchema = object({ id, mime_type: mime, byte_length: { type: "integer", minimum: 0 }, filename: text });
+const copySubject = { id: "id", expected_revision: "read_revision" } as const;
 // A restored terminal record has no local service binding; active execution still requires one.
+const jobFields = {
+  id, project_id: id, request_id: id, connection_id: { anyOf: [id, { const: "" }] }, connection_name: text, api_format: { anyOf: [format, { const: "" }] },
+  model: text, prompt: text, size: text, aspect_ratio: text,
+  status: { enum: ["running", "succeeded", "failed", "cancelled", "interrupted", "saved"] },
+  images: array(imageSchema), error: { enum: ["", ...IMAGE_JOB_FAILURES] }, created_at: text, finished_at: { type: ["string", "null"] },
+};
 const jobSchema = {
-  ...object({
-    id, project_id: id, request_id: id, connection_id: { anyOf: [id, { const: "" }] }, connection_name: text, api_format: { anyOf: [format, { const: "" }] },
-    model: text, prompt: text, size: text, aspect_ratio: text,
-    status: { enum: ["running", "succeeded", "failed", "cancelled", "interrupted", "saved"] },
-    images: array(imageSchema), error: { enum: ["", ...IMAGE_JOB_FAILURES] }, created_at: text, finished_at: { type: ["string", "null"] },
-  }),
+  ...object({ ...jobFields, revision: id }, Object.keys(jobFields)),
   if: { properties: { status: { const: "running" } } }, then: { properties: { connection_id: id } },
 };
 const changed = object({ job: jobSchema });
@@ -307,11 +308,11 @@ export const imagesActions = {
   get: role(define<{ job: ImageJob }>()("jobs.get", "读取生图任务", "Check the current status and results of a single image generation job without calling the provider again. Read-only.", "query", "project", object({ id }), changed, ["images:read"], { subject_kinds: ["image_job"] }), "generations.get"),
   start: role(define<{ job: ImageJob }>()("jobs.start", "生成图片", "Start a persistent, metered job with the original prompt. Leave out model to use the person's default image model; name one only when the person gave its ids. Generation requires authorization and does not grant access to the model settings. Reuse request_id on retry and check images.jobs.get. Disconnecting does not cancel the job.", "local_write", "project", generateInput, changed, ["images:generate", "model:invoke", IMAGES_FILES_WRITE], { external: true, execution: { cost: "metered" }, subject_kinds: ["image_job"], invalidates: [] }), "generate"),
   cancel: define<{ job: ImageJob }>()("jobs.cancel", "停止本机等待", "Stop waiting locally for the current job without restarting it. The provider may still generate the image or charge for it.", "local_write", "project", object({ id }), changed, ["images:generate"], { subject_kinds: ["image_job"], invalidates: [] }),
-  delete: define<{ deleted: true }>()("jobs.delete", "删除记录", "Delete a finished job or saved copy and any associated local images. Stop waiting for a running job first.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], removes_subject: true, invalidates: IMAGE_JOB_TOPICS }),
+  delete: define<{ deleted: true }>()("jobs.delete", "删除记录", "Delete a finished job or saved copy and any associated local images. Stop waiting for a running job first. Include the saved copy's revision as read_revision to delete only the version you read.", "destructive", "project", object({ id, read_revision: id }, ["id"]), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], input_subject: copySubject, removes_subject: true, invalidates: IMAGE_JOB_TOPICS }),
   image: role(define<{ base64: string; mime_type: string; filename: string }>()("images.read", "读取生成图片", "Read the generated image bytes as Base64, MIME type and file name from the saved job.", "query", "project", object({ id, image_id: id }), object({ base64: text, mime_type: mime, filename: text }), ["images:read"], { subject_kinds: ["image_job"] }), "image.read"),
-  editCopy: define<{ job: ImageJob; update?: { id: string; revision: string } }>()("jobs.edit_copy", "编辑副本", "Update the prompt or caption of a saved copy (status saved). This does not generate an image or call the provider.", "local_write", "project", object({ id, prompt: id }),
+  editCopy: define<{ job: ImageJob; update?: { id: string; revision: string } }>()("jobs.edit_copy", "编辑副本", "Update the prompt or caption of a saved copy (status saved). This does not generate an image or call the provider. Include the copy's revision as read_revision to avoid overwriting a newer edit.", "local_write", "project", object({ id, prompt: id, read_revision: id }, ["id", "prompt"]),
     object({ job: jobSchema, update: object({ id, revision: id }) }, ["job"]), ["images:read", "images:write"], {
-      subject_kinds: ["image_job", "generated_image"], input_subject: { id: "id" },
+      subject_kinds: ["image_job", "generated_image"], input_subject: copySubject,
       result_subject: { kind: "image_job", id: "update.id", revision: "update.revision" }, invalidates: [],
     }),
   saveCopy: saveCopyDef,
@@ -342,13 +343,13 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
       },
     }),
     bindActionHandler(imagesActions.cancel, async (input, caller) => ({ job: await ports.service().cancel(callerProject(caller), input.id, caller) })),
-    bindActionHandler(imagesActions.delete, async (input, caller) => { await ports.service().deleteJob(callerProject(caller), input.id, caller); return { deleted: true as const }; }),
+    bindActionHandler(imagesActions.delete, async (input, caller) => { await ports.service().deleteJob(callerProject(caller), input.id, caller, input.read_revision); return { deleted: true as const }; }),
     bindActionHandler(imagesActions.image, (input, caller) => {
       const img = ports.service().readImage(callerProject(caller), input.id, input.image_id);
       return { base64: img.bytes.toString("base64"), mime_type: img.mime, filename: img.filename };
     }),
-    bindActionHandler(imagesActions.editCopy, async ({ id: copyId, prompt }, caller) => {
-      const { job, changed } = await ports.service().editCopy(copyId, prompt, caller);
+    bindActionHandler(imagesActions.editCopy, async ({ id: copyId, prompt, read_revision }, caller) => {
+      const { job, changed } = await ports.service().editCopy(copyId, prompt, caller, read_revision);
       return changed ? { job, update: { id: job.id, revision: revisionOf(job) } } : { job };
     }),
     bindActionHandler(imagesActions.saveCopy, async (input, caller) => {

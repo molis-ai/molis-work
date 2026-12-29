@@ -40,32 +40,44 @@ class Element {
   contains() { return false; }
 }
 
+async function crossSpacePage(all: boolean, alpha: boolean, withBeta = false) {
+  const root = new Element(), writes: unknown[] = [];
+  const receipts: { text: string; undo?: () => void }[] = [];
+  const projects = [{ project_id: 'alpha', display_name: 'Alpha', enabled: alpha }];
+  if (withBeta) projects.push({ project_id: 'beta', display_name: 'Beta', enabled: false });
+  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+  assert.ok(crossSpace);
+  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
+    root, document: { createElement: () => new Element() }, CustomEvent,
+    window: Object.assign(new EventTarget(), { molisToast(text: string, options: { undo?: () => void }) { receipts.push({ text, ...options }); } }),
+    t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
+    async molisWorkRequest(path: string, { method, body }: { method: string; body?: { project_id?: string; project_enabled?: boolean; all_projects?: boolean } }) {
+      assert.equal(path, '/api/settings/personal/cross-space');
+      if (method === 'POST') {
+        writes.push(structuredClone(body));
+        if (body!.project_enabled !== undefined) projects.find(p => p.project_id === body!.project_id)!.enabled = body!.project_enabled;
+        all = body!.all_projects ?? all;
+      }
+      return { enabled: true, all_projects: all, projects: structuredClone(projects) };
+    },
+  });
+  await settle();
+  const box = (index = 0) => root.querySelector('[data-cross-space-projects]').children[index]!.children[0]!;
+  const change = async (index: number, checked: boolean) => {
+    const input = box(index);
+    input.checked = checked;
+    input.listeners.get('change')!();
+    await settle();
+  };
+  return { root, writes, receipts, projects, box, change };
+}
+
 test('D-13 unchecking a project reports its effective access under the all-projects switch', async () => {
   for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
-    const root = new Element(), requests: unknown[] = [];
-    let selected: boolean = initiallySelected;
-    const receipts: { text: string; undo?: () => void }[] = [];
-    const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
-    assert.ok(crossSpace);
-    runInNewContext(settingsModule(crossSpace) + ".mount(document.querySelector('[data-personal-cross-space]'));", {
-      document: { querySelector: () => root, createElement: () => new Element() },
-      window: Object.assign(new EventTarget(), { molisToast(text: string, options: { undo?: () => void }) {
-        receipts.push({ text, ...options });
-      } }), CustomEvent,
-      t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
-      async molisWorkRequest(path: string, request: { method: string; body?: { project_enabled: boolean } }) {
-        assert.equal(path, '/api/settings/personal/cross-space');
-        if (request.method === 'POST') { requests.push(structuredClone(request.body)); selected = request.body!.project_enabled; }
-        return { enabled: true, all_projects: allProjects, projects: [{ project_id: 'alpha', display_name: 'Alpha', enabled: selected }] };
-      },
-    });
-    await settle();
-    const box = () => root.querySelector('[data-cross-space-projects]').children[0]!.children[0]!;
+    const { projects, box, change, receipts, writes } = await crossSpacePage(allProjects, initiallySelected);
     assert.equal(box().checked, true);
-    box().checked = false;
-    box().listeners.get('change')!();
-    await settle();
-    assert.deepEqual(requests, [{ project_id: 'alpha', project_enabled: false }]);
+    await change(0, false);
+    assert.deepEqual(writes, [{ project_id: 'alpha', project_enabled: false }]);
     assert.equal(box().checked, allProjects);
     const message = allProjects ? 'still-allowed-space' : 'revoked-space';
     assert.equal(receipts.length, 1);
@@ -74,33 +86,15 @@ test('D-13 unchecking a project reports its effective access under the all-proje
     if (initiallySelected) {
       receipts[0]!.undo!();
       await settle();
-      assert.equal(selected, true);
+      assert.equal(projects[0]!.enabled, true);
     }
   }
 });
 
 test('a later change of access mode leaves no hidden single-project grant from an earlier undo', async () => {
-  const root = new Element(), writes: unknown[] = [];
-  let all = false, selected = true, restore: (() => void) | undefined;
-  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
-  assert.ok(crossSpace);
-  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
-    root, document: { createElement: () => new Element() }, CustomEvent, t: { text: pageText('en') },
-    window: Object.assign(new EventTarget(), { molisToast(_text: string, options: { undo?: () => void }) { restore = options.undo; } }),
-    async molisWorkRequest(_path: string, { body }: { body?: { project_enabled?: boolean; all_projects?: boolean } }) {
-      if (body) {
-        writes.push(structuredClone(body));
-        selected = body.project_enabled ?? selected;
-        all = body.all_projects ?? all;
-      }
-      return { enabled: true, all_projects: all, projects: [{ project_id: 'alpha', display_name: 'Alpha', enabled: selected }] };
-    },
-  });
-  await settle();
-  const box = root.querySelector('[data-cross-space-projects]').children[0]!.children[0]!;
-  box.checked = false;
-  box.listeners.get('change')!();
-  await settle();
+  const { root, writes, change, projects, receipts } = await crossSpacePage(false, true);
+  await change(0, false);
+  const restore = receipts[0]?.undo;
   assert.ok(restore);
   const include = root.querySelector('[data-cross-space-all-projects]');
   include.checked = true;
@@ -109,33 +103,11 @@ test('a later change of access mode leaves no hidden single-project grant from a
   restore();
   await settle();
   assert.deepEqual(writes, [{ project_id: 'alpha', project_enabled: false }, { all_projects: true }]);
-  assert.equal(selected, false);
+  assert.equal(projects[0]!.enabled, false);
 });
 
 test('undoing a cross-space revocation preserves a later change to another project', async () => {
-  const root = new Element();
-  const projects = [
-    { project_id: 'alpha', display_name: 'Alpha', enabled: true },
-    { project_id: 'beta', display_name: 'Beta', enabled: false },
-  ];
-  const receipts: { undo?: () => void }[] = [];
-  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
-  assert.ok(crossSpace);
-  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
-    root, document: { createElement: () => new Element() }, CustomEvent, t: { text: pageText('en') },
-    window: Object.assign(new EventTarget(), { molisToast(_text: string, options: { undo?: () => void }) { receipts.push(options); } }),
-    async molisWorkRequest(_path: string, { body }: { body?: { project_id: string; project_enabled: boolean } }) {
-      if (body) projects.find(p => p.project_id === body.project_id)!.enabled = body.project_enabled;
-      return { enabled: true, all_projects: false, projects: structuredClone(projects) };
-    },
-  });
-  await settle();
-  const change = async (index: number, checked: boolean) => {
-    const box = root.querySelector('[data-cross-space-projects]').children[index]!.children[0]!;
-    box.checked = checked;
-    box.listeners.get('change')!();
-    await settle();
-  };
+  const { projects, receipts, change } = await crossSpacePage(false, true, true);
   await change(0, false);
   await change(1, true);
   assert.deepEqual(projects.map(p => p.enabled), [false, true]);
@@ -552,7 +524,8 @@ test('retrying device sync must not submit the draft policy or send a pending do
   const retry = root.querySelector('[data-sync-retry]');
   const box = () => fields.children.at(-1)!.children[0]!.children[0]!;
   const dispatch = (el: Element, name: string, target: Element) => Reflect.apply(el.listeners.get(name)!, el, [{ target, preventDefault() {} }]);
-  Object.assign(root, { querySelectorAll: () => [] });
+  Object.assign(root, { querySelectorAll: () => [automatic, box()] });
+  const visible = (shown: boolean) => { root.isConnected = automatic.isConnected = box().isConnected = shown; };
   Object.assign(form, { requestSubmit: () => dispatch(form, 'submit', form) });
   Object.assign(fields, { querySelectorAll: (selector: string) => selector !== 'input:checked' || box().checked ? [box()] : [] });
   const issue = async (path: string, options: { method: string; body?: { automatic?: boolean } }) => {
@@ -572,7 +545,15 @@ test('retrying device sync must not submit the draft policy or send a pending do
     document: { hidden: false, createElement: () => new Element(), querySelector: () => null, addEventListener() {} },
     t: { text: pageText('zh') }, numberArg, URLSearchParams, molisWorkRequest: Object.assign(issue, { show() {} }),
   };
-  browserModule('settings/sync/entry', realm).mount(root);
+  let notify!: () => void, dispose!: () => void, closed = 0;
+  const { mount } = browserModule('settings/sync/entry', { ...realm,
+    molisWorkSubscribeShellEvents({ frame }: { frame: (event: object) => void }) {
+      notify = () => frame({ kind: 'platform', topic: 'sync' });
+      return { close: () => closed++ };
+    },
+  });
+  const show = () => mount(root, (page: { dispose(): void }) => { dispose = page.dispose; });
+  show();
   await settle();
   assert.equal(automatic.checked, true);
   assert.equal(box().checked, false);
@@ -581,7 +562,14 @@ test('retrying device sync must not submit the draft policy or send a pending do
   dispatch(form, 'change', box());
   automatic.checked = false;
   dispatch(automatic, 'change', automatic);
+  assert.equal(automatic.disabled, true);
+  visible(false);
+  notify();
   await settle();
+  assert.equal(closed, 0);
+  visible(true);
+  show();
+  assert.equal(automatic.disabled, false);
   assert.equal(automatic.checked, true);
   assert.equal(retry.hidden, false);
   retry.listeners.get('click')!();
@@ -595,11 +583,26 @@ test('retrying device sync must not submit the draft policy or send a pending do
   });
   assert.deepEqual(attempts, [{ automatic: false }, { automatic: false }]);
   dispatch(form, 'submit', form);
+  assert.equal(box().disabled, true);
+  visible(false);
   await saved.promise;
   await settle();
+  visible(true);
+  show();
+  assert.equal(automatic.disabled, false);
+  assert.equal(box().disabled, false);
+  assert.equal(box().checked, true);
+  assert.equal(root.querySelector('[data-sync-reload]').textContent, pageText('zh')('workbench.settings-sync.reload'));
   assert.equal(paths.at(-1), '/api/sync/policy');
   assert.deepEqual(client.policy().selections, [pagesSyncSelection]);
   assert.equal(fixture.events.length, 0);
+  await settle();
+  await client.setDevice(true);
+  notify();
+  await settle();
+  assert.equal(automatic.checked, true);
+  dispose();
+  assert.equal(closed, 1);
 });
 
 test('when sync pauses after a device retry, the next retry only checks the status', async () => {

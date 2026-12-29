@@ -51,7 +51,7 @@ globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
   globalThis.molisWorkBindMcpAccess?.(root, page);
   globalThis.molisWorkBindFunctionsRules?.(root, page);
   globalThis.molisWorkBindKit?.(root, page);
-  document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root } }));
+  document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root, retain: page?.retain } }));
 };
 globalThis.molisWorkRereadSettings = async (node, replace) => {
   if (!node?.isConnected) return;

@@ -1,3 +1,4 @@
+import type { SettingsEmbed } from "../elements.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SyncRecoveryRecord } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -411,9 +412,9 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.error.textContent = data.error ? data.error : "";
 }
 
-function bindSyncStream(ctx: SyncCtx) {
+function bindSyncStream(ctx: SyncCtx, retain?: SettingsEmbed["retain"]) {
   const refreshIfIdle = () => {
-    if (!ctx.root.isConnected) return stopStream();
+    if (!ctx.root.isConnected) { if (!retain) stopStream(); return; }
     if (!document.hidden && ctx.root.getClientRects().length && !ctx.busy && !ctx.dirty && (ctx.retry.hidden || ctx.error.hidden) && !ctx.root.contains(document.activeElement))
       void ctx.load();
   };
@@ -422,15 +423,17 @@ function bindSyncStream(ctx: SyncCtx) {
     frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "sync")) refreshIfIdle(); },
     status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
   });
-  const onVisible = () => { if (!ctx.root.isConnected) return stopStream(); if (!document.hidden) refreshIfIdle(); };
-  const stopStream = () => { stream?.close(); document.removeEventListener?.("visibilitychange", onVisible); };
-  document.addEventListener("visibilitychange", onVisible);
-  globalThis.addEventListener?.("pagehide", stopStream, { once: true });
+  const stopStream = () => { stream?.close(); document.removeEventListener?.("visibilitychange", refreshIfIdle); };
+  document.addEventListener("visibilitychange", refreshIfIdle);
+  if (retain) retain({ dispose() { mounted.delete(ctx.root); stopStream(); } });
+  else globalThis.addEventListener?.("pagehide", stopStream, { once: true });
 }
 
-export function mount(root: HTMLElement) {
+export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
   const refresh = mounted.get(root);
   if (refresh) { void refresh(); return; }
+  // A cached form still owns its receipts while another settings section is visible.
+  const currentPage = () => retain ? mounted.has(root) : root.isConnected;
   const readText = globalThis.t.text;
   const form = root.querySelector<HTMLFormElement>("[data-sync-form]")!,
     fields = root.querySelector<HTMLElement>("[data-sync-fields]")!;
@@ -455,7 +458,7 @@ export function mount(root: HTMLElement) {
     // The Host can report a paused service on every sync route, including a write.
     if (path && base === "/api/sync" && value && typeof value === "object" && "available" in value && value.available === false) {
       const paused = value as Unavailable;
-      if (root.isConnected && space() === before && (!current || current())) ctx.render(paused);
+      if (currentPage() && space() === before && (!current || current())) ctx.render(paused);
       throw new Error(paused.reason);
     }
     return value as T;
@@ -481,7 +484,7 @@ export function mount(root: HTMLElement) {
     root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("button,input,select").forEach((el) => { if (!el.disabled) { el.disabled = true; disabled.push(el); } });
     try {
       const data = await work();
-      if (!root.isConnected) return;
+      if (!currentPage()) return;
       if (!data.available || target !== data.policy.spaceId || replaceDraft) {
         if (ctx.dirty) ctx.listSnapshot = null;
         ctx.dirty = false;
@@ -492,7 +495,7 @@ export function mount(root: HTMLElement) {
         ctx.render({ ...ctx.state, device: data.device });
       } else ctx.render(data);
     } catch (failure) {
-      if (root.isConnected && target === space()) {
+      if (currentPage() && target === space()) {
         const again = () => { if (ctx.retryAction === again && root.isConnected && target === space()) onRetry?.(); };
         ctx.retryAction = onRetry ? again : undefined;
         molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"), onRetry ? { retry: again } : undefined);
@@ -505,7 +508,7 @@ export function mount(root: HTMLElement) {
       if (propagate) throw failure;
     } finally {
       ctx.busy = false;
-      for (const el of disabled) if (el.isConnected) el.disabled = false;
+      for (const el of disabled) el.disabled = false;
       disabled.length = 0;
       // A write invalidated an in-flight project filter. Only re-read if the group survived.
       for (const { pending } of ctx.conflictGroups.values())
@@ -529,10 +532,10 @@ export function mount(root: HTMLElement) {
       const generation = ctx.readGeneration;
       try {
         const data = await request("");
-        if (!root.isConnected || generation !== ctx.readGeneration) return;
+        if (!currentPage() || generation !== ctx.readGeneration) return;
         ctx.render(data);
       } catch (failure) {
-        if (!root.isConnected || generation !== ctx.readGeneration) return;
+        if (!currentPage() || generation !== ctx.readGeneration) return;
         ctx.retryAction = () => void ctx.load();
         retry.textContent = readText("common.control.retry");
         molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void ctx.load() });
@@ -543,7 +546,7 @@ export function mount(root: HTMLElement) {
   };
   bindProjects(page, dialogViews, () => ctx.load());
   ctx.resetQuota = bindStorage(page, dialogViews, openTrash, syncMegabytes, () => ctx.load());
-  mounted.set(root, () => ctx.load());
+  mounted.set(root, async () => { if (!ctx.retryAction) await ctx.load(); });
   form.addEventListener("change", (event) => {
     if ((event.target as Element).matches("[data-sync-automatic]")) return;
     ctx.dirty = true; ctx.readGeneration++;
@@ -586,5 +589,5 @@ export function mount(root: HTMLElement) {
   root.querySelector<HTMLElement>("[data-sync-reload]")!.addEventListener("click", reload);
   retry.addEventListener("click", () => ctx.retryAction?.());
   void ctx.load();
-  bindSyncStream(ctx);
+  bindSyncStream(ctx, retain);
 }

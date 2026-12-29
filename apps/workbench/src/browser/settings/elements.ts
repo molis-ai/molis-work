@@ -21,6 +21,11 @@ export interface RetainedSettingsPage extends SettingsPage {
   retain(lifetime: PanelLifetime): void;
 }
 
+export interface SettingsEmbed {
+  root: HTMLElement;
+  retain?: RetainedSettingsPage["retain"];
+}
+
 export interface ModelOptions {
   saved?(status: { first: boolean; ready: boolean }): void | Promise<void>;
 }

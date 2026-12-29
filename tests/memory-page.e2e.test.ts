@@ -180,11 +180,13 @@ test("memory scope, project names and retention choices fit the open panel witho
   await f.page.command("Page.navigate", { url: f.env.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
   await f.until(`document.documentElement?.lang === "en" && ${f.at(f.row(kept.memory_id))}`);
   await f.show(kept.memory_id);
+  await f.expand("scope");
   const project = `[data-side-memory] [data-memory-tick="${other.project_id}"]`;
   await f.until(`${f.at(project)}?.checkVisibility()`);
   const clipped = () => f.page.evaluate(`(() => {
     const panel = document.querySelector('[data-side-memory]'), bounds = panel.getBoundingClientRect();
-    return Array.from(panel.querySelectorAll('[data-memory-tick], .memory-places [data-memory-act=place], [data-memory-act=keep-for], .memory-places p, .memory-last .mw-btn'))
+    return Array.from(panel.querySelectorAll('summary, [data-memory-tick], .memory-places [data-memory-act=place], .memory-places p, [data-memory-act=keep-for], [data-memory-date], .memory-actions .mw-btn'))
+      .filter(node => node.checkVisibility())
       .filter(node => {
         const range = document.createRange();
         range.selectNodeContents(node);
@@ -195,8 +197,15 @@ test("memory scope, project names and retention choices fit the open panel witho
   await f.page.click(project);
   await f.until(`${f.at(project)}?.getAttribute("aria-pressed") === "true"`);
   assert.deepEqual(await clipped(), []);
+  await f.expand("expiry");
+  await f.until(`${f.at(f.beside("keep-for", "until"))}?.checkVisibility()`);
+  assert.deepEqual(await clipped(), []);
   await f.page.click(f.beside("keep-for", "until"));
-  await f.until(f.at("[data-side-memory] [data-memory-date]"));
+  await f.until(`${f.at("[data-side-memory] [data-memory-date]")}?.checkVisibility()`);
+  assert.deepEqual(await clipped(), []);
+  await f.expand("manage");
+  await f.until(`${f.at(f.beside("forget", kept.memory_id))}?.checkVisibility()`);
+  assert.deepEqual(await clipped(), []);
   const saved = (await f.stored()).find(item => item.memory_id === kept.memory_id);
   assert.ok(saved?.spaces?.some(space => space === other.project_id));
 });

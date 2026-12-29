@@ -107,7 +107,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-setting summary::-webkit-details-marker{display:none}
 .memory-setting summary svg{width:15px;height:15px;flex:none}
 .memory-setting summary span{margin-left:auto;text-align:end;color:var(--ink);min-width:0;max-width:58%}
-.memory-setting summary svg:last-child{width:12px}
+.memory-setting summary svg:last-child{width:12px;height:12px}
 .memory-setting[open] summary svg:last-child{transform:rotate(90deg)}
 .memory-setting[open] summary{margin-bottom:8px}
 .memory-setting summary:hover{color:var(--ink)}

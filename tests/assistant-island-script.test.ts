@@ -896,6 +896,48 @@ test("CUI-27 leaving a pending peek never opens the original or a different conv
   assert.deepEqual(opened, ["second"], "an active conversation can still open an object without a preview");
 });
 
+for (const phase of ["no preview", "listing", "loading preview"]) test(`CUI-27 opening a result replaces a pending material choice (${phase})`, async () => {
+  const document = { documentElement: { lang: "en" }, location: { pathname: "/", search: "" }, createElement: (tag: string) => Object.assign(new MiniElement(tag), { matches: () => false }) };
+  const globals = { t, document, AbortController, window: listener };
+  const panel = new MiniElement(), thread = Object.assign(new MiniElement(), { ownerDocument: document });
+  const trigger = new MiniElement("button");
+  panel.append(thread); thread.append(trigger);
+  const source = { kind: "doc", id: "source" }, result = { kind: "doc", id: "result" };
+  const session = { curId: "one", project: { id: "p" }, signal: new AbortController().signal,
+    view: { work: { work_id: "one", scope: { project_id: "p" } },
+      objects: [source, result].map(subject => ({ subject, title: subject.id, open: { surface: "pages", id: subject.id } })) } };
+  const list = Promise.withResolvers<void>(), opened: string[] = [], notices: unknown[] = [], previews: AbortSignal[] = [];
+  runInNewContext(pageTextScript("en"), globals);
+  const positions = browserModule("project-position", globals).createPositionViews({ shown: () => true });
+  const host = { positions, showToast: (value: unknown) => notices.push(value),
+    positionRead: async (_path: string, body: { click?: unknown }, signal: AbortSignal) => {
+      if (body.click) {
+        previews.push(signal);
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      await list.promise;
+      if (phase === "no preview") return { groups: [] };
+      return { groups: [{ kind: "plugin", owner_plugin_id: "pages", items: [
+        { owner_plugin_id: "pages", subject: source, form: "row", actions: [{ ref: "peek" }] },
+      ] }], display: { owners: [{ plugin_id: "pages", name: "Pages" }], rows: [{ owner: "pages", subject: source,
+        declaration: { version: 1, fields: [{ key: "title", role: "title", label: "Title" }], forms: { row: { fields: ["title"] } } },
+        read: { state: "ok", values: { title: "Original" } } }] } };
+    } };
+  const acts = assistantModule("turn-acts", globals).createTurnActs({ session, host, panel, thread, readText: t.text, release: noop,
+    showObject: ({ title }: { title: string }) => opened.push(title) });
+  acts.sync();
+  const waiting = acts.open(source, trigger, "given");
+  if (phase === "loading preview") {
+    list.resolve(); await waiting;
+    assert.equal(previews.length, 1);
+  }
+  await acts.open(result, trigger, "made");
+  list.resolve(); await waiting;
+  assert.deepEqual(notices, []);
+  assert.deepEqual(opened, ["result"]);
+  assert.deepEqual(previews.map(signal => signal.aborted), phase === "loading preview" ? [true] : []);
+});
+
 test("an ordinary conversation result opens in its own space before a same-ID local preview can take it", () => {
   const thread = Object.assign(new MiniElement("div"), { closest: () => null });
   const work = { ...assistantWorkFixture, scope: { kind: "project", project_id: "personal" } };

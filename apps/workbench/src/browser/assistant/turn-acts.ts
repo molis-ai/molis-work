@@ -40,7 +40,12 @@ export function createTurnActs(options: Options) {
   const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   let rows: typeof listed;
-  let peekTurn = 0;
+  let choice: AbortController | undefined;
+  const choose = () => {
+    choice?.abort();
+    choice = new AbortController();
+    return choice.signal;
+  };
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
   const here = () => { const current = work(); return !!current && !!host.positions?.objects && current.scope.project_id === session.project?.id; };
 
@@ -49,7 +54,7 @@ export function createTurnActs(options: Options) {
     const current = work(), local = here(), cards = session.view?.work_cards;
     const id = current && host.positions?.objects && (local || cards?.length) ? current.work_id : null;
     if (id !== listedWork) {
-      peekTurn++;
+      choice?.abort();
       rows?.destroy(); rows = listed = undefined; listedWork = id; signature = "";
       if (id && current) {
         const path = "/api/assistant" + workApiPath(id, "/surfaces");
@@ -68,10 +73,10 @@ export function createTurnActs(options: Options) {
   /** An object by the round's own record of it: its owner says now what it is called and where it opens. */
   const objectOf = (subject: Subject) => session.view?.objects.find(object => sameSubject(object.subject, subject) && object.open) ?? session.view?.objects.find(object => sameSubject(object.subject, subject));
   const peek = async (subject: Subject, trigger: HTMLElement) => {
-    const turn = ++peekTurn, id = work()?.work_id;
-    const current = () => !session.signal.aborted && turn === peekTurn && id && work()?.work_id === id;
+    const signal = choose(), id = work()?.work_id;
+    const current = () => !session.signal.aborted && !signal.aborted && id && work()?.work_id === id;
     release();
-    try { if (await listed?.act("peek", subject, trigger)) return; }
+    try { if (await listed?.act("peek", subject, trigger, signal)) return; }
     catch (error) { if (current()) host.showToast?.(error, true); return; }
     // Leaving the conversation also ends act() with false. Only the original view may fall back to opening.
     if (!current()) return;
@@ -83,13 +88,14 @@ export function createTurnActs(options: Options) {
   const open = (subject: Subject, trigger: HTMLElement, from: "given" | "made") => {
     const object = objectOf(subject);
     if (from === "given" || !object?.open) return peek(subject, trigger);
+    choice?.abort();
     showObject(object);
   };
 
   // ── the row's other actions ──
   const menu = el("div", "mw-menu mw-anchored-menu assistant-made-menu"); menu.popover = "auto"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", readText("workbench.assistant-dock.more"));
   panel.append(menu);
-  let from: HTMLElement | undefined, menuTurn = 0;
+  let from: HTMLElement | undefined;
   menu.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") { from?.setAttribute("aria-expanded", "false"); if (menu.contains(document.activeElement) || document.activeElement === document.body) from?.focus({ preventScroll: true }); from = undefined; } });
   menu.addEventListener("keydown", event => {
     if (event.key === "Tab") { menu.hidePopover(); return; }
@@ -108,11 +114,11 @@ export function createTurnActs(options: Options) {
   };
   const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
     if (from === button) { menu.hidePopover(); return; }
-    const turn = ++menuTurn;
+    const signal = choose();
     button.setAttribute("aria-busy", "true");
     const offers = await listed?.offers(subject).catch(() => []) ?? [];
     button.removeAttribute("aria-busy");
-    if (turn !== menuTurn || !button.isConnected) return;
+    if (signal.aborted || !button.isConnected) return;
     const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [];
     if (offers.includes("peek")) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
     for (const kind of ["place", "hand_off"] as const) if (offers.includes(kind)) rows.push([presentationWord(kind), kind === "place" ? "folder" : "arrow", () => listed?.act(kind, subject, button).catch(error => host.showToast?.(error, true))]);
@@ -188,12 +194,12 @@ export function createTurnActs(options: Options) {
       failed: error => molisWorkRequest.text(error, readText("workbench.assistant-reading.changes-failed")), empty: readText("workbench.assistant-reading.no-changes") },
   });
   bindDiffFolds(thread, { signal: session.signal });
-  session.signal.addEventListener("abort", () => { changes.dispose(); rows?.destroy(); menu.remove(); }, { once: true });
+  session.signal.addEventListener("abort", () => { choice?.abort(); changes.dispose(); rows?.destroy(); menu.remove(); }, { once: true });
 
   /** An object in one line, for a card that holds it among other things. */
   const row = async (subject: Subject) => { sync(); return await rows?.row(subject) ?? null; };
 
   return { sync, peek, open, row, canPeek: here,
-    clear: () => { peekTurn++; menuTurn++; rows?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
+    clear: () => { choice?.abort(); rows?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
     reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, askedByCard: run => session.view?.unsettled_writes?.filter(one => one.run_id === run).length ?? 0, goesOn: run => session.view?.rounds.at(-1)?.run_id === run && answeredSince(session)?.run_id === run, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

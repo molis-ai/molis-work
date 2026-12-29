@@ -1,4 +1,4 @@
-import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionSubject, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions, type ObservationCleanupResult, type ObservationFactInput, type ObservationRecorder, type ObservationService, type ObservationSink } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ObjectTouches } from "@molis-ai/molis-work-contracts/services/relations";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -132,7 +132,7 @@ export class ObservationLayer {
   }
 
   /** What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). */
-  objectTouches(caller: ActionCallContext, since: string): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since); }
+  objectTouches(caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since, about); }
 
   /** Run the automatic retention sweep when a bounded retention period (`365`, `180`, `90`, `30`) is configured (OCL-12). */
   sweepRetention(): ObservationCleanupResult | null {

@@ -26,8 +26,9 @@ import type { MattersHost } from "./ports.js";
 import { createAway, isAway } from "./away.js";
 import { createAwayScene, type AwayScene } from "./away-scene.js";
 import { createMatterCheck } from "./check.js";
+import { createLinkCards } from "./link-card.js";
 import { createLinkScene, type LinkScene } from "./link-scene.js";
-import { boardWait, createRelationReader, type Linked, linkedNow, matterKin, otherOf, sceneView } from "./relations.js";
+import { asksPerson, boardWait, createRelationReader, type Linked, linkedNow, matterKin, otherOf, sceneView, stoppedFor, wantsOf } from "./relations.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
 const SETTLES_MS = 1500, CALM_MS = 450;
@@ -370,12 +371,16 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
     undoing = true; state.passed = undefined;
     try { return await send("undo", { relation_id }); } finally { undoing = false; }
   };
+  const goOn = async (work: string, words: string) => { try { await host.goOn(work, words); return true; } catch (error) { host.toast(error, true); return false; } };
+  /** Whoever stopped for it goes on now, wherever the person said so. When it cannot, the question is asked again. */
+  const letGo = async (relation: Relation) => { const work = stoppedFor(relation); return work === undefined || await goOn(work, t.text("workbench.matters.card-go-on-words")) || !await undo(relation.relation_id); };
   return {
     undo,
     unset: ({ relation }: Linked) => undo(relation.relation_id),
     async order(linked: Linked, first: string) {
       const { relation_id } = linked.relation, then = otherOf(linked, first);
       if (!await send("decide", { relation_id, choice: "first", first })) return false;
+      if (wantsOf(linked.relation)?.item_id === first) return letGo(linked.relation);
       // What they had passed over in the later one until something changes would hide that its turn has come.
       for (const step of path().ahead) if (step.item_id === then && step.way.code === "put_off" && step.way.at === null) host.line.takeBack(step.subject.id);
       return true;
@@ -383,10 +388,11 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
     async pass({ relation }: Linked) {
       // It goes at once, and its two rows say that it did until the person goes on.
       state.passed = relation;
-      if (await send("decide", { relation_id: relation.relation_id, choice: "dismiss" })) return true;
+      if (await send("decide", { relation_id: relation.relation_id, choice: "dismiss" }) && await letGo(relation)) return true;
       state.passed = undefined; draw();
       return false;
     },
+    goOn,
     thing({ relation: { reason, read } }: Linked, on: string) { const subject = reason.subject ?? read?.parts.find(part => part.item_id === on)?.subject; if (subject) void host.openObject({ kind: subject.kind, id: subject.id }, true); },
   };
 }
@@ -571,7 +577,9 @@ export function createMatters(host: MattersHost) {
     shown: false, beside: null, rail: null, strip: null, forgetting: "", wanted: "", opens: false, passed: undefined,
   };
   let projects: AwayScene | undefined;
-  const relations = createRelationReader(host, () => state.shown || state.menu !== null, () => unpressed(() => draw()));
+  /** Whoever draws a relation outside of the page: they hear of every change, too. */
+  const relationsChanged = new Set<() => void>();
+  const relations = createRelationReader(host, () => state.shown || state.menu !== null || cards.any(), () => { cards.changed(); for (const run of relationsChanged) run(); unpressed(() => draw()); }, () => cards.ids());
   const active = () => state.menu ?? state.page;
   const viewing = () => Boolean(state.shown || state.beside || state.menu);
   const syncCalm = () => {
@@ -606,6 +614,8 @@ export function createMatters(host: MattersHost) {
     linked: drawn(), ...(away.personal ? { away } : {}) });
   const linked = () => linkedNow(relations.read().found, view(), state.wanted, state.passed);
   const answers = relationAnswers(host, state, relations, path, () => draw());
+  const cards = createLinkCards({ relations, next: () => { const one = linkedNow(relations.read().found, view(), "", undefined)?.relation; return one && asksPerson(one) ? one : undefined; }, goOn: answers.goOn, order: (relation, first) => answers.order({ relation, a: relation.a.item_id, b: relation.b.item_id }, first), pass: relation => answers.pass({ relation, a: relation.a.item_id, b: relation.b.item_id }),
+    undo: answers.undo, open: subject => void host.openObject({ kind: subject.kind, id: subject.id }, true), page: id => ctrl.link(id) });
   /** Only the page has them, from when it is first drawn. */
   let links: LinkScene | undefined;
   const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, id => itemName(view(), id)), order: answers.order, unset: answers.unset, pass: answers.pass, thing: answers.thing,
@@ -648,7 +658,7 @@ export function createMatters(host: MattersHost) {
     state.forgetting = revision;
     void host.call("/api/mainline/first", { subject: null }).then(() => host.view.refresh(), () => { /* it is tried again after the next change */ });
   };
-  const changed = () => { if (viewing()) relations.later(); stand(); };
+  const changed = () => { if (viewing() || cards.any()) relations.later(); stand(); };
   const stand = () => {
     if (!viewing()) return;
     if (host.line.read().state !== "ready") { draw(); return; }
@@ -873,6 +883,7 @@ export function createMatters(host: MattersHost) {
     front(): void { if (state.beside) leave(); },
     beside: () => { if (state.beside) drawBeside(); },
     choose,
+    relations: { next: cards.next, read: relations.now, mount: cards.mount, changed(run: () => void) { relationsChanged.add(run); } },
     openItem: showItem,
   };
 }

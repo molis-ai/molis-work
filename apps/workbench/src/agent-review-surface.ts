@@ -188,9 +188,9 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-op.is-danger .agent-review-op__title { color:var(--red); }
 .agent-review-op__text { display:grid; flex:1; gap:1px; min-width:0; }
 .agent-review-op__title { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; font-size:13px; font-weight:var(--weight-control,500); line-height:1.45; }
-.agent-review-op small { font-size:12px; line-height:1.5; opacity:.72; }
-.agent-review-op__rec { padding:0 6px; border-radius:var(--r-tag,6px); background:color-mix(in srgb, currentColor 14%, transparent); font-size:11px; font-weight:400; line-height:18px; }
-.agent-review-op__key { display:grid; place-items:center; flex:none; min-width:18px; height:18px; padding:0 4px; border-radius:5px; box-shadow:inset 0 0 0 1px currentColor; font:500 11px/18px inherit; opacity:.42; }
+.agent-review-op small { font-size:12px; line-height:1.5; opacity:.9; }
+.agent-review-op__rec { padding:0 6px; border-radius:var(--r-tag,6px); background:color-mix(in srgb, currentColor 8%, transparent); font-size:11px; font-weight:400; line-height:18px; }
+.agent-review-op__key { display:grid; place-items:center; flex:none; min-width:18px; height:18px; padding:0 4px; border-radius:5px; color:inherit; background:transparent; border:1px solid color-mix(in srgb, currentColor 36%, transparent); font:500 11px/18px var(--font-mono); }
 .agent-review-op__on { display:none; place-items:center; flex:none; width:18px; }
 .agent-review-op__on svg { width:15px; height:15px; }
 .agent-review-op[aria-pressed=true] .agent-review-op__key { display:none; }

@@ -49,6 +49,13 @@ export async function openedMatters(t: TestContext) {
       await waitWork(page, work_id, view => view.work.state === (ask === undefined ? "completed" : "waiting-input"));
       return work_id;
     },
+    /** A conversation that had ended goes on, and asks. */
+    again: async (work_id: string, words: string, ask: string) => {
+      behavior.script!.push({ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: ask }] } });
+      const sent = await post<AssistantSendResult & { error?: string }>("assistant/send", { text: words, request_id: randomUUID(), scope: projectId, work_id });
+      assert.equal(sent.error, undefined, JSON.stringify(sent));
+      await waitWork(page, work_id, view => view.work.state === "waiting-input");
+    },
     /** The two faces. A notice of what waits may lie over the top of the page for a moment. */
     show: (which: "all" | "line") => evaluate(`document.querySelector('[data-mt-face=${which}]').click()`),
     /** Opens the page once that many things that wait have reached the window. */

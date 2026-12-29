@@ -79,14 +79,14 @@ const WL_SHEET_0 = /* @__PURE__ */ (() => `
 .work-stack-body .work-decision-changes>li>svg{display:none}
 .work-stack-body .work-decision-changes>li>span{display:grid;grid-template-columns:minmax(4em,max-content) minmax(0,1fr);gap:14px;white-space:normal}
 .work-stack-body .work-decision-changes b{color:var(--muted);font-weight:400}
-.work-stack-body .mw-btn .mw-btn__key{min-width:0;margin-inline-start:2px;padding:0;border:0;background:transparent;box-shadow:none;font-size:11px;opacity:.6}
+.work-stack-body .mw-btn .mw-btn__key{min-width:0;margin-inline-start:2px;padding:0;border:0;background:transparent;box-shadow:none;font-size:11px;color:inherit}
 /* The owner's card without its frame: its name, its state and the way to it are this row's own. Nothing where it says no more than that. */
 .work-stack-object :is(.surface-correction-reason,.mw-presentation__band,.mw-presentation__more,.mw-preview-card>strong,[data-presentation-action$=":open"]){display:none}
 .work-stack-object :is(.home-row,.mw-presentation.mw-presentation--card,.mw-presentation.mw-presentation--card>*){margin:0;padding:0;border:0;background:none;box-shadow:none}
 .work-stack-object .mw-preview-card:has(>p:empty){display:none}
 .work-stack-object .mw-presentation{display:grid;gap:8px;border-radius:0;background:none;box-shadow:none;overflow:visible}
 .work-stack-body:has(>.work-stack-object .mw-presentation--card)>.work-stack-ask:not([data-asks]){display:none}
-.work-stack-object:not(:has(.mw-presentation:not(.mw-presentation--chip),[data-home-position-error])),[data-work-stack-when]:empty{display:none}
+.work-stack-object:not(.mt-card-slot,:has(.mw-presentation:not(.mw-presentation--chip),[data-home-position-error])),[data-work-stack-when]:empty{display:none}
 .work-stack-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 .work-stack-acts{display:flex;gap:6px;margin-inline-end:auto}
 .work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;min-height:26px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${WL_HOVER}}

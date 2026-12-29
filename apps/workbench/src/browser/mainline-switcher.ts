@@ -424,6 +424,12 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     openPlace: place => { actions.openPlace(place); leaveMenu(); },
     ask: (words, id) => { leaveMenu(); return actions.ask(words, id); },
     putIn: (id, entries) => { leaveMenu(); actions.putIn(id, entries); },
+    async goOn(work_id, text) {
+      // It goes on from the round before it, in the same folder and with the same tools.
+      const { rounds } = await request<{ rounds: readonly { readonly run_id: string }[] }>(host.route(`/api/assistant/works/${encodeURIComponent(work_id)}`)), goes_on_run = rounds.at(-1)?.run_id;
+      await api("/api/assistant/send", { work_id, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(goes_on_run ? { goes_on_run } : {}), text });
+      window.dispatchEvent(new CustomEvent("molis:assistant-went-on", { detail: { work_id } }));
+    },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };
   const line = slot.querySelector<HTMLElement>("[data-ml-path]")!, index = slot.querySelector<HTMLElement>("[data-ml-index]")!;

@@ -117,7 +117,10 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-btn--danger {
     border-color: color-mix(in srgb, var(--red) 18%, transparent);
     background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red);
-    &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, transparent); }
+    &:is(:hover, :active):not(:disabled) {
+      background: color-mix(in srgb, var(--red) 16%, transparent);
+      color: color-mix(in srgb, var(--red) 84%, var(--ink));
+    }
     &:active:not(:disabled) { background: color-mix(in srgb, var(--red) 22%, transparent); }
   }
   .mw-btn--danger-outline {

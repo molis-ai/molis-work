@@ -93,7 +93,9 @@ export const SHELF_STYLES = `
       .shelf-tabs { gap: 0 12px; }
       .shelf-row:not([aria-expanded=true]) .shelf-name:has(.shelf-name__stem) {
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+        text-wrap: balance;
         .shelf-name__stem { white-space: normal; }
+        .shelf-name__ext { display: inline-block; white-space: nowrap; }
       }
     }
   }

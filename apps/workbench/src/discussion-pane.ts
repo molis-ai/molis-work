@@ -294,7 +294,7 @@ body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussi
   &[data-featured]{
     padding:4px 8px;
     &:not([data-open]) .mw-disc-conclusion-kind{color:var(--green);font-weight:600}
-    >button[aria-expanded]{padding:4px 0;align-items:flex-start;font:500 14px/1.6 var(--font);text-wrap:pretty;>svg{margin-top:4px;color:var(--muted)}}
+    >button[aria-expanded]{padding:4px 0;align-items:flex-start;font:500 14px/1.6 var(--font);text-wrap:balance;>svg{margin-top:4px;color:var(--muted)}}
     >button[aria-expanded=true]>svg{rotate:180deg}
     >.mw-btn{margin-inline-start:-8px;font-size:12px;color:var(--ink-soft);border-color:transparent;background:none;box-shadow:none;&:hover{background:var(--nav-hover)}}
     >.mw-disc-decision-more{padding:4px 0}

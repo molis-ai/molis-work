@@ -16,6 +16,11 @@ import { until } from "./fixtures/workbench-audit-browser.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
+const enterText = (selector: string, value: string) => `(() => {
+  const node = document.querySelector(${JSON.stringify(selector)});
+  node.focus(); node.value = ${JSON.stringify(value)};
+  node.dispatchEvent(new Event("input", { bubbles: true }));
+})()`;
 
 /** The model as quick entry asks it: what each line's date words mean. The page and Todo count the day. */
 const QUICK_DATES: Record<string, unknown[]> = {
@@ -49,9 +54,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
     await writeFile(new URL(`todo-${name}-${width}.png`, output), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   };
   const idle = () => waitFor("document.querySelector('[data-todo=workbench]').getAttribute('aria-busy') !== 'true'");
-  const type = async (selector: string, value: string) => {
-    await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.focus(); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  };
+  const type = (selector: string, value: string) => evaluate(enterText(selector, value));
   const rowOf = (title: string) => `[data-todo-row="${byTitle(title)!.id}"]`;
   const noOverflow = async () => assert.ok((await browser.evaluate("document.documentElement.scrollWidth <= window.innerWidth") && await evaluate("document.documentElement.scrollWidth <= window.innerWidth")), "页面不应横向滚动");
 
@@ -704,7 +707,7 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   // Edit before adding, then add the two ticked ones.
   await click("[data-todo-candidate-edit-toggle]");
   await waitFor("document.querySelector('[data-todo-candidate-field=title]')");
-  await evaluate(`(() => { const node = document.querySelector('[data-todo-candidate-field=title]'); node.value = '发送新版方案给张总'; node.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await evaluate(enterText("[data-todo-candidate-field=title]", "发送新版方案给张总"));
   await evaluate(`(() => { const node = document.querySelector('[data-todo-candidate-field=due_date]'); node.value = ''; node.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await click("[data-todo-candidate-edit-toggle]");
   await waitFor("!document.querySelector('[data-todo-candidate] .todo-meta-part--due')");
@@ -735,11 +738,7 @@ test("Todo keeps a confirmed review and its undo when reloading the list fails",
   await click(pending + " [data-todo-candidate-edit-toggle]");
   const field = "document.querySelector(" + JSON.stringify(pending + " [data-todo-candidate-field=title]") + ")";
   await waitFor(field);
-  await evaluate(`(() => {
-    const title = ${field};
-    title.value = "Send final report";
-    title.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
+  await evaluate(enterText(pending + " [data-todo-candidate-field=title]", "Send final report"));
   await evaluate(interceptTodo("/apply", { failRead: "/organize" }));
   await click("[data-todo-apply]");
   await waitFor("window.todoRequests.readFailed && !document.querySelector('[data-todo-note]').hidden");
@@ -791,16 +790,23 @@ test("Copied Todo batches keep edits, choices and Ignore on the batch the person
   await click(section(0) + "[data-todo-candidate-edit-toggle]");
   await waitFor("document.querySelector('[data-todo-candidate-field=title]')");
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-candidate-field=title]').length"), 1);
-  await evaluate("(() => { const title = document.querySelector('[data-todo-candidate-field=title]'); title.value = 'Check invoices'; title.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  // Type in the first copy while a write to the second is in flight. Its refresh must not consume this edit or selection.
+  await evaluate(interceptTodo("/apply", "hold"));
   await click(section(1) + "[data-todo-candidate-ignore]");
+  await waitFor("window.todoRequests.writes === 1");
+  const field = section(0) + "[data-todo-candidate-field=title]", title = "Check  invoices\nand receipts";
+  await evaluate(enterText(field, title));
+  await evaluate("document.activeElement.setSelectionRange(2, 5); window.todoRequests.release()");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 1");
+  assert.deepEqual(await evaluate(`[document.activeElement.matches(${JSON.stringify(field)}), document.activeElement.value,
+    document.activeElement.selectionStart, document.activeElement.selectionEnd]`), [true, title, 2, 5]);
   const read = async (index: number) => (await project.user.invoke(todoOrganizeActions.get, { id: order[index]! })).batch.candidates[0]!.decision;
   assert.equal((await read(1))?.action, "ignored");
   assert.equal(await read(0), null);
   await click(section(0) + "[data-todo-apply]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 0");
   const saved = await project.user.invoke(todoActions.get, { id: (await read(0))!.item_id! });
-  assert.equal(saved.item.title, "Check invoices");
+  assert.equal(saved.item.title, title);
 });
 
 // Frontend flow walk V-4: the tab strip scrolls sideways to keep the chosen view in sight, and only the strip. Opening one organize

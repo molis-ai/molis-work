@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoCandidate, type TodoMaterialFailure } from "../contract.js";
 import { actionFor, batchNoteRef, todoReplyLabel, type ApplyAction } from "../shared.js";
@@ -41,7 +42,10 @@ export function keptDecisions(page: TodoPage, batch: TodoBatch): CandidateDecisi
   return batch.candidates.filter(candidate => !candidate.decision && choiceFor(page, batch, candidate).picked).map(candidate => {
     const choice = choiceFor(page, batch, candidate);
     const decision: CandidateDecision = { candidate_id: candidate.candidate_id, action: actionFor(candidate) };
-    if (Object.keys(choice.edits).length) decision.edits = choice.edits;
+    const edits = { ...choice.edits };
+    if (edits.title?.trim()) edits.title = edits.title.trim();
+    else delete edits.title;
+    if (Object.keys(edits).length) decision.edits = edits;
     if (choice.accept.size) decision.accept_protected = [...choice.accept];
     return decision;
   });
@@ -64,9 +68,10 @@ function existingText(page: TodoPage, candidate: TodoCandidate): string {
     : uiText.text("todo.review.existing-reopen", { title: existing.title });
 }
 
-function editorField(candidate: TodoCandidate, label: string, field: string, type: string, value: string): HTMLElement {
-  const wrap = make("label", "todo-field"), node = make("input", "mw-input");
-  node.type = type;
+function editorField(candidate: TodoCandidate, label: string, field: FieldName, value: string): HTMLElement {
+  const wrap = make("label", "todo-field");
+  const node = field === "title" ? Object.assign(make("textarea", "mw-textarea"), { rows: 1 }) : Object.assign(make("input", "mw-input"), { type: "date" });
+  if (field === "title") node.dataset.fit = "";
   node.value = value;
   node.dataset.todoCandidateField = field;
   node.dataset.candidate = candidate.candidate_id;
@@ -138,9 +143,9 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   if (choice.editing && !candidate.decision) {
     const editor = make("div", "todo-candidate-editor");
     editor.append(
-      editorField(candidate, uiText.text("todo.field.what"), "title", "text", choice.edits.title || candidate.title),
-      editorField(candidate, uiText.text("todo.field.due-date"), "due_date", "date", due || ""),
-      editorField(candidate, uiText.text("todo.field.planned-date-long"), "planned_date", "date", planned || ""),
+      editorField(candidate, uiText.text("todo.field.what"), "title", choice.edits.title ?? candidate.title),
+      editorField(candidate, uiText.text("todo.field.due-date"), "due_date", due || ""),
+      editorField(candidate, uiText.text("todo.field.planned-date-long"), "planned_date", planned || ""),
     );
     body.append(editor);
   }
@@ -235,7 +240,20 @@ export function showAppliedBatch(page: TodoPage, batch: TodoBatch): void {
 /** Organizing results waiting for the person: each candidate with its evidence, what applying it would do, and the choices to make. */
 export function installReview(page: TodoPage): void {
   const { el, state } = page;
+  const ime = createImeGuard(), { signal } = page.host.scope;
+  ime.bind(el.reviewEl, signal);
+  let deferred = false;
+  const resume = () => {
+    if (!deferred) return;
+    deferred = false;
+    requestAnimationFrame(() => { if (!signal.aborted) page.renderReview(); });
+  };
+  el.reviewEl.addEventListener("compositionend", resume, { signal });
+  el.reviewEl.addEventListener("focusout", resume, { signal });
   const drawReview = () => {
+    if (ime.active()) { deferred = true; return; }
+    const field = document.activeElement?.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-candidate-field]");
+    const batchId = field?.closest<HTMLElement>("[data-todo-batch-review]")?.dataset.todoBatchReview;
     el.reviewEl.replaceChildren();
     if (!state.batches.length) {
       const none = make("div", "mw-empty");
@@ -248,6 +266,12 @@ export function installReview(page: TodoPage): void {
       const target = el.reviewEl.querySelector<HTMLElement>(`[data-todo-batch-review="${CSS.escape(state.focusBatch)}"]`);
       if (target) { target.scrollIntoView({ block: "start" }); arrive(target); }
       state.focusBatch = "";
+    } else if (field && batchId && field.dataset.candidate && field.dataset.todoCandidateField) {
+      const next = el.reviewEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-todo-batch-review="${CSS.escape(batchId)}"] [data-candidate="${CSS.escape(field.dataset.candidate)}"][data-todo-candidate-field="${CSS.escape(field.dataset.todoCandidateField)}"]`,
+      );
+      next?.focus({ preventScroll: true });
+      if (field.selectionStart !== null) next?.setSelectionRange(field.selectionStart, field.selectionEnd, field.selectionDirection ?? undefined);
     }
   };
   page.renderReview = () => page.settled(drawReview);

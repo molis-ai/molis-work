@@ -338,7 +338,7 @@ test("an existing todo: the same thing merges sources, a hand-edited date stays 
 test("TDF-05 a conflict shows the other changes that accepting it writes, including when the edited date is kept", async t => {
   const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/review.ts"], bundle: true,
     platform: "browser", format: "iife", globalName: "review", write: false }).outputFiles[0]!.text;
-  class Node {
+  class Node extends EventTarget {
     dataset: Record<string, string> = {};
     textContent = "";
     append(...nodes: Node[]) { this.textContent += nodes.map(node => node.textContent).join(""); }
@@ -366,7 +366,7 @@ test("TDF-05 a conflict shows the other changes that accepting it writes, includ
       const review = runInNewContext(script + "\nreview", { t: { text }, format: { list: { text: (parts: string[]) => parts.join(" ") } },
         document: { createElement: () => new Node() } });
       const reviewEl = new Node();
-      const page = { state: { batches: [batch], choices: new Map() }, el: { reviewEl }, settled: (draw: () => void) => draw(),
+      const page = { host: { scope: { signal: new AbortController().signal } }, state: { batches: [batch], choices: new Map() }, el: { reviewEl }, settled: (draw: () => void) => draw(),
         dayLabel: (day: string) => day, timeLabel: () => "", renderReview() {} };
       review.installReview(page);
       page.renderReview();

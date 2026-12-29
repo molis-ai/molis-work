@@ -103,7 +103,7 @@ export interface FormPage {
   aiUnavailableReason: string;
   previewQuestions: readonly FormQuestion[];
   dirty: boolean;
-  submitCall: { fingerprint: string; request_id: string; unconfirmed?: boolean } | null;
+  readonly pendingPreview: Map<string, string>;
   noteScope: string;
   resultsSeq: number;
   resultRead: Promise<void>;
@@ -142,7 +142,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     directory: createDirectory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null, editorSeq: 0,
     autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
-    submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
+    pendingPreview: new Map(), noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
   };
   return Object.assign(page, { rows: rows(page as FormPage) });
 }
@@ -239,6 +239,7 @@ export const ask = (page: FormPage, message: string, okLabel: string, run?: () =
 };
 
 export const setTab = (page: FormPage, next: string) => {
+  if (page.tab === "preview") page.pendingPreview.clear();
   page.tab = next;
   showNote(page, "", false);
   page.bench.querySelectorAll<HTMLElement>("[data-form-tab]").forEach((button) => {

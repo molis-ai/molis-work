@@ -200,7 +200,7 @@ const resetEditing = (page: FormPage) => {
   page.savePromise = null;
   page.editorSeq += 1;
   page.dirty = false;
-  page.submitCall = null;
+  page.pendingPreview.clear();
   page.resultsSeq += 1;
 };
 

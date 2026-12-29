@@ -58,7 +58,7 @@ const leaveEditing = async (page: FormPage) => {
   }
   if (saveFailed) return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
   if (!page.dirty) return true;
-  const warning = page.submitCall?.unconfirmed ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
+  const warning = page.pendingPreview.size ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
   return ask(page, warning, uiText.text("form.dialog.discard"));
 };
 

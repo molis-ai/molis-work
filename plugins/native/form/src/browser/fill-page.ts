@@ -1,8 +1,7 @@
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FormRecord } from "../contract.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formPath, formTitle, make, type FormPage } from "./status.js";
-import { buildFields, collectAnswers, loadResults, missingRequired, type Results } from "./results.js";
+import { buildFields, collectAnswers, loadResults, missingRequired, submitAnswers, type Results } from "./results.js";
 
 const uiText = globalThis.t;
 
@@ -13,7 +12,8 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const displayTitle = formTitle(record);
   stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + displayTitle);
   const sheet = make("form", "form-fill-sheet");
-  let closed = false, asking = false, unconfirmed = false, fields: HTMLElement | null = null;
+  const pending = new Map<string, string>();
+  let closed = false, asking = false, fields: HTMLElement | null = null;
   const cleanup = () => {
     if (closed) return;
     closed = true;
@@ -26,9 +26,9 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   /** Esc and 「退出填写页」: answers typed and not submitted are asked about first. */
   const leave = async () => {
     if (closed || asking) return;
-    if (unconfirmed || answering()) {
+    if (pending.size || answering()) {
       asking = true;
-      const title = unconfirmed ? uiText.text("form.fill.leave-pending") : uiText.text("form.fill.leave-confirm");
+      const title = pending.size ? uiText.text("form.fill.leave-pending") : uiText.text("form.fill.leave-confirm");
       const left = await page.host.confirm({ title, confirmLabel: uiText.text("form.dialog.discard"), cancelLabel: uiText.text("form.fill.keep"), tone: "danger" })
         .finally(() => { asking = false; });
       if (!left) return;
@@ -39,11 +39,12 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   // Esc pressed again and again closes a dialog without asking the page. With answers still in it, it comes back and asks.
   stage.addEventListener("close", () => {
     if (closed) return;
-    if (!unconfirmed && !answering()) return close();
+    if (!pending.size && !answering()) return close();
     stage.showModal();
     void leave();
   });
   const thanks = () => {
+    pending.clear();
     fields = null;
     sheet.onsubmit = null;
     const count = make("p", "form-fill-lede");
@@ -75,27 +76,22 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     const submit = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.submit")); submit.type = "submit";
     actions.append(exit, submit);
     sheet.append(asked, receipt, error, actions);
-    let attempt: { fingerprint: string; key: string } | null = null;
     sheet.onsubmit = async (event) => {
       event.preventDefault();
       if (submit.disabled || closed) return;
       const answers = collectAnswers(asked);
       const missing = missingRequired(record.questions || [], answers);
       if (missing) { error.textContent = uiText.text("form.fill.missing-required-title", { title: missing.title }); return; }
-      const fingerprint = JSON.stringify(answers);
-      if (!attempt || attempt.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
-      unconfirmed = submit.disabled = true;
+      let fingerprint: string;
+      submit.disabled = true;
       error.textContent = "";
       receipt.hidden = true;
       try {
-        await request("POST", formPath(record.id, "/submit"), { answers, request_id: attempt.key, source: "fill" });
-        unconfirmed = false;
-        attempt = null;
+        fingerprint = await submitAnswers(request, record.id, "fill", answers, pending);
       } catch (failure) {
         if (closed) return;
         submit.disabled = false;
         if (isAbort(failure)) return;
-        unconfirmed = (failure as UiRequestFailure).recovery === "check_result";
         molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
         return;
       }

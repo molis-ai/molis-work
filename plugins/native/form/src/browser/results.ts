@@ -1,10 +1,9 @@
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
-import { formPath, make, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
+import { formPath, make, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage, type FormRequest } from "./status.js";
 
 const uiText = globalThis.t;
 
@@ -114,7 +113,6 @@ export const renderPreview = (page: FormPage, record: FormRecord) => {
   const questions = record.questions || [];
   page.previewQuestions = questions;
   page.dirty = false;
-  page.submitCall = null;
   page.previewEl.replaceChildren();
   const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
   if (submitBtn) submitBtn.hidden = !questions.length;
@@ -288,6 +286,23 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
   return read;
 };
 
+/** Each respondent keeps the request for every unanswered submission, even after trying different answers. */
+export const submitAnswers = async (request: FormRequest, id: string, source: "fill" | "preview", answers: Record<string, string>, pending: Map<string, string>) => {
+  const fingerprint = JSON.stringify(answers);
+  const prior = pending.get(fingerprint);
+  const request_id = prior ?? crypto.randomUUID();
+  pending.set(fingerprint, request_id);
+  try {
+    await request("POST", formPath(id, "/submit"), { answers, request_id, source });
+  } catch (error) {
+    // A refusal of this attempt says nothing about a previous request whose reply went missing.
+    if (!prior && !isAbort(error) && stepOf(error) !== "check_result") pending.delete(fingerprint);
+    throw error;
+  }
+  pending.delete(fingerprint);
+  return fingerprint;
+};
+
 /** The preview's 提交: a trial answer, sent once per distinct set of answers. */
 export const submitPreview = async (page: FormPage) => {
   const { sel, editorSeq } = page;
@@ -295,23 +310,18 @@ export const submitPreview = async (page: FormPage) => {
   const answers = collectAnswers(page.previewEl);
   const missing = missingRequired(page.previewQuestions, answers);
   if (missing) { showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required"); return; }
-  const fingerprint = JSON.stringify(answers);
   const current = () => !page.host.scope.signal.aborted && page.editorSeq === editorSeq && page.tab === "preview";
   await page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
     if (!current()) return;
-    if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
+    let fingerprint: string;
     try {
-      await page.request("POST", formPath(sel.id, "/submit"), { answers, request_id: page.submitCall.request_id, source: "preview" });
+      fingerprint = await submitAnswers(page.request, sel.id, "preview", answers, page.pendingPreview);
     } catch (error) {
       // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
       // preview was drawn, say so plainly; what was filled in stays on the page.
       if (!current()) return;
-      const failure = error as UiRequestFailure;
-      if (failure.recovery === "check_result") {
-        page.submitCall.unconfirmed = true;
-        page.dirty = true;
-      }
-      const now = failure.code === "form.invalid"
+      if (page.pendingPreview.size) page.dirty = true;
+      const now = codeOf(error) === "form.invalid"
         ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
       if (!current()) return;
       if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
@@ -320,7 +330,6 @@ export const submitPreview = async (page: FormPage) => {
     }
     if (!current()) return;
     page.bench.removeAttribute("data-stage-new");
-    page.submitCall = null;
     if (JSON.stringify(collectAnswers(page.previewEl)) !== fingerprint) {
       page.dirty = true;
       showNote(page, uiText.text("form.fill.later-edits"), false);

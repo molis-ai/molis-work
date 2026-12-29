@@ -65,7 +65,7 @@ export function createSummary({ pickable, api, adoptView, takeBackMemory, keepMe
       document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { work_id: work!.work_id } }));
     node.dataset.memorySignature = memorySignature;
     const signature = JSON.stringify([work?.work_id, results.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), undoable.map((u) => [u.undo_id, u.state, u.detail]),
-      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text, mayComeBack(m)])]);
+      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text, m.now === null, mayComeBack(m)])]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     kit.keepFocus(node.parentElement!, () => {
@@ -87,13 +87,12 @@ export function createSummary({ pickable, api, adoptView, takeBackMemory, keepMe
         sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(SETTLED_WORD[change.state] ? SETTLED_WORD[change.state] : "common.text.unavailable"), detail: change.detail }) : readText(SETTLED_WORD[change.state] ? SETTLED_WORD[change.state] : "common.text.unavailable") }));
       const remembered = kept.map((change) => {
         const undone = change.state === "undone", actions = [];
-        if (change.undoable && !undone && !mayComeBack(change)) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
-          await takeBackMemory(change);
-        }, false, "secondary", "undo"));
         if (mayComeBack(change)) actions.push(kit.sideAct(readText("workbench.memory-page.ack-again"), change.text, () => keepMemoryAfterAll(change)));
-        else if (!undone && change.memory_id) actions.push(kit.sideAct(readText("workbench.assistant-island.see-memory"), change.text, async () => {
-          if (change.memory_id) openMemory({ view: "one", id: change.memory_id });
-        }, true));
+        else if (!undone && change.now !== null) {
+          if (change.undoable) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, () => takeBackMemory(change), false, "secondary", "undo"));
+          const id = change.memory_id;
+          if (id) actions.push(kit.sideAct(readText("workbench.assistant-island.see-memory"), change.text, () => openMemory({ view: "one", id }), true));
+        }
         const scope = memoryPlace(change.spaces);
         if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired && !change.text_unreadable)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
         return kit.card({ icon: "sparkles", tone: undone ? "" : "suggest", done: undone,

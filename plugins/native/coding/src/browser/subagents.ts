@@ -1,8 +1,9 @@
 import { type FailureFacts, codingComposerLabels, codingText as text, roleNames } from "../words.js";
+import { codingTimelineWords } from "../page/timeline-words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t, renderInteractionQuestion, type MwSubtaskConversationLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { agentUsageFieldCoverage, type AgentActivityKind, type AgentRunUsage, type AgentSubagentBudgetView, type AgentSubagentView, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, type AgentToolActivity, type AgentRunUsage, type AgentSubagentBudgetView, type AgentSubagentView, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -10,7 +11,7 @@ import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/pla
 import { hostRequest } from "./main/helpers.js";
 import type { CodingHost } from "./main/helpers.js";
 
-interface Activity { readonly name: string; readonly activity_kind?: AgentActivityKind; readonly state: string; readonly target?: string; readonly at?: string | null }
+type Activity = Pick<AgentToolActivity, "name" | "activity_kind" | "state" | "surface" | "settled" | "ended_by"> & { readonly target?: string; readonly at?: string | null };
 
 /** What a subagent used; `usageSummary` words it. */
 export type ChildUsage = AgentRunUsage;
@@ -67,6 +68,7 @@ interface Panel {
   readonly compare: string[];
   readonly pending: Set<string>;
   readonly stateText: (state: string) => string;
+  readonly subtaskActivity: ReturnType<typeof codingTimelineWords>["subtaskActivity"];
   /** Draws the panel again from the last groups. */
   readonly redraw: () => void;
   /** The next `update` draws even when nothing it shows changed. */
@@ -262,7 +264,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
   if (child.result) row.append(resultBox(child));
   const failure = failureLine(panel, child);
   if (failure) row.append(failure);
-  for (const activity of child.activity || []) row.append(el("p", activity.name + " · " + activity.state));
+  for (const activity of child.activity || []) row.append(el("p", panel.subtaskActivity(activity, child.state === "running")));
   if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) }), "coding-sub-usage"));
   if (child.verdict) {
     const notes = child.verdict.notes || text("coding.sub.verdict.no-notes");
@@ -293,7 +295,7 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   const compare: string[] = [], pending = new Set<string>();
   // A finished subtask is only said to have ended, with its result still to be looked at.
   const stateText = (state: string) => state === "completed" ? text("coding.sub.state.completed") : runStateText(state);
-  const panel: Panel = { ports, region, compare, pending, stateText, redraw: () => update(lastId, lastGroups), stale: () => { key = ""; } };
+  const panel: Panel = { ports, region, compare, pending, stateText, subtaskActivity: codingTimelineWords(ports.translate).subtaskActivity, redraw: () => update(lastId, lastGroups), stale: () => { key = ""; } };
   const update = (id: string, groups: readonly SubagentGroup[]) => {
     lastGroups = groups;
     lastId = id;

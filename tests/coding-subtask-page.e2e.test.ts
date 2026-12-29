@@ -10,17 +10,22 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 // Only the local model's replies are scripted. The SDK creates a child of the actual project session.
 test("129-2 Coding reopens a saved session and returns from its child conversation with the draft intact", { timeout: 150_000 }, async t => {
   const childAnswer = "The release checklist has three steps.";
   const childResult = childAnswer + "\n\n**Reviewed**<img src=x onerror=bad()>";
   const snippet = 'const  tag = "<review>";';
-  let dispatched = false;
+  let dispatched = false, checked = false;
   const home = await codingProductHost(t, request => {
     const aside = asideReply(JSON.stringify(request));
     if (aside) return cogniaModelResponse(aside);
     const coordinator = request.tools?.some(tool => tool.name === "delegate-work");
+    if (!coordinator && !checked && request.tools?.some(tool => tool.name === "context-remaining")) {
+      checked = true;
+      return cogniaScriptedResponse({ name: "context-remaining", input: {} });
+    }
     if (!coordinator) return cogniaModelResponse(childResult);
     if (dispatched) return cogniaModelResponse("Build, test and publish.\n\n".repeat(55) + "The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
     dispatched = true;
@@ -96,6 +101,11 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     assert.equal(child.body.child.subagent_id, id);
     assert.equal(child.body.child.state, "completed");
     assert.equal(child.body.child.result, childResult);
+    assert.ok(child.body.child.activity?.some(item => item.name === "context-remaining" && item.state === "completed"));
+    const read = pageTextForPacks("en", [shippedPagePack("coding", "en")]);
+    const resultLines = await frame.evaluate<string[]>("[...document.querySelectorAll('[data-coding-subagents] > details > p')].map(p => p.textContent)");
+    assert.ok(resultLines.some(line => line.startsWith(read("coding.call.context") + " · ")), JSON.stringify(resultLines));
+    assert.ok(resultLines.includes(read("coding.call.context") + " · " + read("coding.sub.activity-returned")));
     const block = ".coding-turn pre[data-enriched] code.language-ts";
     await frame.waitFor(`document.querySelector('${block} [class^=tok-]')?.checkVisibility()`);
     assert.equal(await frame.evaluate(`document.querySelector('${block}').textContent`), snippet);

@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { explainCodingFailure, type FailureFacts } from "../words.js";
 import { RESULT_READERS, ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 
@@ -232,5 +233,16 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
       : code === "RESOURCE_CAPACITY_FULL" ? uiText.text("coding.tool-hint.room")
       : "";
   };
-  return { KIND, kindOf, explainFailure, toolHint, other, named, tally, t: readText };
+  /** The results panel names each call like the timeline. A tool response alone never says the task passed. */
+  const subtaskActivity = (item: Pick<AgentToolActivity, "name" | "surface" | "state" | "settled" | "ended_by">, running: boolean) => {
+    const what = kindOf(item).verb;
+    if (item.settled) return readText(item.settled.outcome === "completed" ? "coding.reading.checked-done" : "coding.reading.checked-failed", { what });
+    const state = item.ended_by === "person-declined" ? "common.reading.step-declined"
+      : item.ended_by === "round-ended" ? "common.reading.step-not-run"
+      : item.state === "started" && running ? "common.run-state.running"
+      : item.state === "completed" ? "coding.sub.activity-returned"
+      : item.state === "failed" ? "coding.timeline.failed" : "coding.timeline.no-result";
+    return what + " · " + readText(state);
+  };
+  return { KIND, kindOf, explainFailure, toolHint, other, named, tally, subtaskActivity, t: readText };
 }

@@ -1563,6 +1563,7 @@
       }
     },
     "coding.sub.accept": "Accept this result",
+    "coding.sub.activity-returned": "Result received",
     "coding.sub.assignment": "See the task and its access",
     "coding.sub.open-there": "Open in {plugin}",
     "coding.sub.compare": "Side by side",

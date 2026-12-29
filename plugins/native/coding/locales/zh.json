@@ -1389,6 +1389,7 @@
     "coding.steps.subtasks": "子任务负责 {count} 步",
     "coding.steps.unowned": "{count} 步未认领",
     "coding.sub.accept": "接受此结果",
+    "coding.sub.activity-returned": "已返回结果",
     "coding.sub.assignment": "查看任务与权限",
     "coding.sub.open-there": "在{plugin}里打开",
     "coding.sub.compare": "并排对比",

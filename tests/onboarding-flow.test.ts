@@ -109,6 +109,9 @@ for (const resume of ["retry", "reload"]) test(`ONB-28 ${resume} after a lost cr
   await flow.load(); await flow.choosePack(CODE);
   await assert.rejects(flow.adopt(), /lost reply/);
   assert.equal(previews.length, 1);
+  const plan = planView({ ...flow, selection: round.selection, page: round.page, choices: round.choices } as unknown as PlanHost);
+  assert.match(plan.left, /data-state="waiting"/);
+  assert.doesNotMatch(plan.left, /data-state="failed"/);
   const continued = resume === "reload" ? round.open().flow : flow;
   if (resume === "reload") { await continued.load(); await round.read(); }
   else await continued.adopt();

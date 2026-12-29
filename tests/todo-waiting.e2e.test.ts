@@ -121,14 +121,31 @@ test("an existing to-do previews the remaining dates after the first of three is
   await page.click(row);
   await page.waitFor("document.querySelector('[data-todo-repeat-here]')?.checkVisibility()");
   const dates = "[...document.querySelectorAll('.mw-rec-next time')].map(el => el.dateTime)";
-  for (let visit = 0; visit < 2; visit++) {
+  const remaining = [day(1), day(2)];
+  const edit = async (field: "until" | "end", value: string, before: string[], after: string[]) => {
     await page.click("[data-todo-repeat-here]");
     await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
-    assert.deepEqual(await page.evaluate(dates), [day(1), day(2)]);
+    assert.deepEqual(await page.evaluate(dates), before);
+    await page.evaluate(`(() => {
+      const control = document.querySelector('[data-rec="${field}"]');
+      control.value = "${value}";
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    assert.deepEqual(await page.evaluate(dates), after);
     await page.click("[data-repeat-done]");
     await page.waitFor("document.querySelector('[data-todo-side]').hidden");
-    assert.equal(store.find(second.id)?.repeat?.start, day(0));
-  }
+    const saved = store.find(second.id)!.repeat!;
+    assert.deepEqual([saved.start, saved.rule.count, saved.rule.until], [day(0), 3, field === "until" ? value : undefined]);
+  };
+  await edit("until", day(1), remaining, [day(1)]);
+  await edit("until", day(7), [day(1)], remaining);
+  await edit("end", "count", remaining, remaining);
+  await page.click("[data-todo-repeat-here]");
+  await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
+  assert.deepEqual(await page.evaluate(dates), remaining);
+  await page.click("[data-repeat-done]");
+  await page.waitFor("document.querySelector('[data-todo-side]').hidden");
+  assert.equal(store.find(second.id)?.repeat?.start, day(0));
   const last = store.setStatus(second.id, "done", access).next!;
   assert.equal(last.due_date, day(2));
   assert.equal(store.setStatus(last.id, "done", access).next, null);

@@ -169,9 +169,13 @@ function marksForEdit(doc: Node, from: number, to: number): readonly Mark[] {
  * Patch proofread corrections directly into matching text runs so headings, lists, tables,
  * code blocks, images, cards, block IDs, inline atoms and marks stay intact.
  */
-export function applyProofreadToTransaction(tr: Transaction, revised: string): { ok: true; changed: boolean } | { ok: false; reason: "structure_mismatch" } {
+export function applyProofreadToTransaction(
+  tr: Transaction, revised: string, { from, to } = { from: 0, to: tr.doc.content.size },
+): { ok: true; changed: boolean } | { ok: false; reason: "structure_mismatch" } {
   const doc = tr.doc;
-  const segments = collectProofreadSegments(doc).flatMap(segment => proofreadParts(segment.text, segment.from));
+  // New paragraphs before or after the frozen document were never part of the request.
+  const segments = collectProofreadSegments(doc).flatMap(segment =>
+    segment.from >= from && segment.to <= to ? proofreadParts(segment.text, segment.from) : []);
   if (!segments.length) return { ok: true, changed: false };
   const parts = proofreadParts(revised);
   if (parts.length !== segments.length) return { ok: false, reason: "structure_mismatch" };

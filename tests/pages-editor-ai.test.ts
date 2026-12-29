@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { absorbBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
-import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, replaceSelectedBlock, replaceSpan, setComment, setLink } from "../plugins/native/pages/src/commands.js";
+import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, duplicateEnclosingRow, replaceSelectedBlock, replaceSpan, setComment, setLink } from "../plugins/native/pages/src/commands.js";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
 import { pagesSchema as s } from "../plugins/native/pages/src/schema.js";
 import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/native/pages/src/proofread.js";
@@ -289,6 +289,50 @@ function candidateEditor(t: TestContext, doc: EditorState["doc"]) {
     showPop() {}, hidePop() { shown.length = 0; }, placePop() {},
   };
   return { view, popup, shown, accept: async () => { assert.ok(accept); await accept(); } };
+}
+
+test("whole-document proofreading sends only the original prose and keeps edits during preparation", async t => {
+  const doc = s.node("doc", null, [s.node("paragraph", null, s.text("原句")), s.node("code_block", null, s.text("let k = 123"))]);
+  const { view, popup, accept, shown } = candidateEditor(t, doc);
+  const preparing = Promise.withResolvers<{ command: string }>();
+  const sent: string[] = [];
+  const { runAiCommand } = createEditorAi(popup as never, {
+    translate: key => key,
+    runAi: async input => { sent.push(input.text); return { text: "改正" }; },
+  });
+  const running = runAiCommand(view as never, "", undefined, { scope: "object", prepare: () => preparing.promise });
+  view.dispatch(view.state.tr.insertText("继续写", 2));
+  const edited = view.state.doc;
+  preparing.resolve({ command: "proofread" });
+  await running;
+  await accept();
+  assert.deepEqual(sent, ["原句"]);
+  assert.ok(view.state.doc.eq(edited));
+  assert.equal((shown[1] as HTMLTextAreaElement).value, "改正");
+  assert.equal(shown[0]?.textContent, "pages.editor.this-content-changed-while-waiting-so-nothing-was-written");
+});
+
+for (const extra of [false, true]) {
+  test("proofreading excludes a newly added last paragraph " + (extra ? "even when the candidate has another paragraph" : "when applying corrections"), async t => {
+    const doc = s.node("doc", null, s.node("paragraph", null, s.text("原句")));
+    const { view, popup, accept, shown } = candidateEditor(t, doc);
+    const answer = Promise.withResolvers<{ text: string }>();
+    const { runAiCommand } = createEditorAi(popup as never, { translate: key => key, runAi: () => answer.promise });
+    const running = runAiCommand(view as never, "proofread");
+    view.dispatch(duplicateEnclosingRow(view.state)!);
+    view.dispatch(view.state.tr.insertText("新增段落", view.state.selection.from, view.state.selection.from + 2));
+    const revised = extra ? "改正\n\n多出一段" : "改正";
+    answer.resolve({ text: revised });
+    await running;
+    await accept();
+    assert.equal(view.state.doc.childCount, 2);
+    assert.equal(view.state.doc.lastChild!.textContent, "新增段落");
+    assert.equal(view.state.doc.firstChild!.textContent, extra ? "原句" : "改正");
+    if (extra) {
+      assert.equal(shown[0]?.textContent, "pages.editor.proofread-structure-mismatch");
+      assert.equal((shown[1] as HTMLTextAreaElement).value, revised);
+    }
+  });
 }
 
 test("a continuation from a blank paragraph stays there when the person selects another passage", async t => {

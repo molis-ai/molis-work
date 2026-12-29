@@ -366,7 +366,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
           const at = resolvePagesFrozen(view, token);
           if (!at?.intact) { refuse(); return; }
           const tr = view.state.tr;
-          const applied = applyProofreadToTransaction(tr, area.value);
+          const applied = applyProofreadToTransaction(tr, area.value, at);
           if (!applied.ok) {
             lead.textContent = t(options.translate, "pages.editor.proofread-structure-mismatch");
             lead.className = "pages-pop-error";
@@ -431,11 +431,13 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       range = { from: Math.min(...parts.map(part => Math.min(part.anchor, part.head))), to: Math.max(...parts.map(part => Math.max(part.anchor, part.head))) };
     }
     const whole = command === "translate_new" || command === "proofread";
-    const { from, to } = range ?? view.state.selection;
-    const selected = pagesRangeText(view.state.doc, from, to);
+    // Preparing a whole-document action can take time. Keep the document as it was when the person chose it.
+    const { doc, selection } = view.state;
+    const { from, to } = range ?? selection;
+    const selected = pagesRangeText(doc, from, to);
     const empty = !selected.trim();
-    const text = command === "proofread" ? proofreadSourceText(view.state.doc)
-      : whole || empty || wholeDoc ? docPlainText(view.state.doc) : selected;
+    const text = command === "proofread" ? proofreadSourceText(doc)
+      : whole || empty || wholeDoc ? docPlainText(doc) : selected;
     if (command === "proofread" && !text.trim()) {
       showPop();
       pop.innerHTML = `<p class="pages-pop-error">${escapeHtml(t(options.translate, "pages.editor.proofread-no-text"))}</p>`;
@@ -474,7 +476,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       const actual: { command: string; style?: string; text?: string } = preset?.prepare ? await preset.prepare() : { command, style };
       if (request !== state.request) return;
       if (session && !session.canUseAi) throw new Error(t(options.translate, "pages.realtime.ai-unavailable"));
-      const runText = actual.command === "proofread" ? proofreadSourceText(view.state.doc)
+      const runText = actual.command === "proofread" ? proofreadSourceText(doc)
         : wholeDoc ? text : actual.text ?? text;
       if (actual.command === "proofread" && !runText.trim()) {
         if (token) { releasePagesFrozen(view, token); if (state.token === token) state.token = null; }

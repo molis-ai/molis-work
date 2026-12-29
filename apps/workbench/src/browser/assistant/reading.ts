@@ -36,7 +36,7 @@ const MATERIALS = "workbench.assistant-reading.tally-materials";
 
 function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
   if (item.verb === "read" || item.verb === "file-read") {
-    const thing = item.read_material_id ?? (item.subject ? subjectKey(item.subject) : item.verb === "file-read" ? item.target : undefined);
+    const thing = item.read_material_id ?? item.read_listed_id ?? (item.subject ? subjectKey(item.subject) : item.verb === "file-read" ? item.target : undefined);
     if (thing) return { key: MATERIALS, thing, say: n => say(MATERIALS, { n }) };
     return item.provider ? { key: "from:" + item.provider, say: () => say("workbench.assistant-reading.tally-from", { from: item.provider! }) } : undefined;
   }
@@ -137,6 +137,9 @@ function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: 
     ...(outcome === "unknown" ? settled ? { checked: settled } : heard === "checking" ? { checked: heard } : { ...(heard === "no-word" ? { checked: heard } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
 }
 
+/** Looking memories up is one thing with what came of it: once some did, `memoryStep` says how many and which. */
+const saidByMemoryStep = (round: Round, item: AssistantActivity) => item.verb === "memory-list" && item.state === "completed" && !!round.memories_used?.used.length;
+
 /** What the round was given of the person's memories, as one step: read like any other material, and only counted in the line. */
 function memoryStep(round: Round): ReadingStep[] {
   const { used = [], omitted = [], uncertain = [], unverified, recording_error } = round.memories_used ?? {};
@@ -147,7 +150,7 @@ function memoryStep(round: Round): ReadingStep[] {
   const detail = used.map(line).join("") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
     + (recording_error ? note("workbench.assistant-process.turn-reference-not-saved") : "")
     + (omitted.length ? note(omitted.every(item => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count") + omitted.map(line).join("") : "");
-  const name = say("workbench.assistant-process.provided-n-n", { n: used.length }) + (omitted.length ? " · " + say("workbench.assistant-process.n-left-out", { n: omitted.length }) : "");
+  const name = (used.length || !uncertain.length && !unverified ? say("workbench.assistant-process.provided-n-n", { n: used.length }) : say("workbench.assistant-process.memory-list.bare")) + (omitted.length ? " · " + say("workbench.assistant-process.n-left-out", { n: omitted.length }) : "");
   return [{ id: "memories", icon: "sparkles", outcome: "done", words: { name, doing: name, done: name }, detail, ...(used.length ? { tally: { key: "memories", say: () => say("workbench.assistant-reading.tally-memories", { n: used.length }) } } : {}) }];
 }
 
@@ -189,7 +192,7 @@ function assistantTurn(round: Round, activity: readonly AssistantActivity[], con
   const shown = new Set(made.flatMap(({ item }) => item.change ? item.call_ids : []));
   const steps = activity.map(item => stepOf(round, item, phase === "waiting" && item === activity.at(-1), shown.has(item.call_id) && item.state === "completed", context));
   const seconds = round.ended_at ? (Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000 : undefined;
-  return { id: round.run_id, phase, steps: [...memoryStep(round), ...skillStep(round), ...steps], writing: round.turns.at(-1)?.kind === "assistant" && !activity.some(item => item.state === "started"),
+  return { id: round.run_id, phase, steps: [...memoryStep(round), ...skillStep(round), ...steps.filter((_, at) => !saidByMemoryStep(round, activity[at]!))], writing: round.turns.at(-1)?.kind === "assistant" && !activity.some(item => item.state === "started"),
     ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: made.map(({ row }) => row) };
 }
 

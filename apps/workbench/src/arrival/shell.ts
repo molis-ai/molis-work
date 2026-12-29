@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
   DROP_ZONE_CLIENT_SCRIPT,
+  SELECT_MENU_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   renderBarCircles,
   renderCaption,
@@ -244,11 +247,14 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
 
     const find = `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-global-search-open aria-haspopup="dialog" aria-keyshortcuts="Meta+K" aria-label="${uiText("workbench.chooser.find")}">${icon("search")}<span data-slot="button-label">${uiText("workbench.chooser.find")}</span>${renderKbd("⌘K")}</button>`;
     const create = first.length ? "" : `<a class="mw-btn mw-btn--secondary mw-btn--md" data-slot="button" data-act="new" aria-label="${uiText("workbench.chooser.new-project")}" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a>`;
-    // What is the person's own (the account, memory, kits, settings) opens from their circle, as everywhere else.
+    // Without a current project the person's sessions open in the personal space.
     const you = uiText.text("workbench.bar.you");
     const circles = renderBarCircles({ label: you, items: [{ icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } }] });
     const own = (path: string, glyph: PluginIconName, label: string) => `<a class="mw-menu__item" href="${path}">${icon(glyph)}<span>${escapeHtml(label)}</span></a>`;
-    const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory")) + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities")) + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
+    const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory"))
+      + own(objectLink(personal.id, { surface: EXTERNAL_SESSION_SURFACE }), "history", uiText.text("workbench.sessions.navigation-name"))
+      + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"))
+      + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
 
     const templates = `${shown.map(row => `<template data-line-of="${escapeHtml(row.id)}">${lineOf(row)}</template>`).join("")}<template data-line-failed>${renderProjectLineFailed()}</template><template data-account-menu-rows>${personalRows}</template>`;
     const data = JSON.stringify({ loadError: Boolean(arrival.load_error) });
@@ -276,12 +282,14 @@ const sameOrigin = readFileSync(new URL("../../dist/account-same-origin.js", imp
  */
 export function renderPersonalAccountEntry(controlToken: string, message?: string,
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance, methods?: readonly string[]): string {
-  const tools = installationLogin && !message ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
+  const showLogin = installationLogin && !message;
+  const tools = showLogin ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
     <button type="button" class="mw-btn mw-btn--ghost" data-account-theme="${MOLIS_WORK_THEME_STORAGE_KEY}" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">${icon("sun")}</button>
     <select class="mw-select" data-account-language="${LOCALE_COOKIE}" aria-label="${escapeHtml(uiText.text("workbench.i18n.language"))}">
       ${WORKBENCH_LANGUAGES.languages.map(language => `<option value="${escapeHtml(language.tag)}" lang="${escapeHtml(language.html_lang)}"${language.html_lang === locale.htmlLang() ? " selected" : ""}>${escapeHtml(language.name)}</option>`).join("")}
     </select>
   </nav>` : "";
+  const client = showLogin ? SELECT_MENU_CLIENT_SCRIPT + ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`;
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
     body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null},
     head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}<style>${LOGIN_ENTRY_STYLES}</style>`,
@@ -307,7 +315,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
       </div></div></main>
     </div>${renderShellEnvironmentBadge(environmentName)}
       <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin});</script>
-      <script>${UI_REQUEST_CLIENT_SCRIPT}${!message && installationLogin ? ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`}</script>`});
+      <script>${UI_REQUEST_CLIENT_SCRIPT}${client}</script>`});
 }
 
 /** Credential-free document for external entry; the next navigation uses the normal session rules. */

@@ -18,6 +18,7 @@ export type JudgmentQuestion = ChoiceQuestion
 export interface JudgmentAnswer {
   readonly choice?: string | null;
   readonly holds?: boolean;
+  /** A position on the scale, including fractional scores from a weighted distribution. */
   readonly level?: number;
   readonly probability?: number;
   readonly probabilities?: Readonly<Record<string, number>>;
@@ -34,7 +35,12 @@ export type JudgmentAsk = (input: {
   readonly signal?: AbortSignal;
   recordUse?(): void;
   assertCurrent?(): void;
-}) => Promise<{ readonly answers: Readonly<Record<string, JudgmentAnswer>>; readonly model: string }>;
+}) => Promise<{
+  readonly answers: Readonly<Record<string, JudgmentAnswer>>;
+  readonly model: string;
+  /** Recheck the original connection after the caller's last asynchronous permission check. */
+  assertCurrent?(): void;
+}>;
 
 interface DeclaredQuestion {
   /** The material the Host prepared for this declared question. Authored questions are judged on theirs as it is. */
@@ -72,10 +78,11 @@ export function createJudgmentProvider(ports: {
       declared?.assertCurrent?.();
       const result = readAnswer(answered.answers[record.function_key], record, answered.model);
       const check = declared?.assertCurrent;
-      if (!check) return result;
+      if (!check && !answered.assertCurrent) return result;
       return { ...result, assertCurrent() {
-        try { check(); }
+        try { check?.(); }
         catch { throw functionsErrors.provider_failed("Rule instructions changed during evaluation", { key: "common.error.upstream" }); }
+        answered.assertCurrent?.();
       } };
     },
   };
@@ -91,7 +98,7 @@ export function readAnswer(answer: JudgmentAnswer | undefined, record: JudgmentR
   }
   if (record.primitive === "score") {
     const level = answer?.level;
-    if (level === undefined || !Number.isInteger(level) || level < 0 || level >= record.criteria.length) throw refused("no level");
+    if (level === undefined || !Number.isFinite(level) || level < 0 || level > record.criteria.length - 1) throw refused("no level");
     return { ...blank, primitive: "score", score: level, legend: record.criteria };
   }
   const choice = answer?.choice;

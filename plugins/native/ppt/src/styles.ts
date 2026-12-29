@@ -40,6 +40,8 @@ export const PPT_STYLES = `
   }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
 
+  .ppt-style > summary { width: fit-content; cursor: pointer; }
+  .ppt-style[open] > summary svg { transform: rotate(180deg); }
   .ppt-colors { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block-start: 12px; font-size: 12px; color: var(--muted); }
   .ppt-color-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .ppt-swatches { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -367,7 +367,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
     const reports: string[] = [];
     const runtime = {
       subagents: { subscribe: () => () => {}, list: () => [] },
-      effects: { pendings: { subscribe: () => () => {} } }, waits: { subscribe: () => () => {} },
+      effects: { pendings: { subscribe: () => () => {} } }, waits: { subscribe: () => () => {}, list: () => [] },
       sessions: { open: async () => ({ terminalRuns: async () => [run], replay: async () => [{ type }] }) },
       boards: { subscribe: () => () => {}, refs: () => [board], get: () => ({ nodes: [root, part], version: 5 }),
         report: async (input: { nodeId: string; to: string; scope: { generation: number } }) => {

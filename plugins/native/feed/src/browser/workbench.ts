@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { FeedAttachmentView } from "../attachments.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -214,7 +215,7 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
   // One page on the reading measure (`--measure-reading`), not a card on the page: the bar above already names the source and the
   // footer says where the message stands, so the head is the title, who and when, and the summary as its lead.
   return `<article class="feed-reader" data-feed-detail="${p.escape(model.entry_id)}" data-feed-detail-item-type="feed" data-feed-detail-read="${item.read_at ? "read" : "unread"}"${selected ? "" : " hidden"}>
-    <header class="feed-reader-head"><h1>${p.escape(title)}</h1>${lead ? `<p>${p.escape(lead)}</p>` : ""}<div class="feed-detail-meta">${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
+    <header class="feed-reader-head"><h1>${p.escape(title)}</h1>${lead ? `<p>${p.escape(lead)}</p>` : ""}<div class="feed-detail-meta">${item.source_kind === "web_query" ? `<span>${uiText("feed.sources.web-search")}</span>` : ""}${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
     <section class="feed-detail-body"><h2>${uiText("feed.ui.content")}</h2><div class="feed-rich-content">${body}</div>${item.body_omitted ? `<p class="feed-body-omitted">${uiText("feed.reader.body-omitted")}</p>` : ""}</section>
     ${model.attachments?.length ? renderAttachments(item.item_id, model.attachments, p) : ""}
     ${item.tags.length ? `<section class="feed-detail-tags" aria-label="${uiText("feed.ui.tags")}">${item.tags.map((tag) => `<span>${p.escape(tag)}</span>`).join("")}</section>` : ""}
@@ -255,10 +256,8 @@ function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): s
 }
 
 function connectorSettingsHref(model: FeedUiModel, connectorId?: string): string {
-  const params = new URLSearchParams(connectorId ? { connector: connectorId } : {});
   const project = /^\/projects\/([^/]+)$/u.exec(model.route_prefix)?.[1];
-  if (project) params.set("project", decodeURIComponent(project));
-  return `/settings/connectors${params.size ? `?${params.toString()}` : ""}`;
+  return connectionSettingsPath(connectorId, project ? decodeURIComponent(project) : undefined);
 }
 
 /** Which search a web query goes through: the person's one choice in Settings, never a setting of this source. */
@@ -419,7 +418,7 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
     ${describing ? "" : `<p class="feed-rule-note" data-feed-rule-elsewhere>${uiText("feed.ui.described-rules-live-in-personal-space")} <a href="${objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: FEED_PLUGIN_ID })}">${uiText("feed.ui.set-up-in-personal-space")}</a></p>`}
     <label><span>${uiText("feed.ui.rule-name")}</span><input data-feed-out-rule-name placeholder="${uiText("feed.ui.e-g-product-feedback-follow-up")}"></label>
     <label data-feed-rule-field="keyword"><span>${uiText("feed.ui.message-contains")}</span><input data-feed-out-rule-contains placeholder="${uiText("feed.ui.e-g-bug")}"><small>${uiText("feed.ui.match-phrase-title-summary-tags-body")}</small></label>
-    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/connections?connector=model-api">${uiText("feed.ui.manage-ai-connection")}</a></small></label>` : ""}
+    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/models">${uiText("feed.ui.open-model-settings")}</a></small></label>` : ""}
     <div data-feed-rule-field="existing" hidden>${renderCaptureJudgmentSelect(model, "data-feed-out-rule-function-key")}<p>${uiText("feed.ui.reuse-rule-preview-its-results-here")}</p></div>
     ${renderAdmissionSelect(model, "data-feed-out-rule-admission")}
     <div class="feed-rule-preview" data-feed-rule-preview hidden aria-live="polite"></div>

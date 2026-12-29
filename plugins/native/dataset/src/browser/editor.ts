@@ -93,6 +93,7 @@ function createVersionLoader(page: DatasetPage) {
     if (read !== versionRead || epoch !== s.editorSeq || s.selected?.id !== id) return;
     versionCursor = payload.next_cursor;
     versionCount = (more ? versionCount : 0) + payload.items.length;
+    if (versionCount) el.bench.removeAttribute("data-stage-new");
     el.versionsEl.querySelector("[data-more-versions]")?.remove();
     page.renderVersions(payload.items, more);
     if (versionCursor !== null) {
@@ -184,6 +185,7 @@ function createSaver(page: DatasetPage) {
 
   const queueSave = () => {
     const seq = s.editorSeq;
+    page.el.bench.removeAttribute("data-stage-new");
     s.editRev += 1;
     s.saveError = null;
     s.autosave?.markDirty();
@@ -255,8 +257,10 @@ export function installEditor(page: DatasetPage): void {
   };
   const watchSave = () => { s.unconfirmed = false; s.autosave = saveWatcher.watch(); };
 
-  page.fillEditor = async (record) => {
+  page.fillEditor = async (record, createdVersion) => {
     scope.assertCurrent();
+    // Set this before loading history. A change that arrives during that read must not be undone.
+    el.bench.toggleAttribute("data-stage-new", record.version === createdVersion);
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;
@@ -293,6 +297,7 @@ export function installEditor(page: DatasetPage): void {
     s.selected = s.read = null;
     saveWatcher.dispose();
     s.autosave = null;
+    el.bench.removeAttribute("data-stage-new");
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     // The list stops marking the closed table at once, before any refresh of the list arrives.

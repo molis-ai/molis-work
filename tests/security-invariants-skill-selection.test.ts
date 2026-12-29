@@ -216,18 +216,18 @@ test("SKL-11: multiple successful reads fit one small pointer, with identities k
     { type: "tool-call", call: { id: "both", name: "read-capability", input: { ...READ, input: { refs: [a, b] } } } },
     { type: "tool-result", callId: "both", name: "read-capability", outcome: "returned", text: encoded },
   ] satisfies PrologueEvent[];
-  const state = runStreamState(false, pages);
+  const state = runStreamState(pages);
   for (const event of events) applyRunEvent(state, event, null);
   assert.deepEqual(state.skill_reads, [{ ref: a, name, call_id: "both" }, { ref: b, name: "B", call_id: "both" }]);
   assert.ok(!JSON.stringify(saved).includes("secret account data"));
   controller.abort();
-  const restored = runStreamState(false, { skill_read_pages: saved });
+  const restored = runStreamState({ skill_read_pages: saved });
   for (const event of events) applyRunEvent(restored, event, null);
   assert.deepEqual(restored.skill_reads, state.skill_reads);
-  const failed = runStreamState(false, { skill_read_pages: saved });
+  const failed = runStreamState({ skill_read_pages: saved });
   for (const event of events) applyRunEvent(failed, event.type === "tool-result" ? { ...event, outcome: "failed" } : event, null);
   assert.deepEqual(failed.skill_reads, []);
-  const invalid = runStreamState(false, { skill_read_pages: saved });
+  const invalid = runStreamState({ skill_read_pages: saved });
   for (const event of events) applyRunEvent(invalid, event.type === "tool-result" ? { ...event, callId: "other" }
     : event.type === "tool-call" ? { ...event, call: { ...event.call, id: "other" } } : event, null);
   assert.deepEqual(invalid.skill_reads, []);

@@ -92,7 +92,7 @@ function paintRulePalette(context: Context, fields: Fields, rec: Rule) {
 }
 
 function renderRuleMap(context: Context, fields: Fields, rec: Rule) {
-  const { mapEl, mapPanel, critEl, destOf, optionOf, hints } = context;
+  const { mapEl, mapPanel, destOf, optionOf, hints } = context;
   mapEl.replaceChildren();
   const dst = rec.use_id || "";
   const dest = destOf(dst, rec);
@@ -113,11 +113,7 @@ function renderRuleMap(context: Context, fields: Fields, rec: Rule) {
   const rows =
     kind === "noul"
       ? [{ key: "true", label: say("workbench.client-render.true") }, { key: "false", label: say("workbench.client-render.false") }]
-      : [...critEl.querySelectorAll<HTMLElement>("[data-choice-row]")].flatMap((row) => {
-          const key = (row.querySelector<HTMLInputElement>("[data-choice-key]")?.value || "").trim();
-          if (!key) return [];
-          return [{ key, label: (row.querySelector<HTMLInputElement>("[data-choice-description]")?.value || "").trim() || key }];
-        });
+      : fields.readChoices().map(({ key, description }) => ({ key, label: description || key }));
   rows.forEach((row) => {
     const line = el("label", "capabilities-map-row");
     const select = document.createElement("select");

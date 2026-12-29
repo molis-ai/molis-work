@@ -259,7 +259,16 @@ function appendScoreRow(critEl: HTMLElement, value: ScoreCriteria[number]) {
   [...critEl.querySelectorAll<HTMLElement>("[data-score-index]")].forEach((node, index) => { node.textContent = String(index); });
 }
 
-function readRuleDefinition(critEl: HTMLElement, kind: Rule["primitive"] | string): JudgmentRuleDefinition {
+function readChoiceRows(critEl: HTMLElement): ChoiceCriterion[] {
+  return [...critEl.querySelectorAll<HTMLElement>("[data-choice-row]")]
+    .map(row => ({
+      key: (row.querySelector<HTMLInputElement>("[data-choice-key]")?.value || "").trim(),
+      description: (row.querySelector<HTMLInputElement>("[data-choice-description]")?.value || "").trim(),
+    }))
+    .filter(row => row.key);
+}
+
+function readRuleDefinition(critEl: HTMLElement, kind: Rule["primitive"]): JudgmentRuleDefinition {
   if (kind === "noul") {
     return {
       primitive: kind,
@@ -277,15 +286,7 @@ function readRuleDefinition(critEl: HTMLElement, kind: Rule["primitive"] | strin
       ),
     };
   }
-  return {
-    primitive: kind as "choice",
-    criteria: [...critEl.querySelectorAll<HTMLElement>("[data-choice-row]")]
-      .map((row) => ({
-        key: (row.querySelector<HTMLInputElement>("[data-choice-key]")?.value || "").trim(),
-        description: (row.querySelector<HTMLInputElement>("[data-choice-description]")?.value || "").trim(),
-      }))
-      .filter((row) => row.key),
-  };
+  return { primitive: kind, criteria: readChoiceRows(critEl) };
 }
 
 export type Fields = ReturnType<typeof createFields>;
@@ -315,21 +316,18 @@ export function createFields(context: Context) {
       .map((row) => (row.querySelector<HTMLInputElement>("[data-choice-key]")?.value || "").trim())
       .filter(Boolean);
   };
-  const followContext = (keys: string[]) =>
-    !keys.length || (keys.length === 2 && keys[0] === "yes" && keys[1] === "no") || keys.every((key) => optionIds().has(key));
-  const currentChoiceMap = () => {
-    const map = new Map<string, string>();
-    critEl.querySelectorAll<HTMLElement>("[data-choice-row]").forEach((row) => {
-      const key = (row.querySelector<HTMLInputElement>("[data-choice-key]")?.value || "").trim();
-      if (key) map.set(key, (row.querySelector<HTMLInputElement>("[data-choice-description]")?.value || "").trim());
-    });
-    return map;
+  const followContext = (keys: string[]) => {
+    if (keys.length === 2 && keys[0] === "yes" && keys[1] === "no")
+      return ![...critEl.querySelectorAll<HTMLInputElement>("[data-choice-description]")].some(input => input.value.trim());
+    const options = optionIds();
+    return keys.every(key => options.has(key));
   };
+  const readChoices = () => readChoiceRows(critEl);
   const addChoice = (key: string, description: string) => appendChoiceRow(context, key, description);
   const applyChoiceRows = (rows: ChoiceCriterion[]) => {
-    const prev = currentChoiceMap();
+    const prev = new Map(readChoices().map(row => [row.key, row.description]));
     critEl.replaceChildren();
-    rows.forEach((row) => addChoice(row.key, prev.has(row.key) ? prev.get(row.key)! : row.description || ""));
+    rows.forEach(row => addChoice(row.key, prev.get(row.key) ?? row.description));
   };
   const pruneOptionMap = (map: JudgmentRuleOptionMap, dst: string) => {
     const dest = destOf(dst);
@@ -380,6 +378,6 @@ export function createFields(context: Context) {
   };
   return {
     defaultChoiceRows, followContext, applyChoiceRows, pruneOptionMap, syncHint, prim, destRef, readKinds, readKeys,
-    optionMap, actionMap, useRef, actionRef, readDefinition, scoreLabel: scoreText, addScoreRow, nextOptionKey, addChoice,
+    optionMap, actionMap, useRef, actionRef, readDefinition, readChoices, scoreLabel: scoreText, addScoreRow, nextOptionKey, addChoice,
   };
 }

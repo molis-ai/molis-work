@@ -1,6 +1,6 @@
 {
-  "revision": "354fd2e08244624829e154402e7afd147ff6baaa",
-  "generatedAt": "2026-12-29T10:12:49Z",
+  "revision": "58d56e1407c94117868f7dbb0543bb626465dd8d",
+  "generatedAt": "2026-12-29T10:32:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8987,7 +8987,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/354fd2e08244624829e154402e7afd147ff6baaa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/58d56e1407c94117868f7dbb0543bb626465dd8d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10154,6 +10154,10 @@
     {
       "number": 4609,
       "title": "订阅｜将消息操作置顶，统一列表与阅读页，区分正文和附件层级"
+    },
+    {
+      "number": 4612,
+      "title": "助理新会话在短窗中滚动附件，给编辑和发送留出空间"
     }
   ]
 }

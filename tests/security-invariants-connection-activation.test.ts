@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { activateConnectorConnection, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ConnectorProtocolStore, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
-import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, homeSqlitePath, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
 
 type Completion = Parameters<typeof activateConnectorConnection>[1];
@@ -92,6 +92,57 @@ test("S-69 RAC-654 malformed tenant tokens use the connector error contract and 
     assert.throws(() => activateConnectorConnection(home, { kind: "token", input }), invalid);
     assert.equal(withConnectorConnections(home, store => store.list().length), count, "a parsing failure never becomes a successful new unpinned connection");
   }
+});
+
+test("S-69 token activation keeps the previous connection and credential if the new authorization cannot commit", async t => {
+  const home = await homeFor(t), serviceId = "salesforce";
+  await startService(home, serviceId);
+  const token = (key: string) => `${tenant(serviceId)}|${key}`;
+  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: "Original", token: token(beforeToken) } });
+  const connectionId = saved.connection_id;
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope("tenant-activation"), pluginId: "be15d07c-406a-4ccf-b13d-9a9a8aea97cc", slotId: "account", serviceId, connectionId }));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
+  try {
+    new ConnectorProtocolStore(db).save({ connectionId, serviceId, protocol: "token" });
+    const before = snapshot(home, connectionId);
+    const activation: Completion = { kind: "token", target: { connectionId, expectedRevision: before.row.updated_at },
+      input: { serviceId, displayName: "Replacement", token: token(afterToken) } };
+    // Fail at COMMIT, after the credential and every database statement have succeeded.
+    db.exec(`CREATE TABLE fixture_parent(id INTEGER PRIMARY KEY);
+      CREATE TABLE fixture_child(id INTEGER REFERENCES fixture_parent(id) DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER fail_authorization AFTER UPDATE OF authorized_at ON connector_connections
+      BEGIN INSERT INTO fixture_child VALUES(1); END;`);
+    assert.throws(() => activateConnectorConnection(home, activation), /FOREIGN KEY constraint failed/iu);
+    assert.deepEqual(snapshot(home, connectionId), before);
+    db.exec("DROP TRIGGER fail_authorization");
+    assert.equal(activateConnectorConnection(home, activation).connection_id, connectionId);
+    const after = snapshot(home, connectionId);
+    assert.equal(after.row.display_name, activation.input.displayName);
+    assert.equal(after.secrets[0], activation.input.token);
+    assert.notEqual(after.row.updated_at, before.row.updated_at);
+    assert.equal(after.protocol, null);
+    assert.equal(after.origin, before.origin);
+    assert.equal(after.binding, before.binding);
+  } finally { db.close(); }
+});
+
+test("S-69 token activation leaves no account or credential when pinning the tenant fails", async t => {
+  const home = await homeFor(t), serviceId = "salesforce";
+  await startService(home, serviceId);
+  const activation: Completion = { kind: "token", input: { serviceId, displayName: "Original", token: `${tenant(serviceId)}|${beforeToken}` } };
+  const accounts = () => withConnectorConnections(home, store => store.list(serviceId));
+  const rows = accounts(), entries = runWithMolisWorkHome(home, readSecretsFileMeta).entryCount;
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
+  try {
+    db.exec("CREATE TRIGGER refuse_pin BEFORE INSERT ON connector_connection_targets BEGIN SELECT RAISE(ABORT,'fixture refuses pin'); END");
+    assert.throws(() => activateConnectorConnection(home, activation), /fixture refuses pin/u);
+    assert.deepEqual(accounts(), rows);
+    assert.equal(runWithMolisWorkHome(home, readSecretsFileMeta).entryCount, entries);
+    db.exec("DROP TRIGGER refuse_pin");
+    const saved = activateConnectorConnection(home, activation);
+    assert.equal(snapshot(home, saved.connection_id).origin, tenant(serviceId));
+    assert.equal(accounts().length, rows.length + 1);
+  } finally { db.close(); }
 });
 
 test("S-69 RAC-654 a revision changed while reauthorizing refuses before replacing token or OAuth material", async t => {

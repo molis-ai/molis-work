@@ -445,11 +445,7 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     if (tenantOrigin && pinned && pinned !== tenantOrigin) throw connectorErrors["connector.connection.service_mismatch"]("Connection is pinned to another origin", { key: "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", args: { pinned, origin: tenantOrigin } });
   }
   assertMcpActivationSource(completion, mcpCheck);
-  const register = () => withConnectorConnections(home, store => {
-    const saved = save(store);
-    if (completion.kind === "token" && tenantOrigin) store.assertTarget(saved.connection_id, saved.service_id, tenantOrigin);
-    return saved;
-  });
+  const register = () => withConnectorConnections(home, save);
   const row = completion.kind === "oauth" || completion.kind === "mcp" ? saveAuthorizedConnection(completion) : register();
 
   function saveAuthorizedConnection(authorized: Extract<ConnectorActivation, { kind: "oauth" | "mcp" }>) {
@@ -474,11 +470,12 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     if (completion.kind === "oauth") return store.upsertOAuth(completion.input, completion.protocol, tenantOrigin);
     if (completion.kind === "mcp") return store.saveProtocol(completion.input, completion.protocol);
     if (completion.kind === "cli") return store.saveCli({ ...completion.input, expectedRevisions: new Map(completion.revisions) });
-    if (!completion.target) return store.createToken(completion.input);
+    if (!completion.target) return store.createToken(completion.input, tenantOrigin);
     const current = store.require(completion.target.connectionId, completion.input.serviceId);
     if (completion.input.accountLabel && current.account_label && completion.input.accountLabel !== current.account_label) throw connectorErrors["connector.connection.invalid"]("Authorized account differs from the connected account", { key: "workbench.connectors.error.account-mismatch" });
-    if (completion.input.displayName !== current.display_name) store.rename(current.connection_id, completion.input.displayName);
-    return store.replaceToken(current.connection_id, completion.input.token);
+    return store.replaceToken(current.connection_id, completion.input.token, {
+      displayName: completion.input.displayName, expectedRevision: completion.target.expectedRevision, tenantOrigin,
+    });
   }
   if (completion.kind === "cli") {
     const config = { connectionId: row.connection_id, serviceId: row.service_id, protocol: "cli" as const, binary: completion.binary, fingerprint: completion.fingerprint };

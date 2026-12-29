@@ -470,24 +470,40 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return this.db.prepare("SELECT 1 FROM connector_bindings WHERE connection_id = ? LIMIT 1").get(connectionId) !== undefined;
   }
 
-  createToken(input: ConnectorTokenInput): ConnectorConnectionRecord {
+  /** Keep the token and its authorization together. The vault is separate, so a failed final COMMIT needs its own undo. */
+  private saveToken(ref: string, token: string, writeConnection: () => void): void {
+    let undo: (() => void) | undefined;
+    try {
+      inConnectorTransaction(this.db, () => {
+        writeConnection();
+        const previous = this.secrets.get(ref);
+        // A durable write can fail after the vault file was already replaced.
+        undo = () => {
+          if (this.secrets.get(ref) !== token || previous === token) return;
+          if (previous === null) this.secrets.delete(ref);
+          else this.secrets.put(ref, previous);
+        };
+        this.secrets.put(ref, token);
+      });
+    } catch (error) {
+      if (undo) rollbackPreservingError(error, undo);
+      throw error;
+    }
+  }
+
+  createToken(input: ConnectorTokenInput, tenantOrigin?: string | null): ConnectorConnectionRecord {
     const { serviceId, displayName, token } = normalizeConnectorTokenInput(input);
     const connectionId = randomUUID();
     const ref = `connector-connection:${connectionId}:token`;
     const now = this.now().toISOString();
-    this.secrets.put(ref, token);
-    try {
-      inConnectorTransaction(this.db, () => {
-        this.db.prepare(`INSERT INTO connector_connections
-          (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
-          input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now, now);
-        rememberAddresses(this.db, connectionId, serviceId);
-      });
-    } catch (error) {
-      this.secrets.delete(ref);
-      throw error;
-    }
+    this.saveToken(ref, token, () => {
+      this.db.prepare(`INSERT INTO connector_connections
+        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
+        input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now, now);
+      rememberAddresses(this.db, connectionId, serviceId);
+      if (tenantOrigin) this.assertTarget(connectionId, serviceId, tenantOrigin);
+    });
     return this.require(connectionId);
   }
 
@@ -582,13 +598,18 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return this.require(connectionId);
   }
 
-  replaceToken(connectionId: string, token: string): ConnectorConnectionRecord {
+  replaceToken(connectionId: string, token: string, activation?: { displayName: string; expectedRevision: string | undefined; tenantOrigin: string | null }): ConnectorConnectionRecord {
     const connection = this.require(connectionId);
     if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("Connection does not support token updates", { key: "workbench.connectors.error.key-unsupported" });
-    this.secrets.put(connection.credential_ref, tokenValue(token));
-    if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
-    const now = nextChange(this.db, connectionId, this.now());
-    this.db.prepare("UPDATE connector_connections SET disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(now, now, connectionId);
+    const name = activation ? requiredText(activation.displayName, "name") : connection.display_name;
+    this.saveToken(connection.credential_ref, tokenValue(token), () => {
+      const revision = activation ? activation.expectedRevision : connection.updated_at;
+      if (this.require(connectionId).updated_at !== revision) throw connectorErrors["connector.connection.invalid"]("Connection changed before activation", { key: "workbench.connectors.error.setup-changed" });
+      if (activation?.tenantOrigin) this.assertTarget(connectionId, connection.service_id, activation.tenantOrigin);
+      if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
+      const now = nextChange(this.db, connectionId, this.now());
+      this.db.prepare("UPDATE connector_connections SET display_name = ?, disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(name, now, now, connectionId);
+    });
     this.onChange?.(connectionId);
     return this.require(connectionId);
   }

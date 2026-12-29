@@ -1,6 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { ActionError, bindActionClient, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,7 +10,8 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { publishingProject } from "./fixtures/published-object.js";
 import { createWorkBriefPlugin, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
-import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
+import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
@@ -22,7 +22,7 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { browserModule, settingsModule } from "./fixtures/workbench-browser-module.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { hostTextProblems, molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -39,10 +39,7 @@ const refusal = async (operation: Promise<unknown>) => { try { await operation; 
 const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
 
 function mountBriefModule(context: vm.Context, host: unknown) {
-  const url = workBriefWorkbench.clientFactory;
-  assert.ok(url instanceof URL);
-  const page = vm.runInContext(settingsModule(readFileSync(url, "utf8")), context);
-  page.default(host);
+  vm.runInContext(pageClientScript("work-brief"), context)(host);
 }
 
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
@@ -1844,23 +1841,26 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
   let button: { dataset: { wbAct: string; wbValue: string }; matches(): boolean; getAttribute(): null };
   let onRefresh: (event: { signal: AbortSignal }) => Promise<void>;
   const unreadableEvents: Array<Record<string, unknown>> = [];
+  let editor: { form: MiniElement; value: string; focus(): void; setSelectionRange(): void } | undefined;
   const bodyNode = Object.assign(new EventTarget(), {
     scrollTop: 0,
     closest: () => button,
     contains: () => true,
-    querySelector: () => null,
+    querySelector: (selector: string) => selector === '[data-wb-focus="editor"]' ? editor ?? null : null,
     querySelectorAll: () => [],
   });
   Object.defineProperty(bodyNode, "innerHTML", {
     get() { return bodyHtml; },
-    set(next: string) { bodyHtml = next; },
-    enumerable: true,
-    configurable: true,
+    set(next: string) {
+      bodyHtml = next;
+      const doc = parseMiniHtml(next, tag => new MiniElement(tag)), area = doc.querySelector('[data-wb-focus="editor"]');
+      const form = doc.querySelector('[data-wb-form="claim"]');
+      editor = area && form ? { form, value: area.textContent, focus() {}, setSelectionRange() {} } : undefined;
+    },
   });
   const rootNode = Object.assign(new EventTarget(), {
     dataset: {},
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
-    appendChild() {},
   });
   rootNode.addEventListener("molis-work:item-unreadable", (event: Event) => {
     unreadableEvents.push((event as CustomEvent<Record<string, unknown>>).detail);
@@ -1903,6 +1903,7 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
       },
       own: (fn: () => void) => { cleanups.push(fn); },
     }),
+    confirm: async () => false,
     onRefresh(fn: typeof onRefresh) { onRefresh = fn; return () => {}; },
     showToast(message: string) { messages.push(message); },
     onOpenRecord: (fn: OpenRecordFn) => {
@@ -1931,7 +1932,10 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     button = { dataset: { wbAct, wbValue }, matches: () => false, getAttribute: () => null };
     bodyNode.dispatchEvent(new Event("click"));
   }
-  return { html: () => bodyHtml, openRecordSlot, unreadableEvents, rootNode, waitUntil, messages, merges, click, wbHost,
+  return { html: () => bodyHtml, unreadableEvents, waitUntil, messages, merges, click, wbHost,
+    editor: () => { assert.ok(editor); return editor; },
+    open: (id: string, reason: "link" | "restore" = "link") => openRecordSlot.fn!({ kind: "brief", id, reason }, stop.signal),
+    select: (itemId: string | null, quiet = false) => rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } })),
     refresh: () => onRefresh({ signal: stop.signal }) };
 }
 
@@ -1948,12 +1952,19 @@ test("WBR-05: the page reopens only changed and added choices and drops a choice
   await call(workBriefActions.save, { request_id: once(), draft });
   const read = () => call<BriefView>(workBriefActions.get, { brief_id });
   const before = await read();
-  const { html, click, waitUntil, messages, merges, refresh } = mountBriefReader(t, call);
+  const { html, click, waitUntil, messages, merges, refresh, select, open } = mountBriefReader(t, call);
   const text = pageText("zh", "work-brief");
   await waitUntil(() => html().includes("Tuesday") && html().includes("Friday"), "two versions of the same sentence");
   click("pick", `theirs:${date}`);
   click("pick", `mine:${size}`);
   await waitUntil(() => html().includes(text("work-brief.proposal.ready")), "ready to merge");
+
+  // Neither a restored selection nor a cancelled request to open another brief loses the choices.
+  select("elsewhere", true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.ok(html().includes(text("work-brief.proposal.ready")));
+  assert.equal(await open("elsewhere"), false);
+  assert.ok(html().includes(text("work-brief.proposal.ready")));
 
   // The second window does not notify the first before it submits. The text even returns to the original wording.
   await edit(date, "Wednesday");
@@ -1996,60 +2007,44 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
 
   assert.deepEqual(createWorkBriefPlugin().manifest.ui?.views?.[0]?.record_kinds, ["brief"]);
 
-  const { html, waitUntil, openRecordSlot, unreadableEvents, rootNode, click, wbHost } = mountBriefReader(t, call);
+  const { html, waitUntil, open, select, editor, unreadableEvents, click, wbHost } = mountBriefReader(t, call);
   await waitUntil(() => html().includes("Home brief body"), "initial home brief render");
-  assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
 
   // Open topic brief via host.onOpenRecord (matching UiPluginClientHost OpenRecordRequest).
-  const openingTopic = openRecordSlot.fn!({ kind: "brief", id: topic.brief.brief_id, reason: "link" }, new AbortController().signal);
+  const openingTopic = open(topic.brief.brief_id);
   assert.equal(html().includes("Home brief body"), false, "loading another brief immediately retires the previous brief's controls");
   const openedTopic = await openingTopic;
   assert.equal(openedTopic, true);
   await waitUntil(() => html().includes("Topic Alpha body") && html().includes("Topic Alpha"), "topic brief via onOpenRecord");
 
-  // Open 111-2 saved copy via molis-work:select-item event.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
-    detail: { itemId: copy.brief.brief_id },
-  }));
+  select(copy.brief.brief_id);
   await waitUntil(() => html().includes("Saved Copy Beta body") && html().includes("Saved Copy Beta"), "saved copy via select-item");
-
-  // Selecting a missing brief returns false / dispatches molis-work:item-unreadable.
-  const openedMissing = await openRecordSlot.fn!({ kind: "brief", id: "missing-brief-id", reason: "link" }, new AbortController().signal);
-  assert.equal(openedMissing, false);
+  assert.equal(await open("missing-brief-id"), false);
   await waitUntil(() => unreadableEvents.some(detail => detail.itemId === "missing-brief-id"), "item-unreadable event for missing brief");
+  select(null);
+  await waitUntil(() => html().includes("Home brief body"), "return to home brief");
 
-  // Passing itemId: null via molis-work:select-item returns to the partition's home brief.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
-    detail: { itemId: null },
-  }));
-  await waitUntil(() => html().includes("Home brief body") && home.brief.brief_id.length > 0, "return to home brief");
-
-  // P2-9: molis-work:select-item guards active claim editing: cancels switch when confirm returns false, switches when confirmed.
-  let confirmAnswer = false;
-  const confirmCalls: Array<{ title: string; body: string }> = [];
-  (wbHost as Record<string, unknown>).confirm = async (opts: { title: string; body: string }) => {
-    confirmCalls.push(opts);
-    return confirmAnswer;
-  };
+  // P2-9: both entry points respect unsaved work. A cancelled switch never marks the target unreadable.
+  let accept = false, asked = 0;
+  wbHost.confirm = async () => { asked++; return accept; };
   const claimId = home.version!.claims[0]!.claim_id;
   click("edit-claim", claimId);
   await waitUntil(() => html().includes('data-wb-form="claim"'), "claim editor opened");
-
-  // Quiet select-item while editing does not prompt or switch away.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id, quiet: true } }));
+  editor().value = "Still drafting";
+  const id = topic.brief.brief_id;
+  select(id, true);
   await new Promise<void>(resolve => setImmediate(resolve));
-  assert.equal(confirmCalls.length, 0, "quiet select-item does not interrupt active editing");
-  assert.equal(html().includes('data-wb-form="claim"'), true);
-
-  // Explicit select-item while editing prompts via host.confirm; cancelling keeps editor open on home brief.
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
-  await waitUntil(() => confirmCalls.length === 1, "confirm dialog shown for unsaved claim edit");
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.equal(html().includes('data-wb-form="claim"'), true, "cancelling confirm keeps claim editor intact");
-  assert.equal(html().includes("Topic Alpha body"), false);
-
-  // Confirming switches to topic brief and clears editor.
-  confirmAnswer = true;
-  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
-  await waitUntil(() => confirmCalls.length === 2 && html().includes("Topic Alpha body"), "confirming switches to topic brief");
+  assert.equal(await open(id, "restore"), false);
+  assert.deepEqual([asked, editor().value], [0, "Still drafting"]);
+  select(id);
+  await waitUntil(() => asked === 1, "confirm dialog shown for unsaved claim edit");
+  assert.equal(await open(id), false);
+  assert.deepEqual([asked, editor().value, unreadableEvents.length], [2, "Still drafting", 1]);
+  accept = true;
+  select(id);
+  await waitUntil(() => asked === 3 && html().includes("Topic Alpha body"), "confirming switches to topic brief");
+  assert.ok(await open(home.brief.brief_id));
+  click("edit-claim", claimId);
+  await waitUntil(() => html().includes('data-wb-form="claim"'), "reopen the original sentence");
+  assert.equal(editor().value, "Home brief body");
 });

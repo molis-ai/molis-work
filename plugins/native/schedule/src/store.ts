@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createCreationTokenStore, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { decodeTiming, scheduleErrors, type Row, type ScheduleReader, type ScheduleTiming, type ScheduleWriter } from "./shared.js";
 
 /** The object a task is about (a risk it reviews): named to find the task again, never a grant to read it. */
@@ -76,7 +76,13 @@ export function discardCreation(db: ScheduleWriter, id: string, token: string, a
   if (Number(db.run("DELETE FROM schedule_tasks WHERE task_id = ? AND local_revision = ?", [id, revision]).changes) !== 1) throw changedSinceCreation();
 }
 
-export function deleteTask(db: ScheduleWriter, id: string): void {
+/** A sync or two saves in the same millisecond can produce different settings with the same updated_at. */
+export const taskRevision = (task: ScheduleTask): string => sha256Json(task);
+
+export function deleteTask(db: ScheduleWriter, id: string, expected?: string): void {
+  const task = mustTask(db, id);
+  if (expected !== undefined && taskRevision(task) !== expected)
+    throw new ActionError("actions.conflict", "Scheduled task changed since confirmation", { text_key: "schedule.error.delete-changed" });
   db.run("DELETE FROM schedule_creations WHERE task_id = ?", [id]);
   db.run("DELETE FROM schedule_pending_notifications WHERE json_extract(payload_json, '$.open.id') = ?", [id]);
   db.run("DELETE FROM schedule_runs WHERE timer_id = ?", [id]);

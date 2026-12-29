@@ -65,6 +65,7 @@
     "schedule.delete.title": "Delete {title}?",
     "schedule.delete.body": "The task and its run history will be permanently deleted. Existing conversations will remain.",
     "schedule.delete.done": "Scheduled task deleted.",
+    "schedule.error.delete-changed": "This task changed and wasn’t deleted. Review the latest version before deleting it.",
     "schedule.error.action": "Action failed. Please try again.",
     "schedule.error.load": "Couldn’t load scheduled tasks.",
     "schedule.error.save": "Couldn’t save changes.",

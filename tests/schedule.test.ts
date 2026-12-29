@@ -102,6 +102,24 @@ test("125-4b a time nothing was running for is missed, never made up, and said a
   assert.equal(bench.told.length, 1, "after a run, what was missed before it is not said again");
 });
 
+test("Schedule deletion confirms the version the person saw, even for two writes in one clock tick", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ repeat: weekly([1]) });
+  const id = task.id;
+  await bench.call(scheduleActions.run, { id });
+  const seen = await bench.item(id);
+  await bench.call(scheduleActions.update, { task_id: id, instructions: "只汇总本月的进展。" });
+  const newer = await bench.item(id);
+  assert.equal(seen.updated_at, newer.updated_at);
+  await assert.rejects(bench.call(scheduleActions.remove, { id, expected_revision: seen.revision }), refused("actions.conflict", "schedule.error.delete-changed"));
+  assert.deepEqual(await bench.item(id), newer);
+  assert.equal(newer.instructions, "只汇总本月的进展。");
+  assert.equal(bench.kept(), 1);
+  assert.equal(bench.entries().length, 1);
+  await bench.call(scheduleActions.remove, { id, expected_revision: newer.revision });
+  assert.deepEqual([(await bench.list()).items, bench.entries(), bench.kept()], [[], [], 0]);
+  assert.equal(bench.works.size, 1);
+});
+
 test("125-4b turned off it waits for nothing; changed, it keeps what was left out; run now leaves its times alone; deleted, nothing is left", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ repeat: weekly([1]) });
   const off = await bench.call<{ item: { state: string; next_at: null } }>(scheduleActions.setEnabled, { id: task.id, enabled: false });

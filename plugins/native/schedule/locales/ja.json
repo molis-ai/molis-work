@@ -59,6 +59,7 @@
     "schedule.delete.title": "{title}を削除しますか？",
     "schedule.delete.body": "タスクと実行履歴を完全に削除します。既存の会話は残ります。",
     "schedule.delete.done": "定時タスクを削除しました。",
+    "schedule.error.delete-changed": "タスクが変更されたため、削除しませんでした。最新の内容を確認してから、削除するかどうかを決めてください。",
     "schedule.error.action": "操作を完了できませんでした。もう一度お試しください。",
     "schedule.error.load": "定時タスクを読み込めませんでした。",
     "schedule.error.save": "変更を保存できませんでした。",

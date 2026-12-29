@@ -195,8 +195,8 @@ export class ScheduleRuntime {
   }
 
   /** Deleted, with its runs and what was said about it. */
-  async remove(id: string, authority: Pick<ScheduleAuthority, "beforeEffect">): Promise<void> {
-    await this.write(authority, (tx, touched) => { touched(id); deleteTask(tx, id); });
+  async remove(id: string, authority: Pick<ScheduleAuthority, "beforeEffect">, expectedRevision?: string): Promise<void> {
+    await this.write(authority, (tx, touched) => { deleteTask(tx, id, expectedRevision); touched(id); });
     // It is deleted, also when taking down what was said does not work.
     await this.services.notifications!.settle({ id }).catch(() => undefined);
   }

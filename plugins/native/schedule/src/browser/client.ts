@@ -21,7 +21,9 @@ function createScheduleCaller(host: ScheduleHost) {
     catch (error) {
       if (isAbort(error)) throw error;
       const failure = (error && typeof error === "object" ? error : new Error(uiText.text("schedule.error.action"))) as Failure;
-      failure.message = host.readRefusal(failure.status ?? 0, failure.code) || failure.message || uiText.text("schedule.error.action");
+      failure.message = capability === "schedule.tasks.delete" && failure.code === "actions.conflict"
+        ? uiText.text("schedule.error.delete-changed")
+        : host.readRefusal(failure.status ?? 0, failure.code) || failure.message || uiText.text("schedule.error.action");
       throw failure;
     }
   };
@@ -283,7 +285,10 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const change = (capability: ScheduleAction, input: unknown, done?: string) => onOpen(async () => {
-    const id = state.open, { item } = await call<{ item?: ScheduleItem }>(capability, input);
+    const id = state.open, { item } = await call<{ item?: ScheduleItem }>(capability, input).catch(async error => {
+      if (capability === "schedule.tasks.delete" && (error as Failure).code === "actions.conflict") await load();
+      throw error;
+    });
     if (item) recordLatest(item.id, item);
     else if (id && capability === "schedule.tasks.delete") recordLatest(id, null);
     if (state.open === id) { if (item) state.detail = item; else Object.assign(state, { open: null, detail: null }); }
@@ -323,7 +328,8 @@ export function scheduleClient(host: ScheduleHost): void {
       cancelLabel: uiText.text("schedule.action.cancel"),
       tone: "danger",
     });
-    if (ok) await change("schedule.tasks.delete", { id: item.id }, uiText.text("schedule.delete.done"));
+    if (ok && state.open === item.id && !state.draft)
+      await change("schedule.tasks.delete", { id: item.id, expected_revision: item.revision }, uiText.text("schedule.delete.done"));
   }
 
   bindScheduleEvents(host, page, list, panel, state, work, ime, run, editor, loader, paintPanel, open, inView, change, goThere, stopOther, holdAll, chooseModel, remove);

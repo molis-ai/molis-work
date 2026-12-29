@@ -17,7 +17,7 @@ export interface ScheduleRunView {
 }
 /** A row of the one table: what is to be done, when, and how the last time went. */
 export interface ScheduleItem extends ScheduleTiming {
-  id: string; title: string; next_at: string | null;
+  id: string; revision: string; title: string; next_at: string | null;
   /** `ended`: no time is left. */
   state: "on" | "paused" | "ended"; updated_at: string;
   instructions: string; subject: { kind: string; id: string } | null;
@@ -29,7 +29,7 @@ export interface ScheduleItem extends ScheduleTiming {
 const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { type: "null" }] }) as const;
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "missed", "gone"] }, work_id: nullable(text), problem, reply: nullable(text) });
-const item = object({ id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
+const item = object({ id, revision: id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
   instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
@@ -70,7 +70,7 @@ export const scheduleActions = {
     object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
   run: define<{ item: ScheduleItem }>()("tasks.run", "立即运行一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时任务", "Permanently delete a scheduled task and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
-    object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
+    object({ id, expected_revision: id }, ["id"]), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
   entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };

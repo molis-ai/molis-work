@@ -151,6 +151,26 @@ test("Schedule saves only edited fields when another caller updates the same tas
   assert.deepEqual(await save(), paused, "saving an untouched form must not write a new revision");
 });
 
+test("Schedule reopens the updated task when it changed while deletion was being confirmed", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, caller, client } = page;
+  const task = await page.create("月报", { at: new Date(Date.now() + 3_600_000).toISOString() });
+  await page.open();
+  await child.click(row(task.id));
+  await child.waitFor(`document.querySelector('${act("delete")}')`);
+  await child.click(act("delete"));
+  await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, title: "季度报告" });
+  await page.confirm("danger");
+  await child.waitFor(`document.querySelector('[data-schedule-error]')?.textContent.includes(${JSON.stringify(pageText("zh", "schedule")("schedule.error.delete-changed"))})`);
+  assert.equal((await page.list())[0]?.title, "季度报告");
+  assert.ok((await page.text(row(task.id))).includes("季度报告"));
+  await child.click(act("delete"));
+  await page.confirm("danger");
+  await child.waitFor(`!document.querySelector('${row(task.id)}')`);
+  assert.equal((await page.list()).length, 0);
+});
+
 test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { browser, child } = page;

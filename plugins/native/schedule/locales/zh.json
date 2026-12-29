@@ -59,6 +59,7 @@
     "schedule.delete.title": "删除{title}？",
     "schedule.delete.body": "任务及其执行记录将永久删除。已开启的对话会保留。",
     "schedule.delete.done": "已删除定时任务",
+    "schedule.error.delete-changed": "任务已更改，未删除。请查看最新内容后再决定是否删除。",
     "schedule.error.action": "操作未能完成，请重试。",
     "schedule.error.load": "无法加载定时任务列表。",
     "schedule.error.save": "无法保存更改。",

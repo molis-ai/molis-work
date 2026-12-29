@@ -12,7 +12,7 @@ import { scheduleCollection } from "./replication.js";
 import { ScheduleRuntime, authorityOf } from "./runtime.js";
 import { scheduleSentenceHandler } from "./sentence.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, scheduleErrors, timingOf, type CreateTaskInput, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
-import { discardCreation, insertTask, keepCreation, latestRuns, listTasks, mustTask, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
+import { discardCreation, insertTask, keepCreation, latestRuns, listTasks, mustTask, saveTask, taskRevision, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
 export function whenText(timing: ScheduleTiming): string {
@@ -48,7 +48,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     return tasks.map(task => {
       const { task_id: id, enabled, title, run_at, repeat, updated_at, instructions, subject, set_by } = task, next_at = coming(task);
       const runs = [...(kept.get(id) ?? []).map(runView), ...(missed.get(id) ?? [])].sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, options.runs);
-      return { id, title, run_at, repeat, next_at, state: next_at ? "on" : enabled ? "ended" : "paused", updated_at, instructions, subject, set_by, runs };
+      return { id, revision: taskRevision(task), title, run_at, repeat, next_at, state: next_at ? "on" : enabled ? "ended" : "paused", updated_at, instructions, subject, set_by, runs };
     });
   }
   const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });
@@ -143,7 +143,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {
-      await runtime.remove(mustTask(runtime.db, input.id).task_id, caller);
+      await runtime.remove(input.id, caller, input.expected_revision);
       return { deleted: true as const };
     }),
     bindSearchEntriesHandler(scheduleActions.entries, caller => {

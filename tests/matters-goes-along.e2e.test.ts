@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { FACE, KEPT_IN, LINK, type MatterThing, openedMatters, SCENE } from "./fixtures/matters-page.js";
 import { changedAt } from "./fixtures/observation-block.js";
 
@@ -16,7 +17,10 @@ test("122-3 what usually changes along and has not this time is told in the two 
   await change(entry, guide, [...weeks, 1]); await change(signup, page, weeks.filter((_, index) => index !== 2).map(week => week - .1));
   await f.open(0);
   await show("all");
-  assert.deepEqual(await f.kinds(), ["affected open"]);
+  // On a busy computer the names may not be read at once: then nothing is told until they are.
+  let told = await f.post<RelationsFindResult>("mainline/relations/find", {});
+  for (let tries = 0; !told.relations.length && tries < 40; tries += 1) { await new Promise(done => setTimeout(done, 250)); told = await f.post<RelationsFindResult>("mainline/relations/find", {}); }
+  assert.deepEqual(told.relations.map(({ kind, state, reason }) => [kind, state, reason.code]), [["affected", "open", "goes_along"]], JSON.stringify(told));
   const inside = (id: string) => `${FACE} [data-mt-item="${id}"] [data-mt-link]`, press = async (id: string) => { await click(`${FACE} [data-mt-open="${id}"]`); await waitFor(`!!document.querySelector('${inside(id)}')`); };
 
   await t.test("it is a hint: the page draws nothing for it, and each matter says it of its own thing", async () => {

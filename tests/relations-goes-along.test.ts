@@ -53,6 +53,9 @@ test("122-3 a thing is said to be left behind only when it nearly always went al
     ["it is in two matters", [...weeks([1, 2, 3, 4, 5]), today], { matters: [...apart, { item_id: "C", things: [page] }] }, []],
     ["it is a conversation", [...weeks([1, 2, 3, 4, 5]).map(touch => touch.subject === page ? { ...touch, subject: { kind: "talk", id: "page" } } : touch), today], { matters: [{ item_id: "A", things: [guide] }, { item_id: "B", things: [{ kind: "talk", id: "page" }] }] }, []],
   ];
+  // The same habit, at whatever minute of the hour they work: with not much else changed, so that it is a close thing.
+  const often = [...weeks([1, 2, 3, 5]).filter(({ subject }) => !subject.id.startsWith("other-") || Number(subject.id.slice(6)) < 15), today];
+  for (const minutes of [0, 5, 10, 15, 20, 25]) assert.deepEqual(found(often.map(touch => ({ ...touch, at: new Date(Date.parse(touch.at) - minutes * 60_000).toISOString() }))), ["affected A-B 4/5"], `${minutes} minutes earlier`);
   for (const [what, touches, more, expected] of cases) assert.deepEqual(found(touches, more), expected, what);
 });
 

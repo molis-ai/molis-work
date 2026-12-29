@@ -125,8 +125,9 @@ export function goesAlong(matters: readonly HabitMatter[], { touches, missing }:
       if (then.item_id === first.item_id || (latest.get(then.key) ?? "") >= time(last.from - WITHIN_MS)!) return [];
       const own = changes.get(then.key)!, along = before.map(time => own.find(at => at >= time.from && at <= time.to + WITHIN_MS)), went = along.filter(at => at !== undefined);
       if (went.length < least.along || dates(went) < least.days) return [];
-      // How often it is changed at all, for as many stretches of work as each of those times took.
-      const share = new Set(own.map(slotOf)).size / slots.size, chances = before.map(({ from, to }) => 1 - (1 - share) ** [...slots].filter(slot => slot >= slotOf(from) && slot <= slotOf(to + WITHIN_MS)).length);
+      // In how many of the half hours in which anything was changed it was, for as many half hours as each of those times took with the one after it.
+      // By how long they took, not by which half hours of the clock they fell into: the same habit counts the same at five to and at five past.
+      const share = new Set(own.map(slotOf)).size / slots.size, chances = before.map(({ from, to }) => 1 - (1 - share) ** (1 + (to - from) / WITHIN_MS));
       if (atLeast(went.length, chances) >= least.chance) return [];
       const version = versions.get(then.key);
       return [{ kind: "affected", code: "goes_along", a: first.item_id, b: then.item_id, evidence: [], rests_on: [first.key, then.key, time(last.from)!], at: time(last.to)!,

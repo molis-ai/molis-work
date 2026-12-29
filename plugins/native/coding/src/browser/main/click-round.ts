@@ -8,7 +8,7 @@ import { renderHome, showHome } from "./home.js";
 import { wayOfRole } from "../../words.js";
 import type { ClickRule } from "./helpers.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
-import { refreshState } from "./configuration.js";
+import { noteSessionChange, refreshState } from "./configuration.js";
 import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
@@ -55,13 +55,35 @@ export async function openMcp(page: Page) {
   q<HTMLDialogElement>("[data-coding-mcp-dialog]").showModal();
 }
 
+/** The write already returned the session. The lists can follow it even if their next read fails. */
+async function moveSession(page: Page, id: string, archive: boolean) {
+  const { s } = page;
+  const { session } = await api<{ session: SessionRecord }>(page, sessionPath(id), "PATCH", { archive });
+  noteSessionChange(page, session);
+  if (s.archived) {
+    const others = s.archived.rows.filter(row => row.session_id !== id);
+    // A read already under way holds the previous object and cannot put a restored row back.
+    s.archived = { ...s.archived, loading: false, rows: archive ? [session, ...others] : others };
+  }
+  renderHome(page);
+}
+
+async function refreshList(page: Page, id: string, archived: boolean) {
+  const { s, lifetime } = page;
+  const stillApplies = () => lifetime.alive && (!s.sessionOnShow || s.current === id)
+    && s.state.sessions.some(row => row.session_id === id) !== archived;
+  try {
+    await refreshState(page);
+    if (!archived && stillApplies()) status(page, uiText.text("coding.session.restored"));
+  } catch (error) {
+    if (stillApplies()) status(page, { error, context: archived ? uiText.text("coding.session.archive-refresh-failed") : uiText.text("coding.session.restore-refresh-failed") });
+  }
+}
+
 /** Brings an archived session back into the active list. */
 async function restore(page: Page, id: string) {
-  const { s } = page;
-  await api(page, sessionPath(id), "PATCH", { archive: false });
-  if (s.archived) s.archived.rows = s.archived.rows.filter(row => row.session_id !== id);
-  await refreshState(page);
-  status(page, uiText.text("coding.session.restored"));
+  await moveSession(page, id, false);
+  await refreshList(page, id, false);
 }
 
 /** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
@@ -71,20 +93,24 @@ async function archive(page: Page, target: HTMLButtonElement) {
   if (!id) return;
   target.disabled = true;
   try {
-    await api(page, sessionPath(id), "PATCH", { archive: true });
+    await moveSession(page, id, true);
     if (s.current === id) {
       if (changeReview.active()) changeReview.close();
       leaveSession(page, false);
       draft.release();
       s.generation++;
       s.current = "";
-      s.lastRun = null;
       followMemory(page);
       host.openPlugin?.(CODING_PLUGIN_ID);
       showHome(page);
     }
-    await refreshState(page);
-    if (lifetime.alive) host.showToast(uiText.text("coding.session.archived"), { undo: () => { if (lifetime.alive) void restore(page, id).catch(error => status(page, { error })); } });
+    let undone = false;
+    if (lifetime.alive) host.showToast(uiText.text("coding.session.archived"), { undo: () => {
+      if (!lifetime.alive || undone || s.state.sessions.some(row => row.session_id === id)) return;
+      undone = true;
+      void restore(page, id).catch(error => status(page, { error }));
+    } });
+    await refreshList(page, id, true);
   } finally {
     target.disabled = false;
   }

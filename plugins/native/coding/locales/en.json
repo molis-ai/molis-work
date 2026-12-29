@@ -1412,6 +1412,8 @@
     "coding.server.worktree-not-run": "This session hasn’t run a turn in this separate worktree yet, so there are no changes to apply.",
     "coding.session.archive-incomplete": "Archiving is not complete. Please try again.",
     "coding.session.archived": "Session archived.",
+    "coding.session.archive-refresh-failed": "The session was archived. The list couldn’t be refreshed.",
+    "coding.session.restore-refresh-failed": "The session was restored. The list couldn’t be refreshed.",
     "coding.session.background-unreadable": "Background command · Status temporarily unavailable",
     "coding.session.choose-first": "Choose or start a coding session first.",
     "coding.session.lifecycle-conflict": "The session is starting or has changed. Review it before choosing again.",

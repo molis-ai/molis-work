@@ -1268,6 +1268,8 @@
     "coding.server.worktree-not-run": "此对话未在该独立工作树中执行过任何轮次，没有可整合的改动",
     "coding.session.archive-incomplete": "归档还没完成，请重试。",
     "coding.session.archived": "对话已归档。",
+    "coding.session.archive-refresh-failed": "对话已归档，列表未能刷新。",
+    "coding.session.restore-refresh-failed": "对话已恢复，列表未能刷新。",
     "coding.session.background-unreadable": "后台命令 · 状态暂不可读",
     "coding.session.choose-first": "请先选择或新建 Coding 对话。",
     "coding.session.lifecycle-conflict": "对话正在启动或已被修改，请重新查看后再决定。",

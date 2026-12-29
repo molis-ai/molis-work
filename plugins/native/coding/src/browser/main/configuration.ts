@@ -13,17 +13,19 @@ import { readCurrent } from "./read.js";
 import { readRecovery } from "./goals.js";
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
 
-const stateReads = new WeakMap<Page, { seq: number; created: Map<string, { record: SessionRecord; afterSeq: number }> }>();
+const stateReads = new WeakMap<Page, { seq: number; changed: Map<string, { record: SessionRecord; afterSeq: number }> }>();
 const stateTracker = (page: Page) => {
   let tracker = stateReads.get(page);
-  if (!tracker) stateReads.set(page, tracker = { seq: 0, created: new Map() });
+  if (!tracker) stateReads.set(page, tracker = { seq: 0, changed: new Map() });
   return tracker;
 };
 
-/** Keeps a freshly created session visible until a `/state` read that began after `POST /sessions` settles. */
-export function noteCreatedSession(page: Page, session: SessionRecord): void {
-  const tracker = stateTracker(page);
-  tracker.created.set(session.session_id, { record: session, afterSeq: tracker.seq });
+/** A creation, archive or restore owns list membership until a read started after its receipt settles. */
+export function noteSessionChange(page: Page, session: SessionRecord): void {
+  const tracker = stateTracker(page), { s } = page;
+  tracker.changed.set(session.session_id, { record: session, afterSeq: tracker.seq });
+  const others = s.state.sessions.filter(item => item.session_id !== session.session_id);
+  s.state = { ...s.state, sessions: session.archived ? others : [session, ...others] };
 }
 
 /** Puts the session's remembered start (intent, model, directory, effort) back on the composer. */
@@ -140,14 +142,15 @@ async function readState(page: Page) {
   const path = s.workspaceId && s.workspaceId !== defaultFolder ? "/state?workspace_id=" + encodeURIComponent(s.workspaceId) : "/state";
   const tracker = stateTracker(page), seq = ++tracker.seq;
   const result = await api<StateRead>(page, path);
-  const missing: SessionRecord[] = [];
-  for (const [id, entry] of tracker.created) {
-    if (result.sessions.some(item => item.session_id === id) || entry.afterSeq < seq) tracker.created.delete(id);
-    else missing.push(entry.record);
+  const missing: SessionRecord[] = [], removed = new Set<string>();
+  for (const [id, entry] of tracker.changed) {
+    if (entry.afterSeq < seq) tracker.changed.delete(id);
+    else if (entry.record.archived) removed.add(id);
+    else if (!result.sessions.some(item => item.session_id === id)) missing.push(entry.record);
   }
-  s.state = missing.length ? { ...result, sessions: [...missing, ...result.sessions] } : result;
+  s.state = missing.length || removed.size ? { ...result, sessions: [...missing, ...result.sessions.filter(item => !removed.has(item.session_id))] } : result;
   s.stateLoaded = true;
-  const afterRecord = s.current ? result.sessions.find(item => item.session_id === s.current) : undefined;
+  const afterRecord = s.current ? s.state.sessions.find(item => item.session_id === s.current) : undefined;
   retitle(page, s.current, before, afterRecord ? sessionTitle(afterRecord) : undefined);
   composerModels.fill(result.models, result.starting_model);
   if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.starting_model) {

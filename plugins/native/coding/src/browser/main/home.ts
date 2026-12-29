@@ -4,7 +4,7 @@ import type { Page as ListPage } from "@molis-ai/molis-work-contracts/platform/r
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { archivedListHtml, homeListHtml, savedListHtml, welcomeHtml, type WelcomePlace } from "../../page/home-list.js";
 import { sessionTitle, showFailure } from "../dom.js";
-import { noteCreatedSession } from "./configuration.js";
+import { noteSessionChange } from "./configuration.js";
 import { api, controls } from "./helpers.js";
 import type { Page } from "./page.js";
 import { tellAssistant } from "./read.js";
@@ -62,8 +62,7 @@ export async function settleHome(page: Page): Promise<void> {
       s.creating = true;
       // No title: the first round names it, so nothing localized is ever stored.
       try { next = { ...(await api<{ session: SessionRecord }>(page, "/sessions", "POST")).session, unstarted: "empty" }; } finally { s.creating = false; }
-      noteCreatedSession(page, next);
-      s.state = { ...s.state, sessions: [next, ...s.state.sessions] };
+      noteSessionChange(page, next);
     }
     // Another conversation was opened meanwhile.
     if (s.sessionOnShow) return;

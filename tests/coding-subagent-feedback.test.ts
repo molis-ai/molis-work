@@ -459,3 +459,94 @@ test("a late save never relabels another session, even if its first read fails",
   await pending;
   assert.equal(page.title.textContent, "Next title");
 });
+
+function archivePage() {
+  const page = headerPage(), { scope, ctx, onClick, q, s } = page;
+  const writes: { archived: boolean; path: string; reply: PromiseWithResolvers<object> }[] = [];
+  const actions: (() => void)[] = [];
+  const state = Object.assign(s, { archived: { read: true, rows: [] as { session_id: string }[], loading: false, next_cursor: null } });
+  const ask = ctx.molisWorkRequest;
+  ctx.molisWorkRequest = Object.assign((path: string, options: { method: string; body: { archive: boolean } }) => {
+    if (options.method !== "PATCH") return ask(path, options);
+    const reply = Promise.withResolvers<object>();
+    writes.push({ archived: options.body.archive, path, reply });
+    return reply.promise;
+  }, ask);
+  Object.assign(scope.host, { showToast: (_message: string, options: { undo(): void }) => actions.push(options.undo) });
+  const button = q("[data-coding-archive]");
+  Object.assign(button, { closest: () => button, matches: (selector: string) => selector === "[data-coding-archive]" });
+  const archive = (): Promise<void> => onClick(scope, { target: button });
+  const complete = (index: number) => {
+    const write = writes[index]!;
+    write.reply.resolve({ session: { session_id: "s", title: "Original", state: "idle", archived: write.archived, updated_at: new Date().toISOString() } });
+  };
+  const lists = () => [state.state.sessions, state.archived.rows].map(rows => Array.from(rows, row => row.session_id));
+  return { ...page, archive, actions, complete, writes, lists };
+}
+
+test("archive and undo keep the confirmed session list and the unsubmitted draft when both list refreshes fail", async () => {
+  const page = archivePage();
+  page.edit("Still deciding");
+  const archiving = page.archive();
+  page.complete(0);
+  await archiving;
+  assert.equal(page.failures.length, 1);
+  assert.equal(page.actions.length, 1);
+  assert.deepEqual(page.lists(), [["next"], ["s"]]);
+  page.actions[0]!();
+  page.actions[0]!();
+  assert.deepEqual(page.writes.map(write => [write.path, write.archived]), [["/sessions/s", true], ["/sessions/s", false]]);
+  page.complete(1);
+  await setImmediate();
+  assert.equal(page.failures.length, 2);
+  assert.deepEqual(page.lists(), [["s", "next"], []]);
+  page.show();
+  assert.equal(page.field().value, "Still deciding");
+});
+
+test("a failed archive leaves the conversation in place and offers no undo", async () => {
+  const page = archivePage();
+  const saving = page.archive();
+  page.writes[0]!.reply.reject(new Error("archive failed"));
+  await saving;
+  assert.equal(page.actions.length, 0);
+  assert.deepEqual(page.lists(), [["s", "next"], []]);
+  assert.equal(page.current(), "s");
+});
+
+test("a failed undo leaves the archived conversation available for a later restore", async () => {
+  const page = archivePage(), archiving = page.archive();
+  page.complete(0);
+  await archiving;
+  page.actions[0]!();
+  page.writes[1]!.reply.reject(new Error("restore failed"));
+  await setImmediate();
+  assert.deepEqual(page.lists(), [["next"], ["s"]]);
+  assert.equal(page.writes.length, 2);
+});
+
+test("an older list arriving after undo cannot remove the restored conversation", async () => {
+  const page = archivePage(), old = Promise.withResolvers<object>();
+  const ask = page.ctx.molisWorkRequest;
+  let reads = 0;
+  page.ctx.molisWorkRequest = Object.assign((path: string, options: object) => path === "/state" && !reads++ ? old.promise : ask(path, options), ask);
+  Object.assign(page.s, { creating: true, configurations: new Map() });
+  Object.assign(page.scope.turns, { hasAttribute: () => false });
+  Object.assign(page.lifetime, { visible: true });
+  Object.assign(page.scope.refs.composerModels, { fill() {} });
+  const archiving = page.archive();
+  page.complete(0);
+  await setImmediate();
+  assert.equal(reads, 1);
+  page.actions[0]!();
+  page.complete(1);
+  await setImmediate();
+  assert.deepEqual(page.lists(), [["s", "next"], []]);
+  old.resolve({ sessions: [{ session_id: "next", title: "Next title" }], workspaces: [], models: [], runtimes: [] });
+  await archiving;
+  await setImmediate();
+  assert.equal(reads, 2);
+  assert.deepEqual(page.failures.map(error => (error as Error).message), ["session list unavailable"]);
+  assert.deepEqual(page.lists(), [["s", "next"], []]);
+  assert.equal(page.writes.length, 2);
+});

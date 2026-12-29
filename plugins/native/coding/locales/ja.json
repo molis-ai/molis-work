@@ -1333,6 +1333,8 @@
     "coding.server.worktree-not-run": "このセッションではこの独立ワークツリーでまだ 1 ターンも実行していないため、適用できる変更がありません。",
     "coding.session.archive-incomplete": "アーカイブがまだ完了していません。もう一度お試しください。",
     "coding.session.archived": "セッションをアーカイブしました。",
+    "coding.session.archive-refresh-failed": "セッションをアーカイブしました。一覧を更新できませんでした。",
+    "coding.session.restore-refresh-failed": "セッションを復元しました。一覧を更新できませんでした。",
     "coding.session.background-unreadable": "バックグラウンドコマンド · 状態を一時的に読み込めません",
     "coding.session.choose-first": "まず Coding セッションを選択するか新しく作成してください。",
     "coding.session.lifecycle-conflict": "セッションが起動中か変更されたため、あらためて状態を確認してから操作してください。",

@@ -121,7 +121,9 @@ test("what the runtime does not bring the look-up answers with: one kept in anot
 });
 
 test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {
-  const { f, sent, keep, round } = await scripted(t), WINDOW = 32_768;
+  const { f, sent, keep, round } = await scripted(t);
+  // Small, with room beside what every round opens with for some of the card and not for all of it.
+  const WINDOW = 40_960;
   await f.close();
   await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: WINDOW })) }); });
   await f.restart();
@@ -132,6 +134,7 @@ test("a card larger than a small window has room for stops neither the round tha
   const brought = words(sent.at(-1)!), answered = answers(sent.at(-1)!);
   assert.ok(brought.length > 0 && brought.length < texts.length, "a tenth of the window is the runtime's to carry");
   assert.ok(texts.some(text => answered.includes(text)), "the rest is in the look-up's answer, shortened as any answer is");
+  assert.ok(texts.some(text => !brought.includes(text) && !answered.includes(text)), "and not all of it fits");
   assert.ok(!brought.some(text => answered.includes(text)), "nothing twice");
   // The words the runtime brought are nowhere else once the round is over: they are the ones the next is given, not those the answer above still has.
   assert.equal((await round(talk, [], "zwoelf")).phase, "completed");

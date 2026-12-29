@@ -3,7 +3,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-import { browserBundle } from "./fixtures/workbench-browser-module.js";
+import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 
 const item = (id: string) => ({ hit_id: id, subject: { kind: "note", id }, title: id, plugin_title: "Letters", partition_label: null });
 const page = (ids: string[], next_cursor: string | null = null) => ({ hits: ids.map(item), sources: [], next_cursor });
@@ -173,4 +173,60 @@ test("retrying two unread sources keeps the available hits and asks each source 
   assert.equal(p.pages.length, 2);
   assert.equal(p.status.textContent, "");
   assert.ok(!p.list.innerHTML.includes("data-global-search-retry"));
+});
+
+function locate(parts: string[], words: string) {
+  const stages: string[] = [], picked: string[] = [];
+  let tick!: () => void, now = 0;
+  const root = {
+    dataset: { workSurface: "letters", paneTab: "letter" }, isConnected: true,
+    closest: () => null, getClientRects: () => [{}], scrollIntoView() {},
+  };
+  const nodes = parts.map(nodeValue => ({ nodeValue, parentElement: root }));
+  const document = Object.assign(new EventTarget(), {
+    createTreeWalker() {
+      const walk = nodes.values();
+      return { nextNode: () => walk.next().value };
+    },
+    createRange() {
+      let start = 0, end = 0, text = "";
+      return {
+        setStart(node: typeof nodes[number], at: number) { text = node.nodeValue; start = at; },
+        setEnd(node: typeof nodes[number], at: number) {
+          assert.ok(at <= node.nodeValue.length, "the selection ends inside the original text");
+          end = at;
+        },
+        toString: () => text.slice(start, end),
+      };
+    },
+    defaultView: { getSelection: () => ({ removeAllRanges() {}, addRange(range: Range) { picked.push(String(range)); } }) },
+  });
+  const { createSearchLocator } = browserModule("shell/global-search-locate", {
+    document, CustomEvent, NodeFilter: { SHOW_TEXT: 4 }, Date: { now: () => now },
+    setTimeout(fn: () => void) { tick = fn; }, clearTimeout() {},
+  });
+  const host = { itemTabs: ["letters"], recordRoot: () => root };
+  const locator = createSearchLocator(host, false, () => {}, () => ({ rows: [], views: {} }));
+  locator.here({ surface: "letters", owner: "letters", id: "letter" }, "letter", "Draft", words, (stage: string) => stages.push(stage));
+  now = 5100;
+  tick();
+  assert.deepEqual(nodes.map(node => node.nodeValue), parts);
+  return { stages, picked };
+}
+
+test("the search highlight follows the original letters even when lowercasing changes their length", () => {
+  for (const [parts, words, expected] of [
+    [["İstanbul draft."], "draft", "draft"],
+    [["İstanbul draft"], "draft", "draft"],
+    [["Info İ"], "İ", "İ"],
+    [["İİ 🗂️ 日程变更"], "日程", "日程"],
+    [["İstanbul", "本日の予定"], "予定", "予定"],
+    [["Edited DrAfT."], "DRAFT", "DrAfT"],
+  ] as const) assert.deepEqual(locate([...parts], words), { stages: ["visible", "highlighted"], picked: [expected] });
+});
+
+test("an absent word or two fragments in different nodes leave the visible document unmarked", () => {
+  for (const parts of [["İstanbul dr", "aft."], ["予定", "説明"]]) {
+    assert.deepEqual(locate(parts, "draft"), { stages: ["visible", "degraded"], picked: [] });
+  }
 });

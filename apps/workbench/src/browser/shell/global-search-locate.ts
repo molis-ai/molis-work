@@ -247,23 +247,37 @@ const claimHighlight = (state: LocatorState, owner: number) => {
   return () => state.owner === owner;
 };
 
+// A DOM Range counts UTF-16 units in the original node. Lowercasing can expand a letter, for example İ.
+function matchInOriginal(text: string, needle: string): [number, number] | undefined {
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(needle);
+  if (at < 0) return;
+  const end = at + needle.length;
+  if (lower.length === text.length) return [at, end];
+  let start = 0, original = 0, folded = 0;
+  for (const letter of text) {
+    if (folded <= at) start = original;
+    original += letter.length;
+    folded += letter.toLowerCase().length;
+    if (folded >= end) return [start, original];
+  }
+}
+
 function highlightMatchInRoot(state: LocatorState, root: HTMLElement, needle: string, mine: number): boolean {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const at = String(node.nodeValue || "")
-      .toLowerCase()
-      .indexOf(needle);
+    const match = matchInOriginal(node.nodeValue || "", needle);
     const parent = node.parentElement;
     if (
-      at < 0 ||
+      !match ||
       !parent ||
       !parent.getClientRects().length ||
       parent.closest<HTMLDialogElement>("[data-global-search-dialog], script, style, [hidden]")
     )
       continue;
     const range = document.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, at + needle.length);
+    range.setStart(node, match[0]);
+    range.setEnd(node, match[1]);
     parent.scrollIntoView({ block: "center", behavior: "instant" });
     const view = document.defaultView;
     if (view?.CSS?.highlights && view.Highlight) {

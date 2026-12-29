@@ -13,7 +13,7 @@ interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: nu
 
 type Listener = () => void;
 const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
-let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | undefined;
+let board: MemoryBoard | undefined, failure: unknown, reading: Map<string, MemoryBoardRow> | undefined;
 /** Something changed the memories elsewhere: a conversation, the settings, or another window while this one was behind. */
 export function watchElsewhere(): void {
   const again = () => { if (board) void store.load(); };
@@ -35,29 +35,29 @@ export const store = {
   },
   /** Reads everything again. What is on screen stays until the answer is here; only the latest answer counts. */
   load(): Promise<void> {
-    const before = board;
-    const run: Promise<void> = read<MemoryBoard>("/board").then(next => {
-      if (reading !== run) return;
-      // A detail or write receipt arrived during this read. Keep newer rows, but respect removals and the returned order.
-      if (board && before !== board) {
-        const known = new Map(board.rows.map(row => [row.memory_id, row]));
-        next.rows = next.rows.map(row => {
-          const current = known.get(row.memory_id);
-          return current && current.version > row.version ? current : row;
-        });
-      }
+    // Even the first list can arrive after a newer detail. Keep only versions received during this read.
+    const latest = new Map<string, MemoryBoardRow>();
+    const run = read<MemoryBoard>("/board").then(next => {
+      if (reading !== latest) return;
+      if (latest.size) next.rows = next.rows.map(row => {
+        const current = latest.get(row.memory_id);
+        return current && current.version > row.version ? current : row;
+      });
       board = next;
       failure = undefined;
-    }, error => { if (reading === run) failure = error; })
-      .finally(() => { if (reading === run) { reading = undefined; changed(); } });
-    reading = run;
+    }, error => { if (reading === latest) failure = error; })
+      .finally(() => { if (reading === latest) { reading = undefined; changed(); } });
+    reading = latest;
     changed();
     return run;
   },
   /** The detail can arrive even when the list could not be read. Keep both on the latest known text. */
   receive(item: MemoryItem): void {
-    const row = store.row(item.memory_id);
-    if (row && row.version < item.version) store.patch(item.memory_id, memoryBoardRow(item));
+    const id = item.memory_id, row = store.row(id);
+    if ((row && row.version >= item.version) || (!row && !reading)) return;
+    const received = memoryBoardRow(item);
+    if (reading && (reading.get(id)?.version ?? 0) < item.version) reading.set(id, received);
+    if (row) store.patch(id, received);
   },
   /** A change the page knows the outcome of already, shown before the next reading. */
   patch(id: string, next: Partial<MemoryBoardRow>): void {

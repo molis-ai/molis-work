@@ -243,29 +243,32 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
 const memoryRow = (text: string) => ({ memory_id: "m", version: 1, spaces: ["*"], state: "active", text, cards: [], character: null });
 const boardOf = (text: string) => ({ rows: [memoryRow(text)], projects: [], characters: [], categories: [], waiting: [] });
 
-test("a late list cannot undo a newer detail or move it back to the previous project when choosing a role", async () => {
+for (const first of [true, false]) test(`a late ${first ? "initial" : "refreshed"} list cannot move a newer detail back to the previous project when choosing a role`, async () => {
+  const waitAt = first ? 1 : 2, text = first ? "old" : "moved";
   const delayed = Promise.withResolvers<void>(), saved: unknown[] = [];
   let reads = 0, offline = false;
   const board = { ...boardOf("old"), characters: [{ id: "writer", title: "Writer" }], rows: [{ ...memoryRow("old"), spaces: ["p"] }],
     projects: [{ project_id: "p", display_name: "Before" }, { project_id: "q", display_name: "After" }] };
   const { root, page, press, refresh } = await memoryViews(async (path, init) => {
     if (path.endsWith("/board")) {
-      if (++reads === 2) await delayed.promise;
-      if (reads > 2) throw new Error("offline");
+      if (++reads === waitAt) await delayed.promise;
+      if (reads > waitAt) throw new Error("offline");
       return board;
     }
     if (offline && !init) throw new Error("offline");
-    if (path.endsWith("/items/m")) return { item: reads === 1 ? { ...board.rows[0], evidence: [] }
-      : { ...memoryRow("moved"), evidence: [], version: 2, spaces: ["q"], character_id: "old-role", character_title: "Editor" } };
+    if (path.endsWith("/items/m")) return { item: reads < waitAt ? { ...board.rows[0], evidence: [] }
+      : { ...memoryRow(text), evidence: [], version: 2, spaces: ["q"], character_id: "old-role", character_title: "Editor" } };
     if (path.endsWith("/history")) return { revisions: [] };
     assert.equal(path, "/api/memory/change");
     saved.push([init!.body.action, init!.body.spaces, init!.body.character?.id]);
     return { change: { undoable: false } };
   });
-  await refresh();
-  assert.ok(root.innerHTML.includes("After") && root.innerHTML.includes("Editor"));
+  if (!first) {
+    await refresh();
+    assert.ok(root.innerHTML.includes("After") && root.innerHTML.includes("Editor"));
+  }
   offline = true; delayed.resolve(); await setImmediate();
-  assert.ok(page.innerHTML.includes("moved") && root.innerHTML.includes("After"));
+  assert.ok(page.innerHTML.includes(text) && root.innerHTML.includes("After") && root.innerHTML.includes("Editor"));
   press("who", "writer"); await setImmediate();
   assert.deepEqual(saved, [["spaces", ["q"], "writer"]]);
 });

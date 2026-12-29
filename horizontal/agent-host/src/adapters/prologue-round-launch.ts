@@ -276,7 +276,7 @@ function buildRoundReader(
     const earlier = await readEarlierStep(id, runId);
     fences.runDone.signal.throwIfAborted();
     fence();
-    return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
+    return gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
   }, index.ref.id, input.selectPrompt, id => {
     const quotes = heldQuotes.get(id);
     return originals.has(id) ? fences.openings.whole(id) : quotes ? fences.openings.of(subject => quotes.some(quote => quote.subject.kind === subject.kind && quote.subject.id === subject.id)) : gateway.results.from(id);

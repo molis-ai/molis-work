@@ -1,5 +1,5 @@
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
-import { compactionAnswer, compactionPath, userBlocks } from "./fixtures/compaction.js";
+import { compactionAnswer, compactionOf, compactionPath, userBlocks } from "./fixtures/compaction.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
@@ -240,17 +240,18 @@ async function finished(adapter: Awaited<ReturnType<typeof createPrologueNodeAda
   }
 }
 
-test("a switched round fuses successive snapshots, preserves the task, live steer and tool tail and accounts for each dispatch", { timeout: 30_000 }, async t => {
+test("a switched round writes each stretch once and the page anew, preserves the task, live steer and tool tail and accounts for each dispatch", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-snapshot-"));
   await writeFile(join(root, "sample.txt"), "First line\nSecond line\n");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const parents: Wire[] = [], sides: { body: Wire; parent: Wire; key: string | null }[] = [];
+  const parents: Wire[] = [], sides: { body: Wire; parent: Wire; of: "stretch" | "page"; text: string; key: string | null }[] = [];
   const result = (n: number) => `Updated evidence number ${n}. No changes made.`;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body: Wire = JSON.parse(init.body);
     if (compactionPath(body)) {
-      sides.push({ body, parent: parents.at(-1)!, key: new Headers(init.headers).get("x-api-key") });
-      return cogniaModelResponse(result(sides.length));
+      const of = compactionOf(body)!, text = `The ${of}. ${result(sides.length + 1)}`;
+      sides.push({ body, parent: parents.at(-1)!, of, text, key: new Headers(init.headers).get("x-api-key") });
+      return cogniaModelResponse(text);
     }
     parents.push(body);
     if (parents.length === 1) { entered.resolve(); await release.promise; }
@@ -276,25 +277,30 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
     const view = await finished(adapter, handle.ref);
     assert.equal(parents[0]!.model, "first");
     assert.equal(parents.length, 6);
-    assert.ok(sides.length >= 2, "need two actual compactions");
     assert.equal(beforeCompaction.mock.callCount(), 0, "a provider cannot grant a role memory write access");
     assert.deepEqual(view.usage?.compaction, { recorded_calls: sides.length, incomplete: false });
-    // Five reads report 30/8 tokens each. The final reply and each snapshot report 50/15.
+    // Five reads report 30/8 tokens each. The final reply and each summary report 50/15.
     assert.equal(view.usage.tokens.input, 5 * 30 + (1 + sides.length) * 50);
     assert.equal(view.usage.tokens.output, 5 * 8 + (1 + sides.length) * 15);
-    assert.equal(view.activity.filter(item => item.name === "compaction" && item.state === "completed").length, sides.length);
+    const compactions = view.activity.filter(item => item.name === "compaction" && item.state === "completed").length;
+    assert.ok(compactions >= 2, "need two actual compactions");
+    // Each writes what is new once, and the page again.
+    assert.deepEqual([sides.filter(one => one.of === "stretch").length, sides.filter(one => one.of === "page").length], [compactions, compactions]);
     // The first step's result and the correction came after the last request: the model has not seen them, so nothing is compacted yet.
     assert.equal(parents.indexOf(sides[0]!.parent), 1, "the first compaction follows the first request the new model was sent");
     for (const [n, request] of parents.slice(1).entries()) assert.ok(JSON.stringify(request.messages).includes(`"tool_use_id":"read-${n + 1}"`), "the model saw every result at least once");
     assert.ok(sides.every(({ body }) => compactionPath(body) === "prefix"));
     const origins = new Set<string>();
-    for (const [i, { body, parent, key }] of sides.entries()) {
+    for (const { body, parent, of, text: written, key } of sides) {
       assert.equal(body.model, "second");
       assert.equal(key, "test-second");
       const visible = userBlocks(body).map(block => block.text).join("\n");
-      for (const text of [task, correction]) assert.ok(visible.includes(text), "compaction saw the person's complete request");
-      if (i) assert.ok(visible.includes(result(i)), "the preceding snapshot reached the next compaction");
-      if (i > 1) assert.ok(!visible.includes(result(i - 1)), "older snapshots left the working history");
+      // A stretch is asked for as things stood at its end: what the person said after that is not in it.
+      for (const text of of === "page" ? [task, correction] : [task]) assert.ok(visible.includes(text), "compaction saw the person's complete request");
+      const turn = parents.indexOf(parent) + 1, before = sides.filter(one => parents.indexOf(one.parent) + 1 < turn), stretches = before.filter(one => one.of === "stretch"), pages = before.filter(one => one.of === "page");
+      // What was written of a stretch stays as it is. Only the last page is in view.
+      for (const one of stretches) assert.ok(visible.includes(one.text), "an earlier stretch reached the next compaction");
+      for (const [at, one] of pages.entries()) assert.equal(visible.includes(one.text), at === pages.length - 1, "the page before it, and no older one");
       // Switching the model keeps the round's output limit on both paths.
       assert.equal(body.max_tokens, 12_345);
       if (compactionPath(body) === "prefix") {
@@ -303,12 +309,10 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
         assert.deepEqual(body.system, parent.system);
         assert.equal(body.tool_choice, undefined, "refusing tools would make some providers read the whole prefix again");
       }
-      const turn = parents.indexOf(parent) + 1;
-      const next = parents[turn]!;
-      const [snapshot, ...rest] = snapshots(next);
-      assert.ok(snapshot?.text.endsWith(result(i + 1)), "the next model call received the new snapshot");
-      assert.deepEqual(rest, []);
-      origins.add(snapshot.origin);
+      const next = parents[turn]!, now = snapshots(next), own = now.findIndex(one => one.text.includes(written));
+      assert.equal(now.length, stretches.length + 2, "every stretch so far and the page");
+      assert.equal(own, of === "page" ? now.length - 1 : now.length - 2, "the next model call received what was just written, the page last");
+      origins.add(now[own]!.origin);
       const blocks = userBlocks(next);
       for (const text of [task, correction]) assert.ok(blocks.some(block => block.text === text), "the actual words survived outside the generated snapshot");
       // The newest record is the read itself. It stays whole whatever the tail budget.
@@ -322,7 +326,7 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
   } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("ACC-11 Live correction survives replacement snapshots and a later write still needs review", { timeout: 45_000 }, async t => {
+test("ACC-11 Live correction survives every rewritten page and a later write still needs review", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-steered-review-"));
   await writeFile(join(root, "sample.txt"), "Check this finding.\n");
   const task = "Check the finding and update the note.", steer = "先只查，别改";
@@ -377,7 +381,8 @@ test("ACC-11 Live correction survives replacement snapshots and a later write st
   release.resolve();
   const review = await until(() => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id),
     "post-compaction write review");
-  assert.ok(sides.length >= 2);
+  const pages = sides.filter(({ request }) => compactionOf(request) === "page"), stretches = sides.filter(({ request }) => compactionOf(request) === "stretch");
+  assert.ok(pages.length >= 2);
   assert.equal(business.length, 6);
   assert.deepEqual(writes, []);
   assert.equal(review.document.kind, "tool-operation");
@@ -392,7 +397,7 @@ test("ACC-11 Live correction survives replacement snapshots and a later write st
   assert.deepEqual(view.activity.filter(step => step.name === reviewedTool).map(step => [step.state, step.failure_reason]),
     [["failed", "declined"]]);
   assert.deepEqual(view.usage.compaction, { recorded_calls: sides.length, incomplete: false });
-  for (const [index, { request, after, answer }] of sides.entries()) {
+  for (const [index, { request, after, answer }] of pages.entries()) {
     const source = userBlocks(request).map(block => block.text).join("\n");
     const next = business[after]!;
     for (const text of [task, steer]) {
@@ -401,10 +406,13 @@ test("ACC-11 Live correction survives replacement snapshots and a later write st
       assert.ok(userBlocks(next).some(block => block.text === text), "protected input outside the generated snapshot");
     }
     const kept = snapshots(next);
-    assert.equal(kept.length, 1);
-    assert.ok(kept[0]!.text.endsWith(answer));
+    // Every stretch written so far, each as it was written, and the page last.
+    const written = stretches.filter(one => one.after <= after);
+    assert.equal(kept.length, written.length + 1);
+    for (const [at, one] of written.entries()) assert.ok(kept[at]!.text.endsWith(one.answer));
+    assert.ok(kept.at(-1)!.text.endsWith(answer));
     if (index) {
-      const previous = sides[index - 1]!.answer;
+      const previous = pages[index - 1]!.answer;
       assert.ok(source.includes(previous));
       assert.ok(!JSON.stringify(next.messages).includes(previous));
     }
@@ -455,18 +463,20 @@ test("a write-enabled SDK role prepares memory before full compaction and select
     assert.equal(request.run.id, started.run.ref.id);
   }
   assert.deepEqual(preparation, selectors.map(() => "failed"));
-  assert.deepEqual(order, selectors.flatMap(() => ["prepare", "dispatch", "applied"]));
-  assert.ok(snapshots(requests.at(-1)!)[0]?.text.endsWith("Checked the second line."));
+  // The stretch and the page.
+  assert.deepEqual(order, selectors.flatMap(() => ["prepare", "dispatch", "dispatch", "applied"]));
+  assert.ok(snapshots(requests.at(-1)!).at(-1)?.text.endsWith("Checked the second line."));
 });
 
 test("packed SDK avoids repeated compaction of protected prompts across real Node reads and restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compaction-growth-"));
   await writeFile(join(root, "sample.txt"), "Original file evidence.\n");
-  let requests = 0, reads = 0, compactions = 0;
+  let requests = 0, reads = 0;
+  const compactions: unknown[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (compactionPath(body)) { compactions++; return cogniaModelResponse("Read evidence retained."); }
+    if (compactionPath(body)) { compactions.push(compactionOf(body)); return cogniaModelResponse("Read evidence retained."); }
     return ++reads <= 6 ? cogniaScriptedResponse({ name: "read", input: { path: "sample.txt" } }) : cogniaModelResponse("Read evidence retained.");
   });
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
@@ -481,7 +491,7 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
         prompts: [resolvedPrompt("base", "Preserve this role instruction. ".repeat(500), { layer: "base" })] } });
     const view = await finished(adapter, handle.ref);
     assert.equal(view.activity.filter(item => item.name === "read" && item.state === "completed").length, 6);
-    assert.equal(compactions, 1);
+    assert.deepEqual(compactions.sort(), ["page", "stretch"], "compacted once");
     assert.equal(await readFile(join(root, "sample.txt"), "utf8"), "Original file evidence.\n");
     const count = requests;
     await adapter.close(); adapter = await make();
@@ -537,14 +547,15 @@ test(`early compaction continues in the available window and records only the te
   const declaration = register.definition(plugin_id, manifest.conversation!.full!.prompt_id!);
   const side = `${plugin_id}/${declaration.prompt_id}`;
   assert.equal(declaration.reply_language, "none");
-  const base = "system:agent-host/compaction";
-  assert.equal(register.definition("system:agent-host", "compaction").reply_language, "none");
-  let compactions = 0, calls = 0;
+  const bases = ["compaction.stretch", "compaction.page"].map(id => { assert.equal(register.definition("system:agent-host", id).reply_language, "none"); return `system:agent-host/${id}`; });
+  // What is written once and what is written anew, by its request. One that is too long is cut short, one that is empty or was cut by the model is not used.
+  const taken = response === "prose" || response === "oversize", asked: ReturnType<typeof compactionOf>[] = [], cut: string[] = [];
+  let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url, init) => {
     const body: Wire = JSON.parse(init.body);
     atSend.push(register.uses(side).length);
     if (compactionPath(body)) {
-      compactions++;
+      asked.push(compactionOf(body));
       if (response === "truncated") {
         assert.equal(compactionPath(body), "prefix");
         return cogniaModelResponse("Retain the corrected scope. Next, check", 15, "max_tokens");
@@ -554,7 +565,8 @@ test(`early compaction continues in the available window and records only the te
       return cogniaModelResponse("   ");
     }
     parentSummary.push(snapshots(body).length > 0);
-    if (compactions && response !== "prose") {
+    cut.push(...snapshots(body).map(one => one.text));
+    if (asked.length && !taken) {
       const assistant = body.messages.filter(message => message.role === "assistant");
       assert.ok(JSON.stringify(assistant).includes("Observation 1."), "the original first turn remains available after rejection");
     }
@@ -580,28 +592,30 @@ test(`early compaction continues in the available window and records only the te
       { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
     const view = await finished(adapter, started.ref);
     assert.equal(view.frozen.compaction?.above_tokens, windowTokens * 0.4, "the round keeps the line the person's rate gives");
-    assert.ok(compactions >= 1, `expected compaction before the final answer (${calls} parent sends, ${view.phase})`);
+    const pages = asked.filter(of => of === "page").length;
+    assert.ok(pages >= 1 && asked.length >= 2 * pages, `expected compaction before the final answer (${calls} parent sends, ${view.phase})`);
     assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
     assert.equal(atSend.at(-1), 1, "the role registers its side call on dispatch");
     const uses = register.uses(side);
     assert.equal(uses.length, 1);
     assert.equal(uses[0]!.hash, promptHash(declaration.body));
-    assert.deepEqual(register.uses(base).map(use => use.call_id), [uses[0]!.call_id]);
+    for (const base of bases) assert.deepEqual(register.uses(base).map(use => use.call_id), [uses[0]!.call_id], base);
     assert.ok(register.uses("system:agent-host/untrusted-materials").every(use => use.call_id !== uses[0]!.call_id));
     const languageUses = register.uses("system:agent-host/reply-language");
     assert.equal(languageUses.length, 1);
     assert.notEqual(languageUses[0]!.call_id, uses[0]!.call_id);
     assert.equal(languageUses[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);
     assert.equal(parentSummary[0], false);
-    assert.equal(parentSummary.some(Boolean), response === "prose", "only a complete, valid snapshot replaces the history");
+    assert.equal(parentSummary.some(Boolean), taken, "only complete, valid summaries replace the history");
+    if (response === "oversize") assert.ok(cut.every(text => text.endsWith("…[summary truncated]") && text.length < 10_000), "a summary far longer than it was asked to be is cut, and says so");
     const activities = view.activity.filter(item => item.name === "compaction");
-    assert.equal(activities.length, compactions, "there is no second Host call to repair the output");
+    assert.equal(activities.length, pages, "there is no second Host call to repair the output");
     assert.ok(activities.every(item => item.state === (response === "invalid" || response === "truncated" ? "failed" : "completed")));
     if (response === "truncated") {
       // A failed compaction has no final usage confirmation. Each reported charge still enters the parent totals once.
-      assert.deepEqual(view.usage?.compaction, { recorded_calls: compactions, incomplete: true });
-      assert.equal(view.usage.tokens.input, files.length * 30 + (1 + compactions) * 50);
-      assert.equal(view.usage.tokens.output, files.length * 8 + (1 + compactions) * 15);
+      assert.deepEqual(view.usage?.compaction, { recorded_calls: asked.length, incomplete: true });
+      assert.equal(view.usage.tokens.input, files.length * 30 + (1 + asked.length) * 50);
+      assert.equal(view.usage.tokens.output, files.length * 8 + (1 + asked.length) * 15);
     }
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
   } finally {

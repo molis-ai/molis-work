@@ -5,7 +5,7 @@ import { assertChildRoleTools, childRoleToolsFit, handsOut, helperTools, type Ch
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { COMPACTION, currentCharacterMatches } from "./run-prompts.js";
+import { COMPACTION_PAGE, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
@@ -416,8 +416,8 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   return { mcp, sources };
 }
 
-/** The platform's own words on what a summary keeps, with nothing of the plugin's added to them. */
-const PLATFORM_SUMMARY: AgentPromptText = { owner_id: COMPACTION.owner_id, prompt_id: COMPACTION.prompt_id, hash: promptHash(COMPACTION.body), body: "" };
+/** The platform's own words on what a summary keeps, with nothing of the plugin's added to them. They go by the page every compaction writes. */
+const PLATFORM_SUMMARY: AgentPromptText = { owner_id: COMPACTION_PAGE.owner_id, prompt_id: COMPACTION_PAGE.prompt_id, hash: promptHash(COMPACTION_PAGE.body), body: "" };
 
 /** How the round's earlier part is summed up as its window fills: in the platform's words, and what the plugin adds to them when it declares a prompt. */
 export function frozenCompaction(adapter: AgentRuntimeAdapter, authority: PromptAuthority): FrozenRole["compaction"] {

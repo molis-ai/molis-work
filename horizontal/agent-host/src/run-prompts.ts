@@ -281,7 +281,10 @@ export const READ_MATERIALS = internalPrompt("system:agent-host", "materials.rea
 export const UNMARKED_IMAGES = internalPrompt("system:agent-host", "vision.unmarked",
   "This request includes images. Your image capability is unspecified. If you cannot see an image, say so directly. Do not guess its contents.");
 
-export const COMPACTION = internalPrompt("system:agent-host", "compaction", readFileSync(new URL("../prompts/compaction.md", import.meta.url), "utf8").trimEnd());
+/** An earlier conversation is summed up matter by matter: how one stretch of it is written, once. */
+export const COMPACTION_STRETCH = internalPrompt("system:agent-host", "compaction.stretch", readFileSync(new URL("../prompts/compaction-stretch.md", import.meta.url), "utf8").trimEnd());
+/** And beside them the page on where things stand, written anew each time. */
+export const COMPACTION_PAGE = internalPrompt("system:agent-host", "compaction.page", readFileSync(new URL("../prompts/compaction-page.md", import.meta.url), "utf8").trimEnd());
 
 export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
   "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
@@ -318,7 +321,8 @@ export const RUN_PROMPTS = [
   SKILL_BINDINGS,
   REASK_QUESTION, PARKED_ANSWER,
   CONTINUATION_RESUME, STOPPED_ROUND,
-  COMPACTION,
+  COMPACTION_STRETCH,
+  COMPACTION_PAGE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
   ...Object.values(DUTIES), ASSIGNMENT, CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];

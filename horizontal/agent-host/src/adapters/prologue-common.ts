@@ -249,13 +249,13 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
   sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
-      parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
+      parameters: { type: "object", additionalProperties: false, required: ["id"], properties: {
         id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
       } }, ...repeatableRead(), timeoutMs: 10_000 },
     run: async ({ args, signal, origin }) => {
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();
-      const { id, offset, length } = args;
+      const { id, offset = 0, length } = args;
       if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
       let result: TextRange | undefined;
       try {

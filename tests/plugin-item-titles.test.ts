@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -126,4 +127,95 @@ test("Opening a workflow reports its id to the tab without shortening the displa
     const label = title === over ? t.text("workflows.definition.artifact") : title || t.text("workflows.flow.untitled");
     assert.deepEqual(bridge.selected.at(-1), [workflow_id, label]);
   }
+});
+
+test("Following a child Goal and back keeps the tab on the visible document, including a failed read", async ctx => {
+  const collection = JSON.parse(readFileSync(new URL("fixtures/goals-page-golden/view.json", import.meta.url), "utf8"));
+  const parent = "V1", child = "ADOPTION";
+  for (const goal of collection.snapshot.goals) if (goal.goal_id === child) goal.title = over;
+  for (const item of collection.goals) if (item.goal.goal_id === child) item.goal.title = over;
+  const initial = { request: { collection: "current" }, context: { demo: false, creatable_kinds: [] }, data: {
+    selection: "current", collection, selected: null, presentation_states: [], artifact_subject_id: null,
+    proposal_versions: collection.snapshot.goal_tree_proposals.map((p: { proposal_id: string; version: number }) => ({ proposal_id: p.proposal_id, review_version: String(p.version) })),
+  } };
+  const parts = new Map<string, Box>(), failures: unknown[] = [], reads: string[] = [];
+  class Box extends EventTarget {
+    dataset: Record<string, string> = {};
+    classList = { add() {}, toggle() {}, remove() {} };
+    innerHTML = "";
+    outerHTML = "";
+    textContent = "";
+    setAttribute() {}
+    removeAttribute() {}
+    closest(selector: string): Box | null { return selector === "[data-goal-open]" && this.dataset.goalOpen ? this : null; }
+    querySelector(selector: string): Box | null { return parts.get(selector) ?? null; }
+    querySelectorAll() { return []; }
+    prepend() {}
+    append() {}
+    replaceChildren(node: Box) { parts.set("[data-goal-view]", node); }
+  }
+  const root = new Box(), data = new Box();
+  Object.defineProperty(data, "textContent", { get: () => root.innerHTML.split('<script id="molis-work-data" type="application/json">')[1]!.split("</script>")[0] });
+  parts.set("#molis-work-data", data);
+  parts.set("[data-document-pane]", new Box());
+  const document = Object.assign(new Box(), {
+    readyState: "complete", body: new Box(), documentElement: new Box(), getElementById: () => null,
+    createElement(tag: string) {
+      if (tag !== "template") return new Box();
+      const view = new Box();
+      return {
+        content: { querySelector: (q: string) => q === "[data-goal-view]" && view.dataset.goalView ? view : null },
+        set innerHTML(html: string) {
+          view.outerHTML = html;
+          view.dataset.goalView = html.split('data-goal-view="')[1]?.split('"')[0] ?? "";
+        },
+      };
+    },
+  });
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  pageGlobals(ctx, "goals", {
+    document, window: new EventTarget(), HTMLElement: Box, Element: Box, HTMLInputElement: class {}, HTMLTextAreaElement: class {}, HTMLDetailsElement: class {},
+    CSS: { escape: String }, MutationObserver: class { observe() {} }, sessionStorage: storage, localStorage: storage, requestAnimationFrame: queueMicrotask,
+    molisWorkRequest: { toast: (_target: unknown, error: unknown) => failures.push(error) },
+  });
+  const { default: goalsClient } = await import("../plugins/native/goals/src/browser/factory.js");
+  const { GOALS_PLUGIN_ID } = await import("../plugins/native/goals/src/identity.js");
+  const bridge = itemTabs(GOALS_PLUGIN_ID), offline = new Error("Offline");
+  let failed = true;
+  goalsClient({
+    root, ...bridge, projectId: () => "demo", projectTitle: () => "Sample", placeKey: "pane", route: String, onRefresh() {},
+    scope: { signal: new AbortController().signal, own() {}, assertCurrent() {}, whenVisible() {}, alive: true, visible: true },
+    drafts: { read: async () => null }, view: { initial, async readData({ input }: { input: { goal_id: string } }) {
+      reads.push(input.goal_id);
+      if (failed && input.goal_id === child) throw offline;
+      return { ...initial, request: input };
+    } },
+  } as unknown as Parameters<typeof goalsClient>[0]);
+  const shown = () => parts.get("[data-goal-view]")!;
+  const follow = async (id: string) => {
+    assert.ok(shown().outerHTML.includes('data-goal-open="' + id + '"'));
+    const link = new Box();
+    link.dataset.goalOpen = id;
+    document.dispatchEvent(Object.defineProperty(new Event("click", { cancelable: true }), "target", { value: link }));
+    await setImmediate();
+  };
+  root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: parent } }));
+  await setImmediate();
+  const first = bridge.selected.at(-1), originalWindow = bridge.document.title;
+  assert.equal(first?.[0], parent);
+  await follow(child);
+  assert.deepEqual(failures, [offline]);
+  assert.equal(shown().dataset.goalView, parent);
+  assert.deepEqual(bridge.selected.at(-1), first);
+  failed = false;
+  await follow(child);
+  assert.equal(shown().dataset.goalView, child);
+  assert.ok(shown().outerHTML.includes(over));
+  assert.deepEqual(bridge.selected.at(-1), [child, t.text("goals.goal.artifact")]);
+  assert.notEqual(bridge.document.title, originalWindow);
+  await follow(parent);
+  assert.deepEqual(reads, [parent, child, child, parent]);
+  assert.equal(shown().dataset.goalView, parent);
+  assert.deepEqual(bridge.selected.at(-1), first);
+  assert.equal(bridge.document.title, originalWindow);
 });

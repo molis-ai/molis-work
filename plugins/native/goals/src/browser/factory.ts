@@ -255,9 +255,10 @@ function createWorkspaceViewController(state: GoalsRuntimeState, deps: Workspace
     if (!item) return false;
     page.selected = goalId;
     deps.getMomentum().rememberMomentumGoal();
-    host.recordSelected?.(goalId, item.goal.title || goalId);
+    const title = tabTitle(item.goal.title) ?? globalThis.t.text("goals.goal.artifact");
+    host.recordSelected?.(goalId, title || goalId);
     deps.getTree().selectTreeGoal(goalId);
-    host.setTitle?.(item.goal.title);
+    host.setTitle?.(title);
     if (resetScroll) documentPane.scrollTop = 0;
     return true;
   };

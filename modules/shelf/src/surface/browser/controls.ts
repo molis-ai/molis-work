@@ -4,7 +4,7 @@ import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit
 import { benchClick } from "./bench.js";
 import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
 import { actionOrder, clipById, itemById, renderBar, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfStage, turnSlide } from "./preview.js";
+import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfContext, syncShelfStage, turnSlide } from "./preview.js";
 import { applySnapshot, paintLists, setMultiMode, updateFoot } from "./rows.js";
 import { cancelJob, runJob } from "./run.js";
 
@@ -106,6 +106,7 @@ export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" 
   page.clipSelection = clips ? chosen : new Set();
   page.selected = !clips && current ? itemById(page, current) ?? null : null;
   page.selClip = clips && current ? clipById(page, current) ?? null : null;
+  syncShelfContext(page);
   for (const entry of page.directory.querySelectorAll<HTMLElement>("[role=option]")) {
     const on = entry.parentElement === list && !entry.dataset.shelfChild && chosen.has(idOf(entry));
     entry.classList.toggle("is-on", on);

@@ -66,7 +66,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions, jobs, invokeBackground: (definition, input) => actions.invoke(definition, input) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
-  let delayedPath = "/file";
+  let delayedPath = "/file", delayedMethod = "GET";
   let delayNextFile: (() => Promise<void>) | undefined;
   /** The next request to this method and path is handled and its answer breaks off, or is `instead`. Broken before its head, Chrome would send the request again. */
   let lostAnswer: { request: string; instead?: { status: number; body: unknown } } | undefined;
@@ -78,7 +78,8 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
     delayNextRead = () => { ready(); return wait; };
     return { started, release };
   };
-  const delayFile = (suffix = "/file") => {
+  const delayFile = (suffix = "/file", method: "GET" | "POST" = "GET") => {
+    delayedMethod = method;
     delayedPath = suffix;
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     delayNextFile = () => { entered.resolve(); return release.promise; };
@@ -105,7 +106,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
     // Drafts live with the platform, not with the page: another mount finds them.
     window.draftStore=window.draftStore||new Map();
     const drafts={read:async key=>draftStore.get(key)??null,write:async(key,value)=>{value===null?draftStore.delete(key):draftStore.set(key,value)},compareAndSwap:async(key,was,value)=>{if((draftStore.get(key)??null)!==was)return false;value===null?draftStore.delete(key):draftStore.set(key,value);return true}};
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,drafts,onRefresh:run=>{refreshers.push(run);return()=>{refreshers=refreshers.filter(item=>item!==run)}},${options.settings ? "scope:mountShelf(document.body),confirm:async asked=>{confirmed.push(asked.title);return true}," : ""}downloadAll:async files=>{for(const {blob,filename} of files)saved.push([filename,await blob.text()]);return saves},mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{open:async path=>window.openedFile=path,copy:async paths=>window.copiedFiles=paths}" : ""}});bootShelf();window.booted=true;`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,drafts,onRefresh:run=>{refreshers.push(run);return()=>{refreshers=refreshers.filter(item=>item!==run)}},${options.settings ? "scope:mountShelf(document.body)," : ""}confirm:async asked=>{confirmed.push(asked.title);return true},downloadAll:async files=>{for(const {blob,filename} of files)saved.push([filename,await blob.text()]);return saves},mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{open:async path=>window.openedFile=path,copy:async paths=>window.copiedFiles=paths}" : ""}});bootShelf();window.booted=true;`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -125,7 +126,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/platform/shelf/" && delayNextRead) { const wait = delayNextRead; delayNextRead = undefined; await wait(); }
-      if (request.method === "GET" && url.pathname.endsWith(delayedPath) && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
+      if (request.method === delayedMethod && url.pathname.endsWith(delayedPath) && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
       const file = result.bytes === undefined ? undefined : Buffer.from(result.bytes);
       // Match the Host transport: the bytes in this response determine the editor's ETag.
       response.writeHead(result.status, { "content-type": result.mime || "application/json; charset=utf-8", "cache-control": "no-store",
@@ -583,6 +584,42 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
+test("Finishing a shelf edit keeps typing during the first save, including when a file lands", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, delayFile, requests, shelf } = browser;
+  const first = (await shelf.snapshot()).materials[0]!;
+  const entry = `document.querySelector('[data-shelf-item="${first.item_id}"]')`;
+  const edit = "document.querySelector('[data-shelf-edit]')";
+  const path = "/items/" + first.item_id + "/edit";
+  const held = delayFile(path, "POST");
+  t.after(() => held.release());
+  await evaluate(entry + ".click()");
+  await waitFor(edit + ".checkVisibility()");
+  await evaluate(edit + ".click()");
+  await waitFor("document.querySelector('[data-shelf-editor]')");
+  await evaluate(`window.firstDraft = document.querySelector('[data-shelf-editor]');
+    firstDraft.value = 'first'; firstDraft.dispatchEvent(new Event('input', { bubbles:true })); ${edit}.click()`);
+  await held.started;
+  await evaluate(`firstDraft.value += ' + later'; firstDraft.dispatchEvent(new Event('input', { bubbles:true }));
+    ${edit}.dispatchEvent(new KeyboardEvent('keydown', { key:'Backspace', code:'Backspace', bubbles:true, cancelable:true }));
+    const drop = new DataTransfer(); drop.items.add(new File(['new'], 'second.txt', { type:'text/plain' }));
+    firstDraft.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:drop }))`);
+  await waitFor(`document.querySelector('[data-shelf-name="second.txt"]')`);
+  assert.equal(await evaluate("firstDraft.isConnected && firstDraft.value"), "first + later");
+  assert.equal(requests.includes("POST /api/platform/shelf/items/" + first.item_id + "/hide"), false);
+  held.release();
+  await waitFor("!firstDraft.isConnected && document.querySelector('[data-shelf-preview]').textContent.includes('first + later')");
+  assert.equal(shelf.readFile(first.item_id).bytes.toString("utf8"), "first + later");
+  assert.equal(requests.filter(req => req === "POST /api/platform/shelf" + path).length, 2);
+  await evaluate(`document.querySelector('[data-shelf-name="second.txt"]').click()`);
+  await waitFor(`document.querySelector('[data-shelf-name="second.txt"][aria-expanded=true]')`);
+  await evaluate(entry + ".click()");
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('first + later')");
+  await evaluate(`${entry}.dispatchEvent(new MouseEvent('click', { bubbles:true, metaKey:true }))`);
+  await waitFor(`${entry}.getAttribute('aria-selected') === 'false'`);
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
+});
+
 test("an editor nobody sees never writes one material into another: left before its text was read, or its material hidden while it is open", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, evaluate, waitFor, requests, delayFile } = browser;
@@ -696,6 +733,28 @@ test("Shelf keeps the latest snapshot and releases global handlers across hide, 
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   for (let n = 0; n < 100 && reads() === mountedReads; n++) await pause(20);
   await pause(100); assert.equal(reads(), mountedReads + 1, "one current handler serves one refresh after remount");
+});
+
+test("Moving beyond recent clipboard items reveals the active row and deletes only that item", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser;
+  for (const text of ["oldest", "third", "second", "newest"]) await shelf.addClipboard(text);
+  const before = (await shelf.snapshot()).clipboard!;
+  assert.equal(before.length, 4);
+  const row = (i: number) => `document.querySelector('[data-shelf-clip="${before[i]!.clip_id}"]')`;
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor(row(2));
+  await evaluate(`document.querySelector('[data-shelf-tab=clipboard]').click()`);
+  assert.equal(await evaluate(`Boolean(${row(3)})`), false);
+  await evaluate(row(2) + ".click()");
+  await waitFor(row(2) + ".getAttribute('aria-expanded') === 'true'");
+  await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles:true, key:'ArrowDown', code:'ArrowDown' }))");
+  await waitFor(row(3) + "?.getAttribute('aria-expanded') === 'true'");
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-file-action=delete]').checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-file-action=delete]').click()");
+  await waitFor(`confirmed.length === 1 && !${row(3)}`);
+  assert.deepEqual((await shelf.snapshot()).clipboard!.map(c => c.clip_id), before.slice(0, 3).map(c => c.clip_id));
 });
 
 // specs/visual-ui-experience VUX-19: copying a clip says how it went. Copied only once the clipboard took it; a refusal is said

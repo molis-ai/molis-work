@@ -418,7 +418,7 @@ function syncButtons(page: ShelfPage): void {
 }
 
 function syncStage(page: ShelfPage): void {
-  const { stage, bench, host, selected, selClip, compare } = page;
+  const { stage, bench, selected, selClip, compare } = page;
   const comparing = Boolean(compare && selected?.group === "result");
   stage.classList.toggle("is-result", Boolean(selected?.group === "result"));
   stage.classList.toggle("is-compare", comparing);
@@ -430,6 +430,11 @@ function syncStage(page: ShelfPage): void {
   }
   syncChrome(page);
   syncButtons(page);
+  syncShelfContext(page);
+}
+
+export function syncShelfContext(page: ShelfPage): void {
+  const { bench, host, selected, selClip } = page;
   const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("shelf.directory.name") };
   if (selected && !selClip && !selected.sensitive && !page.selectedChild) {
     const revision = itemById(page, selected.item_id)?.edited_hash ?? selected.origin_hash;
@@ -538,10 +543,16 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
 }
 
 export async function flushEdit(page: ShelfPage): Promise<void> {
-  if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
-  if (!page.editing || !page.editBase) return;
-  const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
-  if (editor) await saveCopy(page, page.editBase.id, editor.value);
+  const base = page.editBase;
+  while (page.editing && base && page.editBase === base && page.lifetime.alive) {
+    if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
+    const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
+    if (!editor) return;
+    const text = editor.value;
+    await saveCopy(page, base.id, text);
+    // The person can keep typing before the save answers. Drain that edit before leaving.
+    if (editor.value === text && !page.editTimer) return;
+  }
 }
 
 export async function stopEdit(page: ShelfPage): Promise<void> {

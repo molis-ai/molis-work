@@ -122,6 +122,11 @@ export function paintLists(page: ShelfPage): void {
   }
   if (page.selected?.group === "result") page.shownResult = page.selected.item_id;
   const clips = snapshot.clipboard || [];
+  // A keyboard move, a retry or an outside refresh can put the open item outside the old list.
+  const query = page.search?.value.trim().toLowerCase();
+  const name = page.selected?.name ?? page.selClip?.body;
+  if (query && name && !name.toLowerCase().includes(query)) page.search!.value = "";
+  if (page.selClip && clips.findIndex(clip => clip.clip_id === page.selClip?.clip_id) >= CLIP_PREVIEW) page.clipExpanded = true;
   const shown = page.search?.value.trim() || page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
   fill(page, "materials", snapshot.materials || [], (snapshot.materials || []).length);
   fill(page, "results", snapshot.results || [], (snapshot.results || []).length);
@@ -168,8 +173,6 @@ function followSelection(page: ShelfPage, selectId: string): void {
   page.selClip = page.selected ? null : clipById(page, selectId) || null;
   page.clipSelection = new Set(page.selClip ? [page.selClip.clip_id] : []);
   if (page.selClip) page.clipExpanded = true;
-  const query = page.search?.value.trim().toLowerCase();
-  if (page.search && query && !(page.selected?.name || page.selClip?.body || "").toLowerCase().includes(query)) page.search.value = "";
   page.selection = page.selected ? new Set([page.selected.item_id]) : new Set();
   if (selectId === page.wantedId) {
     page.wantedId = null;
@@ -206,6 +209,12 @@ export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string
   page.loadVersion++;
   page.textVersion++;
   page.textCache.clear();
+  // A file or paste may arrive while this copy has an editor. Keep the editor and its pending save.
+  if (page.editing) {
+    page.snapshot = next;
+    paintLists(page);
+    return;
+  }
   // A refresh of the same immutable document can reuse its current page. Changing owners releases the cover.
   if (selectId && selectId !== page.selected?.item_id) page.documents.clear();
   page.snapshot = next;

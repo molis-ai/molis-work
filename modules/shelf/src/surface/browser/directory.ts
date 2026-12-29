@@ -77,7 +77,8 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-clip-more]")) {
     event.preventDefault();
     page.clipExpanded = !page.clipExpanded;
-    paintLists(page);
+    if (!page.clipExpanded) clearShelfSelection(page);
+    else paintLists(page);
     return true;
   }
   return false;

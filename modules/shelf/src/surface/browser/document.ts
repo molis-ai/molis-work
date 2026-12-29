@@ -5,7 +5,7 @@ import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { isChildPreview, isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { stopEdit, turnSlide } from "./preview.js";
+import { focusEditor, stopEdit, turnSlide } from "./preview.js";
 import { applySnapshot, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -84,9 +84,10 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
   if (page.bench.querySelector("[data-shelf-more-menu]:popover-open")) return;
   if (matchesPanelKey(page, event, "hide") && page.editing) {
     event.preventDefault();
-    await stopEdit(page);
+    try { await stopEdit(page); } catch { focusEditor(page); }
     return;
   }
+  if (page.editing) return;
   if (closest(event, INPUTS + ",select,.mw-media-zoom")) return;
   if (stageBusy(page)) return;
   if (page.bench.dataset.expanded === "true" && event.key === "Escape") {

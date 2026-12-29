@@ -48,7 +48,17 @@ function createScheduleLoader(
     said.set(id, { asked, item });
     return item;
   }
-  const recordLatest = (id: string, item: ScheduleItem | null) => { newest(id, ++asks, item); };
+  // A successful write stands even if the following list read fails or is cancelled.
+  function recordLatest(id: string, item: ScheduleItem | null): void {
+    newest(id, ++asks, item);
+    state.items = state.items.filter(row => row.id !== id);
+    if (item) state.items.push(item);
+    if (state.open === id && !state.draft) {
+      state.detail = item;
+      if (!item) state.open = null;
+    }
+    paint();
+  }
   const latestOf = (id: string): ScheduleItem | null | undefined => said.get(id)?.item;
   const otherOf = (id: string | null): AutomaticRow | undefined => id === null ? undefined : state.others.find(row => rowKey(row) === id);
   const read = async (id: string): Promise<ScheduleItem | null> => {
@@ -291,7 +301,6 @@ export function scheduleClient(host: ScheduleHost): void {
     });
     if (item) recordLatest(item.id, item);
     else if (id && capability === "schedule.tasks.delete") recordLatest(id, null);
-    if (state.open === id) { if (item) state.detail = item; else Object.assign(state, { open: null, detail: null }); }
     if (capability === "schedule.tasks.run") {
       const last = item?.runs[0];
       if (last?.state === "failed") host.showToast(uiText.text("schedule.run.failed"));

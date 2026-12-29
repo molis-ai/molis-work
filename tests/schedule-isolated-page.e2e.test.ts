@@ -175,6 +175,28 @@ test("Schedule reopens the updated task when it changed while deletion was being
   assert.equal((await page.list()).length, 0);
 });
 
+test("Schedule removes the confirmed deletion even if the following list read fails", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page;
+  const removed = await page.create("月报", { repeat: daily("07:00") });
+  const kept = await page.create("晚报", { repeat: daily("18:00") });
+  browser.observePageClient(SCHEDULE, `const read = host.view.readData;
+    host.view.readData = async query => {
+      if (window.offline) { window.failedRead = true; throw new Error("offline"); }
+      return read(query);
+    };`);
+  await page.open();
+  await child.click(row(removed.id));
+  await child.waitFor(`document.querySelector('${act("delete")}')`);
+  await child.click(act("delete"));
+  await child.evaluate("window.offline = true");
+  await page.confirm("danger");
+  await child.waitFor(`window.failedRead && !document.querySelector('${row(removed.id)}')`);
+  assert.equal(await child.evaluate(`document.querySelector('${act("delete")}')`), null);
+  assert.ok((await page.text(row(kept.id))).includes(kept.title));
+  assert.deepEqual((await page.list()).map(item => item.id), [kept.id]);
+});
+
 test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { browser, child } = page;

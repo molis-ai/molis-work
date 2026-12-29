@@ -149,8 +149,8 @@ async function saveScheduleDraft(
     const { item } = Object.keys(built.input).length
       ? await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input })
       : await call<{ item: ScheduleItem }>("schedule.tasks.get", { id: draft.id });
-    recordLatest(item.id, item);
     if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
+    recordLatest(item.id, item);
     await load();
   } catch (error) {
     hold(false);
@@ -257,9 +257,9 @@ export function createScheduleEditor(
     return call<CreatedOnPage>("schedule.tasks.create_on_page", { ...input, request_id: id });
   };
   async function added({ item, creation_token }: CreatedOnPage): Promise<void> {
-    recordLatest(item.id, item);
     unfinished = "";
     Object.assign(state, { draft: null, sentence: null, open: item.id, detail: item });
+    recordLatest(item.id, item);
     if (!creation_token) host.showToast(uiText.text("schedule.new.recovered"));
     else host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
       if (state.draft?.id === item.id) throw new Error(uiText.text("schedule.error.discard-editing"));

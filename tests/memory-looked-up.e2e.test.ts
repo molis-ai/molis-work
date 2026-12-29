@@ -5,7 +5,6 @@ import test from "node:test";
 import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 /**
  * 116-4 (decision 130): what an answer was given of the person's memories is one quiet line, folded, as a tool's is; opened, it names them. The look-up
@@ -13,7 +12,7 @@ import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
  */
 const EVIDENCE = process.env.MOLIS_TURN_SHOTS, NOTICES = "system.assistant/conversation/notices";
 const WORDS = ["通知先写时间和地点，不然总有人问。", "对外的通知发出前先给赵敏看一遍。\n\n上次没给她看，时间写错了，补发了一次。"];
-const flat = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g," ").trim() ?? null`;
+const flat = (selector: string) => `(document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
 async function shot(take: () => Promise<{ data: string }>, name: string) {
   if (!EVIDENCE) return;
   await mkdir(EVIDENCE, { recursive: true });
@@ -57,8 +56,7 @@ test("the Assistant's line says how many memories were looked at, and opened it 
 
 test("Coding's line says the same, and which ones they are is beside the conversation", { timeout: 120_000 }, async t => {
   let asked = 0;
-  const at = await openConversation(t, request => memorySelectionAnswer(request) ? cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } })
-    : ++asked === 1 ? cogniaScriptedResponse({ name: "list-memories", input: { card_id: NOTICES } }) : cogniaModelResponse("按项目的约定写好了。"));
+  const at = await openConversation(t, () => ++asked === 1 ? cogniaScriptedResponse({ name: "list-memories", input: { card_id: NOTICES } }) : cogniaModelResponse("按项目的约定写好了。"));
   const { home, page, frame } = at, take = () => page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
   for (const text of WORDS) await home.web.post("/api/memory/items", { text, kind: "convention", spaces: [home.project.project_id], card_id: NOTICES });
   const run = await at.start("eins zwei", "discuss");

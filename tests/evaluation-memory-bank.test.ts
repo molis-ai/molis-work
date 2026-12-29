@@ -124,7 +124,9 @@ test("116-4: a memory only named to the model was not handed over, and a recall 
 
 test("116-4: the memory to be checked first is told apart when the Assistant opens its card", { timeout: 120_000 }, async t => {
   const sample = named("stale-price"), [need] = needsOf(sample), { card } = seeded(sample.task!.setup!).find(memory => memory.text === need)!;
-  const { told, recalled } = await answered(t, view(sample), [{ name: "list-memories", input: { card_id: card } }]);
-  const { items } = JSON.parse(told[0]!) as { items: { memory_id: string; text?: string; check_first?: true }[] };
-  assert.deepEqual(items.filter(item => item.check_first).map(item => item.text ?? recalled.get(item.memory_id)), [need]);
+  const { answer, told, recalled } = await answered(t, view(sample), [{ name: "list-memories", input: { card_id: card } }]);
+  const { items } = JSON.parse(told[0]!) as { items: { memory_id: string; check_first?: true }[] };
+  const flagged = items.filter(item => item.check_first).map(item => item.memory_id);
+  assert.deepEqual(flagged.map(id => recalled.get(id)), [need]);
+  assert.deepEqual(answer.memories!.filter(item => flagged.includes(item.memory_id)).map(item => item.text), [need]);
 });

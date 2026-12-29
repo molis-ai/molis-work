@@ -28,6 +28,8 @@ export { isMemorySessionTarget };
 
 /** Platform memory (`specs/prologue-memory-strategy/spec.md`): Prologue Memory owns encrypted text, versions, deletion and isolation; Host Memory Service owns policy, write gate, recall orchestration and settings pages. */
 export const MEMORY_PROVIDER_ID = "system.memory";
+/** The look-up of memories. Every round has it for itself: the memory service decides each read, so it is not among the actions a round is granted or refused. */
+export const isMemoryLookUp = (action: { readonly provider_id?: string; readonly capability_id: string }): boolean => action.provider_id === MEMORY_PROVIDER_ID && action.capability_id === "memory.list";
 export const MEMORY_READ_PERMISSION = "memory:read";
 export const MEMORY_RECALL_PERMISSION = "memory:recall";
 export const MEMORY_WRITE_PERMISSION = "memory:write";
@@ -336,6 +338,8 @@ export interface MemoryListRequest {
   card_id?: string;
   /** Literal text to look for, across every card. */
   query?: string;
+  /** From an AI: the person asks what is remembered, or has it changed. What they keep from coming up by itself is looked in too. */
+  asked_for?: boolean;
 }
 
 export interface MemoryListResponse {
@@ -608,7 +612,7 @@ export const memoryActions = {
   list: { capability_id: "memory.list", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
     title: "List memories", description: "List the memories that may be read here, with contents, categories, sources, applicable contexts, states and the spaces each is used in (`*` is everywhere, `personal` is the personal space, anything else is a project). Filter by space, category, source or state to answer what the system remembers about the person.",
     input_schema: inputSchemaFor<MemoryListRequest>()({ type: "object", properties: { spaces: spacesSchema, kinds: { type: "array", maxItems: 4, items: kindSchema },
-      sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, card_id: cardId, query: { type: "string" } } }),
+      sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, card_id: cardId, query: { type: "string" }, asked_for: { type: "boolean" } } }),
     output_schema: { type: "object", properties: { items: { type: "array", items: itemSchema }, directory: directorySchema,
       counts: { type: "object", properties: { total: { type: "integer" }, auto_this_week: { type: "integer" }, pending: { type: "integer" } }, required: ["total", "auto_this_week", "pending"] } },
       required: ["items", "counts"] } } } as ActionDefinition<MemoryListRequest, MemoryListResponse>,

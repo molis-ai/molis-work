@@ -9,31 +9,23 @@ import { MemoryService, type MemoryBackendPort, type MemoryCaller, openMemoryLed
 import { memoryUses } from "./fixtures/memory-uses.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 
-test("MEM-14 Run recipes use live switches without reading bodies, automatically pinning kinds or recording use", async t => {
+test("MEM-14 Run recipes use live switches, name only the cards with something to read, and record no use", async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-run-recipe-"));
   const ledger = openMemoryLedger({ homeDirectory: home });
   t.after(async () => { ledger.close(); await rm(home, { recursive: true, force: true }); });
   let accesses = 0;
-  const backend = new Proxy({}, { get() { accesses++; throw new Error("Preparing a recipe must not access SDK memory"); } }) as MemoryBackendPort;
+  const backend = new Proxy({}, { get() { accesses++; throw new Error("With nothing to come up by itself, a recipe must not access SDK memory"); } }) as MemoryBackendPort;
   const service = new MemoryService({ access: openAccess, backend, ledger });
   const who: MemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const person = { ...who, consumer: "ui" as const, person: true };
   savePrefs(service, person, "personal", "off");
-  savePrefs(service, person, "project", "reviewed");
-  const recipe = await service.forRun(who, { query: "Solve a coding task", situation: { object_kind: "file" }, budget_chars: 3000 });
-  assert.equal(recipe!.consumer, "agent"); assert.equal(recipe!.current_scene, "coding");
-  assert.equal(recipe!.task, true); assert.equal(recipe!.skip, false);
-  assert.deepEqual(recipe!.pinned, []);
-  assert.deepEqual([recipe!.scopes, recipe!.spaces], [[memoryStorePlace("alice")], ["project-a"]], "the person's own memory is off, so only the project is bound");
-  assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
-  assert.equal(recipe!.budget_tokens, undefined); assert.equal(recipe!.budget_chars, 3000);
-  assert.deepEqual(memoryUses(home), []);
   savePrefs(service, person, "project", "manual");
-  const manual = await service.forRun(who, { query: "Solve a coding task" });
-  assert.equal(manual!.task, false); assert.equal(manual!.skip, true);
-  assert.deepEqual(manual!.spaces, recipe!.spaces, "kept from coming up by itself, it stays bound for what the round asks for");
-  savePrefs(service, person, "project", "reviewed");
-  assert.equal((await service.forRun(who, {}, { skip: true }))!.skip, true);
+  const recipe = await service.forRun(who, { situation: { object_kind: "file" } });
+  assert.equal(recipe!.consumer, "agent"); assert.equal(recipe!.current_scene, "coding");
+  assert.deepEqual([recipe!.pinned, recipe!.directory], [[], undefined], "kept from coming up by itself, it is told of nothing");
+  assert.deepEqual([recipe!.scopes, recipe!.spaces], [[memoryStorePlace("alice")], ["project-a"]], "it stays bound for what the round asks for; the person's own memory is off");
+  assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
+  assert.deepEqual(memoryUses(home), []);
   assert.equal((await service.forRun({ ...who, consumer: "assistant", current_scene: undefined, plugin_id: undefined }, {}))!.current_scene, "assistant");
   assert.equal(accesses, 0);
 });

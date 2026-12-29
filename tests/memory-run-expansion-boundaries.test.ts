@@ -14,7 +14,7 @@ import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-me
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { answeredByTool, OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/coding-session-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -26,8 +26,6 @@ import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 /** Selection and session naming run alongside the scripted conversation. */
 function asideResponse(request: Request): Response | undefined {
-  const selection = memorySelectionAnswer(request);
-  if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
   return isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? cogniaScriptedResponse(undefined, CODING_SESSION_TITLE_ANSWER) : undefined;
 }
 const toolResults = (request: Request) => request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []);
@@ -48,7 +46,7 @@ function listed(request: Request): Array<{ memory_id: string; used_in: string; t
     .map(([, memory_id, used_in]) => ({ memory_id: memory_id!, used_in: used_in!, text: brought.get(memory_id) ?? "" })));
 }
 const recipe: AgentRecalledMemory = { pinned: [], consumer: "agent", current_scene: "coding", spaces: ["*"],
-  scopes: [memoryStorePlace(LOCAL_PERSON_ACTOR_ID)], task: false, skip: true, budget_tokens: 800, budget_chars: 3000 };
+  scopes: [memoryStorePlace(LOCAL_PERSON_ACTOR_ID)] };
 
 // These are adapter lifecycle checks, deliberately separate from the real Node/HTTP paths below.
 for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ended", "closed"] as const) test(`C1 early tool waits for its Run binding and ${failure} cannot revive it`, async () => {
@@ -97,7 +95,7 @@ test("C1 actual Assistant HTTP list answers without the words, which the runtime
     seen.push(request);
     if (seen.length === 1) {
       assert.ok(request.tools?.some(tool => tool.name === "list-memories"));
-      return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
+      return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled", asked_for: true } });
     }
     if (seen.length === 2) {
       const target = listed(request).find(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT");
@@ -129,7 +127,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     if (aside) return aside;
     seen.push(request);
     return seen.length === 1 ? cogniaScriptedResponse({ name: "read-capability", input: {
-      capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { spaces: [f.project.project_id], card_id: "unfiled" },
+      capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { spaces: [f.project.project_id], card_id: "unfiled", asked_for: true },
     } }) : cogniaScriptedResponse(undefined, "完成。");
   });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
@@ -212,12 +210,12 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
   const ledger = openMemoryLedger({ homeDirectory: f.home });
   try {
     const memory = new MemoryService({ access: openAccess, ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
-    const chosen = await memory.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "agent", current_scene: "coding", plugin_id: owner.plugin_id }, { query: text });
-    assert.ok(chosen); assert.equal(chosen.task, true); assert.equal(chosen.skip, false);
+    const chosen = await memory.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "agent", current_scene: "coding", plugin_id: owner.plugin_id }, {});
+    assert.ok(chosen?.directory);
     const directory = { canonical_path: f.directory, realpath_verified: true };
     probing = true;
     const handle = await adapter.start({ ...owner, session, directory, task: `父任务读取 ${text} 并分派一次只读检查`, role_id: "parent", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
-      role: { role_id: "parent", execution: "read-only", prompts: [], host_tools: ["read-file", "dispatch-subagent", "await-subagents"], memory: chosen,
+      role: { role_id: "parent", execution: "read-only", prompts: [], host_tools: ["read-file", "dispatch-subagent", "await-subagents"], memory: { ...chosen, pinned: [{ ...chosen.scopes[0]!, memory_id: saved.memory.memory_id }] },
         actions: { tools: [view], client: { discover: async () => [view], invoke: async () => { invoked++; return { items: [] }; } } },
         subagents: [{ role_id: "reader", name: "Reader", execution: "read-only", host_tools: ["read-file"], prompts: [] }] } } as AgentStartRequest);
     const viewRun = await f.ended(handle.ref); await Promise.all(approvals);
@@ -237,7 +235,7 @@ test("C1 what is kept for everywhere and what is kept for the project are listed
     const request = given as Request, aside = asideResponse(request);
     if (aside) return aside;
     seen.push(request);
-    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
+    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled", asked_for: true } });
     if (seen.length === 2) {
       const entries = listed(request).filter(entry => entry.text.startsWith("KEPT_FOR_"));
       assert.deepEqual(Object.fromEntries(entries.map(entry => [entry.used_in, entry.text])), texts);
@@ -271,7 +269,7 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
     const request = given as Request, aside = asideResponse(request);
     if (aside) return aside;
     seen.push(request);
-    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
+    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled", asked_for: true } });
     if (seen.length === 2) {
       const target = listed(request).find(entry => entry.text === oldText); assert.ok(target);
       modelTarget = target.memory_id;
@@ -371,7 +369,7 @@ function memory35Context(actual: Awaited<ReturnType<Awaited<ReturnType<typeof me
 
 // MEM-35: dropping the current canonical read or restoring a prior value after reopen must fail these real business paths.
 for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business}: a person's correction reaches independent task Context before and after Home/Host reopen`, { timeout: 60_000 }, async t => {
-  const f = await memory35Business(t, business, () => cogniaScriptedResponse(undefined, "已核对。"));
+  const f = await memory35Business(t, business, request => cogniaScriptedResponse(answeredByTool(request) ? undefined : OPENS_UNFILED, "已核对。"));
   const kind = "fact", topic = `MEM35_${business}_AUDIENCE`;
   for (const scope of ["personal", "project"] as const) await changeMemoryPrefs(f.manager(), { scope, prefs: { learn_from_work: false } });
   const oldText = `${topic}项目服务于独立设计师`, newText = `${topic}项目服务于小型设计工作室`, task = `根据 ${topic} 项目的服务对象写产品介绍。`;
@@ -412,7 +410,7 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
         evidence: formation.sources.map(source => ({ source_id: source.id, quote: source.text })) }] } });
     }
     if (remember && !remembered) { remembered = true; return cogniaScriptedResponse({ name: "remember", input: { kind, text, said: text } }); }
-    return cogniaScriptedResponse(undefined, "已核对。");
+    return cogniaScriptedResponse(remember || answeredByTool(request) ? undefined : OPENS_UNFILED, "已核对。");
   });
   for (const scope of ["personal", "project"] as const) await changeMemoryPrefs(f.manager(), { scope,
     ...(scope === "project" ? { preset: "reviewed" as const } : { prefs: { learn_from_work: false } }) });

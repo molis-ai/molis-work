@@ -1,62 +1,8 @@
-import { t as uiText, escapeHtml, renderButton, renderField, renderInput, renderSettingRow, renderSettingsSection, icon, renderStatusMark, renderSwitch, format, icon as uiIcon, renderAlert, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderAlertDialog, renderDialog, renderInteractionOptions } from "@molis-ai/molis-work-design-system";
+import { t as uiText, escapeHtml, renderButton, renderSettingRow, renderSettingsSection, icon, renderStatusMark, renderSwitch, format, icon as uiIcon, renderAlert, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderInteractionOptions } from "@molis-ai/molis-work-design-system";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderPersonalCrossSpaceSection } from "./settings-authorizations.js";
 import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-settings-registry.js";
-
-/**
- * The after-write checkers below the workspaces (specs/prologue-adoption §6.0p.13): the host writes every sentence of this part of
- * the page, in the page's language, so the page program (src/browser/write-checkers.ts) carries none. What it shows more than once
- * is a `<template>` with `{name}` slots: it clones one and fills the slots with `textContent`, and a part that only applies
- * sometimes has `data-if`. The two dialogs are the catalog's own (`renderDialog`, `renderAlertDialog`); deleting asks in the
- * alert dialog, never the browser's `confirm()`.
- */
-export function renderWriteCheckersSection(_L: Say): string {
-  // Short sentences the program says about the whole part: reading, saved, nothing to show, stale, and the dialog titles.
-  const say = JSON.stringify({
-    loading: uiText.text("workbench.write-checkers-section.loading-after-write-checkers"), saved: uiText.text("workbench.write-checkers-section.after-write-checkers-saved"), none: uiText.text("workbench.write-checkers-section.link-folder-above-then-add-after-write-checks"),
-    stale: uiText.text("workbench.write-checkers-section.these-checkers-were-changed-elsewhere-have-been-reloaded"), failed: uiText.text("workbench.write-checkers-section.after-write-checker-operation-failed"), gone: uiText.text("workbench.write-checkers-section.folder-no-longer-authorized"),
-    add: uiText.text("workbench.write-checkers-section.add-checker"), edit: uiText.text("workbench.write-checkers-section.edit-checker"),
-  });
-  // A button of a group or a row: the visible word, and the name it is read out with (its checker or folder, by the slot).
-  const act = (name: string, label: string, named: string, kind = "secondary", only = "") =>
-    `<button class="mw-btn mw-btn--${kind}" type="button" data-act="${name}"${only} aria-label="${escapeHtml(named)}">${label}</button>`;
-  const field = (label: string, hint: string | undefined, options: Parameters<typeof renderInput>[0]) => renderField({ label, hint, control: renderInput(options) });
-  const cancel = (more: Record<string, boolean> = {}) => renderButton({ variant: "secondary", size: "md", label: uiText.text("common.control.cancel"), attrs: { "data-dialog-close": true, ...more } });
-  const text = { autocomplete: "off", spellcheck: "false" };
-
-  const group = `<template data-wc="group"><div>
-      ${renderSettingRow({ name: "{folder}", nameAttrs: { role: "heading", "aria-level": 3 }, detail: `<span data-if="saved">${uiText("workbench.write-checkers-section.version-version")}</span><span data-if="unsaved">${uiText("workbench.write-checkers-section.not-saved-yet")}</span>`,
-        control: act("add", uiText.text("workbench.write-checkers-section.add-checker"), uiText.text("workbench.write-checkers-section.add-checker-folder")) })}
-      <p class="mw-field__hint" data-if="empty">${uiText("workbench.write-checkers-section.folder-has-no-after-write-checkers-configured-yet")}</p>
-    </div></template>`;
-  const row = `<template data-wc="row">${renderSettingRow({ name: "{name}", detail: `<code>{command}</code><span>${uiText("workbench.write-checkers-section.extensions-folder")}</span><span data-if="timed">${uiText("workbench.write-checkers-section.seconds-limit")}</span>`,
-      control: `${act("edit", uiText.text("workbench.write-checkers-section.change"), uiText.text("workbench.write-checkers-section.edit-name"))}${act("up", uiText.text("workbench.write-checkers-section.move-up"), uiText.text("workbench.write-checkers-section.move-name-up"), "secondary", ' data-if="movable"')}${act("remove", uiText.text("common.control.delete"), uiText.text("workbench.write-checkers-section.delete-name"), "danger-outline")}` })}</template>`;
-  const remove = `<template data-wc="remove">${renderAlertDialog({
-    labelledBy: "write-checkers-remove-title", title: uiText.text("workbench.write-checkers-section.delete-checker-name"), closeLabel: uiText.text("common.control.close"),
-    body: `<p>${escapeHtml(uiText.text("workbench.write-checkers-section.after-written-files-no-longer-checked"))}</p>`,
-    footer: `${cancel({ autofocus: true })}${renderButton({ variant: "danger", size: "md", type: "submit", label: uiText.text("common.control.delete"), attrs: { value: "remove" } })}`,
-  })}</template>`;
-  const editor = renderDialog({
-    labelledBy: "write-checkers-title", title: uiText.text("workbench.write-checkers-section.add-checker"), closeLabel: uiText.text("common.control.close"), className: "mw-dialog--form", attrs: { "data-wc": "dialog" },
-    body: [
-      field(uiText.text("workbench.write-checkers-section.name"), undefined, { name: "display_name", required: true, attrs: { autocomplete: "off", autofocus: true } }),
-      field(uiText.text("workbench.write-checkers-section.program"), uiText.text("workbench.write-checkers-section.program-name-only-without-path"), { name: "executable", required: true, placeholder: "node", attrs: text }),
-      field(uiText.text("workbench.write-checkers-section.arguments"), uiText.text("workbench.write-checkers-section.separate-spaces-quote-arguments-containing-spaces-inside-quotes"), { name: "args", required: true, placeholder: "--check {file}", attrs: text }),
-      field(uiText.text("workbench.write-checkers-section.file-extensions"), uiText.text("workbench.write-checkers-section.separate-spaces-commas"), { name: "applies_to", required: true, placeholder: ".js .mjs", attrs: text }),
-      field(uiText.text("workbench.write-checkers-section.run-folder"), uiText.text("workbench.write-checkers-section.path-relative-workspace-root-leave-empty-root"), { name: "cwd", placeholder: ".", attrs: text }),
-      field(uiText.text("workbench.write-checkers-section.time-limit-seconds"), uiText.text("workbench.write-checkers-section.runner-default-deadline"), { name: "timeout_seconds", type: "number", attrs: { min: 0.001, step: "0.001" } }),
-    ].join(""),
-    footer: `<p class="form-error" data-wc="error" role="alert" hidden></p>${cancel()}${renderButton({ variant: "primary", size: "md", type: "submit", label: uiText.text("common.control.save") })}`,
-  });
-  // The dialog and the templates come first, so the status line stays the card's last child and the card's edge closes it.
-  return renderSettingsSection({
-    title: uiText.text("workbench.write-checkers-section.after-write-checks"), className: "settings-section", attrs: { "data-say": say, "data-write-checkers": true },
-    body: `${editor}${group}${row}${remove}<p class="mw-settings-section__note">${uiText("workbench.write-checkers-section.after-agent-writes-file-first-checker-here-that")}</p><div data-wc="list"></div><p data-wc="status" role="status" aria-live="polite"></p>`,
-  });
-}
-
-type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /**
  * A project's 「目录」 in its settings (batch 113 D-10, the two-layer directory model): the folders linked to the project, as many as the
@@ -67,7 +13,7 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
  * (src/browser/project-directories.ts) fills with `textContent`, so a folder's name is never read as markup. The same section draws on
  * its own settings page and in the workbench's settings, which loads it from that page.
  */
-export function renderProjectDirectoriesSection(readText: Say, prefix: string): string {
+export function renderProjectDirectoriesSection(prefix: string): string {
   const say = escapeHtml(JSON.stringify({
     loading: uiText.text("workbench.project-directories-section.reading-folders"),
     failed: uiText.text("workbench.project-directories-section.couldn-t-change-folders"),
@@ -138,7 +84,6 @@ export function renderProjectDirectoriesSection(readText: Say, prefix: string): 
         })}` })}
       <p class="project-directories__status" data-directories-status role="status" aria-live="polite"></p>
       ${row}${link}
-      ${renderWriteCheckersSection(readText)}
     </section>`;
 }
 

@@ -173,9 +173,13 @@ export const SCOPE_REMINDER = internalPrompt("system:agent-host", "reminder.scop
 export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macro",
   "Platform notice, not from the person. This turn changed the project's structure, as listed below. Check whether the change belongs in an existing owner and whether it leaves another path for the same job. Ask the person only when a consequential trade-off needs their decision. Nothing was blocked.");
 
+/** After a reply's checks: files a formatter rewrote are not as the model last read them. */
+export const CHECKS_CHANGED_FILES = internalPrompt("system:agent-host", "checks.changed-files",
+  "Platform notice, not from the person. The checks that just ran changed the files listed below, a formatter for one. Read a listed file again before you edit it. This is not a problem to fix.");
+
 export const COORDINATION_PROMPTS = [
   ROUND_CATALOGUE, OPENING_NONE, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
-  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
+  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES,
 ];
 
 export function hostNote(prompt: OwnedPrompt, data: unknown) {

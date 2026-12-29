@@ -4,10 +4,10 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
-export type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
+export type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
 export type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
 export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
@@ -792,6 +792,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * say what the card shows, or press it. One card at a time on a page, this one or `sendCard`'s. Rejects as `sendCard` does.
    */
   grantCard(place: Element, target: UiGrantCardTarget, options?: { signal?: AbortSignal }): Promise<UiGrantCardOutcome>;
+  /**
+   * The platform's card about the checks and hooks of the folder a round worked in, at `place` (S-42): the repository's checks the person has not
+   * looked at yet, or the one that held a step back because it could not run. The platform reads and draws all of it, and turns on or off only what
+   * the person presses there. With nothing to ask it answers `none` and draws nothing. One card at a time on a page. Rejects as `sendCard` does.
+   */
+  checksCard(place: Element, target: UiChecksCardTarget, options?: { signal?: AbortSignal }): Promise<UiChecksCardOutcome>;
   /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys

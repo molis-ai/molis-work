@@ -47,9 +47,9 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
-  agentNetworkRoute, agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
+  agentChecksRoute, agentNetworkRoute, agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
   homeDockRoute, installedPluginsRoute, pluginPageRoute, projectAssistantRoutes, projectNotFoundRoute,
-  projectProbeRoutes, projectRuntimeRoute, projectWriteCheckersRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
+  projectProbeRoutes, projectRuntimeRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
   workspaceMembershipRoute,
 } from "./web-project-platform-routes.js";
 
@@ -344,7 +344,7 @@ const projectPageRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 /** Inside the project's open runtime, tried in this order; the last entry answers every address the project does not have. */
 const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   projectRuntimeRoute,
-  projectWriteCheckersRoute,
+ 
   installedPluginsRoute,
   // The platform's own pages (成果库, 角色, 外部会话), from their one registration.
   ...PLATFORM_SURFACE_ROUTES,
@@ -353,6 +353,7 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   ...projectSettingsRoutes,
   ...projectProbeRoutes,
   agentReviewsRoute,
+  agentChecksRoute,
   agentNetworkRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
     handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent) },

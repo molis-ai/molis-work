@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
@@ -85,7 +86,7 @@ export function createRoundView(page: Page) {
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
-    const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id),
+    const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: page.host.route(`/settings/${CODING_PLUGIN_ID}`),
       ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);

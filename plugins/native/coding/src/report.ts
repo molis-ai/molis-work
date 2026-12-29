@@ -3,7 +3,7 @@ import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sd
 import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
-import { checkWords, delegated, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
+import { checkWords, delegated, ownCheckLines, roundChecks, uncheckedLines } from "./round-checks.js";
 import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -90,7 +90,7 @@ function literal(value: string): string {
 }
 
 export function createCodingExecutionReport(input: {
-  session_id: string; runtime_id: string; title: string; run: CodingRunView & { readonly write_checks?: readonly WriteCheck[] };
+  session_id: string; runtime_id: string; title: string; run: CodingRunView;
   commands: CodingExecutionReport["commands"];
   steps?: CodingReportSteps;
   goal?: CodingExecutionReport["goal"];
@@ -127,7 +127,7 @@ export function createCodingExecutionReport(input: {
     return end === undefined || end === null ? item : { ...item, command_end: end };
   }) });
   const changedFiles = checks.edited;
-  const writeLines = writeCheckWords(checks.writes).map(one => one.text);
+  const writeLines = [...ownCheckLines(checks.own), ...uncheckedLines(run.checks)].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`).concat(writeLines);
   const shellCommands = input.commands.filter(({ call_id }) => !call_id.endsWith(":diagnostics"));
   const unknownCmdCount = shellCommands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;

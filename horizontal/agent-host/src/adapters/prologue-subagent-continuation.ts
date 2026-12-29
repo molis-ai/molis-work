@@ -264,8 +264,7 @@ async function continueSubagentAttempt(
     selectPrompt: clause => { dispatch!.select(clause, compaction!.prompt_id); } });
   const compactor: typeof summarize = summarize && aroundSummaries(summarize, (request, write) => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => write(request)));
   const parentFolder = parentAttempt.frozen.directory?.canonical_path;
-  const resolveCheck = directory && parentFolder ? await roundChecks(deps, { session_id: parentRun.session_id, root_path: parentFolder,
-    beforeDispatch: authority.prepare, selectPrompt: dispatch?.select }, parentIndex).catch(error => { work?.release(); throw error; }) : undefined;
+  const resolveBatchChecks = directory && parentFolder ? roundChecks(deps, { root_path: parentFolder, beforeDispatch: authority.prepare }) : undefined;
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
   const modelIdleMs = modelIdleMsOf(parentAttempt.frozen.budget?.max_duration_ms === undefined
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
@@ -276,7 +275,7 @@ async function continueSubagentAttempt(
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
     ...(renewedRoot ? { renewedRoot } : {}),
     ...(compactor ? { compactor } : {}),
-    ...(resolveCheck ? { resolveCheck } : {}),
+    ...(resolveBatchChecks ? { resolveBatchChecks } : {}),
     ...(trusted ? { context: { projectTrusted: true } } : {}),
     ...(input.reservation ? { resumeReservation: input.reservation } : { history: "session" as const, readOpening }),
     ...(queued ? { queued } : {}),

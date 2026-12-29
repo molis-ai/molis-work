@@ -421,7 +421,7 @@ export async function prepareRoundResources(
     assertCurrent: () => { if (!fences.cleanup.accepted) requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); fences.assertDispatchCurrent(); },
     beforeEffect: async () => { if (fences.cleanup.accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
   };
-  const resolveCheck = await roundChecks(deps, input, index);
+  const resolveBatchChecks = roundChecks(deps, input);
   const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
   // The gateway also declares, on its capability tools, the capabilities this round called with an input of the wrong shape (`declaredCapabilities`).
   const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt, gateway.results.answerFrom) : undefined;
@@ -457,7 +457,7 @@ export async function prepareRoundResources(
     session, surface, surfaceControl, materials, originals, onBoard, reader, childInstructions, childMaterials, childRoles, gateway, dynamicTools, windowTokens,
   });
   return {
-    mcp, gateway, codeReadiness, childDispatches, labels, dispatchGuard, recheckTold, submitResult, resolveCheck,
+    mcp, gateway, codeReadiness, childDispatches, labels, dispatchGuard, recheckTold, submitResult, resolveBatchChecks,
     session, root, childRoles, childMaterials, helper, plan, materials, panel, surface, readOpening, reader, windowTokens,
     ...staged,
   };

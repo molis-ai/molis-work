@@ -63,6 +63,8 @@ export interface RunDeps {
   readonly surfaces: () => PrologueSurfaces | undefined;
   /** Whether a conversation's work may reach the network, and the conversation's own switch for it. */
   readonly network: import("./prologue-network.js").RoundNetwork;
+  /** The person's checks of the folders rounds work in; none where no permission service or folder owner is given. */
+  readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
   /** Whether a round may write nothing now because of a write of its group (`heldByGroup`). */
   readonly heldByGroup: (session: string, run: string | undefined, to?: import("./prologue-delegations.js").HandedTo) => Promise<boolean>;
   readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
@@ -317,26 +319,12 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
 }
 
 function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
-  Required<Pick<PrologueRuntimePort, "readCommandOutput" | "readWriteChecks">> {
+  Required<Pick<PrologueRuntimePort, "readCommandOutput">> {
   return {
     async readCommandOutput(sessionId, ref) {
       const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
       if (!match) throw match === null ? new Error("Command reference resolves to multiple runs") : agentErrors.command_receipt_unknown("No durable command receipt", { key: "workbench.prologue.error.command-unknown" });
       return readCommandReceipt(deps.runtime, ref.run_id, match);
-    },
-    async readWriteChecks(sessionId, runId, writeIds) {
-      const found = await matchCommandReceipts(deps, sessionId, runId, new Set(writeIds.map(id => `${id}:diagnostics`)));
-      const results = [];
-      for (const call_id of writeIds) {
-        const match = found.get(`${call_id}:diagnostics`);
-        if (!match) continue;
-        const receipt = await readCommandReceipt(deps.runtime, runId, match).catch(() => undefined);
-        if (receipt) results.push({ call_id, checker: receipt.after_write_check?.display_name ?? null,
-          version: receipt.after_write_check?.version ?? null, exit_code: receipt.exit_code,
-          timed_out: receipt.timed_out === true || receipt.stop_reason === "timed-out",
-          cancelled: receipt.cancelled === true || receipt.stop_reason === "cancelled" });
-      }
-      return results;
     },
   };
 }
@@ -371,6 +359,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     listenSettledRuns(listen) { state.settledRuns.any.add(listen); return () => { state.settledRuns.any.delete(listen); }; },
     listenPictures(listen) { state.pictureListeners.add(listen); return () => { state.pictureListeners.delete(listen); }; },
+    listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
     readPicture: (run, picture_id) => readPicture(deps, run, picture_id),
     listenPersonAsks(listen) { state.personAsks.add(listen); return () => { state.personAsks.delete(listen); }; },
     unexecutedApprovalCall(run, waiting) {

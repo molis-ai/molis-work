@@ -1,0 +1,496 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join, posix } from "node:path";
+import { createKeyedQueue, isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckLast, type AgentCheckReason, type AgentCheckRun, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { WORKSPACE_COMMAND_KIND, type BatchCheckContext, type CheckCommand, type ExactRef, type HookContext, type HookVerdict, type ResolveBatchChecks, type Runtime } from "@prologue/sdk";
+import { checkInput, checkProgram, runsPackageScript, scriptPathsNow } from "../checks/command-line.js";
+import { checkIsOn, checkOfRevoked, checkPermission, createFolderChecksStore, repositoryChecks, repositoryChecksNow, unseenHooks, type FolderChecksStore } from "../checks/folder-checks.js";
+import { hookToolName, looksAtStep } from "../checks/hooks-file.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import type { ReviewPermission } from "../review-decisions.js";
+import { CHECKS_CHANGED_FILES, hostNote } from "../run-prompts.js";
+import type { ProloguePendingRef } from "./prologue-approvals.js";
+import type { PrologueCheckPorts } from "./prologue-checkers.js";
+import type { NodeHost, RoundState } from "./prologue-node-kit.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
+
+/**
+ * The person's checks at work (115-3, decision 135): one path for every moment. A check's command goes through the runtime's own command review
+ * and effect chain like any other command; what it reads arrives on its standard input, and that input is how the Host knows its own check again
+ * at the review and at the start of the process. There it is given its turn in the folder, its time limit and its stop when the person turns it off,
+ * and there its result is written down. Nothing here starts a process.
+ */
+
+type CommandRequest = Parameters<NodeHost["runCommand"]>[0];
+type CommandReceipt = Awaited<ReturnType<NodeHost["runCommand"]>>;
+type FolderState = ReadonlyMap<string, string>;
+
+/** Where one round works, as the project authorizes it now. */
+interface Place {
+  readonly project: string;
+  readonly workspace: string;
+  /** The folder the round works in: the project's, or its worktree of it. */
+  readonly folder: string;
+  readonly session: string;
+  /** None: outside a round, by the person's own hand or at a conversation's end. */
+  readonly run?: string;
+}
+
+/** One run of one check, from before it is reviewed until its result is written down. */
+interface Held {
+  readonly id: string;
+  readonly place: Place;
+  readonly check: AgentCheck;
+  readonly files: readonly string[];
+  readonly call_id?: string;
+  readonly batch?: Batch;
+  readonly loosened_by?: readonly string[];
+  /** The person pressed a button for this very run: it need not be on. */
+  readonly asked?: true;
+  readonly at: string;
+  command?: string;
+  stopped?: AgentCheckReason;
+  /** The script wants the person asked before this step, in its own words. */
+  asks?: string;
+  over?: AgentCheckRun;
+}
+
+/** The checks of one reply, which run one after another. */
+interface Batch { readonly place: Place; readonly held: Held[]; readonly before: Map<string, string | undefined>; closed: boolean }
+
+/** What a round keeps between its replies. */
+interface RoundMemory { state?: Promise<FolderState | undefined>; stale: boolean; batch?: Batch; readonly touched: Set<string> }
+
+export interface RoundCheckDeps {
+  readonly runtime: () => Runtime;
+  readonly node: Pick<NodeHost, "runCommand" | "cancelCommand">;
+  readonly state: Pick<RoundState, "activeRuns" | "runRoots" | "checkListeners" | "askedSteps">;
+  readonly index: Pick<SessionIndexStore, "read" | "update">;
+  readonly permissions: UnifiedPermissionService;
+  readonly ports: Pick<PrologueCheckPorts, "workspaceAt" | "folderState"> | undefined;
+  readonly sandboxed: () => boolean;
+  /** Puts a command a check waits for in front of the person, or has their standing allow answer it. */
+  readonly mirror: (pending: ProloguePendingRef, session: string, run: string) => Promise<unknown>;
+  /** The Host's own authority for a command no live round starts: asked before the process and in the tick it is started in. */
+  readonly dispatch: <T>(assertCurrent: () => void, work: () => Promise<T>) => Promise<T>;
+}
+
+const MARK = "check_run";
+/** The Host's own name for a run of a check, from the input it gave the command: the model has no way to give a command an input. */
+export function checkRunOf(stdin: unknown): string | undefined {
+  if (typeof stdin !== "string") return undefined;
+  const facts = parseJson<unknown>(stdin.slice(stdin.indexOf("\0") + 1), undefined), mine = isRecord(facts) ? facts.molis : undefined;
+  return isRecord(mine) && typeof mine[MARK] === "string" ? mine[MARK] : undefined;
+}
+
+const EVENT: Readonly<Record<AgentCheck["when"], string>> = { "before-step": "PreToolUse", "after-changes": "PostToolUse", "step-failed": "PostToolUseFailure", conversation: "SessionStart", stopped: "StopFailure" };
+/** What `timeout(1)` ends with, so a script around it reads the same. */
+const TIMED_OUT = 124;
+const CANNOT_RUN = 126, NOT_FOUND = 127, STOPS = 2;
+
+const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? `…${text.slice(-AGENT_CHECK_LIMITS.output)}` : text;
+const outputOf = ({ stdout, stderr }: Pick<CommandReceipt, "stdout" | "stderr">) => tail([stderr.trim(), stdout.trim()].filter(Boolean).join("\n"));
+const shellWord = (value: string) => /^[A-Za-z0-9_./:=@%+,-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** What a hook's own answer on standard output decides, in Claude Code's form. An answer that asks for something Molis Work does not do is not passed over. */
+function saidByHook(stdout: string): { readonly stops?: string; readonly asks?: string; readonly rewrites?: true } {
+  const said = parseJson<unknown>(stdout.trim(), undefined);
+  if (!isRecord(said)) return {};
+  const own = isRecord(said.hookSpecificOutput) ? said.hookSpecificOutput : {}, reason = [own.permissionDecisionReason, said.reason, said.stopReason].find(one => typeof one === "string") as string | undefined;
+  if (own.updatedInput !== undefined) return { rewrites: true };
+  if (own.permissionDecision === "deny" || said.decision === "block" || said.continue === false) return { stops: reason ?? "" };
+  return own.permissionDecision === "ask" ? { asks: reason ?? "" } : {};
+}
+
+export function createRoundChecks(deps: RoundCheckDeps) {
+  const { state, index, permissions, ports } = deps;
+  let store: FolderChecksStore | undefined;
+  const kept = () => store ??= createFolderChecksStore(deps.runtime());
+  const waiting = new Map<string, Held>(), rounds = new Map<string, RoundMemory>(), folders = createKeyedQueue();
+  const memory = (run: string) => { let held = rounds.get(run); if (!held) rounds.set(run, held = { stale: false, touched: new Set() }); return held; };
+  const isOn = (place: Pick<Place, "project" | "workspace">, id: string) => checkIsOn(permissions, place.project, place.workspace, id);
+
+  /** Asked again every time: a folder taken back from the project is checked by nothing any more. */
+  const placeOf = async (session: string, run: string): Promise<Place | undefined> => {
+    const saved = await index.read(session), attempt = saved?.attempts.find(item => item.run_id === run) ?? saved?.attempts.at(-1);
+    const folder = attempt?.frozen.directory?.canonical_path, project = saved?.owner.project_id;
+    const workspace = folder && project ? await ports?.workspaceAt?.(project, folder) : undefined;
+    return workspace ? { project: project!, workspace, folder: folder!, session, run } : undefined;
+  };
+
+  const activeChecks = async (place: Place, when: AgentCheck["when"]): Promise<AgentCheck[]> => {
+    const [{ own }, repository] = await Promise.all([kept().read(place.project, place.workspace), repositoryChecks(place.folder)]);
+    const all = new Map([...own, ...repository.hooks.flatMap(({ check, problem }) => problem ? [] : [check])].map(check => [check.check_id, check]));
+    return [...all.values()].filter(check => check.when === when && isOn(place, check.check_id));
+  };
+
+  const factsOf = (held: Pick<Held, "id" | "place" | "check">, more: Readonly<Record<string, unknown>>) => ({
+    session_id: held.place.session, cwd: held.place.folder, hook_event_name: EVENT[held.check.when], permission_mode: "default", ...more, molis: { [MARK]: held.id, check: held.check.display_name } });
+
+  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked">>): Held =>
+    ({ id: randomUUID(), place, check, at: new Date().toISOString(), ...more });
+
+  /** Written once when it starts and once when it is over; a check nobody has started yet is not on the record. */
+  const write = async (held: Held, run: AgentCheckRun) => {
+    const { place } = held;
+    if (run.state !== "running" && (place.run || !held.asked)) await kept().ran(place.project, place.workspace, run.check_id, lastOf(run)).catch(() => undefined);
+    if (!place.run) return;
+    let now: AgentRoundChecks | undefined;
+    await index.update(place.session, saved => {
+      const attempt = saved.attempts.find(item => item.run_id === place.run);
+      if (!attempt) return;
+      const checks = attempt.checks ??= { runs: [] }, at = checks.runs.findIndex(one => one.run_id === run.run_id);
+      attempt.checks = { ...checks, runs: at < 0 ? [...checks.runs, run] : checks.runs.map(one => one.run_id === run.run_id ? run : one) };
+      now = structuredClone(attempt.checks);
+    });
+    if (now) for (const listen of state.checkListeners) listen(place.run, now);
+  };
+
+  const recordOf = (held: Held, over: Pick<AgentCheckRun, "state"> & Partial<AgentCheckRun>): AgentCheckRun => ({
+    run_id: held.id, check_id: held.check.check_id, display_name: held.check.display_name, when: held.check.when, origin: held.check.origin, files: held.files.slice(0, FILES_NAMED),
+    ...(held.call_id ? { call_id: held.call_id } : {}), ...(held.loosened_by?.length ? { loosened_by: held.loosened_by } : {}), at: held.at, ...over });
+
+  const finish = async (held: Held, over: Pick<AgentCheckRun, "state"> & Partial<AgentCheckRun>) => {
+    if (held.over) return held.over;
+    const run = held.over = recordOf(held, over);
+    await write(held, run);
+    return run;
+  };
+
+  const resultOf = (held: Held, receipt: CommandReceipt): Pick<AgentCheckRun, "state"> & Partial<AgentCheckRun> => {
+    const output = outputOf(receipt), said = { ...(output ? { output } : {}), ...(receipt.exitCode === undefined ? {} : { exit_code: receipt.exitCode }) };
+    if (held.stopped) return { state: "not-run", reason: held.stopped, ...said };
+    if (receipt.timedOut) return { state: "not-run", reason: "timed-out", ...said };
+    if (receipt.cancelled) return { state: "not-run", reason: "cancelled", ...said };
+    if (receipt.exitCode === undefined) return { state: "not-run", reason: "not-started", ...said };
+    if (receipt.exitCode === NOT_FOUND || receipt.exitCode === CANNOT_RUN) return { state: "not-run", reason: "program-missing", ...said };
+    if (held.check.when !== "before-step") return { state: receipt.exitCode === 0 ? "passed" : "failed", ...said };
+    const answer = receipt.exitCode === 0 ? saidByHook(receipt.stdout) : {};
+    if (answer.rewrites) return { state: "not-run", reason: "asks-to-rewrite", ...said };
+    if (answer.asks !== undefined) held.asks = answer.asks;
+    if (answer.stops !== undefined) return { state: "stopped-step", ...said, ...(answer.stops ? { output: tail(answer.stops) } : {}) };
+    // Claude Code's rule: only 2 stops the step; any other failure is the script's own and the step goes on.
+    return { state: receipt.exitCode === STOPS ? "stopped-step" : receipt.exitCode === 0 ? "passed" : "failed", ...said };
+  };
+
+  const digestOf = async (folder: string, file: string) => { try { return createHash("sha256").update(await readFile(join(folder, file))).digest("hex"); } catch { return undefined; } };
+
+  /** The process itself: one at a time in a folder for what runs after changes, within its own limit, and stopped when it is turned off. */
+  const start = async (held: Held, request: CommandRequest, onProgress: Parameters<NodeHost["runCommand"]>[1]): Promise<CommandReceipt> => {
+    held.command = request.commandId;
+    const idle: CommandReceipt = { exitCode: undefined, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: true };
+    const launch = async (): Promise<CommandReceipt> => {
+      if (!held.stopped && !held.asked && !isOn(held.place, held.check.check_id)) held.stopped = "turned-off";
+      if (held.stopped) { await finish(held, resultOf(held, idle)); return idle; }
+      await write(held, recordOf(held, { state: "running" }));
+      const limit = held.check.timeout_ms, from = Date.now();
+      let late = false;
+      const timer = limit === undefined ? undefined : setTimeout(() => { late = true; if (request.commandId) void deps.node.cancelCommand(request.commandId).catch(() => undefined); }, limit);
+      let receipt: CommandReceipt;
+      try { receipt = await deps.node.runCommand(request, onProgress); }
+      finally { clearTimeout(timer); }
+      const ended: CommandReceipt = late && !held.stopped ? { ...receipt, exitCode: undefined, cancelled: false, timedOut: true } : receipt;
+      const changed: string[] = [];
+      if (held.batch) for (const [file, digest] of held.batch.before) {
+        const now = await digestOf(held.place.folder, file);
+        if (now !== digest) { held.batch.before.set(file, now); changed.push(file); }
+      }
+      await finish(held, { ...resultOf(held, ended), ...(changed.length ? { changed } : {}), ms: Date.now() - from });
+      // The model reads the limit as the check's own; the runtime's words for its own limit would name another number.
+      return late && !held.stopped ? { ...receipt, exitCode: TIMED_OUT, cancelled: false, timedOut: false,
+        stderr: [receipt.stderr, fillPrompt(TOOL_PROMPTS.checksLate.body, { seconds: Math.round(limit! / 100) / 10 })].filter(Boolean).join("\n") } : receipt;
+    };
+    return held.check.when === "after-changes" ? folders.run(held.place.folder, launch) : launch();
+  };
+
+  const commandOf = (held: Held, facts: Readonly<Record<string, unknown>>, file?: string) => {
+    const stdin = checkInput(held.check, factsOf(held, facts), file);
+    waiting.set(held.id, held);
+    return { ...checkProgram(held.check), argv: [...checkProgram(held.check).argv], cwd: ".", stdin };
+  };
+
+  /** What of a finished reply's checks never started was refused or let go; and the model is told of files a check changed under it. */
+  const closeBatch = async (memo: RoundMemory) => {
+    const batch = memo.batch;
+    if (!batch || batch.closed) return;
+    batch.closed = true;
+    memo.batch = undefined;
+    for (const held of batch.held) { waiting.delete(held.id); if (!held.over) await finish(held, { state: "not-run", reason: "not-started" }); }
+  };
+  const tellChanged = async (batch: Batch) => {
+    const files = [...new Set(batch.held.flatMap(({ over }) => over?.changed ?? []))], active = batch.place.run && state.activeRuns.get(batch.place.run);
+    if (!files.length || !active || !active.live() || !active.selectPrompt) return;
+    await active.steer(hostNote(CHECKS_CHANGED_FILES, { source: "checks", files }), CHECKS_CHANGED_FILES, { note: { notice: "host-note" } }).catch(() => undefined);
+  };
+
+  const matches = (check: AgentCheck, file: string) => !check.files?.length || check.files.some(ending => file.endsWith(ending));
+
+  /** What commands of this reply changed, by the folder before and after them. `undefined`: this folder cannot be compared. */
+  const changedByCommands = async (place: Place, memo: RoundMemory): Promise<string[] | undefined> => {
+    const before = await memo.state, now = await ports?.folderState?.(place.folder);
+    memo.state = Promise.resolve(now); memo.stale = true;
+    if (!before || !now) return undefined;
+    return [...new Set([...before.keys(), ...now.keys()])].filter(file => before.get(file) !== now.get(file));
+  };
+
+  const resolver = (given: { readonly beforeDispatch?: () => void | Promise<void> }): ResolveBatchChecks => async (about: BatchCheckContext) => {
+    const session = about.session?.id, run = about.run?.id;
+    if (!session || !run) return [];
+    const memo = memory(run), select = state.activeRuns.get(run)?.selectPrompt;
+    await closeBatch(memo);
+    try { await given.beforeDispatch?.(); } catch { return { unchecked: toolReply(TOOL_PROMPTS.checksRound, select) }; }
+    const place = await placeOf(session, run);
+    if (!place) return await hadChecks(session) ? { unchecked: toolReply(TOOL_PROMPTS.checksWorkspace, select) } : [];
+    const byCommands = about.commands ? await changedByCommands(place, memo) : [];
+    const files = [...new Set([...about.changes.map(change => posix.normalize(change.path)), ...byCommands ?? []])];
+    for (const file of files) memo.touched.add(file);
+    const [{ own: _own, ...rest }, repository] = await Promise.all([kept().read(place.project, place.workspace), repositoryChecks(place.folder)]);
+    const unseen = unseenHooks(repository, { own: _own, ...rest }, id => isOn(place, id)).filter(({ check }) => check.when === "before-step" || check.when === "after-changes").length;
+    const checks = await activeChecks(place, "after-changes");
+    await mark(place, { unseen: files.length ? unseen : 0, blind: byCommands === undefined && checks.length > 0 });
+    if (!files.length || !checks.length) return [];
+    about.signal.throwIfAborted();
+    const batch: Batch = { place, held: [], before: new Map(await Promise.all(files.map(async file => [file, await digestOf(place.folder, file)] as const))), closed: false };
+    memo.batch = batch;
+    const manifests = [...memo.touched].filter(file => posix.basename(file) === "package.json"), commands: CheckCommand[] = [];
+    const add = (check: AgentCheck, looked: readonly string[], file?: string) => {
+      const held = hold(place, check, { files: looked, batch, ...(runsPackageScript(check.command) && manifests.length ? { loosened_by: manifests } : {}) });
+      const command = commandOf(held, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: looked.map(one => join(place.folder, one)) }, file);
+      batch.held.push(Object.assign(held, { call_id: about.receiptKeyOf(commands.length) }));
+      commands.push(command);
+    };
+    for (const check of checks) {
+      const looked = files.filter(file => matches(check, file));
+      if (check.pace !== "file") { if (looked.length) add(check, looked); continue; }
+      // A file that is gone again is nothing a check of one file can read.
+      for (const file of looked) if (batch.before.get(file) !== undefined) add(check, [file], file);
+    }
+    return commands;
+  };
+
+  /** Whether a round that has lost its folder had anything looking at it: only then is there something to tell the model. */
+  const hadChecks = async (session: string) => Boolean((await index.read(session))?.attempts.at(-1)?.checks?.runs.length);
+
+  const mark = async (place: Place, { unseen, blind }: { readonly unseen: number; readonly blind: boolean }) => {
+    if (!place.run) return;
+    let now: AgentRoundChecks | undefined;
+    await index.update(place.session, saved => {
+      const attempt = saved.attempts.find(item => item.run_id === place.run), checks = attempt?.checks;
+      if (!attempt || (checks?.unseen ?? 0) === unseen && (!blind || checks?.blind)) return;
+      // The same record says both what ran and what did not, so it is written only when it says something else.
+      const { unseen: _was, ...held } = checks ?? { runs: [] };
+      attempt.checks = { ...held, ...(unseen ? { unseen } : {}), ...(blind ? { blind: true as const } : {}) };
+      now = structuredClone(attempt.checks);
+    });
+    if (now) for (const listen of state.checkListeners) listen(place.run, now);
+  };
+
+  /** One check outside a reply's own checks, through the same review and chain. Answers what it came to; it never throws for the command's sake. */
+  const runAlone = async (held: Held, root: ExactRef<"authorized-root">, facts: Readonly<Record<string, unknown>>, file?: string): Promise<AgentCheckRun> => {
+    const runtime = deps.runtime(), { place } = held;
+    try {
+      const live = place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
+      const mutator = runtime.createMutator({ rootRef: root, mode: "build", ...(live ? { sessionId: place.session, runId: () => place.run } : {}) });
+      const plan = mutator.prepareCommand({ ...commandOf(held, facts, file), operationKey: `molis-check:${held.id}` });
+      const signal = place.run ? state.activeRuns.get(place.run)?.signal : undefined;
+      const stop = () => { held.stopped ??= "cancelled"; void mutator.cancelCommand(plan.commandId).catch(() => undefined); };
+      signal?.addEventListener("abort", stop, { once: true });
+      // With no live round there is no card. The person's own press, or the allow they gave by turning it on inside a working sandbox, is the answer.
+      const allowed = () => held.asked === true || deps.sandboxed() && isOn(place, held.check.check_id);
+      const assertAllowed = () => { if (!allowed()) { held.stopped ??= deps.sandboxed() ? "turned-off" : "no-sandbox"; throw new Error("The check may not run now"); } };
+      const go = async () => mutator.runCommand(plan, await runtime.readClock(), { awaitApproval: async effect => {
+        const pending = effect.pending;
+        if (!pending) throw new Error("A check's command waits for nobody");
+        if (live) await deps.mirror({ ...pending.ref }, place.session, place.run!);
+        else await runtime.effects.answer(pending.ref, { kind: "effect-approval", answer: "allow" }, { assertBeforeAnswer: assertAllowed });
+        return runtime.effects.waitForDecision(effect.ref, signal);
+      } });
+      try {
+        if (live) await go();
+        else { assertAllowed(); await deps.dispatch(assertAllowed, go); }
+      } finally { signal?.removeEventListener("abort", stop); }
+      return held.over ?? await finish(held, { state: "not-run", reason: held.stopped ?? "not-started" });
+    } catch {
+      return held.over ?? await finish(held, { state: "not-run", reason: held.stopped ?? "not-started" });
+    } finally { waiting.delete(held.id); }
+  };
+
+  /** The step as Claude Code's hooks know it: a file by its whole path, a command as one line. */
+  const stepFacts = (place: Place, tool: string, input: unknown) => {
+    const given = isRecord(input) ? input : {}, name = hookToolName(tool)!;
+    if (name === "Bash") {
+      const words = [given.executable, ...Array.isArray(given.argv) ? given.argv : []].filter((word): word is string => typeof word === "string");
+      return { facts: { tool_name: name, tool_input: { command: words.map(shellWord).join(" ") } }, files: [] };
+    }
+    const file = typeof given.path === "string" ? posix.normalize(given.path) : undefined, file_path = file === undefined ? undefined : posix.isAbsolute(file) ? file : join(place.folder, file);
+    return { file, files: file === undefined ? [] : [file], facts: { tool_name: name, tool_input: name === "Write" ? { file_path, content: given.text } : { file_path, old_string: given.find, new_string: given.replace } } };
+  };
+
+  const beforeStep = async (context: HookContext): Promise<HookVerdict> => {
+    const { toolName, origin, input } = context, allow = { kind: "allow" as const };
+    if (!origin?.session || !origin.run || !hookToolName(toolName)) return allow;
+    const memo = memory(origin.run);
+    await closeBatch(memo);
+    const place = await placeOf(origin.session, origin.run), root = state.runRoots.get(origin.run);
+    if (!place || !root) return allow;
+    if (hookToolName(toolName) === "Bash" && ports?.folderState && (memo.stale || !memo.state) && (await activeChecks(place, "after-changes")).length) {
+      // What this command changes is read off the folder as it stands before it.
+      memo.stale = false;
+      await (memo.state = ports.folderState(place.folder).catch(() => undefined));
+    }
+    const { facts, files, file } = stepFacts(place, toolName!, input), select = state.activeRuns.get(origin.run)?.selectPrompt;
+    let asks: string | undefined;
+    for (const check of await activeChecks(place, "before-step")) {
+      if (!looksAtStep(check, toolName!)) continue;
+      const held = hold(place, check, { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }), run = await runAlone(held, root, facts, file);
+      if (run.state === "stopped-step") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksStopped, select), { name: check.display_name, said: run.output ?? "" }) };
+      if (run.state === "not-run") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: check.display_name, reason: run.reason ?? "not-started" }) };
+      if (held.asks !== undefined) asks ??= held.asks || check.display_name;
+    }
+    if (asks === undefined) return allow;
+    // The person is asked even where the folder or a standing allow would have answered: that is what the script asked for.
+    if (origin.toolCall) state.askedSteps.add(`${origin.run}\0${origin.toolCall}`);
+    return { kind: "ask", why: asks };
+  };
+
+  /** Runs what the person has at a moment the AI is not held to; nothing waits for it and nothing comes of it for the model. */
+  const onlyRun = async (place: Place, root: ExactRef<"authorized-root"> | undefined, when: "step-failed" | "conversation" | "stopped", facts: Readonly<Record<string, unknown>>, fits: (check: AgentCheck) => boolean = () => true) => {
+    const checks = (await activeChecks(place, when)).filter(fits);
+    if (!checks.length) return;
+    const at = root ?? (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
+    for (const check of checks) await runAlone(hold(place, check, { files: [] }), at, facts);
+  };
+  /** The folders of live rounds, and the person's own checks of each as they are kept now: what may not change is asked for in one tick. */
+  const guards = new Map<string, Place>(), ownNow = new Map<string, readonly AgentCheck[]>();
+  const keyOf = ({ project, workspace }: Pick<Place, "project" | "workspace">) => `${project}\0${workspace}`;
+  const alone = new Set<Promise<unknown>>();
+  const aside = (work: Promise<unknown>) => { const done = work.catch(() => undefined).finally(() => alone.delete(done)); alone.add(done); };
+
+  const unwatch = permissions.onRevoked((event, waitUntil) => {
+    const gone = checkOfRevoked(event);
+    if (!gone) return;
+    for (const held of waiting.values()) if (held.place.workspace === gone.workspaceId && held.check.check_id === gone.check_id && !held.asked && !held.over) {
+      held.stopped = "turned-off";
+      if (held.command) waitUntil?.(deps.node.cancelCommand(held.command).then(() => undefined, () => undefined));
+    }
+  });
+
+  return {
+    get store() { return kept(); },
+    register(runtime: Runtime) {
+      runtime.hooks.register({ id: "molis-checks-before", event: "tool-before", blocking: true, timeoutMs: Infinity, handler: beforeStep });
+      runtime.hooks.register({ id: "molis-checks-failed", event: "tool-failed", handler: ({ origin, toolName, input }) => {
+        const name = hookToolName(toolName), code = isRecord(input) ? input.code : undefined;
+        if (origin?.session && origin.run && name) aside(placeOf(origin.session, origin.run).then(place => place && onlyRun(place, state.runRoots.get(origin.run!), "step-failed",
+          { tool_name: name, tool_input: {}, error: typeof code === "string" ? code : "" }, check => looksAtStep(check, toolName!))));
+        return { kind: "allow" };
+      } });
+      runtime.hooks.register({ id: "molis-checks-stopped", event: "session-stop-failed", handler: ({ origin, input }) => {
+        const code = isRecord(input) ? input.code : undefined;
+        if (origin?.session && origin.run) aside(placeOf(origin.session, origin.run).then(place => place && onlyRun({ ...place }, undefined, "stopped", { error: typeof code === "string" ? code : "" })));
+        return { kind: "allow" };
+      } });
+    },
+    /** The runtime's commands with the person's checks among them known again by what they read. */
+    host: {
+      runCommand(request: CommandRequest, onProgress: Parameters<NodeHost["runCommand"]>[1]) {
+        const id = checkRunOf(request.stdin), held = id === undefined ? undefined : waiting.get(id);
+        return held ? start(held, request, onProgress).then(async receipt => {
+          const { batch } = held;
+          if (batch && !batch.closed && batch.held.at(-1) === held) await tellChanged(batch);
+          return receipt;
+        }) : deps.node.runCommand(request, onProgress);
+      },
+      async cancelCommand(commandId: string) {
+        for (const held of waiting.values()) if (held.command === commandId && !held.over) held.stopped ??= "cancelled";
+        return deps.node.cancelCommand(commandId);
+      },
+    },
+    /** Given to the runtime for a round that works in a folder, and to the children it hands work to. */
+    resolver,
+    /** The check a command under review is, and what the person allowed by turning it on: read from the plan the runtime published. */
+    async review(review: { readonly kind?: unknown; readonly stdin?: unknown; readonly executable?: unknown; readonly argv?: unknown; readonly cwd?: unknown; readonly escalate?: unknown; readonly grants?: unknown }, mayKeep: boolean): Promise<{ readonly check: Pick<AgentCheck, "display_name" | "command" | "when">; readonly permission?: ReviewPermission } | undefined> {
+      const id = checkRunOf(review.stdin), held = id === undefined ? undefined : waiting.get(id);
+      if (!held || review.kind !== WORKSPACE_COMMAND_KIND) return undefined;
+      const { check, place } = held, program = checkProgram(check);
+      const same = review.executable === program.executable && JSON.stringify(review.argv) === JSON.stringify(program.argv) && review.cwd === "." && review.escalate === false && review.grants === undefined;
+      return same ? { check, ...(mayKeep ? { permission: checkPermission(place.project, place.workspace, place.folder, check) } : {}) } : undefined;
+    },
+    /** What no tool and no command of an AI may change: every live round's `hooks.json`, and the scripts the checks that are on name. */
+    readOnlyPaths(): readonly string[] {
+      const paths = new Set<string>();
+      for (const place of new Map([...guards.values()].map(one => [one.folder, one])).values()) {
+        paths.add(join(place.folder, MOLIS_HOOKS_FILE));
+        for (const check of [...ownNow.get(keyOf(place)) ?? [], ...repositoryChecksNow(place.folder).hooks.map(hook => hook.check)]) {
+          if (isOn(place, check.check_id)) for (const script of scriptPathsNow(check.command, place.folder)) paths.add(script);
+        }
+      }
+      return [...paths];
+    },
+    /** The person's own checks of a folder changed: the rounds working there go by them from now on. */
+    changed(project: string, workspace: string, own: readonly AgentCheck[]) {
+      if (ownNow.has(keyOf({ project, workspace }))) ownNow.set(keyOf({ project, workspace }), own);
+    },
+    /** The project a check's own command, started outside any round, belongs to. */
+    projectOf(commandId: string | undefined): string | undefined {
+      for (const held of waiting.values()) if (commandId !== undefined && held.command === commandId) return held.place.project;
+      return undefined;
+    },
+    /** A round begins: from here on its folder's hooks are kept from it, and the first of a conversation runs what the person has for that. */
+    async roundStarted(session: string, run: string) {
+      const saved = await index.read(session), first = saved?.attempts.length === 1 && !saved.parent_run && !saved.continues && !saved.forked_from;
+      const place = await placeOf(session, run);
+      if (!place) return;
+      ownNow.set(keyOf(place), (await kept().read(place.project, place.workspace)).own);
+      guards.set(run, place);
+      if (first) aside(onlyRun(place, state.runRoots.get(run), "conversation", { source: "startup" }, check => check.edge !== "end"));
+    },
+    async roundEnded(run: string) {
+      const memo = rounds.get(run);
+      rounds.delete(run);
+      if (memo) await closeBatch(memo);
+      const place = guards.get(run);
+      guards.delete(run);
+      if (place && ![...guards.values()].some(one => keyOf(one) === keyOf(place))) ownNow.delete(keyOf(place));
+    },
+    /** The person put a conversation away. */
+    async conversationEnded(session: string) {
+      const last = (await index.read(session))?.attempts.at(-1), place = last?.run_id ? await placeOf(session, last.run_id) : undefined;
+      if (!place) return;
+      const { run: _run, ...at } = place;
+      await onlyRun(at, undefined, "conversation", { hook_event_name: "SessionEnd", reason: "other" }, check => check.edge !== "start");
+    },
+    /** The person runs one now, on or not: their press is the yes for this one run. */
+    async tryOnce(place: Omit<Place, "session" | "run">, check: AgentCheck, files: readonly string[]): Promise<AgentCheckRun> {
+      const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref, file = files[0], looked = check.pace === "file" ? files.slice(0, 1) : files;
+      const facts = check.when === "before-step" ? { tool_name: "Write", tool_input: { file_path: join(place.folder, file ?? "README.md"), content: "" } }
+        : check.when === "after-changes" ? { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: looked.map(one => join(place.folder, one)) } : {};
+      return runAlone(hold({ ...place, session: "" }, check, { files: looked, asked: true }), root, facts, check.pace === "file" ? file : undefined);
+    },
+    /** What a finished round changed, checked now that the person turned the checks on. Written to that round. */
+    async catchUp(session: string, run: string, files: readonly string[]): Promise<void> {
+      const place = await placeOf(session, run);
+      if (!place) return;
+      await mark(place, { unseen: 0, blind: false });
+      if (!files.length) return;
+      const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
+      for (const check of await activeChecks(place, "after-changes")) {
+        const looked = files.filter(file => matches(check, file));
+        for (const some of check.pace === "file" ? looked.map(file => [file]) : looked.length ? [looked] : []) {
+          const file = check.pace === "file" ? some[0] : undefined;
+          await runAlone(hold(place, check, { files: some, asked: true }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
+        }
+      }
+    },
+    async close() { unwatch(); await Promise.all(alone); },
+  };
+}
+
+/** How many of a check's files its record names; the count is the whole. */
+const FILES_NAMED = 50;
+const lastOf = ({ state, reason, exit_code, output, changed, at, ms, files }: AgentCheckRun): AgentCheckLast => ({ state, ...(reason ? { reason } : {}), ...(exit_code === undefined ? {} : { exit_code }), ...(output ? { output } : {}), ...(changed ? { changed } : {}), at, ...(ms === undefined ? {} : { ms }), files: files.length });
+
+export type RoundChecks = ReturnType<typeof createRoundChecks>;

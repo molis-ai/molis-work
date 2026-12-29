@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workflowsActions as actions, type RunStep, type RunView } from "@molis-ai/molis-work-plugin-workflows";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
@@ -36,4 +37,32 @@ test("WFPRV-03: the person's list can distinguish changes and unanswered sends, 
   assert.equal(after.items[each.step_id]![3]!.sending, true);
   assert.equal(store.item(run.run_id, each.step_id, "pending").state, "checking");
   assert.equal(store.item(run.run_id, each.step_id, "draft").state, "stopped");
+});
+
+for (const audience of ["user", "agent", "mcp"] as const) test(`WFPRV-03: undo returns the same item summary as reading the run (${audience})`, async t => {
+  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("workflows") }));
+  const caller: ActionCallContext = { project_id: "project", actor_id: audience, audience, permissions: ["workflows:read", "workflows:write"],
+    principal: audience === "user" ? { kind: "human", entry: "workbench" } : audience === "agent" ? { kind: "assistant" } : { kind: "mcp_client", client_id: audience } };
+  const store = memoryWorkflowsStore(), { service } = workflowsTestService(store, "project", () => caller);
+  t.after(() => store.close());
+  const removed: string[] = [], back = createActionDefinition<{ id: string }, { ok: boolean }>("desk.remove", "local_write", {
+    title: "Remove", description: "Remove a row", scope: "project", audiences: ["workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent",
+    input_schema: objectSchema({ id: { type: "string" } }), output_schema: objectSchema({ ok: { type: "boolean" } }),
+  });
+  service.registerProvider({ provider: { provider_id: "desk", title: "Desk", kind: "system" }, definitions: [back],
+    handlers: [bindActionHandler(back, async ({ id }) => { removed.push(id); return { ok: true }; })] });
+  const step_id = "step-add", action = { provider_id: "desk", capability_id: "desk.add" };
+  const each = { type: "each", step_id: "step-each", uses: [], steps: [{ type: "ability", step_id, action, title: "Add", group: "Desk", input: {} }] } as const;
+  const begun = store.beginRun(store.create({ title: "Write", steps: [each] }));
+  const run = store.saveRun(begun, { ...begun, state: "done", steps: [{ step_id: each.step_id, state: "done" }] });
+  store.addItems(run, each, ["first", "second"].map(id => ({
+    id, title: id, state: "done", value: {}, updated_at: run.updated_at, steps: [{ step_id, state: "done", changed: true,
+      undo: { reference: { provider_id: "desk", capability_id: back.capability_id }, input: { id } } }],
+  })));
+  const id = run.run_id, receipt = await service.invoke(caller, actions.undoStep, { id, step: step_id, item: "first" }) as RunView;
+  assert.deepEqual(removed, ["first"]);
+  assert.ok(store.item(id, each.step_id, "first").steps[0]!.undone_at);
+  const read = await service.invoke(caller, actions.run, { id }) as RunView;
+  assert.deepEqual(read.items[each.step_id]!.map(one => !!one.changed), [false, audience === "user"]);
+  assert.deepEqual(receipt.items, read.items);
 });

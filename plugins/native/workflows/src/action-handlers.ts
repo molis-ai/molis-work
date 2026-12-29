@@ -42,7 +42,8 @@ function forReader(step: RunStep): RunStep {
   return { ...step, presentation: { ...view, ...(summary ? { summary } : {}), ...(link && label ? { link: { ...link, label } } : {}) } };
 }
 
-function buildRunView(ports: WorkflowsActionPorts, runs: Runs, stored: WorkflowRun, forPerson: boolean): RunView {
+function buildRunView(ports: WorkflowsActionPorts, runs: Runs, stored: WorkflowRun, caller: ActionExecutionContext): RunView {
+  const forPerson = caller.audience === "user";
   return ports.read(store => ({ run: { ...stored, steps: stored.steps.map(forReader) }, steps: jobSteps(stored, stepTitle), imported: store.isImported(stored.run_id),
     items: Object.fromEntries(stored.definition.flatMap(step => step.type !== "each" ? [] : [[step.step_id, store.items(stored.run_id, step.step_id).map((one): ItemView => {
       const small = runs.standingItem(store, stored, step, one), { id, title } = one, letter = one.steps.some(step => step.sent) ? "sent" as const : one.steps.some(step => step.send && step.state === "skipped") ? "left" as const : undefined;
@@ -51,7 +52,8 @@ function buildRunView(ports: WorkflowsActionPorts, runs: Runs, stored: WorkflowR
     })]])) }));
 }
 
-async function undoRunStep(ports: WorkflowsActionPorts, runs: Runs, input: InferActionInput<typeof undoInput>, reach: ActionReach): Promise<RunView> {
+async function undoRunStep(ports: WorkflowsActionPorts, runs: Runs, input: InferActionInput<typeof undoInput>, caller: ActionExecutionContext): Promise<RunView> {
+  const reach = ports.reach({ ...controlOf(caller), work: input.id });
   const find = (stored: WorkflowRun) => stored.steps.findIndex(step => step.step_id === input.step);
   const asked = ports.read(store => { store.assertOwnRun(input.id); return runs.placeOf(store, input); }), original = asked.steps[find(asked)], declared = original?.undo;
   if (!declared) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
@@ -74,7 +76,7 @@ async function undoRunStep(ports: WorkflowsActionPorts, runs: Runs, input: Infer
   });
   await reach.invoke(declared.reference as Required<ActionReference>, declared.input);
   await change(({ undo_sent_at: _sent, ...step }) => ({ ...step, undone_at: new Date().toISOString() }));
-  return buildRunView(ports, runs, ports.read(store => runs.standing(store, input.id)), true);
+  return buildRunView(ports, runs, ports.read(store => runs.standing(store, input.id)), caller);
 }
 
 async function updateWorkflow(ports: WorkflowsActionPorts, runs: Runs, input: UpdateInput, caller: ActionExecutionContext, reach: ActionReach): Promise<{ workflow: Workflow; previous?: Workflow }> {
@@ -98,7 +100,7 @@ async function updateWorkflow(ports: WorkflowsActionPorts, runs: Runs, input: Up
   }
 }
 
-async function answerRunStep(ports: WorkflowsActionPorts, runs: Runs, input: AnswerInput): Promise<RunView> {
+async function answerRunStep(ports: WorkflowsActionPorts, runs: Runs, input: AnswerInput, caller: ActionExecutionContext): Promise<RunView> {
   const answerIn = (store: WorkflowsStore, stored: WorkflowRun): WorkflowRun => {
     const at = new Date().toISOString();
     if (input.answer === "skip" || input.answer === "redo") {
@@ -150,7 +152,7 @@ async function answerRunStep(ports: WorkflowsActionPorts, runs: Runs, input: Ans
     else if (answered.outer ? on : answered.state === "running") await runs.goesOnAfter(on ?? answered);
     else ports.moved(answered);
     await runs.dealtWith(answered.workflow_id);
-    return buildRunView(ports, runs, answered.outer ? ports.read(store => store.run(input.id)) : answered, true);
+    return buildRunView(ports, runs, answered.outer ? ports.read(store => store.run(input.id)) : answered, caller);
   });
 }
 
@@ -201,7 +203,7 @@ async function sendRunStep(ports: WorkflowsActionPorts, runs: Runs, input: SendI
   // The person's nod was for this one send.
   await runs.goesOnFrom(sent);
   await runs.dealtWith(sent.workflow_id);
-  return buildRunView(ports, runs, ports.read(store => store.run(input.id)), true);
+  return buildRunView(ports, runs, ports.read(store => store.run(input.id)), caller);
 }
 
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
@@ -214,7 +216,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     inScope(caller);
     return handle(input, caller, ports.reach(controlOf(caller)));
   });
-  const view = (stored: WorkflowRun, caller: ActionExecutionContext) => buildRunView(ports, runs, stored, caller.audience === "user");
+  const view = (stored: WorkflowRun, caller: ActionExecutionContext) => buildRunView(ports, runs, stored, caller);
   const carried = createCarried({ read: ports.read, write: ports.write, titleOf: stepTitle });
 
   return [
@@ -281,7 +283,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         return view(started, caller);
       });
     }),
-    bind(workflowsActions.answer, input => answerRunStep(ports, runs, input)),
+    bind(workflowsActions.answer, (input, caller) => answerRunStep(ports, runs, input, caller)),
     bind(workflowsActions.item, async input => ports.read(store => {
       const stored = placeOf(store, input), one = stored.outer!.item;
       const item = one.state === "queued" || one.state === "skipped" ? one : { ...one, state: stored.state, steps: stored.steps };
@@ -290,7 +292,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.sendReview, async input => buildSendReview(ports, runs, input)),
     bind(workflowsActions.send, (input, caller, reach) => sendRunStep(ports, runs, input, caller, reach)),
     bind(workflowsActions.stop, async (input, caller) => view(await halt(input.id), caller)),
-    bind(workflowsActions.undoStep, (input, caller) => undoRunStep(ports, runs, input, ports.reach({ ...controlOf(caller), work: input.id }))),
+    bind(workflowsActions.undoStep, (input, caller) => undoRunStep(ports, runs, input, caller)),
     bind(workflowsActions.autoLook, (input, caller, reach) => auto.look(input.id, controlOf(caller), reach)),
     bind(workflowsActions.autoReview, (input, _caller, reach) => auto.review(input.request_id, reach)),
     bind(workflowsActions.autoOpen, async (input, caller, reach) => { const was = auto.turnedOff(input.id), opened = await auto.open(input, controlOf(caller), reach); if (was) await auto.dealt(input.id); return opened; }),

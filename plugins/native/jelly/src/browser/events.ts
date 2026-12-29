@@ -120,7 +120,11 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
   const tab = at("[data-jelly-tab]");
   if (tab) return run(() => show(() => { state.tab = tab.dataset.jellyTab as JellyState["tab"]; }));
   const mode = at("[data-jelly-mode]");
-  if (mode) return run(() => show(() => { state.mode = mode.dataset.jellyMode as JellyState["mode"]; }));
+  if (mode) return run(() => show(() => {
+    const next = mode.dataset.jellyMode as JellyState["mode"];
+    if (state.mode !== next) state.anchor = state.selected;
+    state.mode = next;
+  }));
   const step = at("[data-jelly-step]");
   if (step) {
     const direction = Number(step.dataset.jellyStep);

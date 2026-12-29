@@ -3,7 +3,9 @@ import test from "node:test";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createJellyPlugin } from "../plugins/native/jelly/src/plugin.js";
-import { weekStart } from "../plugins/native/jelly/src/browser/util.js";
+import { bindPageEvents, type JellyPage } from "../plugins/native/jelly/src/browser/events.js";
+import { period } from "../plugins/native/jelly/src/browser/views.js";
+import { weekStart, type JellyState } from "../plugins/native/jelly/src/browser/util.js";
 
 test("Jelly refuses to start without its database", async () => {
   await assert.rejects(async () => createJellyPlugin().start!({} as never),
@@ -66,5 +68,41 @@ test("the calendar week starts on the UI language's first day: Sunday for en-US 
     } finally {
       restore();
     }
+  }
+});
+
+test("JPRV-01 switching Jelly views follows the selected day across weeks, months and years", async t => {
+  inZone(t, "America/Los_Angeles");
+  for (const locale of ["en-US", "zh-CN", "ja"]) {
+    const restore = installTextForTest({ locale, packs: [] });
+    try {
+      const state = { mode: "month", anchor: "2026-12-01", selected: "2026-12-01" } as JellyState;
+      class Calendar extends EventTarget {
+        querySelector() { return null; }
+        target = "";
+        dataset: Record<string, string> = {};
+        closest(selector: string) { return selector === this.target ? this : null; }
+      }
+      const view = new Calendar();
+      let pending: unknown;
+      bindPageEvents({ state, view: view as unknown as HTMLElement, run: task => { pending = task(); },
+        show: async change => { change(); } } as JellyPage);
+      const click = async (target: string, dataset: Record<string, string>) => {
+        view.target = target;
+        view.dataset = dataset;
+        view.dispatchEvent(new Event("click"));
+        await pending;
+      };
+      for (const day of ["2026-12-27", "2027-01-01"]) {
+        await click("[data-jelly-day]", { jellyDay: day });
+        await click("[data-jelly-mode]", { jellyMode: "week" });
+        assert.equal(state.selected, day);
+        assert.ok(period(state).start <= day && day <= period(state).end, day + " missing from week");
+        await click("[data-jelly-mode]", { jellyMode: "list" });
+        assert.deepEqual(period(state), { start: day, end: day === "2026-12-27" ? "2027-01-09" : "2027-01-14" });
+        await click("[data-jelly-mode]", { jellyMode: "month" });
+        assert.equal(state.anchor.slice(0, 7), day.slice(0, 7));
+      }
+    } finally { restore(); }
   }
 });

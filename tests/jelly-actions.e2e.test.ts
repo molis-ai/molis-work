@@ -388,6 +388,21 @@ test("Jelly shows the actual list dates and distinguishes a filter miss from an 
     await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + page }, sessionId));
     await stage.waitFor("!!document.querySelector('[data-jelly-empty-hint]')");
     const today = await stage.evaluate<string>("document.querySelector('[role=gridcell][aria-selected=true]').dataset.jellyDay");
+    // JPRV-01 Pick a cell at least a week away. The next view must show that day, even if the cell is outside this month.
+    const chosen = await stage.evaluate<string>(`[...document.querySelectorAll('[role=gridcell]')].find(cell =>
+      Math.abs(Date.parse(cell.dataset.jellyDay) - Date.parse('${today}')) >= 7 * 86400000).dataset.jellyDay`);
+    await stage.click(`[role=gridcell][data-jelly-day="${chosen}"]`);
+    await stage.waitFor(`document.querySelector('[data-jelly-day="${chosen}"][aria-selected=true]') !== null`);
+    await stage.click("[data-jelly-mode=week]");
+    await stage.waitFor(`document.querySelector('button[data-jelly-day="${chosen}"][data-selected]') !== null`);
+    await stage.click("[data-jelly-mode=list]");
+    await stage.waitFor("!!document.querySelector('[data-jelly-list]')");
+    assert.equal(await stage.evaluate("document.querySelector('[data-jelly-period]').textContent.trim()"), words("jelly.list.title", {
+      start: dateArg(chosen, "date"), end: dateArg(addLocalDays(chosen, 13), "date"),
+    }));
+    await stage.click("[data-jelly-act=today]");
+    await stage.click("[data-jelly-mode=month]");
+    await stage.waitFor(`document.querySelector('[data-jelly-day="${today}"][aria-selected=true]') !== null`);
     await stage.click("[data-jelly-search]");
     await stage.frameCommand("Input.insertText", { text: "2027" });
     assert.equal(await stage.evaluate("document.querySelector('.jelly-rail .jelly-muted').textContent.trim()"), words("jelly.rail.no-match"));

@@ -235,8 +235,19 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     let pageZoom=1, measuredHeight, observedBar, barObserver;
     const syncWindowInset=()=>root.style.setProperty("--desktop-window-safe-inline-start",
       root.dataset.nativeFullscreen==="true"?"2px":88/pageZoom+"px");
+    // WebKit keeps zoom across navigations. Use the last value from this window
+    // for the first paint, before the native page-finished callback runs.
+    const zoomKey="molis-work:window-zoom";
+    try{
+      const saved=Number(sessionStorage.getItem(zoomKey));
+      if(saved>=0.5&&saved<=3){pageZoom=saved;syncWindowInset();}
+    }catch{ /* The native callback still supplies the zoom if storage is unavailable. */ }
     globalThis.molisWorkMeasureTitlebar=(zoom=pageZoom)=>{
-      if(zoom!==pageZoom){pageZoom=zoom;syncWindowInset();}
+      if(zoom!==pageZoom){
+        pageZoom=zoom;
+        syncWindowInset();
+        try{sessionStorage.setItem(zoomKey,String(zoom));}catch{ /* Only the next page needs it. */ }
+      }
       const bar=document.querySelector("header[data-tauri-drag-region]");
       if(!bar)return null;
       measuredHeight=bar.getBoundingClientRect().height;

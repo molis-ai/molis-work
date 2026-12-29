@@ -14,7 +14,7 @@ export interface LookedAbout { readonly session: MemorySessionTarget }
 export type MountLooked = (place: HTMLElement, about: LookedAbout, signal: AbortSignal, opened?: () => void) => void;
 
 /** What one conversation keeps out, the same under each of its answers on the page. Undefined while it is not known. */
-const skips = new Map<string, { out: ReadonlySet<string> | undefined; /** Presses asked, answered and the latest one answered. */ presses: number; under: number; latest: number; readonly shown: Set<() => void> }>();
+const skips = new Map<string, { out: ReadonlySet<string> | undefined; /** Presses asked so far, those not answered yet, and the latest one answered. */ presses: number; under: number; latest: number; readonly shown: Set<() => void> }>();
 const skipsOf = (session: MemorySessionTarget) => { const key = conversationPath(session, "skip"), known = skips.get(key) ?? { out: undefined, presses: 0, under: 0, latest: 0, shown: new Set() }; skips.set(key, known); return known; };
 
 const button = (label: string, act: string, pressed?: boolean, quiet = false) =>

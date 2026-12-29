@@ -82,9 +82,10 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     // the line is open, when there is something to press: each row of buttons with where the memory is used, for as much as can be seen of them.
     const rows = () => {
       const seen = rect(holder.getBoundingClientRect()), whole = (part: Element) => { const box = rect(part.getBoundingClientRect()); return crosses(box, seen) && box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1; };
-      // What is pressed says nothing of which memory it is for: two lines of it have to be there to be read too, or all of it. A long one fills the view.
+      // What is pressed says nothing of which memory it is for: two lines of it, or of what the person said, have to be there above to be read too, or all of it. A long one fills the view.
       const named = (row: Element) => { const words = row.closest("[data-memory-looked-row]")?.querySelector("summary")?.getBoundingClientRect();
-        return !words || Math.min(words.bottom, seen.bottom) - Math.max(words.top, seen.top) >= Math.min(words.height, 40) - 1; };
+        const until = row.getBoundingClientRect().top;
+        return !words || Math.min(until, seen.bottom) - Math.max(words.top, seen.top) >= Math.min(until - words.top, 40) - 1; };
       return [...content.querySelectorAll<HTMLElement>("details[open] .memory-noted")].filter(row => whole(row) && named(row));
     };
     let watching: AbortController | undefined, refused: ReturnType<typeof watchCover> | undefined;

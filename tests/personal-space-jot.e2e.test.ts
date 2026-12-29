@@ -46,7 +46,7 @@ const LOSE_ANSWER = `{ const send = window.fetch; window.fetch = async (input, i
 }; }`;
 const CARDS = "[...document.querySelectorAll('.placement-toast strong')].map(node => node.textContent)";
 
-test("personal home stays aligned with the composer when a failed read recovers its sources", { timeout: 90_000 }, async t => {
+test("personal home stays on the composer's axis when a failed read recovers its sources", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, click, setViewport } = browser;
@@ -58,7 +58,8 @@ test("personal home stays aligned with the composer when a failed read recovers 
       const body = box('.mw-first-page__column'), scroll = document.querySelector('[data-home-scroll]');
       const edges = ['[data-home-scroll] h1', '[data-first-run]', '[data-home-scroll] [data-jot]'].flatMap(sel => {
         const r = box(sel);
-        return [r.left - line.left, r.right - line.right];
+        // Wider than the input where there is room (the approved 121-3 page), on the same axis; on a phone as wide.
+        return [(r.left + r.right - line.left - line.right) / 2, Math.min(0, r.width - line.width)];
       });
       return { edges, overflow: scroll.scrollWidth - scroll.clientWidth,
         sources: !note ? 'missing' : note.top >= body.bottom ? 'below' : 'overlap' };

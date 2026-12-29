@@ -13,6 +13,7 @@ import { bindJotLine } from "./jot.js";
 import type { installRenderers } from "./mainline-ui.js";
 import { createCustomBlockController, homePageData, type CustomPageBlockRefreshDetail } from "./project-home-custom-block.js";
 import { bindFirstRun, bindPersonalTasks } from "./project-home-panels.js";
+import { reflow } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindArranging } from "./home/arrange.js";
 import { blockSubject, firstLooks, type AddView } from "./home/cells.js";
 import { troubleHtml } from "./home/pieces.js";
@@ -28,7 +29,8 @@ import type { createPositionViews } from "./project-position.js";
 import { placesOf, type Offered } from "./home/proposal.js";
 import { recoverLayout, textAfterDiscard, type TextChoice } from "./project-home-layout.js";
 import { createOwnContent } from "./home/own-content.js";
-import { editLayout, rowOverridesOf, type BlockChange, type LayoutEdit } from "./home/layout.js";
+import { editLayout, HOME_WIDTHS, rowOverridesOf, widthOf, type BlockChange, type BlockWidths, type LayoutEdit } from "./home/layout.js";
+import { changedWidths, inserted, resized, without, type Placed } from "./home/rows.js";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
 import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, withAnswerWords } from "./project-position.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
@@ -58,7 +60,8 @@ interface HomeHost {
   projectKey: string;
   translate(key: string): string;
   changed(): void;
-  receipt(message: string): void;
+  /** `action` is what can be done about it from there. */
+  receipt(message: string, action?: { action: { label: string; onClick: () => void } }): void;
   offerApi(path: string, method: "POST", body: unknown, signal: AbortSignal): Promise<unknown>;
   offers(input: { root: HTMLElement; current: () => { subject: SurfaceHomeRowDisplay["subject"] } | null;
     projectKey: string; api: (path: string, method: "POST", body: unknown) => Promise<unknown>;
@@ -105,12 +108,10 @@ function bindHomeControls(root: HTMLElement, peek: HTMLDialogElement, act: (key:
       menu?.removeAttribute("open"); void act(key, focus);
     } else if (event.target.closest("[data-home-close]")) closePeek();
     else {
-      const title = event.target.closest<HTMLElement>(".mw-presentation__row-title[aria-haspopup]");
-      const opens = title ? null : event.target.closest<HTMLElement>("[data-home-row-open] .mw-presentation__row-title");
-      // A kept card has its own object list and handles its own peek.
-      const key = title?.closest<HTMLElement>("[data-home-row-peek]")?.dataset.homeRowPeek;
-      if (title && key) void act(key, title);
-      else if (opens) void act(opens.closest<HTMLElement>("[data-home-row-open]")!.dataset.homeRowOpen!, opens);
+      // The whole of a line opens what its name opens; what else can be pressed on it does its own.
+      const row = event.target.closest<HTMLElement>("[data-home-row-peek], [data-home-row-open]"), title = row?.querySelector<HTMLElement>(".mw-presentation__row-title");
+      if (!row || !title || row.closest("[inert]") || event.target.closest("details, a, button, input, select") || !getSelection()?.isCollapsed) return;
+      void act(row.dataset.homeRowPeek ?? row.dataset.homeRowOpen!, title);
     }
   });
   root.addEventListener("keydown", event => {
@@ -421,7 +422,8 @@ function keepFocus(groups: HTMLElement, draw: () => void): void {
   const wanted = [`${within(idOf(cell))} [${name}="${CSS.escape(value!)}"]`, ...(shown ? [`[data-home-grip="${CSS.escape(shown)}"]`] : []),
     ...(idOf(cell) === "ask" || idOf(cell) === "edit-bar" ? [`${within("ask")} button`, '[data-home-control="ask:agree"]', '[data-home-control="layout:done"]'] : []),
     ...next.map(id => `[data-home-grip="${CSS.escape(id)}"]`), '[data-home-control="layout:done"]'];
-  for (const selector of wanted) { const node = groups.querySelector<HTMLElement>(selector); if (node && !(node as HTMLButtonElement).disabled) { node.focus({ preventScroll: true }); return; } }
+  const page = groups.closest("[data-work-surface]") ?? groups;
+  for (const selector of wanted) { const node = page.querySelector<HTMLElement>(selector); if (node && !(node as HTMLButtonElement).disabled) { node.focus({ preventScroll: true }); return; } }
 }
 
 /** Draws while the person is typing: what they have written so far, and where they are in it, is still there after. */
@@ -460,7 +462,7 @@ export function mountHome(host: HomeHost) {
   if (!surface) return null;
   const root = surface;
   const groups = root.querySelector<HTMLElement>("[data-home-groups]")!, status = root.querySelector<HTMLElement>("[data-home-status]")!;
-  const margin = root.querySelector<HTMLElement>("[data-home-margin]")!, version = root.querySelector<HTMLElement>("[data-home-version]");
+  const margin = root.querySelector<HTMLElement>("[data-home-margin]")!, version = root.querySelector<HTMLElement>("[data-home-version]"), bar = root.querySelector<HTMLElement>("[data-home-bar]");
   const peek = root.querySelector<HTMLDialogElement>("[data-home-peek]")!, peekContent = peek.querySelector<HTMLElement>("[data-home-peek-content]")!;
   const visit = createLastVisit(host.projectKey), controls = new Map<string, HomeControl>(), rowMarkup = new WeakMap<Element, string>();
   const corrections = createPositionCorrections(groups, { note: host.receipt, changed: host.changed, send: (correct, signal) => host.read("", { correct }, signal) });
@@ -480,6 +482,8 @@ export function mountHome(host: HomeHost) {
     redraw: () => redraw(),
   });
   let turns = 0, undone = false, sourcesOpen = false, finding: AbortController | null = null;
+  // What stands where as it was last drawn, and that something was to be drawn while a cell was in hand.
+  let shape: string | null = null, late = false;
   /** What went wrong, by the name it has on the page, for the words and the way on the Host gives it. */
   const faults = new Map<string, unknown>();
   const faultOf = (error: unknown) => { const name = String(++turns); faults.set(name, error); return name; };
@@ -512,7 +516,8 @@ export function mountHome(host: HomeHost) {
   }
   function drop() {
     figures.clear(); disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
-    controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren();
+    arranging.cancel(); shape = null; late = false;
+    controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
   const cancel = (release: boolean) => {
     if (release) { commitTyping(); own.flush(); }
@@ -523,7 +528,17 @@ export function mountHome(host: HomeHost) {
   function readFigures(refresh?: (plugin: string, id: string) => boolean) {
     if (visible() && shared[0]) void figures.sync((editing && asking.proposal()?.blocks) || blocks(), refresh);
   }
+  /** The line over the page while it is being customized. A control that has the focus has it still when the line is written anew. */
+  function drawBar(html: string) {
+    if (!bar) return;
+    const held = bar.contains(document.activeElement) ? document.activeElement!.getAttribute("data-home-control") : null;
+    if (bar.dataset.said !== html) { bar.dataset.said = html; bar.innerHTML = html; }
+    bar.hidden = !html;
+    if (held && !bar.contains(document.activeElement)) (bar.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(held)}"]`) ?? bar.querySelector<HTMLElement>('[data-home-control="layout:done"]'))?.focus({ preventScroll: true });
+  }
   function paint(result: SurfaceHomeDisplay, refresh = false) {
+    // A cell in hand is not drawn away from under it: the page is drawn once it is let go.
+    if (arranging.busy()) { late = true; return; }
     if (asking.take()) queueMicrotask(showProposal);
     asking.reconcileDrawings();
     readFigures(refresh ? () => true : undefined);
@@ -535,7 +550,11 @@ export function mountHome(host: HomeHost) {
       asking: { busy: asking.arranging() !== null, queued: asking.queued(), returned: box.returned("arrange"), removed: editing ? box.removed(blocks()) : undefined, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
-    standings = page.standings; keepFocus(groups, () => keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup))); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
+    standings = page.standings;
+    const draw = () => keepFocus(groups, () => keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup)));
+    // What changes its place is seen going there; words that only change where they stand are not.
+    if (shape === null || shape === page.shape) draw(); else reflow(groups, draw);
+    shape = page.shape; drawBar(page.bar); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
     for (const area of [groups, margin]) for (const line of area.querySelectorAll<HTMLElement>("[data-home-recent-issue]")) {
       const issue = result.recent?.issues[Number(line.dataset.homeRecentIssue)];
       if (issue) molisWorkRequest.show(line, issue, globalThis.t.text("workbench.home-event-actions.source-unavailable"));
@@ -742,6 +761,19 @@ export function mountHome(host: HomeHost) {
   }
   /** Changes waiting for the page to be in front again. */
   const later: (() => void)[] = [];
+  /** The cells on the page, as rows are made of them. What has nothing to show takes no room, so it is no step on the way either. */
+  const shownBlocks = () => {
+    const drawn = new Set([...groups.querySelectorAll<HTMLElement>("[data-home-cell][data-home-width]")].map(cell => cell.dataset.homeCell));
+    return blocks().filter(block => !block.hidden && drawn.has(block.id));
+  };
+  const placed = (all: readonly HomeBlock[] = shownBlocks()): Placed[] => all.map(block => ({ id: block.id, width: widthOf(block) }));
+  /** The change with what it asks of the blocks beside: the row makes way for a new width, and closes up where one goes. */
+  const settled = (change: LayoutEdit): LayoutEdit => {
+    const cells = placed(), widths = (next: Placed[]): { widths: BlockWidths } => ({ widths: changedWidths(cells, next) });
+    if (change.kind === "remove" || change.kind === "set" && change.change.hidden) return { ...change, ...widths(without(cells, change.id)) };
+    const width = change.kind === "set" ? HOME_WIDTHS.find(width => width === change.change.width) : undefined;
+    return change.kind === "set" && width && cells.some(cell => cell.id === change.id) ? { kind: "widths", ...widths(resized(cells, change.id, width)) } : change;
+  };
   type Pieces = NonNullable<HomeLayoutSave["pieces"]>;
   const edit = (change: LayoutEdit, focus?: string, adding: Pieces | (() => Pieces | undefined) = [], stands?: (taken: boolean) => void) => void inTurn(() => {
     // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
@@ -784,11 +816,23 @@ export function mountHome(host: HomeHost) {
     if (editing) redraw();
   }
   document.addEventListener("molis-work:attention", heard, { signal: life.signal });
-  const unbindArranging = bindArranging(groups, { edit, blocks() {
-    // What has nothing to show takes no room, so it is no step on the way either.
-    const drawn = new Set([...groups.querySelectorAll<HTMLElement>("[data-home-cell][data-home-width]")].map(cell => cell.dataset.homeCell));
-    return blocks().filter(block => !block.hidden && drawn.has(block.id));
-  } });
+  const arranging = bindArranging(groups, {
+    blocks: shownBlocks, customizing: () => editing && !asking.proposal(),
+    edit(change, focus, drawn) {
+      edit(change, focus, [], () => drawn?.());
+      // Where nothing on the page says so, the way back is said with it.
+      if (!editing && !unsaved && !needsCheck) host.receipt(homeWord("workbench.home.edit.moved"), { action: { label: homeWord("workbench.home.layout.undo"), onClick: () => stepBack() } });
+    },
+    open(id) { if (!editing) { customize(true, id); return; } own.flush(); openCell = openCell === id ? null : id; redraw(); },
+    rest() { if (late) { late = false; redraw(); } },
+  });
+  const stepBack = () => void act("layout:undo", groups);
+  // The step back of every page that is written on.
+  root.addEventListener("keydown", event => {
+    if (!(event.target instanceof HTMLElement) || event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented) return;
+    if (event.target.matches("input, textarea, select, [contenteditable]") || unsaved || needsCheck || !shared[0]?.layout?.can_undo || !(editing || event.target.closest("[data-home-grip], [data-home-resize]")) || event.shiftKey !== undone) return;
+    event.preventDefault(); stepBack();
+  }, { signal: life.signal });
   function finishTyping() {
     if (!holdingText) return;
     const field = document.activeElement;
@@ -849,7 +893,7 @@ export function mountHome(host: HomeHost) {
     const [block] = added;
     if (!block) return;
     openCell = added.length === 1 ? block.id : null; picking = null;
-    edit({ kind: "add", blocks: added, before }, added.length === 1 ? `[data-home-cell="${CSS.escape(block.id)}"] .home-cell__name` : undefined, pieces);
+    edit({ kind: "add", blocks: added, before, widths: before === null ? {} : changedWidths(placed(), inserted(placed(), placed(added), before)) }, added.length === 1 ? `[data-home-cell="${CSS.escape(block.id)}"] .home-cell__name` : undefined, pieces);
     groups.querySelector(`[data-home-cell="${CSS.escape(block.id)}"]`)?.scrollIntoView({ block: "nearest" });
   }
   const own = createOwnContent(groups, {
@@ -999,12 +1043,12 @@ export function mountHome(host: HomeHost) {
     if (life.signal.aborted || mine.signal.aborted || picking !== asked) return;
     picking = { ...asked, found: found ?? [], failed: !found, searched: true }; redraw();
   }
-  function customize(on: boolean) {
+  function customize(on: boolean, opening: string | null = null) {
     own.flush(); own.quiet(); asking.drop();
-    editing = on; openCell = null; picking = null;
+    editing = on; openCell = opening; picking = null;
     if (on) void readOffers(); else offers = null;
     redraw();
-    (on ? groups.querySelector<HTMLElement>('[data-home-control="layout:done"]') : root.querySelector<HTMLElement>('[data-home-control="adjust"]'))?.focus({ preventScroll: true });
+    root.querySelector<HTMLElement>(opening !== null ? `[data-home-grip="${CSS.escape(opening)}"]` : `[data-home-control="${on ? "layout:done" : "adjust"}"]`)?.focus({ preventScroll: true });
   }
 
   async function act(key: string, focus: HTMLElement) {
@@ -1046,7 +1090,7 @@ export function mountHome(host: HomeHost) {
     const changed = layoutEditOf(key);
     // A removal must also retire the queue before a pending save can release the next model request.
     if (changed?.kind === "remove") asking.stop(changed.id);
-    if (changed) return edit(changed, `[data-home-control="${CSS.escape(key)}"]`);
+    if (changed) return edit(settled(changed), `[data-home-control="${CSS.escape(key)}"]`);
     if (key.startsWith("more:") || key.startsWith("less:")) { const block = key.slice(5); if (key.startsWith("more:")) opened.add(block); else opened.delete(block); if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true }); return; }
     if (key.startsWith("going:")) { const open = going.find(task => task.id === decoded(key)[1])?.open; if (open) host.openTask(open); return; }
     if (key === "refresh") { if (shared[0]) caption("workbench.home.refreshing"); await sync(); return; }
@@ -1100,7 +1144,7 @@ export function mountHome(host: HomeHost) {
     show(block: string) { sought = block; reveal(); },
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
-      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); askedWatch?.stop.abort(); for (const release of releases) release();
+      disposeSlices(); life.abort(); arranging.dispose(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); askedWatch?.stop.abort(); for (const release of releases) release();
       unwatch(); primary.stop(); shown = false; cancel(true);
     },
   };

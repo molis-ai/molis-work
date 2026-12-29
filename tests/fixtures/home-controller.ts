@@ -24,7 +24,7 @@ export const figure = (value: number | null, choice = "rows"): SurfaceBlockResul
   ] },
 });
 
-// The real home controller and renderer. Capture the column handed to DOM reconciliation and deliver presses and changes on its controls.
+// The real home controller and renderer. Capture both the layout toolbar and the column handed to DOM reconciliation and deliver presses and changes on its controls.
 export async function homeController(t: TestContext, locale = "en", text?: HomeLayout, initial: HomePiece[] = [],
   rows?: Pick<SurfaceHomeDisplay, "groups" | "display" | "position">) {
   const dataset = shippedPagePack("dataset", locale), words = shippedPagePack("workbench", locale);
@@ -57,7 +57,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const pick = new Input(), released: string[] = [], receipts: string[] = [];
   class Select extends Node { value = ""; }
   class Observer { observe() {} disconnect() {} }
-  const elements = new Map(["groups", "status", "margin", "peek", "peek-content"].map(name => ["[data-home-" + name + "]", new Node()]));
+  const elements = new Map(["groups", "status", "bar", "margin", "peek", "peek-content"].map(name => ["[data-home-" + name + "]", new Node()]));
   const root = new Node(), location = new URL("http://localhost/projects/p/"), window = Object.assign(new EventTarget(), { location });
   const doc = Object.assign(new EventTarget(), {
     activeElement: null as Area | null, location, defaultView: window, documentElement: { lang: locale, dataset: {} }, body: new Node(), querySelector: () => null, querySelectorAll: () => [],
@@ -85,6 +85,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   let layout: HomeLayout = text ?? { blocks: [block] }, before = layout;
   const pieces = Object.fromEntries(initial.map(piece => [piece.piece_id, piece]));
   const calls: string[] = [];
+  const html = () => elements.get("[data-home-bar]")!.innerHTML + column;
   const status = () => elements.get("[data-home-status]")!.innerHTML;
   const requests: string[] = [], saves: HomeLayout[] = [], replacements: unknown[] = [];
   const source = {
@@ -126,7 +127,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   t.after(() => { doc.activeElement = null; handle.dispose(); });
   const click = (homeControl: string) => {
     const row = column.includes('data-presentation-action="' + homeControl + '"');
-    assert.ok(row || (column + status()).includes('data-home-control="' + homeControl + '"') || homeControl === "adjust", homeControl);
+    assert.ok(row || (html() + status()).includes('data-home-control="' + homeControl + '"') || homeControl === "adjust", homeControl);
     doc.activeElement = null;
     const button = new Node(); button.dataset[row ? "presentationAction" : "homeControl"] = homeControl;
     root.send("click", button);
@@ -171,7 +172,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
     pluginsChanged: () => doc.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: {} })),
-    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, replacements, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
+    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, replacements, refresh, write, status, calls, html, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };
 }

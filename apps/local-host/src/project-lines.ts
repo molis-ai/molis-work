@@ -40,20 +40,20 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   const putOffs = withPersonNotices(home, false, ({ all }) => all.putOffs().filter(one => one.partition_id === project.project_id)) || [];
   const { path, mainline, issues } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffs, now);
   const nameOf = matterNames(client, mainline.items);
-  /** The matter it is in, where it is called something else, and the other one an order puts it before or behind. */
+  /** The matter it is in, by its name too where that is another one, and the other one an order puts it before or behind. */
   const about = async (title: string, item: string | undefined, other: string | undefined) => {
     const [matter, by] = await Promise.all([nameOf(item), nameOf(other)]);
-    return { ...(matter && matter !== title ? { matter } : {}), ...(by ? { other: by } : {}) };
+    return { ...(item === undefined ? {} : { item_id: item }), ...(matter && matter !== title ? { matter } : {}), ...(by ? { other: by } : {}) };
   };
   const from = (subject: ActionSubject, item: string | undefined) => { const source = mainline.items.find(one => one.item_id === item)?.source; return source && (source.kind !== subject.kind || source.id !== subject.id) ? [subject, source] : [subject]; };
   const [first, ...others] = path.now, rows: ProjectLineRow[] = [];
   for (const step of others.slice(0, PROJECT_LINE_ROWS - 1)) if (step.title) rows.push({ title: step.title, subjects: from(step.subject, step.item_id), way: { code: "waiting", reason: step.reason }, open: openOf(matterPlaceOf(step)), ...await about(step.title, step.item_id, otherMatter(step.reason)) });
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
-  for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, subjects: from(step.subject, step.item_id), way: step.way, ...(step.then ? { then: step.then } : {}), open: openOf(matterPlaceOf(step)), ...await about("", undefined, firstOf(step.way.code === "after" ? step.way : step.then)) });
+  for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, subjects: from(step.subject, step.item_id), way: step.way, ...(step.then ? { then: step.then } : {}), open: openOf(matterPlaceOf(step)), ...(step.item_id ? { item_id: step.item_id } : {}), ...await about("", undefined, firstOf(step.way.code === "after" ? step.way : step.then)) });
   for (const id of await openMatters(host, client, project, mainline.items, path.idle, PROJECT_LINE_ROWS - rows.length, signal)) {
     const title = await nameOf(id);
-    if (title) rows.push({ title, subjects: from({ kind: WORK_ITEM_KIND, id }, id), way: { code: "resting" }, open: null });
+    if (title) rows.push({ title, subjects: from({ kind: WORK_ITEM_KIND, id }, id), way: { code: "resting" }, open: null, item_id: id });
   }
   // What was settled in a conversation on the way is told there: it carries the words that were approved, a whole command among them.
   const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), its = first && await about(first.title || matter || "", first.item_id, otherMatter(first.reason)), source = first && (first.asks[0]?.origin ?? first.event?.origin);

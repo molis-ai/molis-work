@@ -239,7 +239,7 @@ export interface DeliveryNote {
   record: string;
   end: DeliveryEnd;
   supplements: DeliverySupplement[];
-  changes: Array<Pick<AssistantActivity, "call_id" | "target" | "state">>;
+  changes: Array<Pick<AssistantActivity, "call_id" | "target"> & { state: AssistantActivity["state"] | "not-run" }>;
   subtasks: Array<{ title: string; state: AssistantWorkState }>;
   results: DeliveryResult[];
   /** Null: the queue was not read this time. `[]`: it was read, and nothing waits. */
@@ -248,6 +248,13 @@ export interface DeliveryNote {
 
 /** The verbs of what the Assistant or its professional Agent changed; reading and looking things up are not a delivery. */
 const CHANGES: ReadonlySet<string> = new Set(["change", "file-change"]);
+
+/** The reading row and this note describe the same step. Keep its original state on the round for recovery. */
+function deliveryChange({ call_id, target, state, settled, reason, error_code }: AssistantActivity): DeliveryNote["changes"][number] {
+  if (state === "unknown" && settled && settled !== "pending") return { call_id, target, state: settled };
+  if (state === "failed" && reason !== "declined" && (reason === "interrupted" || error_code === "mainline.subject_in_use")) return { call_id, target, state: "not-run" };
+  return { call_id, target, state };
+}
 
 /** Null while any round is live, or while the latest one is not settled (`unknown`, `reconcile-required`); otherwise how the latest one ended. A work that needs checking after a continuation does not change how that round ended. */
 function endOf(view: AssistantWorkView): DeliveryEnd | null {
@@ -275,7 +282,7 @@ export function deliveryNote(view: AssistantWorkView): DeliveryNote | null {
   }));
   return {
     record: NEXT_STEP.record("delivery", view.work.work_id), end, supplements,
-    changes: view.rounds.flatMap(round => round.activity.filter(item => CHANGES.has(item.verb)).map(({ call_id, target, state }) => ({ call_id, target, state }))),
+    changes: view.rounds.flatMap(round => round.activity.filter(item => CHANGES.has(item.verb)).map(deliveryChange)),
     subtasks: (view.delegated ?? []).filter(child => !child.taken_back).map(child => ({ title: child.title, state: child.state })),
     results: view.objects.flatMap((object, index): DeliveryResult[] => object.relation !== "result" ? []
       : [{ index, kind: object.subject.kind, id: object.subject.id, title: object.title, state: object.state, movedTo: object.moved_to?.title ?? null, open: isOpenable(object) }]),
@@ -311,10 +318,12 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   const line = (...parts: string[]) => parts.join(DOT);
   const group = (title: string, items: string[], attrs = "") => items.length
     ? `<div${attrs}><p class="mw-receipt__who">${esc(title)}</p><ul class="mw-tray__list">${items.map(item => `<li>${item}</li>`).join("")}</ul></div>` : "";
-  const change = (item: DeliveryNote["changes"][number]) => esc(say("workbench.assistant-delivery.change", { target: item.target, state: item.state === "completed" ? say("workbench.assistant-delivery.edited") : item.state === "failed" ? say("workbench.assistant-delivery.not-finished") : say("workbench.assistant-delivery.result-unconfirmed") }));
+  const change = (item: DeliveryNote["changes"][number]) => esc(say("workbench.assistant-delivery.change", { target: item.target,
+    state: item.state === "completed" ? say("workbench.assistant-delivery.edited") : item.state === "failed" ? say("workbench.assistant-delivery.not-finished")
+      : item.state === "not-run" ? say("workbench.call-row.not-run") : say("workbench.assistant-delivery.result-unconfirmed") }));
   const part = (item: DeliveryNote["subtasks"][number]) => esc(say("workbench.assistant-delivery.sub-task", { title: item.title, state: runStateText(item.state) }));
   const ended = (item: DeliveryNote["subtasks"][number]) => item.state === "completed" || item.state === "failed" || item.state === "stopped";
-  const unsure = (item: DeliveryNote["changes"][number]) => item.state !== "completed" && item.state !== "failed";
+  const unsure = (item: DeliveryNote["changes"][number]) => item.state === "started" || item.state === "unknown";
   const result = (item: DeliveryResult) => {
     const word = resultState(item, say), name = item.open
       ? `<button class="assistant-inline-object" type="button" data-assistant-object="${item.index}" data-ix-press="open:${esc(item.kind)}:${esc(item.id)}">${esc(item.title)}</button>` : esc(item.title);

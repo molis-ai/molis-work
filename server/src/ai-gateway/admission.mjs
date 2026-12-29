@@ -1,4 +1,4 @@
-import {sha256Text} from '../digest.mjs';
+import {sha256Text} from '../team-content.mjs';
 import {GatewayError} from './errors.mjs';
 
 /**

@@ -3,46 +3,30 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const noop = () => {};
-class Node {
-  readonly dataset: Record<string, string> = {};
-  isConnected = false;
-  disabled = false;
-  children: Node[] = [];
-  textContent = "";
-  focus = noop;
-  prepend() {}
-  querySelector() { return null; }
-  replaceChildren(...items: Array<string | Node>) {
-    for (const node of this.children) node.isConnected = false;
-    this.children = items.filter(item => typeof item !== "string");
-    for (const node of this.children) node.isConnected = true;
-  }
-}
 
-const question = { pending_id: "quantity", pending_revision: 4, answerable: true, html: "<form></form>" };
+const question = { pending_id: "quantity", pending_revision: 4, answerable: true, html: '<form><fieldset data-ix-fields></fieldset><p data-ix-note>Initial hint</p><button type="submit">Submit</button></form>' };
 const target = { run_id: "round", pending_id: question.pending_id, pending_revision: question.pending_revision };
 const earlier = { n0: "60", t1: "My  original\n初稿" };
 const latest = { n0: "75", t1: "Revised  text\n改过的原话" };
 type Answer = typeof earlier;
 type Handlers = { onChange(): void; onSubmit(): Promise<void> };
-function mounted(locale = "zh") {
+function startSubmit(first: Answer, locale = "zh") {
   const readText = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
-  const button = new Node(), fields = new Node(), note = new Node();
-  note.textContent = "Initial hint";
-  const card = {
-    isConnected: true, dataset: {}, ix: undefined as unknown, ixKey: "",
-    querySelector: (key: string) => key === "[type=submit]" ? button : key === "[data-ix-fields]" ? fields : key === "[data-ix-note]" ? note : null,
-    querySelectorAll: () => [], contains: (node: unknown) => node === card || node === button,
-  };
+  const card = Object.assign(new MiniElement("section"), { ix: undefined as unknown, ixKey: "" });
+  card.innerHTML = question.html;
+  const button = card.querySelector("button")!, fields = card.querySelector("fieldset")!, note = card.querySelector("p")!;
+  Object.assign(button, { prepend: (node: MiniElement) => button.insertBefore(node, button.children[0] ?? null) });
   const session = { curId: assistantWorkFixture.work_id, signal: new AbortController().signal };
   let handlers!: Handlers, values = { ...earlier }, timer = 0;
   const window = Object.assign(new EventTarget(), { setTimeout: () => ++timer });
-  const document = Object.assign(new EventTarget(), { createElement: () => new Node(), activeElement: button, body: new Node() });
+  const document = Object.assign(new EventTarget(), { createElement: (tag: string) => new MiniElement(tag), activeElement: button, body: new MiniElement("body") });
+  document.body.append(card);
   button.focus = () => { document.activeElement = button; };
-  const { questionEditors } = assistantModule("question-editors", { document, window, clearTimeout: noop, HTMLElement: Node });
+  const { questionEditors } = assistantModule("question-editors", { document, window, clearTimeout: noop, HTMLElement: MiniElement });
   const save = Promise.withResolvers<void>(), submit = Promise.withResolvers<void>();
   const drafts: unknown[] = [], answers: unknown[] = [], errors: unknown[] = [];
   const received: Array<{ id: string; view: unknown; answer?: typeof target }> = [];
@@ -69,11 +53,13 @@ function mounted(locale = "zh") {
     adoptView(id: string, view: unknown, show?: boolean, answer?: typeof target) { received.push({ id, view, answer: show ? structuredClone(answer) : undefined }); return true; },
   });
   const mount = () => editors.renderQuestion(card, work, target.run_id, question);
+  const edit = (v: Answer) => { assert.equal(fields.disabled, false); values = { ...v }; handlers.onChange(); };
+  const send = () => handlers.onSubmit();
   mount();
+  edit(first);
   return {
     fields, button, note, client, readText, save, submit, drafts, answers, errors, received, document,
-    edit(v: Answer) { assert.equal(fields.disabled, false); values = { ...v }; handlers.onChange(); },
-    send: () => handlers.onSubmit(),
+    edit, send, pending: send(),
     flush: () => editors.flushQuestions(),
     remount() { editors.releaseQuestions(card); mount(); },
   };
@@ -81,9 +67,7 @@ function mounted(locale = "zh") {
 
 for (const locale of ["zh", "en", "ja"]) for (const same of [false, true]) {
   test(`editing before the answer leaves waits for another submit (${locale}, changed back ${same})`, async () => {
-    const p = mounted(locale);
-    p.edit(earlier);
-    const held = p.send();
+    const p = startSubmit(earlier, locale);
     assert.deepEqual(p.drafts, [{ ...target, values: earlier }]);
     p.edit(latest);
     if (same) p.edit(earlier);
@@ -91,7 +75,7 @@ for (const locale of ["zh", "en", "ja"]) for (const same of [false, true]) {
     p.save.resolve();
     await setImmediate();
     assert.deepEqual(p.answers, []);
-    await held;
+    await p.pending;
     assert.equal(p.note.textContent, p.readText("workbench.assistant-send.answer-edited"));
     assert.equal(p.button.disabled, false);
     assert.deepEqual(p.client.read(), current);
@@ -108,14 +92,12 @@ for (const locale of ["zh", "en", "ja"]) for (const same of [false, true]) {
 }
 
 test("an unfinished input method edit cannot submit a half-written answer", async () => {
-  const p = mounted();
-  p.edit(earlier);
-  const held = p.send();
+  const p = startSubmit(earlier);
   p.client.composing = true;
   p.save.resolve();
   await setImmediate();
   assert.deepEqual(p.answers, []);
-  await held;
+  await p.pending;
   p.client.composing = false;
   p.edit(latest);
   p.submit.resolve();
@@ -124,9 +106,7 @@ test("an unfinished input method edit cannot submit a half-written answer", asyn
 });
 
 test("the card locks only while sending, and unlocks before validation focuses the original field", async () => {
-  const p = mounted();
-  p.edit(earlier);
-  const first = p.send();
+  const p = startSubmit(earlier);
   await p.send();
   assert.equal(p.drafts.length, 1);
   assert.equal(p.fields.disabled, false);
@@ -137,7 +117,7 @@ test("the card locks only while sending, and unlocks before validation focuses t
   assert.deepEqual(p.answers, [{ ...target, values: earlier }]);
   const issues = { n0: "Check duration" };
   p.submit.reject({ body: { details: { errors: issues } } });
-  await first;
+  await p.pending;
   assert.equal(p.fields.disabled, false);
   assert.equal(p.button.disabled, false);
   assert.deepEqual(p.errors, [{ issues, focus: true, editable: true }]);
@@ -149,11 +129,9 @@ test("the card locks only while sending, and unlocks before validation focuses t
 });
 
 test("an unconfirmed save keeps the original answer available and never submits it", async () => {
-  const p = mounted();
-  p.edit(latest);
-  const pending = p.send();
+  const p = startSubmit(latest);
   p.save.reject(new Error("offline"));
-  await pending;
+  await p.pending;
   assert.deepEqual(p.answers, []);
   assert.equal(p.fields.disabled, false);
   assert.equal(p.button.disabled, false);
@@ -165,13 +143,11 @@ test("an unconfirmed save keeps the original answer available and never submits 
 });
 
 test("a replacement card cannot receive the prior submit after its draft finally saves", async () => {
-  const p = mounted();
-  p.edit(earlier);
-  const held = p.send();
+  const p = startSubmit(earlier);
   p.remount();
   p.edit(latest);
   p.save.resolve();
-  await held;
+  await p.pending;
   await p.flush();
   assert.deepEqual(p.answers, []);
   assert.deepEqual(p.drafts.at(-1), { ...target, values: latest });
@@ -179,16 +155,14 @@ test("a replacement card cannot receive the prior submit after its draft finally
 });
 
 for (const moved of [false, true]) test(`a submission failure keeps all text and respects focus (moved ${moved})`, async () => {
-  const p = mounted();
-  p.edit(latest);
-  const first = p.send();
+  const p = startSubmit(latest);
   p.save.resolve();
   await setImmediate();
-  const elsewhere = new Node();
+  const elsewhere = new MiniElement("textarea");
   p.document.activeElement = moved ? elsewhere : p.document.body;
   const offline = new Error("offline");
   p.submit.reject(offline);
-  await first;
+  await p.pending;
   assert.equal(p.document.activeElement, moved ? elsewhere : p.button);
   assert.equal(p.fields.disabled, false);
   assert.equal(p.button.disabled, false);

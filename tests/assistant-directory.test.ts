@@ -3,51 +3,19 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const noop = () => {};
-class Element extends EventTarget {
-  readonly dataset: Record<string, string> = {};
-  readonly attributes = new Map<string, string>();
-  readonly children: Element[] = [];
-  parentElement?: Element;
-  isConnected = true;
-  disabled = false;
-  hidden = false;
-  value = "";
-  className = "";
-  textContent = "";
+class Element extends MiniElement {
   onclick?: () => void;
   oninput?: (event: { isComposing: boolean }) => void;
-  constructor(readonly tag: string) { super(); }
   click() { if (!this.disabled) this.onclick?.(); }
-  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
-  getAttribute(name: string) { return this.attributes.get(name); }
-  removeAttribute(name: string) { this.attributes.delete(name); }
-  append(...nodes: Element[]) { for (const node of nodes) this.insertBefore(node, null); }
-  insertBefore(node: Element, before: Element | null) {
-    node.remove();
-    node.parentElement = this;
-    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
-  }
-  remove() {
-    const siblings = this.parentElement?.children;
-    if (siblings) siblings.splice(siblings.indexOf(this), 1);
-    this.parentElement = undefined;
-  }
-  replaceChildren(...nodes: Element[]) { [...this.children].forEach(node => node.remove()); this.append(...nodes); }
   get firstElementChild() { return this.children[0]!; }
   get lastElementChild() { return this.children.at(-1)!; }
-  get nextElementSibling(): Element | undefined { const siblings = this.parentElement!.children; return siblings[siblings.indexOf(this) + 1]; }
-  querySelectorAll(selector: string) { return selector === "[data-conversation]" ? this.children.filter(n => n.dataset.conversation) : []; }
-  querySelector(selector: string) { return selector === "[data-conversation-draft]" ? this.children.find(node => "conversationDraft" in node.dataset) : null; }
-  before(node: Element) { this.parentElement!.insertBefore(node, this); }
-  matches() { return false; }
-  focus() {}
+  before(node: MiniElement) { this.parentElement!.insertBefore(node, this); }
   showPopover() {}
   hidePopover() {}
-  readonly style = {};
-  getBoundingClientRect() { return { right: 200, bottom: 400 }; }
 }
 
 function directory(locale = "zh", archived = true) {
@@ -82,8 +50,9 @@ function directory(locale = "zh", archived = true) {
     assert.fail(path);
   };
   const host = { route: (s: string) => s, showToast: (note: unknown) => notices.push(note) };
+  const island = new MiniElement("body");
   const listing = createWorks({
-    api, host, session, island: new Element("aside"), paintList: () => instance.paint(), streaming: () => false,
+    api, host, session, island, paintList: () => instance.paint(), streaming: () => false,
     release: noop, paintAim: noop, heading: { drawHead: noop }, info: { paintSum: noop },
   });
   const instance = conversationDirectory({
@@ -91,12 +60,13 @@ function directory(locale = "zh", archived = true) {
     start: noop, select: (id: string | null) => { session.curId = id; selected.push(id); }, mark: noop, describe: noop, draft: noop,
     archive: noop, restored: (id: string) => restored.push(id), problem: listing.problem, refresh: () => listing.loadWorks(true),
   });
-  instance.paint();
   const nav: Element = instance.nav;
-  const archive = nav.children.find(node => "archives" in node.dataset)!;
-  const rows = nav.children.find(node => node.className === "conversation-list")!;
-  const tools = nav.children.find(node => node.className === "conversation-tools")!;
-  const input = tools.children.find(node => node.tag === "input")!;
+  island.append(nav);
+  instance.paint();
+  const archive = nav.querySelector("[data-archives]")!;
+  const rows = nav.querySelector(".conversation-list") as Element;
+  const tools = nav.querySelector(".conversation-tools") as Element;
+  const input = tools.querySelector("input") as Element;
   const search = (query: string) => {
     if (input.hidden) tools.lastElementChild.click();
     const pending = Promise.withResolvers<string[]>();
@@ -106,11 +76,11 @@ function directory(locale = "zh", archived = true) {
     const done = timer!();
     return async (ids: string[]) => { pending.resolve(ids); await done; };
   };
-  const feedback = nav.children.find(node => node.className === "conversation-feedback")!;
-  const undo = nav.children.find(node => "archiveUndo" in node.dataset)!;
+  const feedback = nav.querySelector(".conversation-feedback") as Element;
+  const undo = nav.querySelector("[data-archive-undo]")!;
   const archiveCurrent = async () => {
-    rows.children.find(node => node.dataset.conversation === work.work_id)!.lastElementChild.click();
-    nav.children.find(node => node.className.includes("conversation-menu"))!.lastElementChild.click();
+    rows.querySelector(`[data-conversation="${work.work_id}"]`)!.children.at(-1)!.click();
+    nav.querySelector(".conversation-menu")!.children.at(-1)!.click();
     await setImmediate();
   };
   return { archive, rows, server, archivePage, say, search, id: work.work_id, feedback, undo, archiveCurrent, writes, restored, selected, notices };
@@ -127,7 +97,7 @@ test("an older search cannot settle the next one or let it add rows to a third r
   await third([]);
   assert.notEqual(rows.getAttribute("aria-busy"), "true");
   await second([id]);
-  assert.equal(rows.children.some(row => row.tag === "button"), false);
+  assert.equal(rows.querySelector("button"), null);
 });
 
 test("a late archive list cannot finish a newer load or reopen a closed list", async () => {
@@ -158,7 +128,7 @@ for (const locale of ["zh", "en", "ja"]) test(`restore followed by a list failur
   assert.deepEqual(writes, [false]);
   assert.deepEqual(restored, [id]);
   assert.equal(server.archived, false);
-  assert.equal(rows.children.some(node => node.tag === "button"), false);
+  assert.equal(rows.querySelector("button"), null);
   assert.equal(feedback.hidden, false);
   assert.deepEqual(notices, [say("workbench.assistant-workspace.restored-list-unread")]);
   const reread = feedback.lastElementChild;
@@ -213,7 +183,7 @@ test("a restored row leaves the archive without interrupting a newer search", as
   assert.deepEqual(restored, [id]);
   assert.deepEqual(selected, []);
   assert.equal(archive.getAttribute("aria-pressed"), "true");
-  assert.equal(rows.children.some(node => node.tag === "button"), false);
+  assert.equal(rows.querySelector("button"), null);
 });
 
 test("an archive snapshot taken during undo cannot offer to restore it again", async () => {
@@ -232,5 +202,5 @@ test("an archive snapshot taken during undo cannot offer to restore it again", a
   reading.resolve(archivePage);
   await setImmediate();
   assert.equal(archive.getAttribute("aria-pressed"), "true");
-  assert.equal(rows.children.some(node => node.tag === "button"), false);
+  assert.equal(rows.querySelector("button"), null);
 });

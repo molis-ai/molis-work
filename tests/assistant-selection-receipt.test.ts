@@ -3,46 +3,27 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const noop = () => {};
-class Element extends EventTarget {
-  readonly dataset: Record<string, string> = {};
-  readonly nodeType = 1;
-  readonly children: Element[] = [];
-  readonly attributes = [];
-  className = "";
-  constructor(readonly tagName = "div") { super(); }
-  closest() { return null; }
-  contains(child: Element): boolean { return this === child || this.children.some(node => node.contains(child)); }
-  setAttribute() {}
-  get childNodes() { return this.children; }
-  get childElementCount() { return this.children.length; }
-  append(...nodes: Element[]) { this.children.push(...nodes); }
-  insertBefore(node: Element) { this.children.push(node); }
-  replaceChildren(...nodes: Element[]) { this.children.splice(0, this.children.length, ...nodes); }
-}
-class Button extends Element {
-  constructor() { super("button"); }
-  click() { this.dispatchEvent(new Event("click")); }
-}
+class Button extends MiniElement {}
 
 function conversation(locale: string, receipt = "immediate") {
   const readText = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
   const document = Object.assign(new EventTarget(), { documentElement: { lang: locale },
-    createElement: (tag: string) => tag === "button" ? new Button() : new Element(tag),
+    createElement: (tag: string) => tag === "button" ? new Button(tag) : new MiniElement(tag),
     querySelector: () => null, querySelectorAll: () => [],
   });
   let text = "";
-  let optional = false;
-  const sample = Object.assign(new Element(), { closest: (selector: string) =>
-    optional && selector === "[data-work-surface='sessions']" ? new Element() : null });
+  const sample = Object.assign(new MiniElement("p"), { nodeType: 1 });
   const globals = {
-    document, HTMLElement: Element, HTMLButtonElement: Button, Element, Node: Element, window: new EventTarget(), AbortController, crypto, clearTimeout, setTimeout,
+    document, HTMLElement: MiniElement, HTMLButtonElement: Button, Element: MiniElement, Node: MiniElement, window: new EventTarget(), AbortController, crypto, clearTimeout, setTimeout,
     getSelection: () => ({ anchorNode: sample, isCollapsed: false, toString: () => text }),
   };
-  const input = new Element("textarea"), strip = new Element();
-  const island = Object.assign(new Element(), { querySelector: (s: string) => s === "[data-assistant-context-strip]" ? strip : null });
+  const input = new MiniElement("textarea"), strip = new MiniElement("div"), island = new MiniElement("aside");
+  strip.dataset.assistantContextStrip = "";
+  island.append(strip, input);
   const work = { work_id: "one", scope: { project_id: "p" }, draft_revision: 1 };
   const session = { signal: new AbortController().signal, works: [work], curId: "one", view: { work, rounds: [] }, project: { id: "p" } };
   const tray = { files: [], joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet(), materialRevision: 0 };
@@ -85,7 +66,7 @@ function conversation(locale: string, receipt = "immediate") {
   return {
     chip, sent, checks, gate,
     post: (id: string) => sender.post("Message " + id, { request_id: id }),
-    select(s: string, explicit = false) { text = s; optional = explicit; document.dispatchEvent(new Event("selectionchange")); assert.ok(chip()); },
+    select(s: string, explicit = false) { text = s; sample.dataset.workSurface = explicit ? "sessions" : "page"; document.dispatchEvent(new Event("selectionchange")); assert.ok(chip()); },
     press,
     remove() { press(); assert.equal(chip(), undefined); },
   };

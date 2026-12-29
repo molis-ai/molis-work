@@ -24,6 +24,8 @@
 
 本项目的项目菜单和事项页同样保留原目标。查看后续安排时只预览，点击打开才把原插件、当次编号、原标题和明确指定的视图一同交给工作台。没有视图的待办等仍按原入口打开。
 
+在窄窗日历列表选择多项时，原先一排按钮和日期栏会挤掉选中数量，清除选择也可能被挤到屏幕外。数量与清除选择留在一行，完成、删除和移至日期按空间换行。触屏上第一项勾选框直接可见，选择和完成是两个分开的点击区域。只调整 Jelly 列表，沿用原来的选择、移动、取消选择、撤销和重复日程范围，不改变日期、存储和权限。
+
 ## 验收标准
 
 1. **JPRV-01** 月历选中月末、相邻月份的可见日期或跨年日期，切到周历、列表，再回月历。核对所加载范围覆盖选中的当天，列表从选中日算起共十四天。运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-local-day.test.ts`。在 CI 用 `tests/jelly-actions.e2e.test.ts` 核对宽窄页面与三种语言下的实际选中日期和列表标题。
@@ -36,3 +38,4 @@
 8. **JPRV-08** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-08|JPRV-07' tests/jelly-repeat-change.test.ts tests/tab-workspace-view.test.ts`。把同编号笔记移入右栏，再从事项线打开对应日程，确认页面读取、标题和恢复后的视图。反向点击笔记，再核对重复点开、折叠后再开、未挂载的右栏、移回主栏和其他插件已保存的视图。
 9. **JPRV-09** 用 `tests/elsewhere-matters.test.ts`、`tests/project-line.test.ts` 和 `tests/jelly-repeat-change.test.ts` 核对同号日程和笔记、跨项目回读、目录链接、已有右栏标签与助理视图。沿用项目读取范围，不唤醒休眠项目。
 10. **JPRV-10** 用 `tests/pr34-settings-failures.test.ts` 从项目菜单预览一条后续安排再点击打开。核对传给标签页的是当次日程和原标题，未指定视图的待办照常打开。
+11. **JPRV-11** 用 `tests/jelly-actions.e2e.test.ts` 打开实际日历列表，核对中英日三语窄栏的计数、动作、日期和取消选择。触屏第一项可直接选，和完成互不遮挡。选两项再清除时焦点回到首个选中行，日程不变。改选一项、移到另一天，重读日历确认只移动所选项。宽版仍按原规则操作。

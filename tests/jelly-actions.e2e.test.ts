@@ -417,3 +417,70 @@ test("Jelly shows the actual list dates and distinguishes a filter miss from an 
     assert.equal(await stage.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   }
 });
+
+test("JPRV-11: narrow calendar lists show the selection, let it be cleared, and move only the newly picked entry", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const { command, sessionId, origin, projectId } = browser;
+  assert.ok(projectId && browser.localHost);
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const client = typedActionClient(browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')"), tomorrow = addLocalDays(today, 1);
+  const { item: first } = await client.invoke(caller, jellyActions.createItem, { item: { title: "Return a book", start_date: today } });
+  const { item: last } = await client.invoke(caller, jellyActions.createItem, { item: { title: "Visit the park", start_date: tomorrow } });
+  const destination = addLocalDays(today, 2);
+  const read = async () => Object.fromEntries((await client.invoke(caller, jellyActions.calendar, { start: today, end: destination }))
+    .items.map(row => [row.id, [row.start_date, row.completed_at]]));
+  const row = (key: string) => `[data-jelly-row="${key}"]`;
+  const pick = (key: string) => row(key) + " [data-jelly-pick]";
+  const get = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+  const page = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const [lang, width] of [["zh", 390], ["ja", 320], ["en", 390]] as const) {
+    await browser.setViewport(width, 960);
+    await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + page }, sessionId));
+    const touch = { enabled: true, maxTouchPoints: 1 };
+    await command("Emulation.setTouchEmulationEnabled", touch, sessionId);
+    await stage.frameCommand("Emulation.setTouchEmulationEnabled", touch);
+    await stage.waitFor(`matchMedia("(pointer: coarse)").matches && document.querySelector('[data-jelly-mode=list]')?.checkVisibility()`);
+    await stage.click("[data-jelly-mode=list]");
+    await stage.waitFor(`${get(pick(last.id))}?.checkVisibility()`);
+    assert.ok(await stage.evaluate(`(() => {
+      const row = ${get(row(first.id))};
+      row.scrollIntoView({ block: "center", behavior: "instant" });
+      return ["[data-jelly-pick]", "[data-jelly-toggle]"].every(selector => {
+        const control = row.querySelector(selector), box = control.getBoundingClientRect();
+        const hit = (x, y) => control.contains(document.elementFromPoint(box.left + box.width / 2 + x, box.top + box.height / 2 + y));
+        return control.checkVisibility({ opacityProperty: true }) && hit(-21, 0) && hit(21, 0) && hit(0, -21) && hit(0, 21);
+      });
+    })()`), `${lang}: selection and completion have separate touch targets`);
+    await stage.click(pick(first.id));
+    await stage.click(pick(last.id));
+    await stage.waitFor("document.querySelectorAll('[data-jelly-row][aria-selected=true]').length === 2");
+    const count = pageText(lang, "jelly")("jelly.batch.count", { count: 2 });
+    assert.equal(await stage.evaluate("document.querySelector('[data-selection-count]').innerText"), count);
+    assert.ok(await stage.evaluate(`(() => {
+      const bar = document.querySelector('[data-jelly-bar]'), body = bar.closest('.jelly-body');
+      const count = bar.querySelector('[data-selection-count]');
+      const controls = [...bar.querySelectorAll('[data-jelly-batch], [data-jelly-batch-move], [data-selection-clear]')];
+      return body.scrollWidth <= body.clientWidth + 1 && bar.scrollWidth <= bar.clientWidth + 1 && count.scrollWidth <= count.clientWidth + 1
+        && controls.length === 4 && controls.every(button => {
+          const box = button.getBoundingClientRect();
+          return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth;
+        });
+    })()`), `${lang}: the count, date and actions fit without scrolling sideways`);
+    await stage.click("[data-selection-clear]");
+    await stage.waitFor(`document.activeElement === ${get(row(first.id))} && !document.querySelector('[data-jelly-bar]').checkVisibility()`);
+    assert.equal(await stage.evaluate("document.querySelectorAll('[data-jelly-pick]:checked').length"), 0);
+    assert.deepEqual(await read(), { [first.id]: [today, null], [last.id]: [tomorrow, null] });
+  }
+  await stage.click(pick(first.id));
+  await stage.point("[data-jelly-batch-move]");
+  await stage.evaluate(`(input => {
+    input.value = '${destination}';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })(document.querySelector('[data-jelly-batch-move]'))`);
+  await stage.waitFor(`!document.querySelector('[data-jelly-bar]').checkVisibility()
+    && document.querySelector('[data-jelly-row]')?.dataset.jellyRow === '${last.id}' && ${get(row(first.id))}?.checkVisibility()`);
+  assert.deepEqual(await read(), { [first.id]: [destination, null], [last.id]: [tomorrow, null] });
+});

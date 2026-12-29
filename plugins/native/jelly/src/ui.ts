@@ -282,6 +282,13 @@ export const JELLY_STYLES = `
   .jelly-cat-new { display: flex; align-items: center; gap: 8px; flex: none; padding: 12px 24px 20px; }
   .jelly-ask form { display: flex; flex-direction: column; gap: 16px; padding: 24px; } .jelly-ask h2 { margin: 0; font-size: 16px; font-weight: var(--weight-title, 600); } .jelly-ask p { margin: 0; font-size: 13px; line-height: 1.6; } .jelly-ask-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+  @media (pointer: coarse) {
+    /* Give selection and completion separate 44px targets, visible before the first pick. */
+    .jelly-listing .jelly-row { display: grid; grid-template-columns: 44px 44px minmax(0, 1fr); gap: 0; min-height: 44px; padding-inline-start: 0; }
+    .jelly-pick { opacity: 1; position: relative; justify-self: center; &::before { content: ""; position: absolute; inset: -15px; } }
+    .jelly-listing .jelly-check { justify-self: center; &::after { inset: -13px; } }
+    .jelly-batch-move .mw-input { min-height: 44px; }
+  }
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
   @container plugin-stage (max-width: 1040px) { .jelly-rail { width: 288px; } .jelly-search { flex-basis: 160px; } }
   @container plugin-stage (max-width: 720px) {
@@ -307,6 +314,13 @@ export const JELLY_STYLES = `
     .jelly-allday .jelly-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .jelly-ruler span { right: 3px; }
     .jelly-row-open { gap: 8px; }
+    .jelly-listing .mw-selection-bar:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .jelly-listing .mw-selection-bar__actions { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; }
+    .jelly-batch-move {
+      flex: 1 1 260px; flex-wrap: wrap; min-width: 0;
+      > :is(.mw-input, .mw-date-wrap) { flex: 1 1 176px; min-width: 0; }
+      .mw-input { min-width: 0; }
+    }
     .jelly-nlist { padding-inline: 8px; }
     .jelly-editor { --jelly-edge: 16px; }
     .jelly-ebar { flex-wrap: wrap; > .jelly-note-day { order: 1; flex-basis: 100%; .mw-input { width: 12rem; } } }

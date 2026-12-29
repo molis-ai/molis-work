@@ -418,7 +418,7 @@ test("CUI-18: checking a committed correction after a dropped reply preserves th
       assert.equal(sent.responseStatusCode, 200);
       assert.equal(body.work_id, id); assert.ok(body.about);
       await barrier.drop(sent);
-      await browser.waitFor(`document.querySelector('${submit}').textContent === "核对送达"`);
+      await browser.waitFor(`document.querySelector('${submit}').textContent === "查看发送状态"`);
       await browser.click(submit);
       const check = await barrier.next();
       assert.equal(new URL(check.request.url).pathname, `/projects/${browser.projectId}/api/assistant/requests/${body.request_id}`);

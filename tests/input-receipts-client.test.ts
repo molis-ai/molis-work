@@ -255,7 +255,7 @@ test("CUI-18: a correction with a lost receipt only checks its key, preserves la
   form.fire("submit"); form.fire("submit");
   await settled();
   assert.equal(posted.length, 1);
-  assert.ok(form.button("核对送达"));
+  assert.ok(form.button("查看发送状态"));
   form.fire("submit"); await settled();
   assert.deepEqual(checks, ["key-1"]);
   assert.equal(posted.length, 1);

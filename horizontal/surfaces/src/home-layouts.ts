@@ -139,8 +139,7 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       const found = row(), before = kept();
       if (pieces.some(piece => (before.get(piece.piece_id) ?? JSON.stringify(piece.content)) !== JSON.stringify(piece.content))) throw invalidInput("A home piece never changes: new content is a new piece");
       const change = next(found);
-      // A retry, including a repeated reset, must keep the last distinct arrangement available to undo.
-      if (!change || change.layout === (found?.layout_json ?? encodeLayout(null))) return state(found);
+      if (!change) return state(found);
       const at = now(), asked = new Set(homePieceIds(parseLayout(change.layout))), given = new Set(pieces.map(piece => piece.piece_id));
       if (given.size !== pieces.length || pieces.some(piece => !asked.has(piece.piece_id))) throw invalidInput("A new home piece needs its own id and a block that shows it");
       // One the arrangement already shows may still be on its way here from another device: it stays where it stands meanwhile.
@@ -149,6 +148,8 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       assertCurrent();
       // A piece an earlier change brought may come again with a later one, when the answer to the first never arrived.
       for (const piece of pieces) if (!before.has(piece.piece_id)) database.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?, ?, ?, ?)").run(actorId, piece.piece_id, JSON.stringify(piece.content), at);
+      // A retry can still supply missing content. Validate and keep it before preserving the last distinct undo step.
+      if (change.layout === (found?.layout_json ?? encodeLayout(null))) return state(found);
       database.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (actor_id) DO UPDATE SET layout_json = excluded.layout_json, previous_json = excluded.previous_json, updated_at = excluded.updated_at`)
         .run(actorId, change.layout, change.previous, at);

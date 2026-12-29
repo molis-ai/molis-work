@@ -273,10 +273,33 @@ test("invalid replacement pieces leave the person's existing custom page and lay
     const more: HomeLayout = { blocks: [...layout.blocks, { id: "second", kind: "piece", piece_id: "y" }] };
     const repeated = { ...piece, piece_id: "y" };
     await assert.rejects(mine.save({ layout: more, pieces: [repeated, repeated] }, active, now), { code: "actions.input_invalid" });
+    // An unchanged layout does not make an unrelated or duplicated attachment valid.
+    for (const pieces of [[repeated], [piece, piece]]) {
+      await assert.rejects(mine.save({ layout, pieces }, active, now), { code: "actions.input_invalid" });
+    }
+    assert.deepEqual(mine.read(), before);
+    assert.deepEqual((await mine.undo(active, now)).layout, null);
+    assert.deepEqual((await mine.undo(active, now)).layout, layout);
     const owner = homePiecesOwner(first.db as unknown as ReplicaDatabase, "project-a", "first", { accepts: () => false, again: () => assert.fail() });
     assert.throws(() => owner.apply(JSON.stringify(["project-a", HOME_PIECES_JOURNAL, "x"]), { content: {}, created_at: now() }), { code: "actions.input_invalid" });
     assert.deepEqual(mine.pieces(), [{ ...piece, created_at: now() }]);
     assert.deepEqual(mine.read(), before);
+  } finally { close(); }
+});
+
+test("a layout received before its contents takes the missing item without losing the previous layout", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const layout: HomeLayout = { blocks: [{ id: "map", kind: "piece", piece_id: "x" }] };
+    const piece = { piece_id: "x", content: { kind: "page" as const, html: "<p>Here</p>", css: "", js: "", asked: "Map" } };
+    const owner = homeLayoutOwner(first.db as unknown as ReplicaDatabase, "project-a", "first");
+    owner.apply(JSON.stringify(["project-a", HOME_LAYOUT_JOURNAL]), { layout, previous: { layout: arranged }, updated_at: now() });
+    assert.equal(mine.piece("x"), null);
+    await mine.save({ layout, pieces: [piece] }, active, now);
+    assert.deepEqual(mine.piece("x"), { ...piece, created_at: now() });
+    assert.deepEqual((await mine.undo(active, now)).layout, arranged);
+    assert.deepEqual((await mine.undo(active, now)).layout, layout);
   } finally { close(); }
 });
 

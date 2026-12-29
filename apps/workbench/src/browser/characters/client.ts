@@ -407,6 +407,7 @@ class RolesPage {
   private readonly drawer: RoleDrawer;
   private readonly imports: ImportClient;
   private catalog: CharacterRoleCatalog | null = null;
+  private rosterStale = false;
   private readonly adoptionRequests = new Map<string, string>();
   private ui: PageUi = { add: false, menu: null, diff: null, flash: null };
   private busy = false;
@@ -497,14 +498,29 @@ class RolesPage {
     renderNoticeBox(box, inDrawer, text, undo ? () => { void this.act(undo); } : undefined);
   }
 
-  private async load(): Promise<void> {
-    this.catalog = await this.request<CharacterRoleCatalog>("GET", "/roles");
+  private async load(afterWrite?: "after-write"): Promise<void> {
+    try {
+      this.catalog = await this.request<CharacterRoleCatalog>("GET", "/roles");
+    } catch (error) {
+      if (!this.catalog) throw error;
+      // Keep the last catalog for the receipt's undo, never as a list of current choices.
+      this.rosterStale = true;
+      showRoleRetry(this.body, () => void this.act(() => this.load("after-write")), error);
+      this.body.prepend(el("p", say("workbench.roles.roster-refresh-failed")));
+      if (!afterWrite) throw error;
+      return;
+    }
+    this.rosterStale = false;
     delete this.ui.stopping;
     this.render();
   }
 
   private render(focus?: string): void {
     if (this.disposed || !this.catalog) return;
+    if (this.rosterStale) {
+      this.body.querySelectorAll("button").forEach(button => { button.disabled = this.busy; });
+      return;
+    }
     const active = document.activeElement instanceof HTMLElement && this.body.contains(document.activeElement) ? document.activeElement : null;
     const key = active?.dataset.rolesAct ? `[data-roles-act="${active.dataset.rolesAct}"][data-roles-arg="${CSS.escape(active.dataset.rolesArg ?? "")}"]`
       : active?.dataset.rolesDefault ? `[data-roles-default="${active.dataset.rolesDefault}"]` : null;
@@ -524,7 +540,7 @@ class RolesPage {
   private async act(action: () => Promise<unknown>, focus?: string): Promise<void> {
     if (this.busy) return;
     this.busy = true; this.render();
-    const pending = say("workbench.roles.working"), slow = this.catalog ? setTimeout(() => { this.note(pending); this.pendingNotice = true; }, 400) : undefined;
+    const pending = say("workbench.roles.working"), slow = this.catalog && !this.rosterStale ? setTimeout(() => { this.note(pending); this.pendingNotice = true; }, 400) : undefined;
     try { await action(); } catch (error) {
       if (!this.catalog) showRoleRetry(this.body, () => void this.act(() => this.load()), error);
       else this.failure(error);
@@ -614,7 +630,7 @@ class RolesPage {
   private async setDefault(layer: "personal" | "project", value: string, allowUndo = true): Promise<void> {
     const { prevValue, selection } = defaultSelectionOf(this.catalog, layer, value);
     await this.request("POST", "/roles/defaults", { layer, selection });
-    await this.load();
+    await this.load("after-write");
     this.note(say(layer === "personal" ? "workbench.roles.my-default-changed" : value === "inherit" ? "workbench.roles.project-inherits" : "workbench.roles.project-default-changed"),
       allowUndo && prevValue !== value ? () => this.setDefault(layer, prevValue, false) : undefined);
   }
@@ -624,9 +640,12 @@ class RolesPage {
     if (!member) return;
     const prevState = member.role.state;
     await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state });
-    await this.load();
+    await this.load("after-write");
     const undo = !allowUndo ? undefined
-      : state === "removed" ? async () => { await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state: prevState, restore: true }); await this.load(); }
+      : state === "removed" ? async () => {
+        await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state: prevState, restore: true });
+        await this.load("after-write"); this.note(say("workbench.roles.member-restored", { name: member.title }));
+      }
       : prevState === "active" || prevState === "disabled" ? () => this.memberState(id, prevState, false) : undefined;
     this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }), undo);
   }
@@ -636,7 +655,7 @@ class RolesPage {
     if (!entry) return;
     const { plugin_id, role_id } = entry.ref, previous = entry.state;
     await this.request("POST", "/roles/plugins/state", { plugin_id, role_id, state });
-    await this.load();
+    await this.load("after-write");
     this.note(say(state === "active" ? "workbench.roles.turned-on" : "workbench.roles.turned-off-done", { name: entry.title }),
       allowUndo && previous !== state ? () => this.pluginState(key, previous, false) : undefined);
   }
@@ -650,7 +669,7 @@ class RolesPage {
     const { role: { current } } = await this.request<CharacterTemplateAdoptionResult>("POST", "/roles/templates/adopt", { plugin_id, role_id, request_id });
     this.adoptionRequests.delete(key);
     if (current.kind === "project") this.flash(this.scope === "project" ? "member:" + current.member_id : "original:" + current.original.character_id);
-    await this.load();
+    await this.load("after-write");
     this.note(say("workbench.roles.plugin-copied", { name: entry.title }));
   }
 
@@ -659,17 +678,21 @@ class RolesPage {
     if (!original) return;
     const prevState = original.state;
     await this.request("POST", "/originals/" + encodeURIComponent(id) + "/state", { state });
-    await this.load();
+    await this.load("after-write");
     this.note(say(state === "active" ? "workbench.roles.turned-on" : "workbench.roles.turned-off-done", { name: original.title }),
       allowUndo && (prevState === "active" || prevState === "disabled") ? () => this.originalState(id, prevState, false) : undefined);
   }
 
-  private async addMember(characterId: string, allowUndo = true): Promise<void> {
+  private async addMember(characterId: string): Promise<void> {
+    const title = this.catalog?.originals.find(entry => entry.ref.character_id === characterId)?.title ?? "";
     const memberId = (await this.request<{ role: { current: { member_id: string } } }>("POST", "/members", { character_id: characterId })).role.current.member_id;
     this.ui.add = false; this.flash("member:" + memberId);
-    await this.load();
-    const title = this.catalog?.originals.find(entry => entry.ref.character_id === characterId)?.title ?? "";
-    this.note(say("workbench.roles.joined", { name: title }), allowUndo ? () => this.memberState(memberId, "removed", false) : undefined);
+    await this.load("after-write");
+    this.note(say("workbench.roles.joined", { name: title }), async () => {
+      await this.request("POST", "/members/" + encodeURIComponent(memberId) + "/state", { state: "removed" });
+      await this.load("after-write");
+      this.note(say("workbench.roles.removed", { name: title }));
+    });
   }
 
   private async refollow(id: string, changedOnly = false): Promise<void> {
@@ -680,7 +703,7 @@ class RolesPage {
       if (role.sections[section].mode !== "override") continue;
       role = (await this.request<{ role: typeof role }>("POST", "/members/" + encodeURIComponent(id) + "/section", { section, to: "follow" })).role;
     }
-    this.ui.diff = null; this.flash("member:" + id); await this.load(); this.note(say("workbench.roles.followed"));
+    this.ui.diff = null; this.flash("member:" + id); await this.load("after-write"); this.note(say("workbench.roles.followed"));
   }
 
   private async keepOwn(id: string): Promise<void> {
@@ -691,7 +714,7 @@ class RolesPage {
       if (status.mode !== "override" || !status.original_changed) continue;
       role = (await this.request<{ role: typeof role }>("POST", "/members/" + encodeURIComponent(id) + "/section", { section, to: "keep" })).role;
     }
-    this.ui.diff = null; await this.load(); this.note(say("workbench.roles.kept-own"));
+    this.ui.diff = null; await this.load("after-write"); this.note(say("workbench.roles.kept-own"));
   }
 
   private async toggleDiff(id: string): Promise<void> {

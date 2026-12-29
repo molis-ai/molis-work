@@ -3222,3 +3222,111 @@ test("project-position-discussion scrolling takes back no request on its way and
   assert.equal(signals[1]!.aborted, true);
   assert.deepEqual(f.asked, [["m1"], ["m1"], ["m1"]]);
 });
+
+async function projectRoleRoster(t: import("node:test").TestContext, initial: "active" | "absent") {
+  const { noop } = mockMatterDom(t);
+  const { renderCharacters } = await import("../apps/workbench/src/characters/ui.js");
+  doc.body.innerHTML = renderCharacters({ route_prefix: "/projects/p", scope: "project", primitives: { escape: sdkUi.escapeHtml } });
+  const api = "/projects/p/api/platform/characters";
+  const original = { ref: { kind: "personal", character_id: "orig" }, title: "Reader", state: "active",
+    use: { projects: 0, changed: 0 }, availability: { available: true }, origin: null, host_tools: null };
+  let state: string = initial;
+  let offline = false;
+  const writes: Array<{ url: string; body: unknown }> = [];
+  const reads: string[] = [];
+  requestHandler = async (url, init) => {
+    if (url === api + "/actions") return { actions: [] };
+    if (url.endsWith("/api/skills/list")) return { skills: [] };
+    const role = { layer: "project", state, current: { kind: "project", member_id: "new-id", original: original.ref },
+      sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } } };
+    if (url === api + "/roles") {
+      reads.push(url);
+      if (offline) throw new Error("Offline");
+      return { originals: [original], members: ["active", "disabled"].includes(state)
+        ? [{ title: original.title, role, availability: { available: state === "active" } }] : [],
+        plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
+    }
+    writes.push({ url, body: structuredClone(init?.body) });
+    if (url === api + "/members") state = "active";
+    else if (url === api + "/members/new-id/state") state = (init?.body as { state: string }).state;
+    else throw new Error("Unexpected request " + url);
+    return { role: { ...role, state } };
+  };
+  const { mountCharacters } = browserModule("characters/client", {
+    document: doc, window: { addEventListener: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
+    setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
+  });
+  mountCharacters();
+  await flush();
+  const click = async (selector: string) => {
+    const button = doc.querySelector(selector);
+    assert.ok(button, "missing control " + selector);
+    assert.equal(button.disabled, false);
+    button.click();
+    await flush();
+  };
+  const act = (action: string) => click("[data-roles-act=" + action + "]");
+  const notice = doc.querySelector("[data-character-notice]")!;
+  const body = doc.querySelector("[data-character-body]")!;
+  return { notice, body, writes, reads, act, state: () => state, offline: (value: boolean) => { offline = value; },
+    retry: () => click("[data-character-body] button"), undo: () => click("[data-roles-undo]") };
+}
+
+test("A disabled role keeps its undo on a failed roster refresh and reloads without another write", async t => {
+  const ui = await projectRoleRoster(t, "active");
+  await ui.act("more");
+  await ui.act("stop");
+  assert.equal(ui.writes.length, 0);
+  ui.offline(true);
+  await ui.act("stop-do");
+  assert.equal(ui.state(), "disabled");
+  assert.ok(ui.notice.textContent.includes("Disabled “Reader”"));
+  assert.equal(ui.body.querySelector("[data-roles-act=more]"), null);
+  await ui.retry();
+  assert.equal(ui.reads.length, 3);
+  assert.equal(ui.writes.length, 1);
+  ui.offline(false);
+  await ui.retry();
+  assert.ok(ui.body.querySelector("[data-roles-act=member-on]"));
+  await ui.undo();
+  assert.deepEqual(ui.writes.map(r => r.body), [{ state: "disabled" }, { state: "active" }]);
+  assert.equal(ui.state(), "active");
+  assert.equal(ui.body.querySelector("[data-roles-act=member-on]"), null);
+});
+
+test("Undo can remove the exact role just added before a successful roster refresh", async t => {
+  const ui = await projectRoleRoster(t, "absent");
+  await ui.act("add");
+  ui.offline(true);
+  await ui.act("member-add");
+  assert.equal(ui.state(), "active");
+  assert.ok(ui.notice.textContent.includes("Added “Reader”"));
+  await ui.undo();
+  assert.equal(ui.state(), "removed");
+  assert.deepEqual(ui.writes, [
+    { url: "/projects/p/api/platform/characters/members", body: { character_id: "orig" } },
+    { url: "/projects/p/api/platform/characters/members/new-id/state", body: { state: "removed" } },
+  ]);
+  assert.equal(ui.notice.querySelector("[data-roles-undo]"), null);
+  ui.offline(false);
+  await ui.retry();
+  assert.equal(ui.writes.length, 2);
+  assert.equal(ui.body.querySelector("[data-roles-act=more]"), null);
+  assert.ok(ui.body.querySelector("[data-roles-act=add]"));
+});
+
+test("Undo restores a removed role once even when neither updated roster can load", async t => {
+  const ui = await projectRoleRoster(t, "active");
+  await ui.act("more");
+  ui.offline(true);
+  await ui.act("member-remove");
+  assert.equal(ui.state(), "removed");
+  await ui.undo();
+  assert.equal(ui.state(), "active");
+  assert.ok(ui.notice.textContent.includes("Restored “Reader” to this project"));
+  assert.equal(ui.notice.querySelector("[data-roles-undo]"), null);
+  ui.offline(false);
+  await ui.retry();
+  assert.deepEqual(ui.writes.map(r => r.body), [{ state: "removed" }, { state: "active", restore: true }]);
+  assert.ok(ui.body.querySelector("[data-roles-act=more]"));
+});

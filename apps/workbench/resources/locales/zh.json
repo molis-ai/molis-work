@@ -9196,6 +9196,8 @@
     "workbench.roles.save-use": "保存更改",
     "workbench.roles.saved": "角色已保存",
     "workbench.roles.saved-refresh-failed": "角色已保存，暂时无法刷新角色信息。",
+    "workbench.roles.roster-refresh-failed": "暂时无法刷新角色名单。重试只会重新读取名单。",
+    "workbench.roles.member-restored": "已将「{name}」恢复到本项目。",
     "workbench.roles.see-difference": "查看差异",
     "workbench.roles.this-project": "项目版",
     "workbench.roles.tools": "工具与能力",

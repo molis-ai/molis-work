@@ -9930,6 +9930,8 @@
     "workbench.roles.save-use": "Save changes",
     "workbench.roles.saved": "Role saved",
     "workbench.roles.saved-refresh-failed": "Role saved. Couldn’t refresh the role details.",
+    "workbench.roles.roster-refresh-failed": "Couldn’t refresh the role list. Retrying only reloads the list.",
+    "workbench.roles.member-restored": "Restored “{name}” to this project.",
     "workbench.roles.see-difference": "View differences",
     "workbench.roles.this-project": "Project version",
     "workbench.roles.tools": "Tools and capabilities",

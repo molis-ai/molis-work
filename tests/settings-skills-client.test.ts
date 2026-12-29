@@ -24,6 +24,8 @@ class FakeNode {
   attrs = new Map<string, string>();
   children: FakeNode[] = [];
   parent: FakeNode | null = null;
+  get isConnected(): boolean { return this.parent?.isConnected ?? this.tagName === "section"; }
+  onclick?: () => void;
   listeners = new Map<string, Array<(event: { target: FakeNode; preventDefault(): void }) => unknown>>();
   content?: FakeNode;
 
@@ -102,6 +104,7 @@ class FakeNode {
 
   async click() {
     if (this.disabled) return;
+    this.onclick?.();
     await this.fire("click");
   }
 
@@ -444,7 +447,9 @@ async function skillDetail(project: string, local?: "manual", fail?: "body" | "r
   const draw = () => { box.replaceChildren(); context.molisSkillUI!.detail(box, skill, project, { notice, redraw: draw,
     reload() { checks++; skill.state = "off"; draw(); } }); };
   draw();
-  return { requests, box, notice, ref, checks: () => checks, clickStep };
+  await new Promise(resolve => setImmediate(resolve));
+  const read = { url: (project ? "/projects/" + project : "") + "/api/skills/body", body: { refs: [ref] } };
+  return { requests, box, notice, read, checks: () => checks, clickStep };
 }
 
 for (const [project, base, scope, previous, label] of [
@@ -453,6 +458,7 @@ for (const [project, base, scope, previous, label] of [
   ["", "", "home", "manual", "Global Skill · Changes apply to global settings"],
 ] as const) test("Skill details read, change and restore in the selected settings layer " + (project || "global"), async () => {
   const ui = await skillDetail(project, previous);
+  assert.equal(ui.box.querySelector("article")!.textContent, "Read  notes\nfirst");
   await ui.box.querySelector("[data-sk-body]")!.click();
   assert.equal(ui.box.querySelector("pre")!.textContent, "Read  notes\nfirst");
   await ui.box.findAll(n => n.tagName === "input" && n.value === "auto")[0]!.toggle(true);
@@ -460,9 +466,7 @@ for (const [project, base, scope, previous, label] of [
   assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "auto");
   await ui.notice.querySelector("button")!.click();
   const setting = (state: string) => ({ url: base + "/api/skills/set", body: { scope, install_id: "shared", skill_id: "review", state } });
-  assert.deepEqual(ui.requests, [
-    { url: base + "/api/skills/body", body: { refs: [ui.ref] } }, setting("auto"), setting(previous ?? "inherit"),
-  ]);
+  assert.deepEqual(ui.requests, [ui.read, setting("auto"), ui.read, setting(previous ?? "inherit"), ui.read]);
   assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "manual");
   assert.ok(ui.box.querySelector("header")!.allText().includes(label));
 });
@@ -474,8 +478,7 @@ test("Retry on a failed Skill body reads that same text and clears the old error
   assert.ok(retry);
   ui.clickStep({ target: retry });
   await new Promise(resolve => setImmediate(resolve));
-  const read = { url: "/projects/personal/api/skills/body", body: { refs: [ui.ref] } };
-  assert.deepEqual(ui.requests, [read, read]);
+  assert.deepEqual(ui.requests, [ui.read, ui.read]);
   const result = ui.box.querySelector("pre")!;
   assert.equal(result.textContent, "Read  notes\nfirst");
   assert.equal(result.closest("[role=alert]"), null);
@@ -493,6 +496,6 @@ for (const recovery of ["retry", "check_result"] as const) test("A failed Skill 
   await check!.click();
   assert.equal(ui.checks(), 1);
   assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "off");
-  assert.deepEqual(ui.requests.map(r => r.body.state), ["auto", "manual"]);
+  assert.deepEqual(ui.requests.map(r => r.body.state ?? r), [ui.read, "auto", ui.read, "manual"]);
   assert.equal(ui.notice.hidden, true);
 });

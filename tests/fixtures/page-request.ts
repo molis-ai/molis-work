@@ -1,7 +1,15 @@
+import type { TestContext } from "node:test";
 import { UI_HOST_CLIENT_CODES, type UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
 
 type RequestPorts = Parameters<typeof createUiRequest>[0];
+
+/** Let the test act while a particular page request is waiting, even if other requests finish first. */
+export function holdPageRequest(t: TestContext) {
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  t.after(() => resume.resolve());
+  return { started: started.promise, wait() { started.resolve(); return resume.promise; }, release: resume.resolve };
+}
 
 /**
  * The page's request helper as a page has it (`molisWorkRequest`): the request call with the shared failure view (`text`, `show`,

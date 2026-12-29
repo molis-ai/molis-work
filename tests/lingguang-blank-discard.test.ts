@@ -9,6 +9,7 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { lingguangHost } from "./fixtures/lingguang-host.js";
+import { holdPageRequest } from "./fixtures/page-request.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
 
 // W2-18 decision 6, 灵光 side: 「记下第一条灵光」 makes a spark at once; one left with nothing written is thrown away with
@@ -233,183 +234,177 @@ test("The page hands off the selected spark and recent discussion as sourced mat
   } finally { page.restore(); }
 });
 
-test("Lingguang keeps Assistant materials and drafts with the idea they came from", async () => {
+async function ideaPage(t: test.TestContext, ...args: Parameters<typeof mounted>) {
+  const page = await mounted(...args);
+  t.after(page.restore);
+  const field = (name: string) => page.part(`[data-lingguang-${name}]`);
+  const press = (name: string) => page.fire(click(`[data-lingguang-${name}]`));
+  return { ...page, field, press };
+}
+
+test("Lingguang keeps Assistant materials and drafts with the idea they came from", async t => {
   const first = spark("A", "Window", "South facing"), other = spark("B", "Lamp", "At sunset");
-  const page = await mounted([first, other], { history: [{ role: "user", body: "Private discussion about A" }] });
-  try {
-    const ask = page.part("[data-lingguang-ask-input]");
-    await page.openRow(first.id);
-    await page.fire(click(BRAINSTORM));
-    await page.fire(click("[data-lingguang-text]"));
-    await page.fire(click("[data-lingguang-ask-bring]"));
-    assert.equal(page.offers[0]!.materials?.length, 2, "the text tab can include the brainstorm just viewed");
-    const note = "A only\n  Keep these details.";
-    ask.value = note;
-    await page.fire(click("[data-lingguang-back]"));
-    await page.openRow(other.id);
-    await page.fire(click("[data-lingguang-ask-bring]"));
-    const offer = page.offers[1]!;
-    assert.equal(offer.object?.id, other.id);
-    assert.deepEqual(offer.materials?.map(item => item.text), ["Lamp\nAt sunset"]);
-    assert.equal(ask.value, "");
-    await page.openRow(first.id);
-    assert.equal(ask.value, note);
-    await page.fire(click("[data-lingguang-ask-bring]"));
-    assert.equal(page.offers.at(-1)?.text, "");
-    assert.equal(ask.value, note, "attaching without sending keeps the unsubmitted request here");
-  } finally { page.restore(); }
+  const page = await ideaPage(t, [first, other], { history: [{ role: "user", body: "Private discussion about A" }] });
+  const ask = page.field("ask-input");
+  await page.openRow(first.id);
+  await page.fire(click(BRAINSTORM));
+  await page.press("text");
+  await page.press("ask-bring");
+  assert.equal(page.offers[0]!.materials?.length, 2, "the text tab can include the brainstorm just viewed");
+  const note = "A only\n  Keep these details.";
+  ask.value = note;
+  await page.press("back");
+  await page.openRow(other.id);
+  await page.press("ask-bring");
+  const offer = page.offers[1]!;
+  assert.equal(offer.object?.id, other.id);
+  assert.deepEqual(offer.materials?.map(item => item.text), ["Lamp\nAt sunset"]);
+  assert.equal(ask.value, "");
+  await page.openRow(first.id);
+  assert.equal(ask.value, note);
+  await page.press("ask-bring");
+  assert.equal(page.offers.at(-1)?.text, "");
+  assert.equal(ask.value, note, "attaching without sending keeps the unsubmitted request here");
 });
 
-test("Lingguang leaves the next Assistant request intact while the first one waits for a save", async () => {
-  const page = await mounted([spark("A", "Window")]);
-  try {
-    await page.openRow("A");
-    const ask = page.part("[data-lingguang-ask-input]");
-    ask.value = "Which direction?\n  Keep the original.";
-    await page.write({ body: "South" });
-    const pending = page.part("[data-lingguang-ask]").listeners.submit!({ preventDefault() {} });
-    ask.value = "Another question";
-    await pending;
-    assert.deepEqual(page.offers.map(offer => offer.text), ["Which direction?\n  Keep the original."]);
-    assert.equal(ask.value, "Another question");
-  } finally { page.restore(); }
+test("Lingguang leaves the next Assistant request intact while the first one waits for a save", async t => {
+  const page = await ideaPage(t, [spark("A", "Window")]);
+  await page.openRow("A");
+  const ask = page.field("ask-input");
+  ask.value = "Which direction?\n  Keep the original.";
+  await page.write({ body: "South" });
+  const pending = page.field("ask").listeners.submit!({ preventDefault() {} });
+  ask.value = "Another question";
+  await pending;
+  assert.deepEqual(page.offers.map(offer => offer.text), ["Which direction?\n  Keep the original."]);
+  assert.equal(ask.value, "Another question");
 });
 
-test("Lingguang reselecting the open row keeps the unsaved editor", async () => {
-  const page = await mounted([spark("A", "Window", "Original")]);
-  try {
-    await page.openRow("A");
-    await page.write({ body: "Draft" });
-    await page.openRow("A");
-    assert.equal(page.part("[data-lingguang-body]").value, "Draft");
-    await page.saveNow();
-    assert.equal(page.store.get("A")!.body, "Draft");
-  } finally { page.restore(); }
+test("Lingguang reselecting the open row keeps the unsaved editor", async t => {
+  const page = await ideaPage(t, [spark("A", "Window", "Original")]);
+  await page.openRow("A");
+  await page.write({ body: "Draft" });
+  await page.openRow("A");
+  assert.equal(page.field("body").value, "Draft");
+  await page.saveNow();
+  assert.equal(page.store.get("A")!.body, "Draft");
 });
 
 for (const delayed of ["A", "conversations"]) {
-  test(`Lingguang keeps the current idea when an earlier ${delayed} read finishes`, async () => {
-    const hold = Promise.withResolvers<void>();
-    const page = await mounted([spark("A", "Window"), spark("B", "Lamp")], {
-      beforeAnswer: async path => { if (path.endsWith("/sparks/" + delayed)) await hold.promise; },
+  test(`Lingguang keeps the current idea when an earlier ${delayed} read finishes`, async t => {
+    const hold = holdPageRequest(t);
+    const page = await ideaPage(t, [spark("A", "Window"), spark("B", "Lamp")], {
+      beforeAnswer: async path => { if (path.endsWith("/sparks/" + delayed)) await hold.wait(); },
       history: [{ role: "user", body: "Private discussion about A" }],
     });
-    try {
-      await page.openRow("A");
-      const opening = delayed === "conversations" ? page.fire(click(BRAINSTORM)) : null;
-      await page.elapse();
-      assert.ok(page.calls.some(call => call.path.endsWith("/sparks/" + delayed)));
-      await page.openRow("B");
-      assert.equal(page.context()?.object?.id, "B");
-      hold.resolve();
-      await opening;
-      await page.elapse();
-      assert.equal(page.context()?.object?.id, "B");
-      assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false);
-      assert.equal(page.part("[data-lingguang-title]").value, "Lamp");
-      await page.write({ body: "Warm light" });
-      await page.saveNow();
-      assert.equal(page.store.get("B")!.body, "Warm light");
-    } finally { hold.resolve(); page.restore(); }
+    await page.openRow("A");
+    const opening = delayed === "conversations" ? page.fire(click(BRAINSTORM)) : null;
+    await page.elapse();
+    assert.ok(page.calls.some(call => call.path.endsWith("/sparks/" + delayed)));
+    await page.openRow("B");
+    assert.equal(page.context()?.object?.id, "B");
+    hold.release();
+    await opening;
+    await page.elapse();
+    assert.equal(page.context()?.object?.id, "B");
+    assert.equal(page.field("pane=editor").hidden, false);
+    assert.equal(page.field("title").value, "Lamp");
+    await page.write({ body: "Warm light" });
+    await page.saveNow();
+    assert.equal(page.store.get("B")!.body, "Warm light");
   });
 }
 
 for (const failed of [false, true]) {
-  test("Lingguang saves typing during a brainstorm request before showing the talk, failed=" + failed, async () => {
-    const opening = Promise.withResolvers<void>(), saving = Promise.withResolvers<void>();
+  test("Lingguang saves typing during a brainstorm request before showing the talk, failed=" + failed, async t => {
+    const opening = holdPageRequest(t), saving = holdPageRequest(t);
     let fail = failed;
-    const page = await mounted([spark("A", "Window", "First line")], {
+    const page = await ideaPage(t, [spark("A", "Window", "First line")], {
       beforeAnswer: async (path, method) => {
-        if (path.endsWith("/sparks/conversations")) await opening.promise;
-        if (method === "POST" && path.endsWith("/sparks/A")) await saving.promise;
+        if (path.endsWith("/sparks/conversations")) await opening.wait();
+        if (method === "POST" && path.endsWith("/sparks/A")) await saving.wait();
       },
       update: () => fail ? json({ error: "Save failed" }, 503) : null,
     });
-    try {
-      await page.openRow("A");
-      const talk = page.fire(click(BRAINSTORM));
-      await page.elapse();
-      assert.ok(page.calls.some(call => call.path.endsWith("/sparks/conversations")));
-      await page.write({ body: "First line\n  继续写" });
-      opening.resolve();
-      await page.elapse();
-      assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false);
-      assert.ok(page.calls.some(call => call.method === "POST" && call.path.endsWith("/sparks/A")));
-      const last = "First line\n  继续写\n待っている間";
-      await page.write({ title: "Two windows", body: last });
-      saving.resolve();
-      await talk;
-      if (failed) {
-        assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false);
-        assert.equal(page.part("[data-lingguang-note]").hidden, false);
-        assert.equal(page.context()?.unsaved, true);
-        assert.equal(page.store.get("A")?.body, "First line");
-        assert.equal(page.part("[data-lingguang-body]").value, last);
-        fail = false;
-        await page.fire(click(BRAINSTORM));
-      }
-      assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
-      assert.equal(page.context()?.unsaved, undefined);
-      assert.equal(page.store.get("A")?.body, last);
-      assert.equal(page.store.get("A")?.title, "Two windows");
-      await page.fire(click("[data-lingguang-back]"));
-      await page.openRow("A");
-      assert.equal(page.part("[data-lingguang-body]").value, last);
-      assert.equal(page.part("[data-lingguang-title]").value, "Two windows");
-    } finally { opening.resolve(); saving.resolve(); page.restore(); }
+    await page.openRow("A");
+    const talk = page.fire(click(BRAINSTORM));
+    await page.elapse();
+    assert.ok(page.calls.some(call => call.path.endsWith("/sparks/conversations")));
+    await page.write({ body: "First line\n  继续写" });
+    opening.release();
+    await page.elapse();
+    assert.equal(page.field("pane=editor").hidden, false);
+    assert.ok(page.calls.some(call => call.method === "POST" && call.path.endsWith("/sparks/A")));
+    const last = "First line\n  继续写\n待っている間";
+    await page.write({ title: "Two windows", body: last });
+    saving.release();
+    await talk;
+    if (failed) {
+      assert.equal(page.field("pane=editor").hidden, false);
+      assert.equal(page.field("note").hidden, false);
+      assert.equal(page.context()?.unsaved, true);
+      assert.equal(page.store.get("A")?.body, "First line");
+      assert.equal(page.field("body").value, last);
+      fail = false;
+      await page.fire(click(BRAINSTORM));
+    }
+    assert.equal(page.field("pane=chat").hidden, false);
+    assert.equal(page.context()?.unsaved, undefined);
+    assert.equal(page.store.get("A")?.body, last);
+    assert.equal(page.store.get("A")?.title, "Two windows");
+    await page.press("back");
+    await page.openRow("A");
+    assert.equal(page.field("body").value, last);
+    assert.equal(page.field("title").value, "Two windows");
   });
 }
 
 for (const next of ["select", "return", "edit", "file", "hide"]) {
-  test("Lingguang a late create keeps the newer choice and draft, " + next, async () => {
-    const hold = Promise.withResolvers<void>();
-    const page = await mounted([spark("A", "Window", "First line")], {
-      beforeAnswer: async (path, method) => { if (method === "POST" && path.endsWith("/sparks")) await hold.promise; },
+  test("Lingguang a late create keeps the newer choice and draft, " + next, async t => {
+    const hold = holdPageRequest(t);
+    const page = await ideaPage(t, [spark("A", "Window", "First line")], {
+      beforeAnswer: async (path, method) => { if (method === "POST" && path.endsWith("/sparks")) await hold.wait(); },
       reading: { text: "Note\n  from the file" },
     });
-    try {
-      if (next === "edit") await page.openRow("A");
-      const create = next === "file" ? titleKeptFrom(page, "Reading.md") : page.fire(click("[data-lingguang-capture]"));
-      await page.elapse();
-      assert.ok(page.calls.some(call => call.method === "POST" && call.path.endsWith("/sparks")));
-      if (next !== "edit" && next !== "hide") await page.openRow("A");
-      const last = "First line\n  New draft";
-      if (next === "hide") { page.lifetime.hideSurface(); await page.elapse(); page.lifetime.showSurface(); }
-      else await page.write({ body: last });
-      if (next === "return") await page.fire(click("[data-lingguang-back]"));
-      hold.resolve();
-      await create;
-      await page.elapse();
-      if (next === "return" || next === "hide") assert.equal(page.context()?.object, undefined);
-      else {
-        assert.equal(page.context()?.object?.id, "A");
-        assert.equal(page.part("[data-lingguang-body]").value, last);
-      }
-      await page.saveNow();
-      assert.equal(page.store.get("A")?.body, next === "hide" ? "First line" : last);
-      if (next === "file") {
-        assert.equal(page.store.get("S1")?.status, "inbox");
-        await page.openRow("S1");
-        assert.ok(page.part("[data-lingguang-body]").value.startsWith("Note\n  from the file"));
-      } else assert.equal(page.store.get("S1")?.status, "discarded");
-    } finally { hold.resolve(); page.restore(); }
+    if (next === "edit") await page.openRow("A");
+    const create = next === "file" ? titleKeptFrom(page, "Reading.md") : page.press("capture");
+    await page.elapse();
+    assert.ok(page.calls.some(call => call.method === "POST" && call.path.endsWith("/sparks")));
+    if (next !== "edit" && next !== "hide") await page.openRow("A");
+    const last = "First line\n  New draft";
+    if (next === "hide") { page.lifetime.hideSurface(); await page.elapse(); page.lifetime.showSurface(); }
+    else await page.write({ body: last });
+    if (next === "return") await page.press("back");
+    hold.release();
+    await create;
+    await page.elapse();
+    if (next === "return" || next === "hide") assert.equal(page.context()?.object, undefined);
+    else {
+      assert.equal(page.context()?.object?.id, "A");
+      assert.equal(page.field("body").value, last);
+    }
+    await page.saveNow();
+    assert.equal(page.store.get("A")?.body, next === "hide" ? "First line" : last);
+    if (next === "file") {
+      assert.equal(page.store.get("S1")?.status, "inbox");
+      await page.openRow("S1");
+      assert.ok(page.field("body").value.startsWith("Note\n  from the file"));
+    } else assert.equal(page.store.get("S1")?.status, "discarded");
   });
 }
 
-test("Lingguang opens the created idea even when the next list read fails", async () => {
+test("Lingguang opens the created idea even when the next list read fails", async t => {
   let offline = false;
-  const page = await mounted([], { list: () => offline ? json({ error: "List unavailable" }, 503) : null });
-  try {
-    offline = true;
-    await page.fire(click("[data-lingguang-capture]"));
-    assert.equal(page.context()?.object?.id, "S1");
-    await page.write({ body: "Stay in this idea" });
-    offline = false;
-    await page.fire(click("[data-lingguang-back]"));
-    await page.openRow("S1");
-    assert.equal(page.part("[data-lingguang-body]").value, "Stay in this idea");
-    assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks")).length, 1);
-  } finally { page.restore(); }
+  const page = await ideaPage(t, [], { list: () => offline ? json({ error: "List unavailable" }, 503) : null });
+  offline = true;
+  await page.press("capture");
+  assert.equal(page.context()?.object?.id, "S1");
+  await page.write({ body: "Stay in this idea" });
+  offline = false;
+  await page.press("back");
+  await page.openRow("S1");
+  assert.equal(page.field("body").value, "Stay in this idea");
+  assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks")).length, 1);
 });
 
 test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing and stops on unload", async () => {
@@ -1120,112 +1115,97 @@ test("D6 a line written elsewhere while the person types is kept with theirs, sa
   } finally { page.restore(); }
 });
 
-for (const leave of [false, true]) {
-  test(`Lingguang one undo restores both a title and a body after simultaneous edits, leave=${leave}`, async () => {
-    const page = await mounted([spark("A", "Original", "one\ntwo\n")]);
-    try {
-      await page.openRow("A");
-      await page.write({ title: "My title", body: "one mine\ntwo\n" });
-      page.store.set("A", { ...page.store.get("A")!, title: "Other title", body: "one\ntwo\nother\n" });
-      await page.saveNow();
-      const saved = () => [page.store.get("A")!.title, page.store.get("A")!.body];
-      assert.deepEqual(saved(), ["My title", "one mine\ntwo\nother\n"]);
-      assert.equal(page.toasts.length, 1);
-      if (leave) await page.fire(click("[data-lingguang-back]"));
-      page.toasts[0]!.undo!();
-      await page.elapse();
-      await page.saveNow();
-      assert.deepEqual(saved(), ["Other title", "one mine\ntwo\n"]);
-    } finally { page.restore(); }
-  });
-}
-
-for (const view of ["editor", "list", "reopen", "talk"]) {
-  test("Lingguang merge undo keeps a later title and body in the " + view, async () => {
-    const page = await mounted([spark("A", "Original", "one\ntwo\n")]);
-    try {
-      await page.openRow("A");
-      await page.write({ title: "My title", body: "one mine\ntwo\n" });
-      page.store.set("A", { ...page.store.get("A")!, title: "Other title", body: "one\ntwo\nother\n" });
-      await page.saveNow();
-      if (view === "list" || view === "reopen") await page.fire(click("[data-lingguang-back]"));
-      if (view === "reopen") await page.openRow("A");
-      if (view === "talk") await page.fire(click(BRAINSTORM));
-      const kept = page.store.get("A")!, later = "Titre\n  in another tab";
+for (const [view, editedAgain] of [
+  ["editor", false], ["list", false],
+  ["editor", true], ["list", true], ["reopen", true], ["talk", true],
+] as const) {
+  const name = editedAgain ? "Lingguang merge undo keeps a later title and body in the " + view
+    : `Lingguang one undo restores both a title and a body after simultaneous edits, leave=${view === "list"}`;
+  test(name, async t => {
+    const page = await ideaPage(t, [spark("A", "Original", "one\ntwo\n")]);
+    await page.openRow("A");
+    await page.write({ title: "My title", body: "one mine\ntwo\n" });
+    page.store.set("A", { ...page.store.get("A")!, title: "Other title", body: "one\ntwo\nother\n" });
+    await page.saveNow();
+    const saved = () => [page.store.get("A")!.title, page.store.get("A")!.body];
+    assert.deepEqual(saved(), ["My title", "one mine\ntwo\nother\n"]);
+    assert.equal(page.toasts.length, 1);
+    if (view === "list" || view === "reopen") await page.press("back");
+    if (view === "reopen") await page.openRow("A");
+    if (view === "talk") await page.fire(click(BRAINSTORM));
+    const later = "Titre\n  in another tab";
+    if (editedAgain) {
+      const kept = page.store.get("A")!;
       page.store.set("A", { ...kept, title: later, body: kept.body + "later\n", updated_at: "2026-10-10T00:00:00.000Z" });
-      page.toasts[0]!.undo!();
-      await page.elapse();
-      await page.saveNow();
-      assert.equal(page.store.get("A")?.title, later);
-      assert.equal(page.store.get("A")?.body, "one mine\ntwo\nlater\n");
-      if (view === "list") await page.openRow("A");
-      if (view === "talk") {
-        assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
-        await page.fire(click("[data-lingguang-text]"));
-      }
-      assert.equal(page.part("[data-lingguang-title]").value, later);
-      assert.equal(page.part("[data-lingguang-body]").value, "one mine\ntwo\nlater\n");
-    } finally { page.restore(); }
+    }
+    page.toasts[0]!.undo!();
+    await page.elapse();
+    await page.saveNow();
+    const expected = editedAgain ? [later, "one mine\ntwo\nlater\n"] : ["Other title", "one mine\ntwo\n"];
+    assert.deepEqual(saved(), expected);
+    if (view === "list") await page.openRow("A");
+    if (view === "talk") {
+      assert.equal(page.field("pane=chat").hidden, false);
+      await page.press("text");
+    }
+    assert.deepEqual([page.field("title").value, page.field("body").value], expected);
   });
 }
 
-test("Lingguang merge undo protects a later rename on retry and allows the next manual edit", async () => {
+async function titleConflict(t: test.TestContext, update: () => Response | null = () => null) {
+  const page = await ideaPage(t, [spark("A", "Original")], { update });
+  await page.openRow("A");
+  const rename = (title: string) => page.store.set("A", { ...page.store.get("A")!, title });
+  const merge = async (title: string) => {
+    await page.write({ title: "Mine" });
+    rename(title);
+    await page.saveNow();
+    assert.equal(page.toasts.length, 1);
+  };
+  return { ...page, rename, merge, title: page.field("title") };
+}
+
+test("Lingguang merge undo protects a later rename on retry and allows the next manual edit", async t => {
   let fail = false;
-  const page = await mounted([spark("A", "Original")], { update: () => fail ? json({ error: "Save failed" }, 503) : null });
-  try {
-    await page.openRow("A");
-    await page.write({ title: "Mine" });
-    page.store.set("A", { ...page.store.get("A")!, title: "Theirs" });
-    await page.saveNow();
-    fail = true;
-    page.toasts[0]!.undo!();
-    await page.saveNow();
-    assert.equal(page.context()?.unsaved, true);
-    assert.equal(page.part("[data-lingguang-title]").value, "Theirs");
-    page.store.set("A", { ...page.store.get("A")!, title: "In the meantime" });
-    fail = false;
-    await page.saveNow();
-    assert.equal(page.store.get("A")?.title, "In the meantime");
-    assert.equal(page.part("[data-lingguang-title]").value, "In the meantime");
-    await page.write({ title: "New manual title" });
-    await page.saveNow();
-    assert.equal(page.store.get("A")?.title, "New manual title");
-  } finally { page.restore(); }
+  const page = await titleConflict(t, () => fail ? json({ error: "Save failed" }, 503) : null);
+  await page.merge("Theirs");
+  fail = true;
+  page.toasts[0]!.undo!();
+  await page.saveNow();
+  assert.equal(page.context()?.unsaved, true);
+  assert.equal(page.title.value, "Theirs");
+  page.rename("In the meantime");
+  fail = false;
+  await page.saveNow();
+  assert.equal(page.store.get("A")?.title, "In the meantime");
+  assert.equal(page.title.value, "In the meantime");
+  await page.write({ title: "New manual title" });
+  await page.saveNow();
+  assert.equal(page.store.get("A")?.title, "New manual title");
 });
 
-test("Lingguang merge undo of an empty title does not erase a later rename on the next body edit", async () => {
-  const page = await mounted([spark("A", "Original")]);
-  try {
-    await page.openRow("A");
-    const title = page.part("[data-lingguang-title]");
-    Object.assign(title, { selectionStart: 0, selectionEnd: 0, setSelectionRange() {} });
-    Object.assign(globalThis.document, { activeElement: title });
-    await page.write({ title: "Mine" });
-    page.store.set("A", { ...page.store.get("A")!, title: "" });
-    await page.saveNow();
-    page.store.set("A", { ...page.store.get("A")!, title: "Later" });
-    page.toasts[0]!.undo!();
-    await page.saveNow();
-    assert.equal(title.value, "Later");
-    await page.write({ body: "A line" });
-    await page.saveNow();
-    assert.equal(page.store.get("A")?.title, "Later");
-  } finally { page.restore(); }
+test("Lingguang merge undo of an empty title does not erase a later rename on the next body edit", async t => {
+  const page = await titleConflict(t), { title } = page;
+  Object.assign(title, { selectionStart: 0, selectionEnd: 0, setSelectionRange() {} });
+  Object.assign(globalThis.document, { activeElement: title });
+  await page.merge("");
+  page.rename("Later");
+  page.toasts[0]!.undo!();
+  await page.saveNow();
+  assert.equal(title.value, "Later");
+  await page.write({ body: "A line" });
+  await page.saveNow();
+  assert.equal(page.store.get("A")?.title, "Later");
 });
 
-test("Lingguang merge undo fits the frame toast and restores the entire long title", async () => {
-  const page = await mounted([spark("A", "Original")]);
-  try {
-    const long = "Original words\n  " + "🌙".repeat(2_000) + " end";
-    await page.openRow("A");
-    await page.write({ title: "Mine" });
-    page.store.set("A", { ...page.store.get("A")!, title: long });
-    await page.saveNow();
-    assert.ok(page.toasts[0]!.message.length <= 4_000);
-    page.toasts[0]!.undo!();
-    await page.saveNow();
-    assert.equal(page.store.get("A")?.title, long);
-  } finally { page.restore(); }
+test("Lingguang merge undo fits the frame toast and restores the entire long title", async t => {
+  const page = await titleConflict(t);
+  const long = "Original words\n  " + "🌙".repeat(2_000) + " end";
+  await page.merge(long);
+  assert.ok(page.toasts[0]!.message.length <= 4_000);
+  page.toasts[0]!.undo!();
+  await page.saveNow();
+  assert.equal(page.store.get("A")?.title, long);
 });
 
 test("D6 words typed while a save is out are merged by the next one, and a title renamed elsewhere stands when the person did not touch it", async () => {

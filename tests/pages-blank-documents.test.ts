@@ -6,6 +6,7 @@ import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
+import { holdPageRequest } from "./fixtures/page-request.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 // BP pages blank documents stay: decision 70 (specs/slimming-and-unified-permissions/spec.md §5.4 B-1) replaces W2-18
@@ -293,6 +294,28 @@ test("LOGIC-02 and LOGIC-03 unsaved edits are stored before a star, a folder cha
 
 const zh = pageTextForPacks("zh", chinesePagePacks("pages"));
 
+async function documentPage(t: TestContext, initial: Doc[] = [], project?: string) {
+  const page = await mounted(t, initial, undefined, project);
+  t.after(page.restore);
+  const receipts: Array<{ note?: string; object?: { id: string } }> = [];
+  window.addEventListener("molis:placement-result", event => receipts.push((event as CustomEvent).detail));
+  const select = (pageId: string) => page.fire(click("button[data-page-id]", { pageId }));
+  const assertOpen = (doc: Pick<Doc, "title" | "body">) => {
+    assert.equal(page.titleInput.value, doc.title);
+    assert.deepEqual(page.editor(), doc.body);
+  };
+  return { ...page, select, assertOpen, receipts };
+}
+
+/** Intercept only the route under test. All other reads and writes still reach the mounted store. */
+function intercept(path: string, reply: (send: () => Promise<Response>, init: RequestInit) => Promise<Response> | Response) {
+  const request = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const send = () => request(url, init);
+    return String(url).endsWith(path) ? reply(send, init ?? {}) : send();
+  };
+}
+
 async function previewImport(page: Awaited<ReturnType<typeof mounted>>, source: string) {
   const original = globalThis.FileReader, send = globalThis.fetch;
   Object.assign(globalThis, { FileReader: class {
@@ -307,12 +330,11 @@ async function previewImport(page: Awaited<ReturnType<typeof mounted>>, source: 
     const file = new File([source], "计划.md");
     const files = page.importPart("files");
     const read = Promise.withResolvers<void>();
-    globalThis.fetch = async (url, init) => {
-      if (!String(url).endsWith("/pages/import/preview")) return send(url, init);
-      const input = JSON.parse(String(init?.body)) as { files: Array<{ name: string; data: string }> };
+    intercept("/pages/import/preview", async (_, init) => {
+      const input = JSON.parse(String(init.body)) as { files: Array<{ name: string; data: string }> };
       const batch = await readMaterialUploads(input.files.map(item => ({ file_name: item.name, data_base64: item.data }))).finally(read.resolve);
       return json(preparePagesImport(batch));
-    };
+    });
     await page.importButton.listeners.click!({});
     await flush();
     Object.assign(files, { files: [file] });
@@ -326,147 +348,122 @@ async function previewImport(page: Awaited<ReturnType<typeof mounted>>, source: 
 }
 
 test("the Pages import preview keeps inline words together, breaks visible and table columns separate", async t => {
-  const page = await mounted(t, []);
+  const page = await documentPage(t);
   const source = "甲**乙**丙  \n下一[行](https://example.test)\n\n| 项 | 值 |\n| --- | --- |\n| **A**B | 1 |\n| C | 2 |";
-  try {
-    await previewImport(page, source);
-    const preview = (node: FakeNode): string => node.className === "pages-import-body" ? node.textContent : node.children.map(preview).join("");
-    assert.equal(preview(page.importPart("documents")), "甲乙丙\n下一行\n项\t值\nAB\t1\nC\t2");
-    assert.equal(page.store.size, 0);
-  } finally { page.restore(); }
+  await previewImport(page, source);
+  const preview = (node: FakeNode): string => node.className === "pages-import-body" ? node.textContent : node.children.map(preview).join("");
+  assert.equal(preview(page.importPart("documents")), "甲乙丙\n下一行\n项\t值\nAB\t1\nC\t2");
+  assert.equal(page.store.size, 0);
 });
 
 test("opening an imported document uses the latest title, body and base for the next save", async t => {
-  const page = await mounted(t, []);
+  const page = await documentPage(t);
   const newer = existing("I1", "已经改过", text("新正文"));
-  const request = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    if (String(url).endsWith("/pages/I1") && init?.method === "GET") page.store.set("I1", newer);
-    return request(url, init);
-  };
-  try {
-    await page.importAndOpen();
-    assert.equal(page.titleInput.value, newer.title);
-    assert.deepEqual(page.editor(), newer.body);
-    await page.write({ title: "接着写" });
-    assert.equal(page.store.get("I1")?.title, "接着写");
-    assert.deepEqual(page.store.get("I1")?.body, newer.body);
-    assert.equal(page.store.get("I1")?.version, newer.version + 1);
-  } finally { page.restore(); }
+  intercept("/pages/I1", (send, init) => {
+    if (init.method === "GET") page.store.set("I1", newer);
+    return send();
+  });
+  await page.importAndOpen();
+  page.assertOpen(newer);
+  await page.write({ title: "接着写" });
+  assert.equal(page.store.get("I1")?.title, "接着写");
+  assert.deepEqual(page.store.get("I1")?.body, newer.body);
+  assert.equal(page.store.get("I1")?.version, newer.version + 1);
 });
 
 test("opening an imported document never substitutes a deleted first document or its receipt", async t => {
-  const page = await mounted(t, []);
-  const request = globalThis.fetch;
+  const page = await documentPage(t);
   const second = existing("I2", "另一篇", text("第二篇的正文"));
-  globalThis.fetch = async (url, init) => {
-    const reply = await request(url, init);
-    if (!String(url).endsWith("/pages/import")) return reply;
+  intercept("/pages/import", async send => {
+    await send();
     const first = page.store.get("I1")!;
     page.store.delete(first.id);
     page.store.set(second.id, second);
     return json({ documents: [first, second] });
-  };
-  try {
-    await page.importAndOpen();
-    assert.equal(page.editorOpen(), false);
-    assert.equal(page.importPart("status").textContent, zh("pages.import.imported-count", { count: 2 }));
-    assert.equal(page.importPart("latest").textContent, zh("pages.error.not-found"));
-    assert.equal(page.importPart("submit").hidden, true);
-    assert.equal(page.importPart("open").textContent, zh("pages.import.retry-open"));
-    assert.deepEqual([...page.store.values()], [second]);
-    assert.deepEqual(page.calls.filter(call => call.method === "POST").map(call => call.path.split("/").pop()), ["import"]);
-  } finally { page.restore(); }
+  });
+  await page.importAndOpen();
+  assert.equal(page.editorOpen(), false);
+  assert.equal(page.importPart("status").textContent, zh("pages.import.imported-count", { count: 2 }));
+  assert.equal(page.importPart("latest").textContent, zh("pages.error.not-found"));
+  assert.equal(page.importPart("submit").hidden, true);
+  assert.equal(page.importPart("open").textContent, zh("pages.import.retry-open"));
+  assert.deepEqual([...page.store.values()], [second]);
+  assert.deepEqual(page.calls.filter(call => call.method === "POST").map(call => call.path.split("/").pop()), ["import"]);
 });
 
 test("opening an imported document sees a refresh that arrived after the import completed", async t => {
-  const page = await mounted(t, []);
-  try {
-    await page.submitImport();
-    const newer = existing("I1", "列表已经刷新", text("新内容"));
-    page.store.set(newer.id, newer);
-    await page.refresh({ topics: ["self"], subjects: [{ kind: "pages_document", id: newer.id }] });
-    await page.importPart("open").listeners.click!({});
-    assert.equal(page.titleInput.value, newer.title);
-    assert.deepEqual(page.editor(), newer.body);
-  } finally { page.restore(); }
+  const page = await documentPage(t);
+  await page.submitImport();
+  const newer = existing("I1", "列表已经刷新", text("新内容"));
+  page.store.set(newer.id, newer);
+  await page.refresh({ topics: ["self"], subjects: [{ kind: "pages_document", id: newer.id }] });
+  await page.importPart("open").listeners.click!({});
+  page.assertOpen(newer);
 });
 
-test("opening an imported document offline preserves the full original preview and retries only the read", async t => {
-  const page = await mounted(t, []);
-  const source = "起".repeat(4000) + "全文末尾";
+function offlineImport(retry: () => Promise<void> | Response) {
   let reads = 0;
-  const receipts: string[] = [];
-  try {
-    await previewImport(page, source);
-    const details = page.importPart("documents").children[0]!.lastElementChild;
-    const content = details.lastElementChild;
-    assert.equal(content.textContent, source.slice(0, 4000) + "…");
-    window.addEventListener("molis:placement-result", event => { receipts.push((event as CustomEvent).detail.note); });
-    const request = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-      if (String(url).endsWith("/pages/I1") && init?.method === "GET") {
-        if (++reads === 1) throw new TypeError("Offline");
-        if (reads === 2) return json({}, 503);
-      }
-      return request(url, init);
-    };
-    const submit = page.importPart("submit"), open = page.importPart("open");
-    await submit.listeners.click!({});
-    assert.equal(page.importPart("status").textContent, zh("pages.import.imported-count", { count: 1 }));
-    assert.equal(submit.hidden, true);
-    Object.assign(details, { open: true });
-    await details.listeners.toggle?.({});
-    assert.equal(content.textContent, source);
-    assert.equal(details.children[0]?.textContent, zh("pages.import.preview-imported"));
-    assert.equal(open.textContent, zh("pages.import.retry-open"));
-    await open.listeners.click!({});
-    assert.equal(page.editorOpen(), false);
-    assert.ok(page.importPart("latest").textContent.startsWith(zh("pages.import.read-current-failed")));
-    const newer = existing("I1", "恢复后", text("已更新"));
-    page.store.set(newer.id, newer);
-    const loading = open.listeners.click!({});
-    await open.listeners.click!({});
-    await loading;
-    assert.equal(reads, 3);
-    assert.deepEqual(receipts, [zh("pages.import.imported-count", { count: 1 })]);
-    assert.equal(page.titleInput.value, newer.title);
-    assert.deepEqual(page.editor(), newer.body);
-    assert.deepEqual(page.calls.filter(call => call.method === "POST").map(call => call.path.split("/").pop()), ["import"]);
-  } finally { page.restore(); }
+  intercept("/pages/I1", async (send, init) => {
+    if (init.method === "GET") {
+      if (++reads === 1) throw new TypeError("Offline");
+      if (reads === 2) return (await retry()) ?? send();
+    }
+    return send();
+  });
+  return () => reads;
+}
+
+test("opening an imported document offline preserves the full original preview and retries only the read", async t => {
+  const page = await documentPage(t);
+  const source = "起".repeat(4000) + "全文末尾";
+  await previewImport(page, source);
+  const details = page.importPart("documents").children[0]?.lastElementChild;
+  assert.ok(details, "the imported document has a preview");
+  const content = details.lastElementChild;
+  assert.equal(content.textContent, source.slice(0, 4000) + "…");
+  const reads = offlineImport(() => json({}, 503));
+  const submit = page.importPart("submit"), open = page.importPart("open");
+  await submit.listeners.click!({});
+  assert.equal(page.importPart("status").textContent, zh("pages.import.imported-count", { count: 1 }));
+  assert.equal(submit.hidden, true);
+  Object.assign(details, { open: true });
+  await details.listeners.toggle?.({});
+  assert.equal(content.textContent, source);
+  assert.equal(details.children[0]?.textContent, zh("pages.import.preview-imported"));
+  assert.equal(open.textContent, zh("pages.import.retry-open"));
+  await open.listeners.click!({});
+  assert.equal(page.editorOpen(), false);
+  assert.ok(page.importPart("latest").textContent.startsWith(zh("pages.import.read-current-failed")));
+  const newer = existing("I1", "恢复后", text("已更新"));
+  page.store.set(newer.id, newer);
+  const loading = open.listeners.click!({});
+  await open.listeners.click!({});
+  await loading;
+  assert.equal(reads(), 3);
+  assert.deepEqual(page.receipts.map(r => r.note), [zh("pages.import.imported-count", { count: 1 })]);
+  page.assertOpen(newer);
+  assert.deepEqual(page.calls.filter(call => call.method === "POST").map(call => call.path.split("/").pop()), ["import"]);
 });
 
 for (const change of ["selection", "project", "unload"]) test(`opening an imported document cancels a delayed retry on ${change}`, async t => {
   const original = existing("A", "另一个目标", text("保留此页"));
-  const page = await mounted(t, [original]);
-  const request = globalThis.fetch;
-  const release = Promise.withResolvers<void>();
-  let reads = 0;
-  globalThis.fetch = async (url, init) => {
-    if (String(url).endsWith("/pages/I1") && init?.method === "GET") {
-      if (++reads === 1) throw new TypeError("Offline");
-      await release.promise;
-    }
-    return request(url, init);
-  };
-  try {
-    await page.submitImport();
-    const opening = page.importPart("open").listeners.click!({});
-    await flush();
-    assert.equal(reads, 2);
-    if (change === "selection") await page.fire(click("button[data-page-id]", { pageId: original.id }));
-    else if (change === "project") page.runtime.project = "B";
-    else page.lifetime.unload();
-    release.resolve();
-    await opening;
-    if (change === "selection") {
-      assert.equal(page.titleInput.value, original.title);
-      assert.deepEqual(page.editor(), original.body);
-    } else {
-      assert.equal(page.editorOpen(), false);
-      if (change === "project") assert.equal(page.importPart("latest").textContent, zh("pages.import.project-changed"));
-    }
-  } finally { release.resolve(); page.restore(); }
+  const page = await documentPage(t, [original]);
+  const retry = holdPageRequest(t);
+  const reads = offlineImport(retry.wait);
+  await page.submitImport();
+  const opening = page.importPart("open").listeners.click!({});
+  await flush();
+  assert.equal(reads(), 2);
+  if (change === "selection") await page.select(original.id);
+  else if (change === "project") page.runtime.project = "B";
+  else page.lifetime.unload();
+  retry.release();
+  await opening;
+  if (change === "selection") page.assertOpen(original);
+  else {
+    assert.equal(page.editorOpen(), false);
+    if (change === "project") assert.equal(page.importPart("latest").textContent, zh("pages.import.project-changed"));
+  }
 });
 
 test("the discard route exists next to delete and maps to pages.discard", () => {
@@ -604,9 +601,9 @@ test("a second press of 「新建文档」 before the first is answered makes no
   } finally { page.restore(); }
 });
 
-async function templatePage(t: TestContext) {
+async function templatePage(t: TestContext, answer: "saved" | "offline" | "lost" | "empty" | "missing-key" = "saved") {
   const template = { ...existing("T", "我的模板", text("模板内容")), template_key: "tpl" };
-  const page = await mounted(t, [existing("A", "手头的稿子", text("正文")), template], undefined, "personal");
+  const page = await documentPage(t, [existing("A", "手头的稿子", text("正文")), template], "personal");
   page.templates.push({ id: "T", template_key: "tpl", source: "saved", title: template.title, summary: "模板内容", ordinal: 0, is_default: true });
   const dialog = Object.assign(page.parts.get("[data-pages-template-dialog]")!, { open: false });
   const status = element(), list = element(), reload = element();
@@ -622,196 +619,148 @@ async function templatePage(t: TestContext) {
     assert.ok(list.innerHTML.includes(template.title));
     return list.innerHTML.includes('aria-pressed="true"');
   };
-  return { ...page, template, dialog, status, list, open, edit, reload, toggle, retry, pinned };
+  const writes: Array<{ template_key: string | null }> = [];
+  intercept("/templates/default", (_, init) => {
+    const saved = JSON.parse(String(init.body));
+    writes.push(saved);
+    if (answer === "offline") throw new TypeError("offline");
+    page.templates[0]!.is_default = saved.template_key === template.template_key;
+    if (answer === "lost") throw new TypeError("offline");
+    if (answer === "empty") return new Response(null, { status: 204 });
+    return json(answer === "missing-key" ? {} : saved);
+  });
+  const delay = (path: string, response?: Response) => {
+    const hold = holdPageRequest(t);
+    let first = true;
+    intercept(path, async send => {
+      if (!first) return send();
+      first = false;
+      const result = response ?? await send();
+      await hold.wait();
+      return result;
+    });
+    return hold;
+  };
+  return { ...page, template, dialog, status, open, edit, reload, toggle, retry, pinned, writes, delay };
 }
 
-for (const action of ["edit", "new", "created"]) {
+for (const [action, path] of [["edit", "/pages/T"], ["new", "/pages/templates"], ["created", "/pages"]] as const) {
   test(`a delayed template ${action} leaves a later document and its unsaved typing in place`, async t => {
     const page = await templatePage(t);
-    const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
-    const receipts: string[] = [];
-    try {
-      if (action === "edit") await page.open();
-      const request = globalThis.fetch;
-      globalThis.fetch = async (url, init) => {
-        const response = await request(url, init);
-        if (String(url).endsWith(action === "edit" ? "/pages/T" : action === "new" ? "/pages/templates" : "/pages")) {
-          ready.resolve(); await resume.promise;
-        }
-        return response;
-      };
-      window.addEventListener("molis:placement-result", event => { receipts.push((event as CustomEvent).detail.object.id); });
-      const pending = action === "edit" ? page.edit() : page.fire(click("[data-pages-new]"));
-      await ready.promise;
-      await page.fire(click("button[data-page-id]", { pageId: "A" }));
-      await page.write({ title: "继续写", body: text("尚未保存") }, false);
-      resume.resolve();
-      await pending;
-      assert.equal(page.context()?.object?.id, "A");
-      assert.equal(page.titleInput.value, "继续写");
-      assert.deepEqual(page.editor(), text("尚未保存"));
-      assert.equal(page.store.get("A")?.title, "手头的稿子");
-      assert.deepEqual(receipts, action === "edit" ? [] : ["N1"]);
-      assert.equal(page.store.size, action === "edit" ? 2 : 3);
-      if (action !== "edit") assert.deepEqual(page.store.get("N1")?.body, text("模板正文"));
-      await page.write({});
-      assert.deepEqual(page.store.get("A")?.body, text("尚未保存"));
-    } finally { resume.resolve(); page.restore(); }
+    if (action === "edit") await page.open();
+    const hold = page.delay(path);
+    const pending = action === "edit" ? page.edit() : page.fire(click("[data-pages-new]"));
+    await hold.started;
+    await page.select("A");
+    const draft = { title: "继续写", body: text("尚未保存") };
+    await page.write(draft, false);
+    hold.release();
+    await pending;
+    assert.equal(page.context()?.object?.id, "A");
+    page.assertOpen(draft);
+    assert.equal(page.store.get("A")?.title, "手头的稿子");
+    assert.deepEqual(page.receipts.map(r => r.object?.id), action === "edit" ? [] : ["N1"]);
+    assert.equal(page.store.size, action === "edit" ? 2 : 3);
+    if (action !== "edit") assert.deepEqual(page.store.get("N1")?.body, text("模板正文"));
+    await page.write({});
+    assert.deepEqual(page.store.get("A")?.body, draft.body);
   });
 }
 
 test("a delayed template edit respects a return to the list, then a fresh request can open it", async t => {
   const page = await templatePage(t);
-  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
-  try {
-    await page.open();
-    const request = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-      if (String(url).endsWith("/pages/T")) { ready.resolve(); await resume.promise; }
-      return request(url, init);
-    };
-    const opening = page.edit();
-    await ready.promise;
-    await page.workbenchSelectsNothing(true);
-    resume.resolve();
-    await opening;
-    assert.equal(page.editorOpen(), false);
-    await page.open();
-    await page.edit();
-    assert.equal(page.context()?.object?.id, "T");
-    assert.deepEqual(page.editor(), page.template.body);
-  } finally { resume.resolve(); page.restore(); }
+  await page.open();
+  const hold = holdPageRequest(t);
+  intercept("/pages/T", async send => { await hold.wait(); return send(); });
+  const opening = page.edit();
+  await hold.started;
+  await page.workbenchSelectsNothing(true);
+  hold.release();
+  await opening;
+  assert.equal(page.editorOpen(), false);
+  await page.open();
+  await page.edit();
+  assert.equal(page.context()?.object?.id, "T");
+  assert.deepEqual(page.editor(), page.template.body);
 });
 
 test("a delayed template edit failure does not put its error on a different document", async t => {
   const page = await templatePage(t);
-  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
-  try {
-    await page.open();
-    const request = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-      if (!String(url).endsWith("/pages/T")) return request(url, init);
-      ready.resolve(); await resume.promise;
-      return json({ error: "无法加载" }, 503);
-    };
-    const opening = page.edit();
-    await ready.promise;
-    await page.fire(click("button[data-page-id]", { pageId: "A" }));
-    resume.resolve(); await opening;
-    assert.equal(page.context()?.object?.id, "A");
-    assert.equal(page.note.textContent, "");
-  } finally { resume.resolve(); page.restore(); }
+  await page.open();
+  const hold = page.delay("/pages/T", json({ error: "无法加载" }, 503));
+  const opening = page.edit();
+  await hold.started;
+  await page.select("A");
+  hold.release();
+  await opening;
+  assert.equal(page.context()?.object?.id, "A");
+  assert.equal(page.note.textContent, "");
 });
 
 for (const moved of [false, true]) test(`a delayed template warning stays with the blank document after navigation=${moved}`, async t => {
   const page = await templatePage(t);
-  const request = globalThis.fetch, release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
-  const notices: string[] = [];
-  window.addEventListener("molis:placement-result", event => { notices.push((event as CustomEvent).detail.note); });
-  globalThis.fetch = async (url, init) => {
-    if (!String(url).endsWith("/pages/templates")) return request(url, init);
-    started.resolve(); await release.promise;
-    return json({ items: [], next_cursor: null, unreadable: 1, default_missing: true });
-  };
-  try {
-    const pending = page.fire(click("[data-pages-new]"));
-    await started.promise;
-    if (moved) await page.fire(click("button[data-page-id]", { pageId: "A" }));
-    release.resolve(); await pending;
-    const warning = zh("pages.template.unreadable-blank");
-    assert.equal(page.context()?.object?.id, moved ? "A" : "N1");
-    assert.deepEqual(page.store.get("N1")?.body, EMPTY);
-    assert.equal(page.note.textContent, moved ? "" : warning);
-    if (moved) assert.deepEqual(notices, [warning]);
-  } finally { release.resolve(); page.restore(); }
+  const hold = page.delay("/pages/templates", json({ items: [], next_cursor: null, unreadable: 1, default_missing: true }));
+  const pending = page.fire(click("[data-pages-new]"));
+  await hold.started;
+  if (moved) await page.select("A");
+  hold.release();
+  await pending;
+  const warning = zh("pages.template.unreadable-blank");
+  assert.equal(page.context()?.object?.id, moved ? "A" : "N1");
+  assert.deepEqual(page.store.get("N1")?.body, EMPTY);
+  assert.equal(page.note.textContent, moved ? "" : warning);
+  if (moved) assert.deepEqual(page.receipts.map(r => r.note), [warning]);
 });
 
 for (const pinned of [false, true]) test(`default template saved from ${pinned} remains correct when the list fails; retry only reads`, async t => {
   const page = await templatePage(t);
-  const writes: unknown[] = [];
   let reads = 0;
-  const request = globalThis.fetch;
   page.templates[0]!.is_default = pinned;
-  globalThis.fetch = async (url, init) => {
-    if (String(url).endsWith("/templates/default")) {
-      const saved = JSON.parse(String(init?.body));
-      writes.push(saved);
-      page.templates[0]!.is_default = saved.template_key === "tpl";
-      return json(saved);
-    }
-    if (String(url).endsWith("/pages/templates") && ++reads === 2) return json({ error: "列表暂时不可用" }, 503);
-    return request(url, init);
-  };
-  try {
-    await page.open();
-    assert.equal(page.pinned(), pinned);
-    await page.toggle();
-    assert.equal(page.pinned(), !pinned);
-    assert.equal(page.status.textContent, zh("pages.template.saved-list-failed"));
-    assert.equal(page.reload.hidden, false);
-    await Promise.all([page.retry(), page.retry()]);
-    assert.equal(page.pinned(), !pinned);
-    assert.equal(page.reload.hidden, true);
-    assert.equal(page.status.hidden, true);
-    assert.equal(reads, 3);
-    assert.deepEqual(writes, [{ template_key: pinned ? null : "tpl" }]);
-    await page.toggle();
-    assert.equal(page.pinned(), pinned);
-    assert.deepEqual(writes[1], { template_key: pinned ? "tpl" : null });
-  } finally { page.restore(); }
+  intercept("/pages/templates", send => ++reads === 2 ? json({ error: "列表暂时不可用" }, 503) : send());
+  await page.open();
+  assert.equal(page.pinned(), pinned);
+  await page.toggle();
+  assert.equal(page.pinned(), !pinned);
+  assert.equal(page.status.textContent, zh("pages.template.saved-list-failed"));
+  assert.equal(page.reload.hidden, false);
+  await Promise.all([page.retry(), page.retry()]);
+  assert.equal(page.pinned(), !pinned);
+  assert.equal(page.reload.hidden, true);
+  assert.equal(page.status.hidden, true);
+  assert.equal(reads, 3);
+  assert.deepEqual(page.writes, [{ template_key: pinned ? null : "tpl" }]);
+  await page.toggle();
+  assert.equal(page.pinned(), pinned);
+  assert.deepEqual(page.writes[1], { template_key: pinned ? "tpl" : null });
 });
 
-for (const answer of ["offline", "lost", "empty", "missing-key"]) test(`default template keeps the last confirmed value until read back after ${answer}`, async t => {
-  const page = await templatePage(t);
-  const request = globalThis.fetch;
-  let writes = 0;
-  globalThis.fetch = async (url, init) => {
-    if (!String(url).endsWith("/templates/default")) return request(url, init);
-    writes++;
-    if (answer === "offline") throw new TypeError("offline");
-    page.templates[0]!.is_default = false;
-    if (answer === "lost") throw new TypeError("offline");
-    return answer === "empty" ? new Response(null, { status: 204 }) : json({});
-  };
-  try {
-    await page.open();
-    await page.toggle();
-    assert.equal(page.pinned(), true);
-    assert.ok(!page.status.hidden && page.status.textContent);
-    assert.notEqual(page.status.textContent, zh("pages.template.saved-list-failed"));
-    assert.equal(page.reload.hidden, false);
-    await page.retry();
-    assert.equal(page.pinned(), answer === "offline");
-    assert.equal(page.status.hidden, true);
-    assert.equal(writes, 1);
-  } finally { page.restore(); }
+for (const answer of ["offline", "lost", "empty", "missing-key"] as const) test(`default template keeps the last confirmed value until read back after ${answer}`, async t => {
+  const page = await templatePage(t, answer);
+  await page.open();
+  await page.toggle();
+  assert.equal(page.pinned(), true);
+  assert.ok(!page.status.hidden && page.status.textContent);
+  assert.notEqual(page.status.textContent, zh("pages.template.saved-list-failed"));
+  assert.equal(page.reload.hidden, false);
+  await page.retry();
+  assert.equal(page.pinned(), answer === "offline");
+  assert.equal(page.status.hidden, true);
+  assert.equal(page.writes.length, 1);
 });
 
 test("default template survives a late list read after reopening the dialog", async t => {
   const page = await templatePage(t);
-  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
-  const request = globalThis.fetch;
-  try {
-    await page.open();
-    page.dialog.close();
-    let reads = 0;
-    globalThis.fetch = async (url, init) => {
-      if (String(url).endsWith("/templates/default")) {
-        page.templates[0]!.is_default = false;
-        return json({ template_key: null });
-      }
-      const result = await request(url, init);
-      if (String(url).endsWith("/pages/templates") && ++reads === 1) { ready.resolve(); await resume.promise; }
-      return result;
-    };
-    const earlier = page.open();
-    await ready.promise;
-    await page.toggle();
-    assert.equal(page.pinned(), false);
-    resume.resolve(); await earlier;
-    assert.equal(page.pinned(), false);
-    assert.equal(page.status.hidden, true);
-  } finally { resume.resolve(); page.restore(); }
+  await page.open();
+  page.dialog.close();
+  const hold = page.delay("/pages/templates");
+  const earlier = page.open();
+  await hold.started;
+  await page.toggle();
+  assert.equal(page.pinned(), false);
+  hold.release();
+  await earlier;
+  assert.equal(page.pinned(), false);
+  assert.equal(page.status.hidden, true);
 });
 
 test("「设为默认」 pressed twice goes out once, and a refusal is said in the window, or on the page when the window was closed meanwhile", async t => {
@@ -865,54 +814,46 @@ test("Pages sends a repeated create to its plugin path with the same draft reque
 });
 
 test("the delete confirmation never grows to cover a later selection", async t => {
-  const page = await mounted(t, [existing("A", "first"), existing("B", "second"), existing("C", "third")]);
-  try {
-    const pick = (id: string) => page.fire(Object.assign(click("button[data-page-id]", { pageId: id }), { ctrlKey: true }));
-    await pick("A");
-    await pick("B");
-    page.runtime.beforeConfirm = () => pick("C");
-    await page.fire(click("[data-pages-star-picked], [data-pages-delete-picked]", { pagesDeletePicked: "" }));
-    assert.deepEqual([...page.store.keys()], ["C"]);
-    assert.deepEqual(page.calls.filter(call => call.path.endsWith("/delete")).map(call => call.path.split("/").at(-2)), ["A", "B"]);
-  } finally { page.restore(); }
+  const page = await documentPage(t, [existing("A", "first"), existing("B", "second"), existing("C", "third")]);
+  const pick = (id: string) => page.fire(Object.assign(click("button[data-page-id]", { pageId: id }), { ctrlKey: true }));
+  await pick("A");
+  await pick("B");
+  page.runtime.beforeConfirm = () => pick("C");
+  await page.fire(click("[data-pages-star-picked], [data-pages-delete-picked]", { pagesDeletePicked: "" }));
+  assert.deepEqual([...page.store.keys()], ["C"]);
+  assert.deepEqual(page.calls.filter(call => call.path.endsWith("/delete")).map(call => call.path.split("/").at(-2)), ["A", "B"]);
 });
 
 test("late deletion of one document leaves a different open document intact", async t => {
-  const page = await mounted(t, [existing("A", "first"), existing("B", "second")]);
-  try {
-    const open = (id: string) => page.fire(click("button[data-page-id]", { pageId: id }));
-    await open("A");
-    page.runtime.beforeConfirm = () => open("B");
-    await page.fire(click("[data-pages-delete]"));
-    assert.deepEqual([...page.store.keys()], ["B"]);
-    assert.equal(page.context()?.object?.id, "B");
-    assert.ok(page.editorOpen());
-  } finally { page.restore(); }
+  const page = await documentPage(t, [existing("A", "first"), existing("B", "second")]);
+  await page.select("A");
+  page.runtime.beforeConfirm = () => page.select("B");
+  await page.fire(click("[data-pages-delete]"));
+  assert.deepEqual([...page.store.keys()], ["B"]);
+  assert.equal(page.context()?.object?.id, "B");
+  assert.ok(page.editorOpen());
 });
 
 test("editing the body preserves a multiline title and a hidden goal, and a later project never receives this draft", async t => {
   const title = "first\r\n\r\n   second";
-  const page = await mounted(t, [{ ...existing("A", title), goal_id: "unavailable" }]);
-  try {
-    await page.fire(click("button[data-page-id]", { pageId: "A" }));
-    const goals = page.parts.get("[data-pages-goal]")!;
-    assert.equal(goals.value, "unavailable");
-    const label = pageTextForPacks("zh", chinesePagePacks("pages"))("pages.goal.unavailable");
-    assert.equal(goals.children.at(-1)?.textContent, label);
-    page.titleInput.value = title.replaceAll("\r\n", "\n");
-    await page.write({ body: text("edited") });
-    assert.equal(page.store.get("A")?.title, title);
-    assert.deepEqual(page.store.get("A")?.body, text("edited"));
-    assert.equal(page.store.get("A")?.goal_id, "unavailable");
-    assert.equal(page.context()?.object?.title, title);
-    assert.equal(page.calls.filter(call => call.method === "POST" && ("title" in call.body || "goal_id" in call.body)).length, 0);
-    const count = page.calls.length;
-    page.runtime.project = "B";
-    await assert.rejects(page.createFromDraft({ title, text: "private to A", request_id: "draft-A" }), {
-      message: pageTextForPacks("zh", chinesePagePacks("pages"))("pages.error.project-changed"),
-    });
-    assert.equal(page.calls.length, count);
-  } finally { page.restore(); }
+  const page = await documentPage(t, [{ ...existing("A", title), goal_id: "unavailable" }]);
+  await page.select("A");
+  const goals = page.parts.get("[data-pages-goal]")!;
+  assert.equal(goals.value, "unavailable");
+  assert.equal(goals.children.at(-1)?.textContent, zh("pages.goal.unavailable"));
+  page.titleInput.value = title.replaceAll("\r\n", "\n");
+  await page.write({ body: text("edited") });
+  assert.equal(page.store.get("A")?.title, title);
+  assert.deepEqual(page.store.get("A")?.body, text("edited"));
+  assert.equal(page.store.get("A")?.goal_id, "unavailable");
+  assert.equal(page.context()?.object?.title, title);
+  assert.equal(page.calls.filter(call => call.method === "POST" && ("title" in call.body || "goal_id" in call.body)).length, 0);
+  const count = page.calls.length;
+  page.runtime.project = "B";
+  await assert.rejects(page.createFromDraft({ title, text: "private to A", request_id: "draft-A" }), {
+    message: zh("pages.error.project-changed"),
+  });
+  assert.equal(page.calls.length, count);
 });
 
 test("P1-09 lightweight title edit omits body and saveOnDraftFlush persists dirty drafts before reload", async t => {

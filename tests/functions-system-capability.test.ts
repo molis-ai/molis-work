@@ -10,7 +10,7 @@ import { createContext, runInContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
-import { renderFunctionsWorkbench } from "../apps/workbench/src/judgment-rules/ui.ts";
+import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
 import { dispatchFunctionsHttpRoute } from "../apps/local-host/dist/judgment-rules-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionService } from "@molis-ai/molis-work-kernel";

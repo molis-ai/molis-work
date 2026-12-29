@@ -68,6 +68,7 @@ export function createFeedReads(ports: FeedApplicationPorts) {
     history,
     projectBodyRefs,
     facets: () => ports.feed.query.facets(),
+    publishedDates: (itemIds: readonly string[]) => ports.feed.query.publishedDates(itemIds),
     hasVersion: (sourceId: string, externalId: string, hash: string) => ports.feed.query.hasVersion(sourceId, externalId, hash),
   };
 }

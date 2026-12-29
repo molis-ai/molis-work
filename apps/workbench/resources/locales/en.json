@@ -12440,7 +12440,7 @@
     "workbench.assistant-process.parent-answer": "The assigning agent supplied “{answer}”",
     "workbench.assistant-process.answer-named": "Your answer: {answer}",
     "workbench.assistant-process.target-named": ": {target}",
-    "workbench.assistant-side-context.coverage-mark": "({mark})",
+    "workbench.assistant-side-context.coverage-mark": " ({mark})",
     "workbench.assistant-side-context.delegated-work-named": "Usage for this sub-task counts toward “{title}”.",
     "workbench.assistant-side-context.marked-value": "{value}{mark}",
     "workbench.assistant-side-context.open-named": "Open: {title}",

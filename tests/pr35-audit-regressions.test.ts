@@ -423,7 +423,10 @@ test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes n
             const port = ev.ports[0];
             if (!port) return;
             port.onmessage = replyEvent => {
-              refreshReply = replyEvent.data as Record<string, unknown>;
+              const msg = replyEvent.data as Record<string, unknown>;
+              // The host also sends the current theme as soon as it connects.
+              if (msg.type !== "reply" || msg.id !== 1) return;
+              refreshReply = msg;
               handshake.port1.close();
               port.close();
               handshakeDone?.();

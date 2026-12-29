@@ -4,7 +4,7 @@ import { ActionError, type SelfRunningCollection } from "@molis-ai/molis-work-co
 import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleSentence } from "@molis-ai/molis-work-plugin-schedule";
 import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
-import { daily, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
+import { daily, PROJECT, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
 
 test.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("schedule") }));
 
@@ -177,6 +177,39 @@ test("125-4b what comes next is listed as running by itself and in the directory
   await bench.at("2026-12-14T12:00:00.000Z");
   await bench.call(scheduleActions.update, { task_id: later.id, title: "改了名" });
   assert.deepEqual(await rows(), [["改了名", "2026-12-14T15:00:00.000Z"]]);
+});
+
+test("a missed task cannot be undone after the list forgets it, even when the first wake comes over a month late", async t => {
+  const bench = await scheduleBench(t);
+  const make = (request_id: string, at: string) => bench.call<{ item: { id: string }; creation_token: string }>(
+    scheduleActions.createOnPage, { title: "简报", instructions: "整理本周进度", request_id, at });
+  const old = await make("old", "2026-12-15T03:00:00Z");
+  const late = await make("late", "2026-12-17T03:00:00Z");
+  const future = await make("future", "2027-06-01T03:00:00Z");
+  const undo = (task: typeof old) => bench.call(scheduleActions.discard, { id: task.item.id, creation_token: task.creation_token });
+  await bench.at("2026-12-15T06:00:00Z");
+  assert.equal((await bench.item(old.item.id)).runs[0]?.state, "missed");
+  await bench.at("2027-02-12T00:00:00Z");
+  assert.deepEqual(bench.due.expired({ partition_id: PROJECT }).items, []);
+  await bench.start();
+  for (const task of [old, late]) {
+    await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));
+    assert.equal((await bench.item(task.item.id)).state, "ended");
+  }
+  assert.deepEqual(await undo(future), { discarded: true });
+  await assert.rejects(undo(future), refused("actions.missing", "schedule.error.discard-invalid"));
+  assert.equal(bench.works.size, 0);
+});
+
+test("an occurrence skipped during a hold does not spend a creation receipt", async t => {
+  const bench = await scheduleBench(t);
+  const task = await bench.call<{ item: { id: string }; creation_token: string }>(scheduleActions.createOnPage,
+    { title: "阅读", instructions: "整理本周进度", repeat: daily(), request_id: "held" });
+  bench.due.hold(PROJECT, "2026-12-16T03:00:00Z");
+  await bench.at("2026-12-16T04:00:00Z");
+  await bench.start();
+  assert.deepEqual((await bench.item(task.item.id)).runs, []);
+  assert.deepEqual(await bench.call(scheduleActions.discard, { id: task.item.id, creation_token: task.creation_token }), { discarded: true });
 });
 
 test("Schedule page receipts require the person even at the handler", async t => {

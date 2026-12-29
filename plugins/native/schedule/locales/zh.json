@@ -103,7 +103,7 @@
     "schedule.actions.tasks-create.description": "安排助理执行一次或按规则重复执行。每次运行都会新建对话，执行期间仅读取信息。错过的任务不会自动补执行。",
     "schedule.actions.tasks-discard.title": "撤销新建定时任务",
     "schedule.actions.tasks-discard.description": "只能撤销本次新建的任务。任务有过修改、已运行或错过执行时，都无法撤销。",
-    "schedule.error.discard-changed": "任务已修改或已有执行记录，无法撤销新建。请查看任务详情。",
+    "schedule.error.discard-changed": "这项任务已修改、已运行或错过了执行时间，无法撤销新建。",
     "schedule.error.discard-invalid": "无法撤销新建，请刷新列表确认任务是否仍在。",
     "schedule.error.discard-editing": "这项任务正在编辑，无法撤销新建。",
     "schedule.new.recovered": "上次提交的任务已保存，已打开最新版本。",

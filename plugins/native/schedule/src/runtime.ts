@@ -51,18 +51,22 @@ export class ScheduleRuntime {
   clock(): number { return this.now(); }
 
   /** One Schedule write. The due entries of `touched` and the notices follow it. */
-  async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (id: string) => void, notify: (input: PluginNotificationPost) => void) => T): Promise<T> {
-    const touched: string[] = [];
+  async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (id: string, undoableCreation?: boolean) => void, notify: (input: PluginNotificationPost) => void) => T): Promise<T> {
+    const touched: { id: string; undoableCreation: boolean }[] = [];
     const notices: PluginNotificationPost[] = [];
     const value = await this.services.database!.transaction(tx => {
-      const answer = run(tx, id => { touched.push(id); }, input => {
+      const answer = run(tx, (id, undoableCreation = false) => { touched.push({ id, undoableCreation }); }, input => {
         tx.run("INSERT OR IGNORE INTO schedule_pending_notifications (key, payload_json, created_at) VALUES (?, ?, ?)", [input.key, JSON.stringify(input), new Date(this.now()).toISOString()]);
         notices.push(input);
       });
       requireSynchronous(answer);
       return answer;
     }, { before: () => authority.beforeEffect() });
-    for (const id of touched) this.#keepTime(id);
+    for (const { id, undoableCreation } of touched) {
+      // Start once after the creation committed, before the first wake. Reconcile and request replay never reset the mark.
+      if (undoableCreation) this.services.due!.trackUntilMissed(keyOf(id));
+      this.#keepTime(id);
+    }
     this.#keepRefresh();
     await this.#deliver(authority, notices);
     return value;

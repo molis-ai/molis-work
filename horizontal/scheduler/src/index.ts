@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS due_done (
 );
 CREATE INDEX IF NOT EXISTS due_done_at ON due_done (done_at);
 CREATE INDEX IF NOT EXISTS due_done_expired ON due_done (due_at, install_id, partition_id, entry_key, source) WHERE outcome = 'expired';
+CREATE TABLE IF NOT EXISTS due_unmissed (
+  install_id TEXT NOT NULL,
+  partition_id TEXT NOT NULL,
+  entry_key TEXT NOT NULL,
+  PRIMARY KEY (install_id, partition_id, entry_key)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS due_watches (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
@@ -168,7 +174,8 @@ export class DueRegistry {
       const row = this.put(owner, entryKey, "plugin", { ...next, repeat: timing });
       return next.held_until ? null : row;
     }
-    this.cancel(owner, entryKey);
+    // Replaying a finite rule after a hold can find no future time. That is not an explicit cancellation.
+    this.removeEntry(owner, entryKey, "plugin", false);
     return null;
   }
 
@@ -328,11 +335,40 @@ export class DueRegistry {
     return watched;
   }
 
+  /** A local, positive receipt. Absence of a recent history row never proves a time was not missed. */
+  trackUntilMissed(owner: DueEntryOwner, entryKey: string): void {
+    checkOwner(owner);
+    checkKey(entryKey);
+    this.db.prepare("INSERT OR IGNORE INTO due_unmissed (install_id, partition_id, entry_key) VALUES (?, ?, ?)")
+      .run(owner.install_id, owner.partition_id, entryKey);
+  }
+
+  isUnmissed(owner: DueEntryOwner, entryKey: string): boolean {
+    checkOwner(owner);
+    checkKey(entryKey);
+    return !!this.db.prepare("SELECT 1 FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ?")
+      .get(owner.install_id, owner.partition_id, entryKey);
+  }
+
+  private stopTracking(owner: DueEntryOwner, entryKey: string): void {
+    this.db.prepare("DELETE FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ?")
+      .run(owner.install_id, owner.partition_id, entryKey);
+  }
+
   cancel(owner: DueEntryOwner, entryKey: string, source: DueEntrySource = "plugin"): boolean {
     checkOwner(owner);
-    if (source === "plugin" && this.write(() => this.forget(owner, entryKey))) return true;
-    return Number(this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?")
-      .run(owner.install_id, owner.partition_id, source, entryKey).changes) > 0;
+    return this.removeEntry(owner, entryKey, source, true);
+  }
+
+  private removeEntry(owner: DueEntryOwner, entryKey: string, source: DueEntrySource, explicit: boolean): boolean {
+    return this.write(() => {
+      if (source === "plugin") {
+        if (explicit) this.stopTracking(owner, entryKey);
+        if (this.forget(owner, entryKey)) return true;
+      }
+      return Number(this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?")
+        .run(owner.install_id, owner.partition_id, source, entryKey).changes) > 0;
+    });
   }
 
   /**
@@ -401,9 +437,15 @@ export class DueRegistry {
   /** Clears a partition's entries, when it is deleted. */
   clearPartition(partitionId: string): number {
     return this.write(() => {
-      for (const table of ["due_done", "due_watches", "due_watch_changes", "due_holds"]) this.db.prepare(`DELETE FROM ${table} WHERE partition_id = ?`).run(partitionId);
+      for (const table of ["due_done", "due_watches", "due_watch_changes", "due_holds", "due_unmissed"]) this.db.prepare(`DELETE FROM ${table} WHERE partition_id = ?`).run(partitionId);
       return Number(this.db.prepare("DELETE FROM due_entries WHERE partition_id = ?").run(partitionId).changes);
     });
+  }
+
+  /** Like its creation receipt this mark belongs to retained local data. Disabling the instance only drops pending wakes. */
+  forgetUnmissed(installId: string, partitionId?: string): void {
+    if (partitionId === undefined) this.db.prepare("DELETE FROM due_unmissed WHERE install_id = ?").run(installId);
+    else this.db.prepare("DELETE FROM due_unmissed WHERE install_id = ? AND partition_id = ?").run(installId, partitionId);
   }
 
   /** Whether this time of an entry was missed, for an owner that was not there to be told: not when it waits still, or fell into the last hold and was moved on. */
@@ -554,6 +596,7 @@ export class DueRegistry {
   }
 
   private note(entry: DueEntryRecord, outcome: "woken" | "expired", at: string): void {
+    if (entry.source === "plugin" && outcome === "expired") this.stopTracking(entry, entry.entry_key);
     // A plugin's own woken entry is never read again. Its missed ones are, for a while. An overview note lives as long as its reminder is in the table (`replaceOverview`).
     if (entry.source === "overview" || outcome === "expired") {
       this.db.prepare("INSERT OR REPLACE INTO due_done VALUES (?, ?, ?, ?, ?, ?, ?, ?)")

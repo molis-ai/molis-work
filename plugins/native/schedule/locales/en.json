@@ -109,7 +109,7 @@
     "schedule.actions.tasks-create.description": "Schedule a one-time or recurring task. Each run opens a new conversation with read-only access. Missed runs are skipped.",
     "schedule.actions.tasks-discard.title": "Undo scheduled task creation",
     "schedule.actions.tasks-discard.description": "You can undo creation only for the task you just created. You can’t undo it if the task was edited, ran or missed a run.",
-    "schedule.error.discard-changed": "The task has changed or has a run history. You can’t undo its creation. Check the task details.",
+    "schedule.error.discard-changed": "You can’t undo creation because this task was edited, ran, or missed a scheduled run.",
     "schedule.error.discard-invalid": "Couldn’t undo creation. Refresh the list to check whether the task is still there.",
     "schedule.error.discard-editing": "You can’t undo creation while editing this task.",
     "schedule.new.recovered": "The previous submission was saved. The latest version is open.",

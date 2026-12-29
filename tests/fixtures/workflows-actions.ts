@@ -63,6 +63,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         try { return await service.invoke(acting, command, input) as never; } finally { acting = undefined; }
       } },
     due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return { ...entry, ...(auto.held && entry.work ? { held_until: auto.held } : {}) }; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
+      trackUntilMissed() { throw new Error("Unexpected missed-time tracking"); }, isUnmissed() { throw new Error("Unexpected missed-time check"); },
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
     notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id, key_prefix }) => { if (key_prefix === undefined) auto.settled.push(id); } },
   };

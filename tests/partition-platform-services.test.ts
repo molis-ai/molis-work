@@ -205,6 +205,33 @@ test("the evidence ledger: a body held in any partition is kept; only the platfo
   } finally { ledger.close(); }
 }));
 
+test("miss tracking is private to its owner, survives disable and reopen, and ends with its data", async () => withHome(home => {
+  const key = "task:same", other = { ...A, install_id: "other" };
+  const now = () => new Date("2026-12-15T00:00:00Z");
+  const due = openDueRegistry(home, { now });
+  try {
+    due.trackUntilMissed(A, key);
+    assert.equal(due.isUnmissed(B, key), false);
+    for (const owner of [B, other]) due.trackUntilMissed(owner, key);
+    due.register(A, { entry_key: key, due_at: "2026-12-14T00:00:00Z" });
+    assert.equal(due.dueNow().expired.length, 1);
+    assert.deepEqual([A, B, other].map(owner => due.isUnmissed(owner, key)), [false, true, true]);
+    due.trackUntilMissed(other, "cancelled");
+    due.cancel(other, "cancelled");
+    assert.equal(due.isUnmissed(other, "cancelled"), false);
+  } finally { due.close(); }
+  forgetInstallationPlatformRecords(home, B.install_id, B.partition_id, { dataGoes: false, installedElsewhere: true });
+  const reopened = openDueRegistry(home, { now });
+  try {
+    assert.deepEqual([A, B, other].map(owner => reopened.isUnmissed(owner, key)), [false, true, true]);
+    forgetInstallationPlatformRecords(home, B.install_id, B.partition_id, { dataGoes: true, installedElsewhere: true });
+    assert.equal(reopened.isUnmissed(B, key), false);
+    assert.equal(reopened.isUnmissed(other, key), true);
+    forgetPartitionPlatformRecords(home, other.partition_id);
+    assert.equal(reopened.isUnmissed(other, key), false);
+  } finally { reopened.close(); }
+}));
+
 test("a partition's deletion takes its due entries and evidence holds; an uninstall takes them there, and never creates a library nobody wrote", async () => withHome(home => {
   forgetPartitionPlatformRecords(home, "project-a");
   forgetInstallationPlatformRecords(home, A.install_id, "project-a", { dataGoes: true, installedElsewhere: false });

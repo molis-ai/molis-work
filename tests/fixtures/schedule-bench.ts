@@ -10,6 +10,7 @@ import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/r
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
+import { requestsOver } from "./plugin-requests.js";
 
 export const PROJECT = "bench-project";
 export const weekly = (weekdays: number[], time = "09:00", start = "2026-12-01"): RecurrenceTiming => ({ rule: { unit: "week", every: 1, weekdays }, start, time, time_zone: "Asia/Shanghai" });
@@ -22,6 +23,7 @@ export const daily = (time = "23:00", start = "2026-12-01"): RecurrenceTiming =>
 export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:00.000Z") {
   const home = mkdtempSync(join(tmpdir(), "schedule-bench-")), db = new DatabaseSync(":memory:"), clock = { now: Date.parse(startAt) };
   db.exec(SCHEDULE_DATABASE.schema);
+  const requests = requestsOver(db, PROJECT, SCHEDULE_PLUGIN_ID);
   const due = openDueRegistry(home, { now: () => new Date(clock.now) });
   const owner = { install_id: "schedule-install", plugin_id: SCHEDULE_PLUGIN_ID, partition_id: PROJECT };
   const page = (found: { items: readonly { entry_key: string; due_at: string }[]; next_cursor: string | null }) => ({ next_cursor: found.next_cursor, items: found.items.map(({ entry_key, due_at }) => ({ entry_key, due_at })) });
@@ -58,10 +60,11 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     database: { ...read, transaction: async (run: (tx: unknown) => unknown, options?: { before?: () => Promise<void> }) => {
       await options?.before?.();
       db.exec("BEGIN");
-      try { const value = run({ ...read, run: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).run(...values) }); db.exec("COMMIT"); return value; }
+      try { const value = run({ ...read, requests, run: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).run(...values) }); db.exec("COMMIT"); return value; }
       catch (error) { db.exec("ROLLBACK"); throw error; }
     } },
     due: {
+      trackUntilMissed: (key: string) => due.trackUntilMissed(owner, key), isUnmissed: (key: string) => due.isUnmissed(owner, key),
       register: (entry: { entry_key: string; due_at: string }) => due.register(owner, entry), repeat: (key: string, timing: RecurrenceTiming) => due.repeat(owner, key, timing), cancel: (key: string) => due.cancel(owner, key),
       list: (request = {}) => page(due.entries({ ...request, partition_id: PROJECT })), missed: (request = {}) => page(due.expired({ ...request, partition_id: PROJECT })),
     },

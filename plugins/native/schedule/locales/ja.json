@@ -103,7 +103,7 @@
     "schedule.actions.tasks-create.description": "指定した時刻に 1 回だけ、または繰り返しタスクを実行します。実行のたびに新しい会話が開き、実行中は読み取り専用になります。実行できなかった回は後から自動実行しません。",
     "schedule.actions.tasks-discard.title": "定時タスクの作成を取り消す",
     "schedule.actions.tasks-discard.description": "今回作成したタスクに限り、作成を取り消せます。変更済み、実行済み、または実行時刻を過ぎて実行されなかった場合は取り消せません。",
-    "schedule.error.discard-changed": "タスクに変更または実行履歴があるため、作成を取り消せません。タスクの詳細を確認してください。",
+    "schedule.error.discard-changed": "このタスクは変更済み、実行済み、または実行時刻を過ぎても実行されなかったため、作成を取り消せません。",
     "schedule.error.discard-invalid": "作成を取り消せませんでした。一覧を更新し、タスクが残っているか確認してください。",
     "schedule.error.discard-editing": "このタスクは編集中のため、作成を取り消せません。",
     "schedule.new.recovered": "前回の登録は完了しています。最新の内容を開きました。",

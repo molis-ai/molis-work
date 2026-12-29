@@ -113,11 +113,13 @@ test("a repeating entry goes on to its next time by itself, notes the times the 
   const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.due_at); }, expired: entries => { expired.push(...entries.map(entry => entry.due_at)); } });
   t.after(() => { timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
   const daily = { rule: { unit: "day", every: 1, until: "2026-12-19" }, start: "2026-12-14", time: "09:00", time_zone: "Asia/Shanghai" } as const;
+  due.trackUntilMissed(owner, "brief");
   assert.equal(due.repeat(owner, "brief", daily)?.due_at, "2026-12-14T01:00:00.000Z");
 
   now = new Date("2026-12-14T01:00:02.000Z");
   await timer.fire();
   assert.deepEqual(woken, ["2026-12-14T01:00:00.000Z"]);
+  assert.equal(due.isUnmissed(owner, "brief"), true);
   assert.equal(due.next(), "2026-12-15T01:00:00.000Z");
 
   // Off for two days and back five minutes after the third time: the two are missed and never run, the third is still within the grace.
@@ -125,6 +127,7 @@ test("a repeating entry goes on to its next time by itself, notes the times the 
   await timer.fire();
   const missed = ["2026-12-15T01:00:00.000Z", "2026-12-16T01:00:00.000Z"];
   assert.deepEqual(expired, missed);
+  assert.equal(due.isUnmissed(owner, "brief"), false);
   assert.deepEqual(due.expired({ entry_key: "brief", source: "plugin" }).items.map(item => item.due_at), missed);
   assert.deepEqual(woken.slice(1), ["2026-12-17T01:00:00.000Z"]);
   assert.equal(due.next(), "2026-12-18T01:00:00.000Z");

@@ -71,7 +71,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
         if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
         const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
         if (requestId !== undefined) creationToken = keepCreation(tx, made, caller.actor_id);
-        touched(made.task_id);
+        touched(made.task_id, creationToken !== undefined);
         return made.task_id;
       };
       // Keep only the task id for a retry. Reading back the latest task never issues another receipt.
@@ -114,8 +114,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduleActions.discard, async ({ id, creation_token }, caller) => {
       requirePerson(caller);
       await runtime.write(caller, (tx, touched) => {
-        discardCreation(tx, id, creation_token, caller.actor_id, () =>
-          collectPagesSync(cursor => services.due.missed({ cursor })).some(entry => entry.entry_key === "task:" + id));
+        discardCreation(tx, id, creation_token, caller.actor_id, () => services.due.isUnmissed("task:" + id));
         touched(id);
       });
       return { discarded: true as const };

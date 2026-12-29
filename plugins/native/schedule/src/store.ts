@@ -64,12 +64,12 @@ export const keepCreation = (db: ScheduleWriter, task: ScheduleTask, actor: stri
   creations.keep(db, task.task_id, 1, { scope: actor, createdAt: task.created_at });
 
 /** Consume the receipt and remove just this creation in one transaction. Starting a run already counts, even before it opens a conversation. */
-export function discardCreation(db: ScheduleWriter, id: string, token: string, actor: string, missed: () => boolean): void {
+export function discardCreation(db: ScheduleWriter, id: string, token: string, actor: string, unmissed: () => boolean): void {
   const revision = creations.consume(db, id, token, {
     scope: actor,
     readCurrentVersion: () => {
       const row = db.get("SELECT local_revision FROM schedule_tasks WHERE task_id = ?", [id]);
-      if (!row || db.get("SELECT 1 FROM schedule_runs WHERE timer_id = ? LIMIT 1", [id]) || missed()) throw changedSinceCreation();
+      if (!row || db.get("SELECT 1 FROM schedule_runs WHERE timer_id = ? LIMIT 1", [id]) || !unmissed()) throw changedSinceCreation();
       return Number(row.local_revision);
     },
   });

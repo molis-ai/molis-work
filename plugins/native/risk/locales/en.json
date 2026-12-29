@@ -153,6 +153,8 @@
     "risk.review.pick-time": "That local time doesn’t exist on this date. Choose a different time.",
     "risk.review.read-failed": "Couldn’t load review details",
     "risk.review.reschedule": "Reschedule",
+    "risk.review.reschedule-paused": "Reschedule and resume",
+    "risk.review.usage": "At review time, the Assistant receives the focus and can read this risk and permitted linked items. Model fees may apply.",
     "risk.review.result": "Finding from {when}",
     "risk.review.resume": "Resume",
     "risk.review.schedule": "Schedule",

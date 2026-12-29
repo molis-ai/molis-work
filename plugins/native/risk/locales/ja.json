@@ -147,6 +147,8 @@
     "risk.review.pick-time": "お使いのタイムゾーンでは、選んだ日にこの時刻はありません。別の時刻を選んでください。",
     "risk.review.read-failed": "見直し情報を読み込めませんでした",
     "risk.review.reschedule": "日時を変更",
+    "risk.review.reschedule-paused": "日時を変更して再開",
+    "risk.review.usage": "実行時にアシスタントに確認の観点が伝わり、このリスクと閲覧を許可された関連資料を参照できます。モデルの利用料がかかる場合があります。",
     "risk.review.result": "{when} の確認結果",
     "risk.review.resume": "再開",
     "risk.review.schedule": "予定する",

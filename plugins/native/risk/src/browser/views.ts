@@ -420,6 +420,8 @@ export function settleCalendar(calendar: HTMLElement, pick: ReviewPick): void {
   if (stop) stop.tabIndex = 0;
 }
 
+const reviewUsage = () => `<p class="rk-muted" data-rk-review-usage>${esc(globalThis.t.text("risk.review.usage"))}</p>`;
+
 function reviewPicker(page: RiskPage, review: RiskReview | null): string {
   const pick = page.state.reviewPick ?? reviewPick(review);
   const presets = REVIEW_PRESETS.map(days => `<button type="submit" class="mw-btn mw-btn--secondary mw-btn--sm" data-slot="button" name="days" value="${days}">${
@@ -427,7 +429,7 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form class="rk-review-form" data-rk-form="review" novalidate>
     <label class="rk-label" for="rk-review-focus">${esc(globalThis.t.text("risk.review.focus"))}</label>
     ${renderTextarea({ id: "rk-review-focus", name: "focus", rows: 2, size: "sm", value: pick.focus,
-      placeholder: globalThis.t.text("risk.review.focus-hint"), attrs: { autocomplete: "off" } })}
+      placeholder: globalThis.t.text("risk.review.focus-hint"), attrs: { autocomplete: "off" } })}${reviewUsage()}
     <span class="rk-label">${esc(globalThis.t.text("risk.review.when", { time: DEFAULT_TIME }))}</span><div class="rk-actions">${presets}</div>
     <span class="rk-label" id="rk-review-custom">${esc(globalThis.t.text("risk.review.custom"))}</span>${reviewCalendar(pick)}
     <div class="rk-review-time"><label class="rk-label" for="rk-review-time">${esc(globalThis.t.text("risk.review.time"))}</label>
@@ -453,7 +455,8 @@ function reviewControls(page: RiskPage, review: RiskReview | null, risk: RiskRec
   // A closed risk's review stays paused; all that is left to decide is whether to keep it.
   if (risk.status === "closed") return cancel;
   const schedule = anchor(
-    act(globalThis.t.text(review ? (review.state === "done" ? "risk.review.again" : "risk.review.reschedule") : "risk.review.add"), "pop",
+    act(globalThis.t.text(!review ? "risk.review.add" : review.state === "done" ? "risk.review.again"
+      : review.state === "paused" ? "risk.review.reschedule-paused" : "risk.review.reschedule"), "pop",
       { value: "review", variant: review ? "ghost" : "secondary", icon: "calendar", ...busy, attrs: { "aria-expanded": String(open), "aria-haspopup": "dialog" } }),
     open ? reviewPicker(page, review) : "",
   );
@@ -461,7 +464,7 @@ function reviewControls(page: RiskPage, review: RiskReview | null, risk: RiskRec
   const future = review.at !== null && Date.parse(review.at) > Date.now();
   const toggle = review.state === "scheduled" ? act(globalThis.t.text("risk.review.pause"), "review-enabled", { value: "false", variant: "ghost", icon: "pause", ...busy })
     : review.state === "paused" && future ? act(globalThis.t.text("risk.review.resume"), "review-enabled", { value: "true", variant: "ghost", icon: "play", ...busy }) : "";
-  return `${schedule}${toggle}${cancel}`;
+  return `${schedule}${toggle}${cancel}${!open && review.state === "paused" && future ? reviewUsage() : ""}`;
 }
 
 export function renderReview(page: RiskPage, risk: RiskRecord): string {

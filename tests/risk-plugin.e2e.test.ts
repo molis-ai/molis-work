@@ -119,7 +119,9 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   const pickerInView = `(() => {
     const pop = document.querySelector('.rk-pop').getBoundingClientRect(), page = document.querySelector('.rk').getBoundingClientRect();
     const button = document.querySelector('[data-rk-form=review] button[value=custom]'), rect = button.getBoundingClientRect();
-    return pop.left >= page.left && pop.right <= page.right && pop.top >= page.top && pop.bottom <= page.bottom &&
+    const cost = document.querySelector('[data-rk-form=review] [data-rk-review-usage]');
+    return cost?.checkVisibility() && cost.textContent === globalThis.t.text('risk.review.usage') && cost.scrollWidth <= cost.clientWidth &&
+      pop.left >= page.left && pop.right <= page.right && pop.top >= page.top && pop.bottom <= page.bottom &&
       button.contains(document.elementFromPoint(rect.right - 3, rect.top + rect.height / 2));
   })()`;
   assert.ok(await stage.evaluate(pickerInView), "the picker opens inside the page, nothing of it cut off");

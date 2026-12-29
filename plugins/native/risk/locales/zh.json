@@ -147,6 +147,8 @@
     "risk.review.pick-time": "所选日期在当前时区没有这个时刻。请选择其他时间。",
     "risk.review.read-failed": "无法加载复查信息",
     "risk.review.reschedule": "改期",
+    "risk.review.reschedule-paused": "改期并恢复",
+    "risk.review.usage": "到时助理会收到复查重点，可读取这条风险和获准查看的关联资料。执行复查可能产生模型费用。",
     "risk.review.result": "{when} 的结论",
     "risk.review.resume": "恢复",
     "risk.review.schedule": "安排",

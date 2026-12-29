@@ -7,7 +7,7 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createRiskActionHandlers } from "../plugins/native/risk/dist/actions.js";
 import { RiskStore } from "../plugins/native/risk/dist/store.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -112,16 +112,22 @@ class Body extends Element {
   }
 }
 
-async function mount(t: TestContext) {
+async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   const plugin = createRiskPlugin(), db = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
   t.after(() => db.close());
-  let review: { instructions: string; run_at: string; next_at: string; id: string; set_by: string; state: string; runs: [] } | undefined;
+  let review: { instructions: string; run_at: string; next_at: string | null; id: string; set_by: string; state: string; runs: [] } | undefined;
   const handlers = createRiskActionHandlers({
     read: run => run(new RiskStore(db)), write: run => db.transaction(tx => run(new RiskStore(tx), tx)),
     readSubject: async subject => ({ subject, revision: "1", title: "Evidence", content: "Test", truncated: false, next_cursor: null }),
     now: () => new Date().toISOString(),
     async schedule<O>(ref: { capability_id: string }, input: unknown) {
       if (ref.capability_id === "schedule.tasks.list") return { items: review ? [review] : [] } as O;
+      if (ref.capability_id === "schedule.tasks.enabled" && allowToggle && review) {
+        const { enabled } = input as { enabled: boolean };
+        review.state = enabled ? "on" : "paused";
+        review.next_at = enabled ? review.run_at : null;
+        return { item: review } as O;
+      }
       if (ref.capability_id === "schedule.tasks.create" || ref.capability_id === "schedule.tasks.update") {
         const { instructions, at } = input as { instructions: string; at: string };
         review = { id: "review", set_by: RISK_PLUGIN_ID, state: "on", instructions, run_at: at, next_at: at, runs: [] };
@@ -185,10 +191,12 @@ async function mount(t: TestContext) {
     },
     window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
-  const script = pageTextScriptForPacks("zh", chinesePagePacks("risk")) + "\n" + pageClientScript("risk");
+  const packs = chinesePagePacks("risk");
+  if (locale !== "zh") packs.push(shippedPagePack("workbench", locale), shippedPagePack("risk", locale));
+  const script = pageTextScriptForPacks(locale, packs) + "\n" + pageClientScript("risk");
   runInNewContext(script, context)(host);
   await settle();
-  return { body, store, create, calls, drafts, failures, toasts, retries, review: () => review, text: pageTextForPacks("zh", chinesePagePacks("risk")),
+  return { body, store, create, calls, drafts, failures, toasts, retries, review: () => review, text: pageTextForPacks(locale, packs),
     hold(capability: string) { waitFor = capability; },
     fail(capability: string, status = 0) { failNext = capability; failureStatus = status; },
     async release() { release.resolve(); await settle(); assert.deepEqual(failures, []); },
@@ -439,3 +447,31 @@ test("RISK-06 reopening a closed risk restores its unfinished note and keeps lat
   assert.equal(b.field("note", "note").value, "Continued");
   assert.deepEqual(p.failures, []);
 });
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("RISK-07 VUX-56 " + locale + " shows model use once when scheduling, changing or resuming a review", async t => {
+    const p = await mount(t, locale, true), b = p.body;
+    const usage = p.text("risk.review.usage");
+    const seen = () => b.innerHTML.split(usage).length - 1;
+    await p.select(await p.create("First"));
+    await b.click("pop", "review");
+    assert.equal(seen(), 1);
+    assert.equal(p.review(), undefined);
+    await b.type("review", "focus", "Check\nthis");
+    await b.submit("review");
+    assert.equal(p.review()?.instructions, "Check\nthis");
+    assert.equal(seen(), 0);
+    await b.click("review-enabled", "false");
+    assert.equal(p.review()?.state, "paused");
+    assert.ok(b.innerHTML.includes(p.text("risk.review.reschedule-paused")));
+    assert.equal(seen(), 1);
+    await b.click("pop", "review");
+    assert.equal(seen(), 1);
+    assert.equal(b.field("review", "focus").value, "Check\nthis");
+    await b.click("pop", "review");
+    await b.click("review-enabled", "true");
+    assert.equal(p.review()?.state, "on");
+    assert.equal(seen(), 0);
+    assert.deepEqual(p.failures, []);
+  });
+}

@@ -58,8 +58,17 @@ test("the list is one folder's; a change answers the list as it now is, and a ne
   assert.deepEqual(off.body.checks.map(row => row.on), [false]);
   for (const body of [undefined, { save: TYPES, shared: false }]) assert.equal((await f.request(f.project, `${ROUTE}?workspace=${other}`, body)).body.code, "actions.missing");
   assert.deepEqual((await f.request<AgentChecksView>(f.neighbour, ROUTE)).body.checks, []);
-  // It stands with the person's other lasting allows, and goes with the folder.
   assert.deepEqual((await f.request<AgentChecksView>(f.project, ROUTE, { remove: saved.body.checks[0]!.check_id })).body.checks, []);
+});
+
+test("a check that is on stands with the person's other lasting allows, by its own name and command", { timeout: 120_000 }, async t => {
+  const f = await fixture(t);
+  await f.link(f.project, "app");
+  await f.request(f.project, ROUTE, { save: TYPES, shared: false });
+  type Entry = { owner: string; id: string; expected: string; title: string; actor: string; scope: string[] };
+  const listed = async () => (JSON.parse((await f.page("/api/settings/authorizations?project_id=" + f.project, { "x-molis-work-control-token": TOKEN })).text) as { entries: Entry[] }).entries.filter(entry => entry.owner === "command");
+  const [entry] = await listed();
+  assert.deepEqual([entry?.title, entry?.actor, entry?.scope[0]], ["Types", "检查与 Hooks", "pnpm typecheck"]);
 });
 
 test("a new project's default folder has its list before it is there; running one makes it", { timeout: 120_000 }, async t => {

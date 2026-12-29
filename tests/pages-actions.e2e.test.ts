@@ -425,7 +425,6 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   } finally { after.close(); }
 
   // The thread goes to A, even if its HTTP response arrives on B. It cannot open an assistant request on B.
-  await browser.click('[data-side-block="files"] [data-side-close]');
   await browser.setViewport(1024, 780);
   await side.evaluate("window.commentOffers = []; window.addEventListener('molis:assistant-message', e => commentOffers.push(e.detail))");
   await side.click("[data-comment-ai]");

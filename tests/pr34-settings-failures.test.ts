@@ -1012,12 +1012,15 @@ test("project guidance does not reopen a cancelled edit when the memory page arr
   assert.equal(editor.hidden, true);
 });
 
-test("project guidance can still start from the selected memory and reports a changed version", async t => {
+test("project guidance can still start from the selected memory", async t => {
   const draft = await guidanceEditor(t);
   await draft.finish();
   assert.equal(draft.editor.hidden, false);
   assert.equal(draft.content.value, "Earlier  memory");
   assert.deepEqual(draft.writes, []);
+});
+
+test("project guidance reports a changed memory version", async t => {
   const changed = await guidanceEditor(t);
   await changed.finish(6);
   assert.equal(changed.editor.hidden, true);

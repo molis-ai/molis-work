@@ -16,6 +16,7 @@ import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { promptReadResult } from "@molis-ai/molis-work-service-agent-host";
+import { pluginBehind } from "@molis-ai/molis-work-service-mainline";
 import { createActionDefinition, type ActionShape, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { checkedRoleSelection } from "./assistant-attachments.js";
 import type { AssistantService } from "./assistant-service.js";
@@ -82,14 +83,14 @@ const taskTableInput = { type: "object", properties: {} } as const;
 const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" } } as const;
 
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
-  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
+  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on. In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
     waiting: { type: "boolean" }, who: { type: "string" }, from: { type: "string" }, serves: { type: "array", items: SUBJECT }, asks: { type: "array", items: { type: "string" } }, updated_at: { type: "string" } },
     required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } },
-    line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "asked", "stuck", "overdue", "due", "arrived"] } }, required: ["subject", "title", "why"] } },
-      ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused"] } }, required: ["subject", "title", "how"] } },
+    line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "turn", "asked", "stuck", "overdue", "due", "arrived", "waited"] }, after: { type: "string" }, by: { type: "string" } }, required: ["subject", "title", "why"] } },
+      ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused", "after"] }, after: { type: "string" } }, required: ["subject", "title", "how"] } },
       quiet: { type: "array", items: { type: "string" } } }, required: ["now", "ahead", "quiet"] },
     unreadable: { type: "array", items: { type: "string" } } },
     required: ["tasks", "line", "unreadable"] } } });
@@ -115,8 +116,8 @@ export interface AssistantLineSource {
   works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean; carried_in?: BackgroundTask["carried_in"]; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
   /** What was settled or noted in that project's conversations in the window. */
   settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
-  /** The project's task table and the person's line, read as the person (every provider the person can read there). */
-  line(projectId: string): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
+  /** The project's task table and the person's line, read as the person (every provider the person can read there). `plugin`: one stands behind whoever asks. */
+  line(projectId: string, plugin: boolean): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
   decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void },
@@ -262,7 +263,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     // Only the Assistant's own round (the Host writes `skill_round`; no input can), in its project. What it gets is a copy to read.
     bindActionHandler(ASSISTANT_TASK_TABLE_ACTION, async (_input, caller): Promise<AssistantTaskTable> => {
       if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
-      return assistantTaskTable(await source().line(project(caller)));
+      return assistantTaskTable(await source().line(project(caller), pluginBehind(caller)));
     }),
     // The answer is for one held effect of the caller's own work; whether that effect is still held is the review queue's to say.
     bindActionHandler(A.decide, async (input, caller) => {

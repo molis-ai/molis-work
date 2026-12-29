@@ -5,7 +5,7 @@ import type { ObjectTouch, RelationEvidence, RelationKind, RelationReasonCode } 
 // computed: nothing is read or kept here, no plugin is known by name, and no text is looked at.
 
 /** A conversation as far as this needs it: the one open matter it belongs to, and whether it still has something under way. */
-export interface RelationConversation { readonly item_id?: string; readonly unfinished: boolean }
+export interface RelationConversation { readonly item_id?: string; readonly unfinished: boolean; /** What it is itself, where it has a name of its own. */ readonly conversation?: ActionSubject }
 export interface RelationInput {
   /** The person's open matters, each with the things in it: what it holds and the object it is. */
   readonly matters: readonly { readonly item_id: string; readonly things: readonly ActionSubject[] }[];
@@ -17,10 +17,12 @@ export interface RelationInput {
   /** An object that says nothing about its matters, such as a conversation itself. */
   readonly ignored: (subject: ActionSubject) => boolean;
 }
+/** By reference, like everything that is kept of it. */
+export type BareEvidence = Omit<RelationEvidence, "by"> & { readonly by?: ActionSubject };
 /** One way two matters bear on each other. */
 export interface BareRelation {
   readonly kind: RelationKind; readonly code: RelationReasonCode; readonly a: string; readonly b: string;
-  readonly subject?: ActionSubject; readonly evidence: readonly RelationEvidence[];
+  readonly subject?: ActionSubject; readonly evidence: readonly BareEvidence[];
 }
 /** `rests_on` is what it stands on: with the same, it is the same relation. `at`: when it came to be. */
 export interface FoundRelation extends BareRelation { readonly rests_on: readonly string[]; readonly at: string }
@@ -47,7 +49,7 @@ export function relationsAmong(input: RelationInput): FoundRelation[] {
   });
   const latestFirst = (found: FoundRelation[]) => found.sort((one, other) => one.at < other.at ? 1 : one.at > other.at ? -1 : 0);
   return [...waits, ...latestFirst(things.flatMap(thing => bothChange(input, thing, matterOf))), ...latestFirst(things.flatMap(thing => basisChanged(input, thing, matterOf))),
-    ...latestFirst(things.flatMap(thing => bothUse(thing, matterOf)))];
+    ...latestFirst(things.flatMap(thing => bothUse(input, thing, matterOf)))];
 }
 
 function thingsOf({ matters, touches, ignored }: RelationInput): Thing[] {
@@ -61,10 +63,14 @@ function thingsOf({ matters, touches, ignored }: RelationInput): Thing[] {
 type MatterOf = (session: string | undefined) => string | undefined;
 /** The matter a change belongs to: its conversation's, or for the person's own the only one the thing is in. In several, it is not known whose. */
 const changedFor = (touch: ObjectTouch, thing: Thing, matterOf: MatterOf) => touch.session === undefined ? thing.holders.length === 1 ? thing.holders[0] : undefined : matterOf(touch.session);
-const said = (touch: Use, item_id: string): RelationEvidence => ({ who: touch.session === undefined ? "person" : "conversation", item_id, did: touch.did, at: touch.at });
+const said = ({ conversations }: Pick<RelationInput, "conversations">, { session, did, at }: Use, item_id: string): BareEvidence => {
+  const by = session === undefined ? undefined : conversations.get(session)?.conversation;
+  return { who: session === undefined ? "person" : "conversation", item_id, did, at, ...(by ? { by } : {}) };
+};
 
 /** Two conversations with something under way changed it, each for its own matter; or one did, and the person changed it for another matter since it had begun on something. */
-function bothChange({ conversations, touches }: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
+function bothChange(input: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
+  const { conversations, touches } = input;
   const last = new Map<string, { item: string; touch: Use }>();
   for (const touch of thing.touches) {
     const item = touch.did === "changed" ? changedFor(touch, thing, matterOf) : undefined;
@@ -76,7 +82,7 @@ function bothChange({ conversations, touches }: RelationInput, thing: Thing, mat
     // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from.
     if (first === "" && one.touch.at < touches.find(touch => touch.session === second && touch.did !== "other")!.at) continue;
     const [a, b] = one.item < other.item ? [one, other] : [other, one];
-    found.push({ kind: "contention", code: "both_change", a: a.item, b: b.item, subject: thing.subject, evidence: [a, b].map(({ item, touch }) => said(touch, item)).sort(byTime),
+    found.push({ kind: "contention", code: "both_change", a: a.item, b: b.item, subject: thing.subject, evidence: [a, b].map(({ item, touch }) => said(input, touch, item)).sort(byTime),
       rests_on: [thing.key, first, second], at: one.touch.at > other.touch.at ? one.touch.at : other.touch.at });
   }
   return found;
@@ -86,7 +92,8 @@ function bothChange({ conversations, touches }: RelationInput, thing: Thing, mat
  * A conversation was given it, made something, and nothing was done since for that matter; then it was changed for another matter. Whether the conversation has
  * looked at it again by itself is not on record, so once it goes on at all after the change it is taken to have seen it.
  */
-function basisChanged({ touches }: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
+function basisChanged(input: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
+  const { touches } = input;
   const given = new Map<string, Use>();
   for (const touch of thing.touches) if (touch.did === "used" && touch.session !== undefined) given.set(touch.session, touch);
   return [...given].flatMap(([session, basis]): FoundRelation[] => {
@@ -96,16 +103,16 @@ function basisChanged({ touches }: RelationInput, thing: Thing, matterOf: Matter
     const own = touches.filter(touch => touch.session === session && touch.at >= basis.at), made = own.some(touch => touch.did === "changed" && keyOf(touch.subject) !== thing.key);
     // Another conversation of the same matter that had it since has seen it too.
     if (!made || own.some(touch => touch.at > change.at) || thing.touches.some(touch => touch.at > change.at && matterOf(touch.session) === b)) return [];
-    return [{ kind: "affected", code: "basis_changed", a, b, subject: thing.subject, evidence: [said(basis, b), said(change, a)], rests_on: [thing.key, session, change.version ?? change.at], at: change.at }];
+    return [{ kind: "affected", code: "basis_changed", a, b, subject: thing.subject, evidence: [said(input, basis, b), said(input, change, a)], rests_on: [thing.key, session, change.version ?? change.at], at: change.at }];
   });
 }
 
 /** Both have it in them, or have a conversation that used or changed it. */
-function bothUse(thing: Thing, matterOf: MatterOf): FoundRelation[] {
-  const users = new Map<string, RelationEvidence>(thing.holders.map(item_id => [item_id, { who: "matter", item_id, did: "holds" }]));
-  for (const touch of thing.touches) { const item = matterOf(touch.session); if (item !== undefined) users.set(item, said(touch, item)); }
+function bothUse(input: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
+  const users = new Map<string, BareEvidence>(thing.holders.map(item_id => [item_id, { who: "matter", item_id, did: "holds" }]));
+  for (const touch of thing.touches) { const item = matterOf(touch.session); if (item !== undefined) users.set(item, said(input, touch, item)); }
   const items = [...users.keys()].sort(), latest = thing.touches.at(-1)?.at ?? "";
   return items.flatMap((a, at) => items.slice(at + 1).map((b): FoundRelation => ({ kind: "related", code: "both_use", a, b, subject: thing.subject, evidence: [users.get(a)!, users.get(b)!], rests_on: [thing.key], at: latest })));
 }
 
-const byTime = (one: RelationEvidence, other: RelationEvidence): number => (one.at ?? "") < (other.at ?? "") ? -1 : (one.at ?? "") > (other.at ?? "") ? 1 : 0;
+const byTime = (one: BareEvidence, other: BareEvidence): number => (one.at ?? "") < (other.at ?? "") ? -1 : (one.at ?? "") > (other.at ?? "") ? 1 : 0;

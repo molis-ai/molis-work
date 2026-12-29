@@ -1,6 +1,7 @@
 import type { ActionSubject, OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTaskRow, Mainline, MainlineCounts, MainlineItemSource } from "@molis-ai/molis-work-contracts/services/mainline";
 import { itemDisplayTitle } from "./mainline-names.js";
+import { ordersNow } from "@molis-ai/molis-work-contracts/services/work-line";
 import type * as sdk from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Renderers = Pick<typeof sdk, "escapeHtml" | "icon" | "renderAlert" | "renderBadge" | "renderButton" | "renderPopover" | "renderStatusMark" | "t">;
@@ -83,6 +84,28 @@ export interface WorkItemChangedDetail {
   readonly sources: readonly MainlineSourceView[];
   readonly items: readonly WorkItemSummary[];
   readonly task_items: Readonly<Record<string, { readonly item_id: string; readonly name: string }>>;
+  /** What is in a matter that waits for another one (`behindAnother`), by `kind:id`. */
+  readonly behind: readonly string[];
+  /** What is in a matter whose turn has just come: it waits for the person from now on. */
+  readonly turned: readonly string[];
+}
+
+/** Matters that wait for another one, as the person put them. What is in them does not wait for the person until then, but for the one thing they chose to do first all the same (`chosen`). */
+function behindAnother({ mainline, subject_items, task_items }: MainlineViewResponse): { matters: ReadonlySet<string>; chosen?: { key: string; item_id: string } } {
+  const { first } = mainline, matters = new Set(ordersNow(mainline).waits.keys()), key = first ? `${first.kind}:${first.id}` : "", item_id = subject_items[key] ?? task_items[key]?.item_id;
+  return { matters, ...(item_id !== undefined && matters.has(item_id) ? { chosen: { key, item_id } } : {}) };
+}
+/** What is in these matters, by `kind:id`. */
+export const subjectsIn = ({ subject_items, task_items }: MainlineViewResponse, matters: ReadonlySet<string>): string[] => matters.size
+  ? [...Object.entries(subject_items), ...Object.entries(task_items).map(([key, { item_id }]) => [key, item_id] as const)].flatMap(([key, id]) => matters.has(id) ? [key] : []) : [];
+export function subjectsBehind(view: MainlineViewResponse): string[] {
+  const { matters, chosen } = behindAnother(view);
+  return subjectsIn(view, matters).filter(key => key !== chosen?.key);
+}
+/** The matters whose turn has come since it was read before, each with the one that is done now. */
+export function turnedSince(before: Pick<MainlineViewResponse, "mainline">, now: Pick<MainlineViewResponse, "mainline">): { first: string; then: string }[] {
+  const { waits } = ordersNow(before.mainline);
+  return [...ordersNow(now.mainline).turns].flatMap(([then, first]) => waits.has(then) ? [{ first, then }] : []);
 }
 
 export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: string | null): number {
@@ -99,13 +122,15 @@ export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: st
 
 /**
  * The matters as they are counted for the person, from what the bar counts: a question they put off (`quiet`) does not wait for them until its day, and
- * something that stopped for them with no task behind it (`stopped`: a decision, a failed round) does.
+ * something that stopped for them with no task behind it (`stopped`: a decision, a failed round) does. A matter behind another one waits for nobody yet.
  */
 export function countedForPerson(view: MainlineViewResponse, quiet: readonly Pick<BackgroundTaskRow, "subject" | "waiting">[], stopped: readonly ActionSubject[]): MainlineViewResponse {
   const by = new Map<string, number>();
   const count = (subject: ActionSubject, one: number) => { const key = `${subject.kind}:${subject.id}`, id = view.subject_items[key] ?? view.task_items[key]?.item_id; if (id) by.set(id, (by.get(id) ?? 0) + one); };
   for (const { subject, waiting } of quiet) if (waiting) count(subject, -1);
   for (const subject of stopped) count(subject, 1);
+  const { matters, chosen } = behindAnother(view);
+  for (const id of matters) { const { waiting = 0 } = view.counts.items[id] ?? {}; by.set(id, (chosen?.item_id === id ? Math.min(1, waiting) : 0) - waiting); }
   if (!by.size) return view;
   const changed = (before: { waiting: number; running: number } | undefined, more: number) => ({ waiting: Math.max(0, (before?.waiting ?? 0) + more), running: before?.running ?? 0 });
   return { ...view, counts: { ...view.counts,

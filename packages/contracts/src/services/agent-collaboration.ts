@@ -217,7 +217,7 @@ export interface AgentCollaborationPort {
    * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
    * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
    */
-  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean }):
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true }):
     Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 

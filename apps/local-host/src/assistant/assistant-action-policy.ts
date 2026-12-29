@@ -31,7 +31,6 @@ import { AssistantRelations, identity } from "./assistant-relations.js";
 import { workConnectionsKey } from "./assistant-work-connections.js";
 import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { SCHEDULED_REQUEST } from "./assistant-agent.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { localWebActionContext } from "../local-web-actions.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -197,9 +196,8 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
   } finally { db.close(); }
 }
 
-/** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills or scheduled origin. */
+/** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills, whose words open it. */
 export interface ExecutorHanded {
-  scheduled?: true;
   pageInstruction?: OwnedPrompt;
   /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
   pieces_of_work?: ActionCallContext["pieces_of_work"];
@@ -215,8 +213,6 @@ export interface ExecutorHanded {
   skills?: readonly SkillSelection[];
   /** What whoever has the round started tells the person of it itself (`frozen.caller_tells`). */
   tells?: readonly WorkExecutorTelling[];
-  /** Told the Runtime conversation the round is about to begin in, before anything is given to it. */
-  opened?(conversationId: string): void;
 }
 
 // Host-only origin on the authenticated caller, never a JSON field, a permission, or part of the task.
@@ -226,12 +222,10 @@ interface ExecutorDelivery {
   install_id: string;
   capability_id: string;
   role: "run.start" | "run.control";
-  scheduled?: typeof SCHEDULED_REQUEST;
   pageInstruction?: OwnedPrompt;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
-  opened?: ExecutorHanded["opened"];
   tells?: ExecutorHanded["tells"];
 }
 
@@ -275,7 +269,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.pageInstruction || handed.roles || handed.opened || handed.tells || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.pageInstruction || handed.roles || handed.tells || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -284,7 +278,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.pageInstruction ? { pageInstruction: handed.pageInstruction } : {}), ...(handed.opened ? { opened: handed.opened } : {}), ...(handed.tells ? { tells: handed.tells } : {}) } };
+            ...(handed.pageInstruction ? { pageInstruction: handed.pageInstruction } : {}), ...(handed.tells ? { tells: handed.tells } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

@@ -34,9 +34,9 @@ export function checkDelivery(input: AssistantSendInput) {
 }
 
 /** Whom the person named: each once, by exact id. Naming is for work the Assistant itself hands on, so nothing else takes it. */
-export function checkNamed({ hand_to, executor, subtask }: Pick<AssistantSendInput, "hand_to" | "executor" | "subtask">): AssistantSendInput["hand_to"] {
+export function checkNamed({ hand_to, subtask }: Pick<AssistantSendInput, "hand_to" | "subtask">): AssistantSendInput["hand_to"] {
   if (hand_to === undefined) return undefined;
-  if (!Array.isArray(hand_to) || executor?.kind === "plugin" || subtask || hand_to.some(one => !one || typeof one.id !== "string" || !one.id || typeof one.title !== "string" || !one.title)
+  if (!Array.isArray(hand_to) || subtask || hand_to.some(one => !one || typeof one.id !== "string" || !one.id || typeof one.title !== "string" || !one.title)
     || new Set(hand_to.map(({ id }) => id)).size !== hand_to.length) throw assistantErrors.invalid("Invalid named roles", { key: "common.error.invalid" });
   return hand_to.length ? hand_to.map(({ id, title }) => ({ id, title })) : undefined;
 }

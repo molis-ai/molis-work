@@ -138,7 +138,7 @@ test("an answer withdrawn before admission suppresses the automatic run and its 
   const ready = Promise.withResolvers<string>(), resume = Promise.withResolvers<void>();
   const dispatcher = f.service.dispatcher, dispatch = dispatcher.dispatch.bind(dispatcher);
   t.mock.method(dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
-    const receipt = args[9]?.resume_answer?.queued_input_id;
+    const receipt = args[8]?.resume_answer?.queued_input_id;
     if (receipt) { ready.resolve(receipt); await resume.promise; }
     return dispatch(...args);
   });
@@ -192,7 +192,7 @@ test(`an answer claimed by another window cannot launch a stale next round (${ti
   if (timing === "before dispatch") {
     const dispatcher = f.service.dispatcher, dispatch = dispatcher.dispatch.bind(dispatcher);
     t.mock.method(dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
-      if (args[9]?.event?.source === "parked-answer") await wait();
+      if (args[8]?.event?.source === "parked-answer") await wait();
       return dispatch(...args);
     });
   } else {
@@ -225,7 +225,7 @@ test("a parked answer never becomes steering in the other window's active run", 
   const pending = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   const dispatcher = f.service.dispatcher, dispatch = dispatcher.dispatch.bind(dispatcher);
   t.mock.method(dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
-    if (args[9]?.event?.source === "parked-answer") { pending.resolve(); await resume.promise; }
+    if (args[8]?.event?.source === "parked-answer") { pending.resolve(); await resume.promise; }
     return dispatch(...args);
   });
   const answer = f.answer();

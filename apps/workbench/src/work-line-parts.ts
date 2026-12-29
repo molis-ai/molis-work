@@ -500,13 +500,13 @@ export function renderPlaceCard(card: { readonly waiting: number; readonly count
 }
 
 /**
- * 上下文, the last card of 信息 (§4「底栏第十三版」第 5 条): who the words go to, how it works, what the next words carry and
- * where the work is kept — four quiet rows the page fills from what the input is set to. They are read here and chosen at the
- * input (给谁, ＋); a row with nothing to say is left out.
+ * 上下文, the last card of 信息 (§4「底栏第十三版」第 5 条): whose part it is, whose instructions the Assistant follows here, how it works, what
+ * the next words carry and where the work is kept. The page fills them from what the input is set to; only the role is turned off or on here
+ * (decision 129), and a row with nothing to say is left out.
  */
 export function renderContextCard(): string {
   const row = (id: keyof typeof CONTEXT_WORD) => `<div class="info-context-row" data-context-row="${id}" hidden><dt>${uiText(CONTEXT_WORD[id])}</dt><dd data-context-value></dd></div>`;
-  return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}${row("way")}${row("carry")}${row("place")}</dl></section>`;
+  return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}<div class="info-context-row" data-context-role hidden><dt>${uiText("workbench.assistant-island.role")}</dt><dd></dd></div>${row("way")}${row("carry")}${row("place")}</dl></section>`;
 }
 
 /**

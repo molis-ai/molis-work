@@ -423,6 +423,8 @@ test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes n
             const port = ev.ports[0];
             if (!port) return;
             port.onmessage = replyEvent => {
+              // The page's colors come over the same line, before or after the answer.
+              if ((replyEvent.data as { type?: string }).type !== "reply") return;
               refreshReply = replyEvent.data as Record<string, unknown>;
               handshake.port1.close();
               port.close();

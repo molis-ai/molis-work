@@ -30,14 +30,14 @@ for (const state of ["active", "disabled"] as const) test(`MEM-15 explicit renew
     memory_id: original.memory_id, expected_version: original.version, operation_id: "original-state", reason: "Original state reason" });
   f.advance();
   const task = caller("task", { person: false, consumer: "assistant", purpose: "task", current_scene: "assistant" });
-  assert.deepEqual((await f.service.recall(task, {})).items, []);
+  assert.deepEqual((await f.service.recall(task, { card_id: "unfiled" })).items, []);
   const request = renewal(original.memory_id, original.version), who = caller("renewal");
   const result = await f.service.change(who, request), stored = (await raw.list())[0]!;
   assert.deepEqual(stored, { ...original, version: original.version + 1, updated_at_ms: f.now().getTime(),
     meta: { ...original.meta, expires_at_ms: START + DAY } });
   assert.equal(result.memory!.state, state); assert.equal(result.memory!.expires_at, request.expires_at);
   assert.equal(result.change.kind, "edited"); assert.equal(result.change.undoable, false);
-  assert.equal((await f.service.recall(task, {})).items.length, state === "active" ? 1 : 0);
+  assert.equal((await f.service.recall(task, { card_id: "unfiled" })).items.length, state === "active" ? 1 : 0);
   await f.close(); const reopened = await f.open();
   assert.deepEqual((await f.raw().list())[0], stored);
   const replayed = await reopened.change(who, request); assert.equal(replayed.memory!.version, stored.version);

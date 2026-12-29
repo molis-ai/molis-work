@@ -360,7 +360,7 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
       assertCurrent();
       // The ActionService still validates its original body-bearing output before this tool-only projection.
       const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: (Identity & { text: string })[]; directory?: MemoryListResponse["directory"] };
-      // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
+      // Asked for nothing in particular, the answer is the directory: what the cards are called and when to look, no memory's text.
       const { items, directory } = result;
       if (directory && !items.length) return { directory };
       const receipt = await expand(items, signal);

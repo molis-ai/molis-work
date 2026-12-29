@@ -60,7 +60,7 @@ test("C1 memory.list: what is kept from coming up by itself is selected through 
 });
 
 // `memory.recall` has no such argument: only the person's own entry reads what they keep from coming up by itself.
-test("C1 memory.recall: a round's AI is not brought what the person keeps from coming up by itself, by card or in the directory", { timeout: 40_000 }, async t => {
+test("C1 memory.recall: a round's AI is not brought what the person keeps from coming up by itself", { timeout: 40_000 }, async t => {
   const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.recall, 1, undefined, { card_id: MEMORY_UNFILED })), manager = person(f);
   await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: KEPT_BACK_BY_THE_PERSON" });
   await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });

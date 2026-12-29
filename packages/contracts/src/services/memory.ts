@@ -99,7 +99,7 @@ export interface MemoryAssociatedObject { plugin_id: string; kind: string; id: s
 /**
  * When a memory applies. Every field that is present must match (plugin, object kind and associated objects by
  * `{ plugin_id, kind, id }`, the time window by the clock); an empty object applies everywhere in its scope.
- * `task` is a short description matched by keywords.
+ * `task` says in a few words what work it is for; it is shown with the memory and decides nothing.
  */
 export interface MemoryApplies {
   plugin_ids?: string[];
@@ -302,7 +302,7 @@ export interface MemoryRecallResponse {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number };
   /** What is kept for the object itself first, then this project's own, the latest used or changed of each before the others. */
   items: MemoryRecalled[];
-  /** `conflict`: it contradicts another one recalled here that wins (newer, and the person's own words over automatic ones). */
+  /** `conflict`: it contradicts another this reader may use, on whichever card, that wins (newer, and the person's own words over automatic ones). */
   omitted: Array<{ memory_id: string; reason: "budget" | "limit" | "conflict" }>;
   /** Names this answer; nothing is recorded under it. */
   receipt_id: string;

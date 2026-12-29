@@ -184,7 +184,7 @@ test("one reworded while a round has it does not keep the round from opening ano
   assert.deepEqual([looked.memory_carried, again.memory_carried], [undefined, [other]]);
 });
 
-test("the recall action opens a card in a round as the look-up does: the directory first, then all that is on it", { timeout: 120_000 }, async t => {
+test("the recall action answers a round with the directory first, and with all that is on a card there is room for", { timeout: 120_000 }, async t => {
   const { f, sent, keep, round } = await scripted(t);
   for (let n = 0; n < 12; n++) await keep(`R${n}`);
   const recall = (input: object) => ({ name: "read-capability", input: { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, input } });

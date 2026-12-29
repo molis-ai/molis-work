@@ -158,10 +158,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const toolResults = (index: number) => requests[index]!.flatMap(request => request.messages.flatMap(message =>
     Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []));
   assert.ok(toolResults(0).length > 0, "the real action result reached the next HTTP model request");
-  if (readAction.capability_id === "memory.list") {
-    const answers = toolResults(0).map(block => (JSON.parse(String(block.content)) as Partial<MemoryListResponse>).directory);
-    assert.deepEqual(answers.map(one => one?.unfiled), [0], "asked for no card, it is told which there are, and of this one nothing");
-  }
+  const answers = toolResults(0).map(block => (JSON.parse(String(block.content)) as Partial<MemoryListResponse>).directory);
+  assert.deepEqual(answers.map(one => one?.unfiled), [0], "asked for no card, it is told which there are, and of this one nothing");
   assert.ok(!JSON.stringify(requests[0]).includes(SENTINEL), "turning it on must not disclose to the old round what it was not bound to");
   assert.ok(!JSON.stringify(oldView).includes(SENTINEL), "the old Run's visible tool output must not disclose the source either");
 

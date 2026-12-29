@@ -7,76 +7,109 @@ import { savePrefs } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // 116-4: who asks outside a round (a selection's suggestions, an outside tool) is given memories by where they are kept, never by what words they share.
-const FILMS = "36c0caec-8f06-4e7a-b6a8-e3842d06334e", TABLES = "94020ba8-1177-4976-a21a-f2ee58b702e2", TALK = "system.assistant";
+const GARDEN = "36c0caec-8f06-4e7a-b6a8-e3842d06334e", TABLES = "94020ba8-1177-4976-a21a-f2ee58b702e2", TALK = "system.assistant";
 const guide = (name: string) => ({ suggests_everywhere: false, shown: { name, keeps: name, open_when: name }, model: { keeps: name, open_when: name } });
 const brings = (provider_id: string, category_id: string, cards: BroughtCategories["categories"][number]["cards"]): BroughtCategories => ({ provider_id, name: category_id, categories: [{ category_id, ...guide(category_id), cards }] });
-const VENUE = `${FILMS}/films/venue`, SHEET = `${TABLES}/tables/sheet`, WORKING = `${TALK}/talk/working`, NOTICES = `${TALK}/talk/notices`;
+const BEDS = `${GARDEN}/garden/beds`, SHEET = `${TABLES}/tables/sheet`, WORKING = `${TALK}/talk/working`, NOTICES = `${TALK}/talk/notices`;
 
 const person = (project_id: string | null = null): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "ui", person: true });
 const outside: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "mcp" };
-const film = (id: string) => ({ plugin_id: FILMS, kind: "screening", id });
-const at = (...ids: string[]): MemorySituation => ({ plugin_id: FILMS, object_kind: "screening", objects: ids.map(film) });
+const plot = (id: string) => ({ plugin_id: GARDEN, kind: "plot", id });
+const at = (...ids: string[]): MemorySituation => ({ plugin_id: GARDEN, object_kind: "plot", objects: ids.map(plot) });
 
 async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   let clock = Date.parse("2026-12-01T00:00:00.000Z");
   const shut = new Set<string>(), cards: MemoryCardsPort = {
-    brought: () => [brings(FILMS, "films", [{ card_id: "venue", ...guide("venue") }]), brings(TABLES, "tables", [{ card_id: "sheet", ...guide("sheet") }]),
+    brought: () => [brings(GARDEN, "garden", [{ card_id: "beds", ...guide("beds") }]), brings(TABLES, "tables", [{ card_id: "sheet", ...guide("sheet") }]),
       brings(TALK, "talk", [{ card_id: "working", ...guide("working"), any_work: true }, { card_id: "notices", ...guide("notices") }])],
     opens: (card): MemoryCardAccess => shut.has(card.card_id) ? "none" : "usual",
   };
   const f = await memoryServiceHome(t, { projects: ["here", "there", PERSONAL_SPACE_PROJECT_ID], cards, now: () => new Date(clock) }), service = await f.open();
   const keep = async (text: string, request: Omit<MemoryWriteRequest, "text"> = {}): Promise<MemoryItem> => { clock += 60_000; return (await service.write(person("here"), { text, spaces: ["*"], kind: "convention", ...request })).memory!; };
   const texts = async (request: MemoryRecallRequest, who = outside) => (await service.recall(who, request)).items.map(one => one.text);
-  return { service, shut, keep, texts, later: () => { clock += 60_000; } };
+  return { ...f, service, shut, keep, texts, later: () => { clock += 60_000; } };
 }
 
 test("asked for nothing it answers with the cards, never what is on them; a card gives all that is on it, and one that is closed or not there gives nothing", { timeout: 60_000 }, async t => {
   const f = await home(t);
-  await f.keep("甲", { card_id: VENUE }); await f.keep("乙", { card_id: VENUE }); await f.keep("丙", { card_id: NOTICES }); await f.keep("丁");
+  await f.keep("甲", { card_id: BEDS }); await f.keep("乙", { card_id: BEDS }); await f.keep("丙", { card_id: NOTICES }); await f.keep("丁");
   await f.service.write(person(), { text: "别处的", kind: "convention", spaces: ["there"], card_id: SHEET });
   const told = await f.service.recall(outside, {});
-  assert.deepEqual([told.items, told.directory!.cards.map(card => [card.card_id, card.count]).sort(), told.directory!.unfiled], [[], [[VENUE, 2], [NOTICES, 1]].sort(), 1]);
+  assert.deepEqual([told.items, told.directory!.cards.map(card => [card.card_id, card.count]).sort(), told.directory!.unfiled], [[], [[BEDS, 2], [NOTICES, 1]].sort(), 1]);
   assert.doesNotMatch(JSON.stringify(told), /[甲乙丙丁]/u);
-  assert.deepEqual([(await f.texts({ card_id: VENUE })).sort(), await f.texts({ card_id: MEMORY_UNFILED }), await f.texts({ card_id: SHEET }), await f.texts({ card_id: "own/nothing" })], [["乙", "甲"].sort(), ["丁"], [], []]);
-  assert.equal((await f.service.recall(outside, { card_id: VENUE })).directory, undefined);
-  f.shut.add(VENUE);
-  assert.deepEqual([await f.texts({ card_id: VENUE }), (await f.service.recall(outside, {})).directory!.cards.map(card => card.card_id)], [[], [NOTICES]]);
+  assert.deepEqual([(await f.texts({ card_id: BEDS })).sort(), await f.texts({ card_id: MEMORY_UNFILED }), await f.texts({ card_id: SHEET }), await f.texts({ card_id: "own/nothing" })], [["乙", "甲"].sort(), ["丁"], [], []]);
+  assert.equal((await f.service.recall(outside, { card_id: BEDS })).directory, undefined);
+  f.shut.add(BEDS);
+  assert.deepEqual([await f.texts({ card_id: BEDS }), (await f.service.recall(outside, {})).directory!.cards.map(card => card.card_id)], [[], [NOTICES]]);
 });
 
 test("a situation gives the plugin's own cards, the one that holds in any work and what is kept for that plugin, kind or object: nothing of another's, and nothing that is only near", { timeout: 60_000 }, async t => {
   const f = await home(t);
-  await f.keep("场地卡上的", { card_id: VENUE }); await f.keep("怎么做事", { card_id: WORKING });
-  await f.keep("只给这个插件", { applies: { plugin_ids: [FILMS] } }); await f.keep("只给这类", { applies: { object_kinds: ["screening"] } }); await f.keep("只给这一场", { applies: { objects: [film("1")] } });
+  await f.keep("苗床卡上的", { card_id: BEDS }); await f.keep("怎么做事", { card_id: WORKING });
+  await f.keep("只给这个插件", { applies: { plugin_ids: [GARDEN] } }); await f.keep("只给这类", { applies: { object_kinds: ["plot"] } }); await f.keep("只给这一块", { applies: { objects: [plot("1")] } });
   // None of these holds here, though each could be found by its words.
-  await f.keep("场地 通知", { card_id: NOTICES }); await f.keep("场地 表格", { card_id: SHEET }); await f.keep("场地 没归卡"); await f.keep("场地 另一场", { applies: { objects: [film("2")] } });
-  await f.keep("场地 另一个插件", { card_id: VENUE, applies: { plugin_ids: [TABLES] } });
-  assert.deepEqual((await f.texts({ situation: at("1") })).sort(), ["场地卡上的", "怎么做事", "只给这个插件", "只给这类", "只给这一场"].sort());
-  assert.deepEqual((await f.texts({ situation: { plugin_id: TABLES } })).sort(), ["场地 表格", "怎么做事", "场地 另一个插件"].sort(), "in another plugin its own cards hold, and what is kept for it");
-  const own = (await f.service.changeCards(person(), { action: "add-card", category_id: `${FILMS}/films`, name: "座位", keeps: "座位", open_when: "排座位" })).id!;
+  await f.keep("苗床 通知", { card_id: NOTICES }); await f.keep("苗床 表格", { card_id: SHEET }); await f.keep("苗床 没归卡"); await f.keep("苗床 另一块", { applies: { objects: [plot("2")] } });
+  await f.keep("苗床 另一个插件", { card_id: BEDS, applies: { plugin_ids: [TABLES] } });
+  assert.deepEqual((await f.texts({ situation: at("1") })).sort(), ["苗床卡上的", "怎么做事", "只给这个插件", "只给这类", "只给这一块"].sort());
+  assert.deepEqual((await f.texts({ situation: { plugin_id: TABLES } })).sort(), ["苗床 表格", "怎么做事", "苗床 另一个插件"].sort(), "in another plugin its own cards hold, and what is kept for it");
+  const own = (await f.service.changeCards(person(), { action: "add-card", category_id: `${GARDEN}/garden`, name: "浇水", keeps: "浇水", open_when: "浇水时" })).id!;
   await f.keep("本人在它的分类里加的", { card_id: own });
   assert.ok((await f.texts({ situation: at("1") })).includes("本人在它的分类里加的"), "a card the person adds to the plugin's category is one of its own");
-  assert.deepEqual(await f.texts({ situation: at("1"), card_id: NOTICES }), ["场地 通知"], "a card that is named is what is opened");
+  assert.deepEqual(await f.texts({ situation: at("1"), card_id: NOTICES }), ["苗床 通知"], "a card that is named is what is opened");
 });
 
 test("what is kept for the object comes first, then this project's, then the rest, the latest changed before the others: a bound leaves out the furthest", { timeout: 60_000 }, async t => {
   const f = await home(t);
-  await f.keep("这一场的", { applies: { objects: [film("1")] } }); await f.keep("项目里早的", { spaces: ["here"], card_id: VENUE }); const early = await f.keep("到处用早的", { card_id: VENUE });
-  await f.keep("到处用晚的", { card_id: VENUE }); await f.keep("项目里晚的", { spaces: ["here"], card_id: VENUE });
-  assert.deepEqual(await f.texts({ situation: at("1") }), ["这一场的", "项目里晚的", "项目里早的", "到处用晚的", "到处用早的"]);
+  await f.keep("这一块的", { applies: { objects: [plot("1")] } }); await f.keep("项目里早的", { spaces: ["here"], card_id: BEDS }); const early = await f.keep("到处用早的", { card_id: BEDS });
+  await f.keep("到处用晚的", { card_id: BEDS }); await f.keep("项目里晚的", { spaces: ["here"], card_id: BEDS });
+  assert.deepEqual(await f.texts({ situation: at("1") }), ["这一块的", "项目里晚的", "项目里早的", "到处用晚的", "到处用早的"]);
   f.later(); await f.service.change(person("here"), { memory_id: early.memory_id, action: "update", text: "到处用改过的" });
   assert.deepEqual((await f.texts({ situation: at("1") })).slice(3), ["到处用改过的", "到处用晚的"]);
   const { items, omitted } = await f.service.recall(outside, { situation: at("1"), limit: 3 });
-  assert.deepEqual([items.map(one => one.text), omitted.map(one => one.reason)], [["这一场的", "项目里晚的", "项目里早的"], ["limit", "limit"]]);
+  assert.deepEqual([items.map(one => one.text), omitted.map(one => one.reason)], [["这一块的", "项目里晚的", "项目里早的"], ["limit", "limit"]]);
 });
 
 test("what the person keeps from coming up by itself is in no answer, for one bound before that too; their own entry alone still reads it", { timeout: 60_000 }, async t => {
   const f = await home(t);
-  await f.keep("项目里的", { spaces: ["here"], card_id: VENUE }); await f.keep("到处用的", { card_id: VENUE });
+  await f.keep("项目里的", { spaces: ["here"], card_id: BEDS }); await f.keep("到处用的", { card_id: BEDS });
   const bound: MemoryCaller = { ...outside, consumer: "agent", session_id: "round", spaces: ["*", "here"], context_selection: true };
   savePrefs(f.service, person("here"), "project", { task_recall: false });
   for (const who of [outside, bound]) {
-    assert.deepEqual([await f.texts({ card_id: VENUE }, who), await f.texts({ situation: at("1") }, who)], [["到处用的"], ["到处用的"]], who.consumer);
+    assert.deepEqual([await f.texts({ card_id: BEDS }, who), await f.texts({ situation: at("1") }, who)], [["到处用的"], ["到处用的"]], who.consumer);
     assert.equal((await f.service.recall(who, {})).directory!.cards[0]!.count, 1);
   }
-  assert.deepEqual((await f.service.recall(person("here"), { card_id: VENUE }, { readMode: "explicit" })).items.map(one => one.text), ["项目里的", "到处用的"]);
+  assert.deepEqual((await f.service.recall(person("here"), { card_id: BEDS }, { readMode: "explicit" })).items.map(one => one.text), ["项目里的", "到处用的"]);
+});
+
+test("switched off while the read was under way, it is in no answer, the directory's either", { timeout: 60_000 }, async t => {
+  const f = await home(t), comesUp = (task_recall: boolean) => { savePrefs(f.service, person(), "personal", { task_recall }); };
+  await f.keep("甲", { card_id: BEDS });
+  for (const request of [{}, { card_id: BEDS }, { situation: at("1") }]) {
+    const { directory, items } = await f.service.recall({ ...outside, spaces: ["*", "here"] }, request, { beforeEffect: () => comesUp(false) });
+    assert.deepEqual([items, directory?.cards ?? []], [[], []], JSON.stringify(request));
+    comesUp(true);
+  }
+});
+
+for (const [what, request] of [["the directory", {}], ["its card", { card_id: BEDS }]] as const) test(`forgotten while ${what} was being read, the read is refused`, { timeout: 60_000 }, async t => {
+  const f = await home(t), kept = await f.keep("甲", { card_id: BEDS });
+  const forget = () => { f.ledger().forgetting.accept({ actor_id: LOCAL_PERSON_ACTOR_ID, operation_id: "meanwhile", selection_mode: "exact-identities",
+    memories: [{ memory_id: kept.memory_id, version: kept.version }], candidates: [], source_event_ids: [] }); };
+  await assert.rejects(f.service.recall(outside, request, { beforeEffect: forget }), { code: "memory.conflict" });
+});
+
+test("two that contradict each other on different cards: the one that does not hold is given by neither, and is said to be left out", { timeout: 60_000 }, async t => {
+  const f = await home(t), older = await f.keep("晚上做", { card_id: WORKING }), newer = await f.keep("早上做", { card_id: NOTICES });
+  f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, { pair_id: "pair", kind: "conflict", spaces: ["*"], why: "一早一晚", created_at: older.created_at, state: "pending",
+    a: { memory_id: older.memory_id, text: older.text, source: "manual" }, b: { memory_id: newer.memory_id, text: newer.text, source: "manual" } });
+  const left = [{ memory_id: older.memory_id, reason: "conflict" }];
+  for (const request of [{ card_id: WORKING }, { situation: at("1") }]) { const { items, omitted } = await f.service.recall(outside, request); assert.deepEqual([items, omitted], [[], left], JSON.stringify(request)); }
+  assert.deepEqual([await f.texts({ card_id: NOTICES }), (await f.service.recall(outside, {})).directory!.cards.map(card => card.card_id)], [["早上做"], [NOTICES]]);
+});
+
+test("a plugin's own AI is in that plugin wherever it asks from: what is kept for the plugin is there for it, and another plugin's never by saying so", { timeout: 60_000 }, async t => {
+  const f = await home(t), own: MemoryCaller = { ...outside, consumer: "agent", plugin_id: GARDEN, current_scene: "common" };
+  await f.keep("只给它的", { card_id: BEDS, applies: { plugin_ids: [GARDEN] } }); await f.keep("只给另一个的", { card_id: SHEET, applies: { plugin_ids: [TABLES] } });
+  assert.deepEqual([(await f.service.recall(own, {})).directory!.cards.map(card => card.card_id), await f.texts({ card_id: BEDS }, own), await f.texts({ situation: { plugin_id: TABLES } }, own)], [[BEDS], ["只给它的"], ["只给它的"]]);
+  assert.deepEqual(await f.texts({ card_id: SHEET, situation: { plugin_id: TABLES } }, own), []);
 });

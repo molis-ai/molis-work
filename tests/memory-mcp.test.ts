@@ -11,6 +11,7 @@ import { MolisWorkServer, withMolisWorkProjectCatalog } from "@molis-ai/molis-wo
 import { serveTestHost } from "./fixtures/test-home.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { recallEveryCard } from "./fixtures/recall-every-card.js";
 
 /** What the server answers to tools/list and tools/call, as far as this test reads it. */
 interface McpResult { tools: Array<{ name: string }>; isError?: boolean; content: Array<{ text: string }> }
@@ -58,14 +59,7 @@ test("an external MCP client reads memory only through the person's grant for me
     return JSON.parse(result.content[0].text) as MemoryRecallResponse;
   };
   // As the tool says of itself: the directory first, then each card it names, and what is on none.
-  const recalled = async () => {
-    const told = await answered({});
-    assert.deepEqual(told.items, [], "the directory brings no memory");
-    if (told.state === "off") return told;
-    const named = [...told.directory!.cards.map(card => card.card_id), ...(told.directory!.unfiled ? [MEMORY_UNFILED] : [])];
-    const opened = await Promise.all(named.map(card_id => answered({ card_id })));
-    return { ...told, items: opened.flatMap(one => one.items) };
-  };
+  const recalled = () => recallEveryCard(answered);
   // The person's switch for the client in the project, as the settings page records it; memory.recall is a Home action, so a call from the
   // project is answered by that project's switch.
   const record = (on: boolean) => served!.web.post<{ client_switch: boolean }>("/api/settings/mcp/actions", { client_id: "runtime:codex", project_id: projectId, client_switch: on });

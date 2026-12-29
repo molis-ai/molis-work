@@ -19,7 +19,8 @@ test("what is kept from coming up by itself is left out of the opening and still
   savePrefs(service, owner, "personal", { task_recall: false });
   assert.equal((await service.forRun(worker, {}))?.directory, undefined);
   assert.deepEqual((await service.recall({ ...worker, purpose: "task" }, { card_id: "unfiled" }, { readMode: "task" })).items, []);
-  assert.equal((await service.recall({ ...worker, context_selection: true }, { card_id: "unfiled" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
+  assert.deepEqual((await service.recall({ ...worker, context_selection: true }, { card_id: "unfiled" }, { readMode: "explicit" })).items, [], "an explicit read is the person's own alone");
+  assert.equal((await service.list({ ...worker, context_selection: true }, { card_id: "unfiled", asked_for: true })).items[0]?.memory_id, saved.memory.memory_id);
   assert.equal((await service.recall(owner, { card_id: "unfiled" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
   savePrefs(service, owner, "personal", { enabled: false });
   assert.deepEqual((await service.recall({ ...worker, context_selection: true }, { card_id: "unfiled" }, { readMode: "explicit" })).items, []);

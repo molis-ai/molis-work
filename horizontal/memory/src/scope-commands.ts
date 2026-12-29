@@ -164,11 +164,13 @@ async function recallScopedMemories(
   request: MemoryRecallRequest = {},
   options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {},
 ): Promise<MemoryRecallResponse> {
-  const { ports, rule } = ctx, { card_id, situation } = request;
+  const { ports, rule } = ctx, { card_id } = request;
+  // Which plugin's AI reads is the Host's to say, before the request's.
+  const plugin_id = caller.plugin_id ?? request.situation?.plugin_id, situation: MemorySituation = { ...request.situation, ...(plugin_id ? { plugin_id } : {}) };
   // Recalled for work done here, the person's own page included, where the platform's own AI is who gets it: it gives what a reader here may
   // use, never another project's, what is on a card closed to that AI, or what is a Character's or a plugin's alone.
   const reader = caller.person ? { ...caller, person: undefined } : caller, access = ports.cards.access(reader);
-  const byItself = options.readMode !== "explicit";
+  const byItself = !(caller.person && options.readMode === "explicit");
   const receipt_id = `recall-${ports.newId()}`, bound = caller.person ? bindableSpaces(caller, rule, byItself) : ctx.boundSpaces(caller);
   if (!bound.length) {
     return {
@@ -176,32 +178,33 @@ async function recallScopedMemories(
       reason: caller.consumer === "mcp" ? "memory.off" : tryUiText("workbench.memory.off.consumer", { consumer: consumerLabel(caller.consumer) }) ?? `You turned off ${consumerLabel(caller.consumer)} access to memories here`,
     };
   }
-  const now = ports.now(), automatic = byItself ? bindableSpaces(caller, rule, true) : undefined;
+  const now = ports.now();
   const candidates = (await refusedAsNothing(ctx.located({ ...caller, facts: situationFacts(caller, situation) }))).filter(({ entry, meta }) =>
-    usedIn(meta.spaces, automatic) && ctx.allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now)
+    ctx.allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now)
     && (!request.kinds?.length || request.kinds.some(kind => kind === meta.kind)) && applies(meta.applies, situation, now));
   await options.beforeEffect?.();
   caller.signal?.throwIfAborted();
-  const delivered = ports.now(), cardsOf = ports.cards.of(reader);
-  const eligible = candidates.filter(one => !isExpired(one.meta, delivered) && applies(one.meta.applies, situation, delivered));
-  const directory = card_id === undefined && !situation ? ports.cards.directory(reader, eligible.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) }))) : undefined;
-  const fitting = card_id === undefined && situation ? ports.cards.forWorkIn(reader, situation.plugin_id) : undefined;
+  const delivered = ports.now(), cardsOf = ports.cards.of(reader), automatic = byItself ? bindableSpaces(caller, rule, true) : undefined;
+  const eligible = candidates.filter(({ meta }) => usedIn(meta.spaces, automatic) && !isExpired(meta, delivered) && applies(meta.applies, situation, delivered));
+  // Two that contradict each other may be on different cards: which one holds is settled over all this reader may use, so that neither card gives the other one.
+  const standing = new Map(eligible.map(one => [one.entry.memory_id, one])), explicit = (one: Located) => EXPLICIT_SOURCES.includes(one.meta.source) ? 1 : 0;
+  for (const pair of ports.ledger.pairs(caller.actor_id).filter(entry => entry.state === "pending" && entry.kind === "conflict")) {
+    const a = standing.get(pair.a.memory_id), b = standing.get(pair.b.memory_id);
+    if (!a || !b) continue;
+    const loser = explicit(a) !== explicit(b) ? (explicit(a) > explicit(b) ? b : a) : ((a.meta.updated_at ?? "") >= (b.meta.updated_at ?? "") ? b : a);
+    standing.delete(loser.entry.memory_id);
+  }
+  const directory = card_id === undefined && !request.situation ? ports.cards.directory(reader, [...standing.keys()].map(id => ({ cards: cardsOf(id) }))) : undefined;
+  const fitting = card_id === undefined && request.situation ? ports.cards.forWorkIn(reader, plugin_id) : undefined;
   const wanted = ({ entry, meta }: Located): boolean => {
     const on = cardsOf(entry.memory_id);
     return card_id !== undefined ? card_id === MEMORY_UNFILED ? !on.length : on.includes(card_id) : !!fitting && (limited(meta.applies) || on.some(id => fitting.has(id)));
   };
-  const matches = nearestFirst(ctx, caller, eligible.filter(wanted)), left = [...matches], items: MemoryRecalled[] = [], omitted: MemoryRecallResponse["omitted"] = [];
-  const explicit = (one: Located) => EXPLICIT_SOURCES.includes(one.meta.source) ? 1 : 0;
-  for (const pair of ports.ledger.pairs(caller.actor_id).filter(entry => entry.state === "pending" && entry.kind === "conflict")) {
-    const a = left.find(one => one.entry.memory_id === pair.a.memory_id), b = left.find(one => one.entry.memory_id === pair.b.memory_id);
-    if (!a || !b) continue;
-    const loser = explicit(a) !== explicit(b) ? (explicit(a) > explicit(b) ? b : a) : ((a.meta.updated_at ?? "") >= (b.meta.updated_at ?? "") ? b : a);
-    left.splice(left.indexOf(loser), 1);
-    omitted.push({ memory_id: loser.entry.memory_id, reason: "conflict" });
-  }
+  const matches = nearestFirst(ctx, caller, eligible.filter(wanted)), items: MemoryRecalled[] = [];
+  const omitted: MemoryRecallResponse["omitted"] = matches.filter(({ entry }) => !standing.has(entry.memory_id)).map(({ entry }) => ({ memory_id: entry.memory_id, reason: "conflict" }));
   const limit = request.limit ?? Infinity, budget = request.budget_chars ?? Infinity;
   let used = 0;
-  for (const { entry, meta } of left) {
+  for (const { entry, meta } of matches.filter(one => standing.has(one.entry.memory_id))) {
     if (items.length >= limit) { omitted.push({ memory_id: entry.memory_id, reason: "limit" }); continue; }
     const cost = entry.text.length + entry.origin.length;
     if (used + cost > budget) { omitted.push({ memory_id: entry.memory_id, reason: "budget" }); continue; }
@@ -214,7 +217,7 @@ async function recallScopedMemories(
   }
   ctx.assertBound(caller, bound);
   const forgetting = ports.forgetting.readPhase();
-  if (matches.some(one => forgetting.hidden("memory", one.entry.memory_id))) {
+  if ((directory ? eligible : matches).some(one => forgetting.hidden("memory", one.entry.memory_id))) {
     throw memoryErrors.conflict("Memory forgotten during read", { key: "workbench.memory.error.forgotten-during-read" });
   }
   return { state: "ok", reason: null, ...(directory ? { directory } : {}), items, omitted, receipt_id };

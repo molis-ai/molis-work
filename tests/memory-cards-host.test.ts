@@ -52,7 +52,7 @@ test("who opens a card is shown with why, and closing one is asked at the next r
   assert.deepEqual(await given(), ["通知先写时间"]);
 
   // What a page suggests is the platform's own AI reading, under the Assistant's switch: what is closed to the Assistant is closed to it.
-  const suggested = async () => (await own.invoke(memoryActions.recall, { card_id: "unfiled" })).items.map(item => item.text);
+  const suggested = async () => (await own.invoke(memoryActions.recall, { card_id: notices })).items.map(item => item.text);
   assert.ok((await suggested()).includes("通知先写时间"));
   await f.web.post("/api/memory/card-readers", { card_id: notices, reader: "assistant", opens: false });
   assert.deepEqual(await suggested(), []);

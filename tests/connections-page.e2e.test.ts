@@ -56,7 +56,7 @@ const status = (connectivity: Partial<ConnectorConnectionStatus["connectivity"]>
 
 interface Held { method: string | undefined; url: string; body: string; response: ServerResponse }
 
-async function openPage(t: TestContext) {
+async function openPage(t: TestContext, setup?: NonNullable<MolisWorkSettingsView["connector_setup"]>) {
   const harness = await chrome.harness();
   if (!harness) { t.skip("Chrome is required for the connections page"); return null; }
   const css = renderMolisWorkSettingsStylesheet();
@@ -68,7 +68,14 @@ async function openPage(t: TestContext) {
   const slots: NonNullable<MolisWorkSettingsView["plugin_slots"]>[number][] = [];
   let search: MolisWorkSettingsView["web_search"];
   let locale: "zh" | "en" | "ja" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
+  let onRefresh: ((reply: () => void) => void) | undefined;
+  const holdRefresh = () => {
+    const started = Promise.withResolvers<void>(), hold = Promise.withResolvers<void>();
+    onRefresh = (reply) => { started.resolve(); void hold.promise.then(reply); };
+    return { started: started.promise, release: hold.resolve };
+  };
   const view = (): MolisWorkSettingsView => ({
+    ...(setup ? { connector_setup: setup } : {}),
     section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, plugin_slots: slots, context_project: null, ...(search ? { web_search: search } : {}),
     web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false, label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
     diagnostics: { home_directory: "/tmp", installation_state: "ready", version: "0.2.0", release_directory: "/tmp", project_count: 0, launchers: [] },
@@ -94,8 +101,12 @@ async function openPage(t: TestContext) {
         if (receive) { const deliver = receive; receive = undefined; deliver(input); } else held.push(input);
       });
     } else if (url.startsWith("/settings/connections")) {
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
+      const reply = () => {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
+      };
+      const pause = onRefresh; onRefresh = undefined;
+      if (pause) pause(reply); else reply();
     } else if (url === "/api/browser/search-engine") {
       response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ engines: [{ id: "google", name: "Google" }, { id: "duckduckgo", name: "DuckDuckGo" }], selected: "duckduckgo" }));
     } else if (language) {
@@ -125,7 +136,7 @@ async function openPage(t: TestContext) {
   await page.viewport(1440, 960);
   const open = async (service: string) => {
     await page.command("Page.navigate", { url: `${origin}/settings/connections?connector=${service}` });
-    await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && ${service ? shown(service) : "document.querySelector('[data-box-found]')?.checkVisibility()"}`);
+    await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && ${setup ? "document.querySelector('[data-connector-auth]')?.checkVisibility()" : service ? shown(service) : "document.querySelector('[data-box-found]')?.checkVisibility()"}`);
   };
   const next = () => new Promise<Held>((resolve, reject) => {
     const ready = held.shift(); if (ready) { resolve(ready); return; }
@@ -133,7 +144,7 @@ async function openPage(t: TestContext) {
     receive = request => { clearTimeout(timer); resolve(request); };
   });
   const answer = (request: Held, body: unknown, status = 200) => { request.response.writeHead(status, { "content-type": "application/json" }); request.response.end(JSON.stringify(body)); };
-  return { page, origin, open, next, answer, reads, usages, rows, cards, slots, exceptions, pending: () => held.length, setLocale: (value: typeof locale) => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
+  return { page, origin, open, next, answer, holdRefresh, reads, usages, rows, cards, slots, exceptions, pending: () => held.length, setLocale: (value: typeof locale) => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
 }
 
 const text = (page: ChromePage, expression: string) => page.evaluate<string>(`((${expression})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
@@ -989,6 +1000,76 @@ test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, sa
       }
     }
   }
+  assert.deepEqual(exceptions, []);
+});
+
+test("ASC-80 ASC-81: saving an earlier key keeps later edits until the person submits them", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, holdRefresh, setLocale, rows, pending, exceptions } = browser;
+  for (const replacing of [false, true]) for (const duringRead of [false, true]) {
+    const locale = replacing ? "ja" : duringRead ? "en" : "zh";
+    setLocale(locale);
+    const item = account(KEY, "wechat", "Office", null, "token");
+    rows.splice(2);
+    if (replacing) rows.push(item);
+    await open("wechat");
+    const form = replacing ? `[data-connection-replace="${KEY}"]` : '[data-connector-auth="wechat"]';
+    const field = `${form} input[type=password]`, button = `${form} button[type=submit]`;
+    const name = '[data-connector-item="wechat"] [data-connector-new-name]';
+    if (replacing) await page.click(`[data-connection-replace-open="${KEY}"]`);
+    else await page.click('[data-connector-item="wechat"] [data-connector-advanced] > summary');
+    await page.fill(`${form} input[type=text]`, "ww-fixture");
+    await page.fill(field, "fixture-first");
+    await page.click(button);
+    const first = await next();
+    assert.deepEqual([first.method, JSON.parse(first.body).token], [replacing ? "PATCH" : "POST", "ww-fixture:fixture-first"]);
+    if (!replacing) rows.push(item);
+    const saved = () => answer(first, { connection: item, verification: { available: true } }, replacing ? 200 : 201);
+    const refresh = duringRead ? holdRefresh() : undefined;
+    if (refresh) { saved(); await refresh.started; }
+    await page.fill(field, "fixture-after");
+    if (!replacing) await page.fill(name, "Updated");
+    if (refresh) refresh.release(); else saved();
+    await page.wait(`!document.querySelector('${button}')?.disabled`);
+    assert.equal(await page.evaluate(`document.querySelector('${field}')?.value`), "fixture-after", `${locale} / ${duringRead}`);
+    assert.equal(await page.evaluate(`document.querySelector('${form} input[type=text]').value`), "ww-fixture");
+    const result = replacing
+      ? `document.querySelector('${form}').closest('[data-connection-scope]').querySelector('[data-connection-result]')`
+      : `document.querySelector('${form} [data-protocol-result]')`;
+    const said = await text(page, result);
+    assert.ok(said.includes(word(locale, replacing ? "workbench.connectors-settings.new-key-checked-place" : "workbench.connectors-settings.key-checked-saved")));
+    assert.ok(said.includes(word(locale, "workbench.connectors-settings.key-edited")));
+    assert.equal(await page.evaluate(`[document.documentElement.outerHTML, JSON.stringify(sessionStorage), JSON.stringify(localStorage)].some(value => value.includes("fixture-after"))`), false);
+    assert.equal(pending(), 0);
+    if (!replacing) assert.equal(await page.evaluate(`document.querySelector('${name}').value`), "Updated");
+    await page.click(button);
+    const second = await next();
+    assert.deepEqual([second.method, second.url, JSON.parse(second.body)],
+      ["PATCH", `/api/settings/connectors/connections/${KEY}`, { token: "ww-fixture:fixture-after", ...(!replacing ? { display_name: "Updated" } : {}) }]);
+    answer(second, { connection: item, verification: { available: true } });
+    await page.wait(`Boolean(document.querySelector('${line(KEY)}')) && !${shown("wechat")}`);
+  }
+  assert.deepEqual(exceptions, []);
+});
+
+test("ASC-80: a completed one-time key request cannot send later edits", { timeout: 120_000 }, async t => {
+  const setup = { id: AUTHORIZATION, status: "prepared", connection_id: KEY, expires_at: Date.now() + 300_000,
+    setup: { service_id: "wechat", method: "token", display_name: "Office" } } as const;
+  const browser = await openPage(t, setup); if (!browser) return;
+  const { page, open, next, answer, pending, exceptions } = browser;
+  await open("wechat");
+  const form = '[data-connector-auth="wechat"]', field = `${form} input[type=password]`;
+  await page.fill(`${form} input[type=text]`, "ww-fixture");
+  await page.fill(field, "fixture-first");
+  await page.click(`${form} button[type=submit]`);
+  const first = await next();
+  assert.equal(JSON.parse(first.body).setup_id, AUTHORIZATION);
+  await page.fill(field, "fixture-after");
+  answer(first, { connection: account(KEY, "wechat", "Office", null, "token") }, 201);
+  await page.wait(`document.querySelector('${form} [data-protocol-result]')?.textContent.includes(${JSON.stringify(word("zh", "workbench.connectors-settings.key-edited"))})`);
+  assert.equal(await page.evaluate(`document.querySelector('${field}').value`), "fixture-after");
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('${form} button[type=submit], [data-setup-cancel]')].some(button => button.checkVisibility() && !button.disabled)`), false);
+  assert.equal(pending(), 0);
   assert.deepEqual(exceptions, []);
 });
 

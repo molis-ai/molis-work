@@ -183,13 +183,14 @@ async function reloadConnectorPage(
   rebind: (next: HTMLElement, page: SettingsPage) => void,
   id: string,
   notice?: Notice,
+  fresh?: HTMLElement,
 ) {
   stopWaiting();
   if (notice) {
     connectorRemember(noticeKey, { service: id, ...notice });
     connectorRemember(draftKey(id), null);
   }
-  const next = await readConnectorPage(box, pageUrl(id));
+  const next = fresh ?? await readConnectorPage(box, pageUrl(id));
   if (!next) return;
   next.dataset.openConnector = id;
   page.replaced?.(box, next);
@@ -316,8 +317,8 @@ export function createConnectionPage(
     box.dispatchEvent(new CustomEvent("connection-checked", { detail: id }));
   };
   const readPage = (id: string) => readConnectorPage(box, pageUrl(id));
-  const reload = (id: string, notice?: Notice) =>
-    reloadConnectorPage(box, page, pageUrl, noticeKey, draftKey, stopWaiting, rebind, id, notice);
+  const reload = (id: string, notice?: Notice, fresh?: HTMLElement) =>
+    reloadConnectorPage(box, page, pageUrl, noticeKey, draftKey, stopWaiting, rebind, id, notice, fresh);
   const completed = (result: Connected, service: string, message: string, replaces?: string) =>
     reload(service, { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
   const resultFor = (area: HTMLElement) => area.querySelector<HTMLElement>("[data-protocol-result]")!;

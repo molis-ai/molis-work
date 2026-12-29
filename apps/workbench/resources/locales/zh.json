@@ -6477,6 +6477,7 @@
     "workbench.connectors-settings.that-didn-t-finish-please-retry": "操作未完成，请重试。",
     "workbench.connectors-settings.title-reason": "{title}：{reason}",
     "workbench.connectors-settings.tools-connected-can-now-view-available-tools": "服务已连接，可查看可用工具。",
+    "workbench.connectors-settings.update-saved-connection": "更新刚保存的连接",
     "workbench.connectors-settings.waiting-client-page-will-update-when-finishes": "正在等待客户端操作。完成后会自动更新。",
     "workbench.connectors-settings.waiting-sign-browser-after-sign-approve-ll-come": "请在浏览器中登录并确认授权，然后回到这里。关闭此设置页后也可以重新打开继续。",
     "workbench.connection-lines.reads-finds": "读取、搜索{things}",

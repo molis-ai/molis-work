@@ -7021,6 +7021,7 @@
     "workbench.connectors-settings.that-didn-t-finish-please-retry": "That didn’t finish. Please retry.",
     "workbench.connectors-settings.title-reason": "{title}: {reason}",
     "workbench.connectors-settings.tools-connected-can-now-view-available-tools": "Connected. You can now view the available tools.",
+    "workbench.connectors-settings.update-saved-connection": "Update the connection just saved",
     "workbench.connectors-settings.waiting-client-page-will-update-when-finishes": "Waiting for the client. This page will update when it finishes.",
     "workbench.connectors-settings.waiting-sign-browser-after-sign-approve-ll-come": "Sign in and authorize access in your browser, then return here. You can close this settings page and reopen it to continue.",
     "workbench.connection-lines.reads-finds": "Reads and searches {things}",

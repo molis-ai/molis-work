@@ -6432,6 +6432,7 @@
     "workbench.connectors-settings.that-didn-t-finish-please-retry": "処理が完了しませんでした。再度お試しください。",
     "workbench.connectors-settings.title-reason": "{title}：{reason}",
     "workbench.connectors-settings.tools-connected-can-now-view-available-tools": "接続しました。利用可能なツールを確認できます。",
+    "workbench.connectors-settings.update-saved-connection": "保存した接続を更新",
     "workbench.connectors-settings.waiting-client-page-will-update-when-finishes": "クライアント側の操作を待っています。完了するとこのページが自動で更新されます。",
     "workbench.connectors-settings.waiting-sign-browser-after-sign-approve-ll-come": "ブラウザーでサインインして許可したら、ここに戻ってください。この設定ページを閉じても、開き直して続行できます。",
     "workbench.connection-lines.reads-finds": "{things}を読み取り・検索",

@@ -256,7 +256,7 @@ test("JPRV-05 work events point at the upcoming occurrence, including a moved on
   assert.equal(state.note.body, "随手记 " + occurrence, "an unqualified note link still opens the note");
 });
 
-test("JPRV-07 a directory note and a same-ID work event reuse the tab without borrowing each other's view", async t => {
+async function sameIdPage(t: TestContext) {
   const { call } = calendar(t);
   t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("jelly", "zh")] }));
   const id = "repeat", same = id + "@" + monday, moved = "2027-07-07";
@@ -272,29 +272,61 @@ test("JPRV-07 a directory note and a same-ID work event reuse the tab without bo
   const note = list.sections[0]!.rows[0]!;
   const { root, state, reads, unreadable, pending } = itemPage(t, call);
   const plugin = JELLY_PLUGIN_ID;
-  Object.assign(root, { dataset: { workSurface: plugin }, querySelector: () => null });
-  const realm = { CustomEvent, document: {}, CSS: { escape: String } };
+  const dataset = { workSurface: plugin, pluginOwner: plugin, paneTab: "", paneView: "" };
+  Object.assign(root, { dataset, querySelector: () => null, hasAttribute: () => true });
+  let mounted = false;
+  const side = {
+    isConnected: true, dataset: {}, hasAttribute: () => false,
+    querySelector: () => mounted ? root : null,
+    append: (node: EventTarget) => { assert.equal(node, root); mounted = true; },
+  };
+  const document = Object.assign(new EventTarget(), {
+    querySelectorAll: () => [],
+    querySelector: (selector: string) => mounted && selector.includes('data-side-pane-tab="' + dataset.paneTab + '"') ? root : null,
+  });
+  const realm = { CustomEvent, document, CSS: { escape: String } };
   const tabs = browserModule("../tab-workspace-ops", realm);
   const ops = tabs.withLayout(tabs.withSidePane(tabs.withPluginGroups(tabs.createTabWorkspaceOps({}), tabs.settlePluginTabs, tabs.isLoosePluginTab)));
   let saved: string;
   const workspace = {
     ops, state: ops.create(), openInSide: () => false, openItemInSide: () => false, recordRowOf: () => null,
-    panesEl: { querySelector: () => ({ children: [root] }) }, lastSelection: new WeakMap(), host: {}, setMobileView() {},
+    panesEl: { querySelector: () => ({ children: [root] }) }, lastSelection: new WeakMap(), host: { async prepareSurface() {} }, setMobileView() {},
+    goneRecord: () => false, removedPlugin: () => false, showGone() {}, showRemoved() {},
+    sidePane: {
+      open(key: string) {
+        const tab = ops.openSide(workspace.state, key);
+        openings.showSideObject(side, tab, true);
+        workspace.panes.persist();
+        return true;
+      },
+      shows: (id: string) => mounted && dataset.paneTab === id,
+    },
     panes: {
       paneFrameKey: () => "",
       apply() {
         const tab = ops.activeTab(workspace.state);
+        dataset.paneTab = tab.id;
+        dataset.paneView = tab.view;
         openings.selectItem(root, tab.itemId, ops.readView(workspace.state, workspace.state.focusedPaneId, tab.id));
       },
       persist() { saved = JSON.stringify(workspace.state); },
     },
   };
   const openings = browserModule("shell/tab-workspace-plugins", realm).createOpenings(workspace);
+  const clones = browserModule("shell/pane-clones", realm).createClones({ ...workspace, plugins: openings });
+  clones.surfaceTemplates.set(plugin, { dataset, cloneNode: () => root });
+  Object.assign(workspace, { clones });
   const { openEventTarget } = browserModule("work-acceptance", realm);
   const openEvent = () => { openEventTarget(openings, event); return pending(); };
   const openNote = () => { openings.openItem(plugin, note.id, note.title, note.view); return pending(); };
   const loaded = () => tabs.readTabWorkspace(JSON.parse(saved));
   const draft = () => state.draft;
+  return { state, ops, workspace, moved, same, draft, reads, loaded, openNote, openEvent, unreadable, call, dataset,
+    mount: (visible: boolean) => { mounted = visible; } };
+}
+
+test("JPRV-07 a directory note and a same-ID work event reuse the tab without borrowing each other's view", async t => {
+  const { state, ops, workspace, moved, same, draft, reads, loaded, openNote, openEvent, unreadable, call } = await sameIdPage(t);
   await openEvent();
   const tabId = ops.activeTab(loaded()).id;
   assert.equal(draft()?.occurrence?.id, same);
@@ -312,4 +344,31 @@ test("JPRV-07 a directory note and a same-ID work event reuse the tab without bo
   assert.deepEqual(unreadable, [same]);
   assert.equal(reads.at(-1), "jelly.note.get", "a deleted note never falls through to the event");
   assert.equal(draft(), null);
+});
+
+test("JPRV-08 opening a work event and its same-ID note updates an existing side pane or mounts the right view once", async t => {
+  const { state, ops, workspace, moved, same, draft, reads, loaded, openNote, openEvent, mount, dataset } = await sameIdPage(t);
+  await openNote();
+  const tab = ops.activeTab(workspace.state);
+  const side = ops.moveToSide(workspace.state, workspace.state.focusedPaneId, tab.id);
+  mount(true);
+  ops.foldSide(workspace.state, side.itemId, true);
+  await openEvent();
+  assert.deepEqual([state.tab, state.selected, draft()?.occurrence?.id], ["calendar", moved, same]);
+  assert.deepEqual([ops.sideFront(loaded()).id, ops.sideFront(loaded()).title, dataset.paneView], [tab.id, "改期", "calendar"]);
+  assert.equal(ops.sideFront(loaded()).folded, undefined);
+  state.draft = null;
+  await openEvent();
+  assert.equal(draft()?.occurrence?.id, same, "an explicit click reopens a closed editor");
+  state.draft = null;
+  await openNote();
+  assert.deepEqual([state.tab, state.note.body, ops.sideFront(loaded()).view, ops.sideFront(loaded()).title], ["notes", "确认议题", "notes", "纪要"]);
+  assert.equal(ops.activeTab(loaded()), null, "the existing side pane is reused");
+  workspace.state = loaded();
+  mount(false);
+  await openEvent();
+  assert.deepEqual([state.tab, draft()?.occurrence?.id, dataset.paneView], ["calendar", same, "calendar"]);
+  assert.deepEqual(reads, ["jelly.note.get", "jelly.item.get", "jelly.item.get", "jelly.note.get", "jelly.item.get"]);
+  const back = ops.moveToMain(workspace.state, tab.id);
+  assert.deepEqual([back.id, back.itemId, back.title, back.view], [tab.id, same, "改期", "calendar"]);
 });

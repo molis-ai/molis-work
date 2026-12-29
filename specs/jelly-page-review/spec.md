@@ -18,6 +18,8 @@
 
 一篇随手记可以与一次日程同编号。在 `72f087da1b` 上，从事项线打开日程，关掉编辑框但保留标签，再点目录的同编号笔记，原标签仍按日程打开。目录行可沿用工作台打开对象时的可选视图。随手记行明确指向笔记，重复打开、在旁边打开、后台打开、拖入分栏和恢复布局时保留目标。已删除的笔记仍按原有方式报告不可读，不转开同编号日程。没有指定视图的目录行不清除已保存的视图。目录只在原插件内定位，集合入口、原始编号、对象类型、权限和读取范围不变。
 
+把对象标签拖到右栏后，工作台原先只展开已有页面，忽略这次点开的视图。现在点开明确指定视图的对象时，复用右栏里同插件、同编号的那一页，保存本次标题和视图，页面收到一次目标选择。重新挂载时从这次的目标开始，避免先读旧对象。未指定视图时沿用已保存的选择，其他栏位及用户的编辑保护不变。
+
 ## 验收标准
 
 1. **JPRV-01** 月历选中月末、相邻月份的可见日期或跨年日期，切到周历、列表，再回月历。核对所加载范围覆盖选中的当天，列表从选中日算起共十四天。运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-local-day.test.ts`。在 CI 用 `tests/jelly-actions.e2e.test.ts` 核对宽窄页面与三种语言下的实际选中日期和列表标题。
@@ -27,3 +29,4 @@
 5. **JPRV-05** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=JPRV-05 tests/jelly-repeat-change.test.ts`。从隔离项目的实际事项线结果触发页面选择，核对单次、重复、改期、同编号笔记、最长编号、删除、迟到回读和旧入口。平台负责将打开目标的 `view` 原样传递到页面。
 6. **JPRV-06** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=JPRV-06 tests/jelly-replication.test.ts tests/jelly-actions.test.ts`。从动作核对 200 与 201 码点边界，双库核对单次、系列和后续行的同步与删除，超限键仍被拒绝。
 7. **JPRV-07** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-directory-list.test.ts` 和 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-07|workbench-directory-http' tests/jelly-repeat-change.test.ts tests/workbench-directory.test.ts`。从真实目录行和事项线双向打开同一编号，核对主栏复用、布局重载、移日及已删除的目标。另核对目录裁剪、展示、点击与其他插件没有指定视图时的行为。
+8. **JPRV-08** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-08|JPRV-07' tests/jelly-repeat-change.test.ts tests/tab-workspace-view.test.ts`。把同编号笔记移入右栏，再从事项线打开对应日程，确认页面读取、标题和恢复后的视图。反向点击笔记，再核对重复点开、折叠后再开、未挂载的右栏、移回主栏和其他插件已保存的视图。

@@ -39,6 +39,25 @@ const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.with
 const valid = (value: unknown): boolean => compiled.readTabWorkspace(value) !== null;
 const roundTrip = (state: State): State => JSON.parse(JSON.stringify(state));
 
+test("JPRV-08 opening a plain item link preserves a saved view in the main and side panes", () => {
+  const ops = compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
+  const state = ops.create(), pane = ops.focused(state);
+  const tab = ops.openItem(state, GOALS_PLUGIN_ID, "plan", "Release");
+  ops.writeView(state, pane.id, "work", tab.id);
+  const { createOpenings } = browserModule("shell/tab-workspace-plugins", { document: { querySelectorAll: () => [] } });
+  const openings = createOpenings({
+    state, ops, openInSide: () => false, openItemInSide: () => false, recordRowOf: () => null,
+    panesEl: { querySelector: () => null }, panes: { apply() {}, persist() {} }, setMobileView() {}, host: {},
+    sidePane: { open: (key: string) => ops.openSide(state, key) },
+  });
+  const saved = () => compiled.readTabWorkspace(JSON.parse(JSON.stringify(state)));
+  openings.openItem(GOALS_PLUGIN_ID, "plan", "Release");
+  assert.equal(ops.activeTab(saved()).view, "work");
+  ops.moveToSide(state, pane.id, tab.id);
+  openings.openItem(GOALS_PLUGIN_ID, "plan", "Release");
+  assert.equal(ops.sideFront(saved()).view, "work");
+});
+
 test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all hidden open-tab frames with no eviction cap", () => {
   const ops = fresh();
   const state = ops.create();

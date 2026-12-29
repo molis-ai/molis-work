@@ -415,7 +415,7 @@ function forgetRecord(ws: OpeningsWorkspace, plugin: string) {
   return true;
 }
 
-function recallOpening(ws: OpeningsWorkspace, plugin: string, itemId?: string) {
+function recallOpening(ws: OpeningsWorkspace, plugin: string, itemId?: string, view?: string, title?: string) {
   const at = ws.ops.locate(ws.state, plugin, itemId);
   if (!at || at.paneId === ws.ops.focused(ws.state).id) return false;
   ws.showToast?.(
@@ -427,7 +427,18 @@ function recallOpening(ws: OpeningsWorkspace, plugin: string, itemId?: string) {
   );
   if (at.side) {
     ws.column = "side";
+    // A new mount reads the tab during open. A live frame only becomes visible again, so send it the new selection.
+    const tab = view !== undefined && ws.state.side.blocks.find(block => block.kind === "pane" && block.itemId === at.side);
+    const mounted = tab && sideRootOf(tab.id);
+    if (tab) {
+      tab.view = view;
+      if (title) tab.title = title;
+    }
     ws.sidePane?.open(at.side);
+    if (tab && itemId && mounted && mounted.dataset.workSurface === plugin && mounted === sideRootOf(tab.id)) {
+      mounted.dataset.paneView = view || "";
+      selectSurfaceItem(ws, mounted, itemId, view, "open");
+    }
     return true;
   }
   ws.state.focusedPaneId = at.paneId;
@@ -530,8 +541,8 @@ function openItemInWorkspace(
   const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
   if (ws.openInSide(plugin, itemId, title) || ws.openItemInSide(plugin, itemId, title, from)) return;
   const focus = typeof opened === "object" && opened?.focus;
-  if (recallOpening(ws, plugin, itemId)) {
-    const root = focus && recordRootOf(ws);
+  if (recallOpening(ws, plugin, itemId, view, title)) {
+    const root = view === undefined && focus && recordRootOf(ws);
     if (root && root.dataset.workSurface === plugin) selectSurfaceItem(ws, root, itemId, view, "open");
     return;
   }

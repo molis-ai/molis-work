@@ -135,6 +135,11 @@ export function openDirectoryItem(page: GitPage): boolean {
 /** Which folder the page reads; without one, the project's default. */
 export function showFolder(page: GitPage, folder: string | undefined): void {
   if (page.folder === folder) return;
+  // Leaving a pending handover also ends the tab's claim on it. A restore can repeat its id at any press.
+  if (page.handing && (folder === undefined ? page.elsewhere : folder !== page.handing.folder)) {
+    page.handing = null;
+    page.handedTo = null;
+  }
   if (page.workspace && (folder === undefined ? page.elsewhere : folder !== page.workspace)) leaveFolder(page);
   page.folder = folder;
   void refresh(page);

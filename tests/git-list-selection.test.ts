@@ -6,12 +6,12 @@ import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 
 async function list(t: TestContext, action: "stage" | "unstage", locale: "zh" | "ja" | "en" = "zh") {
   const kind = action === "stage" ? "changes" : "staged";
-  let next: string | null = null;
+  let next: string | null = null, waiting = false;
   const page = mountGitClientHarness(t, (path, _method, _body, query) => {
     const workspace_id = query.get("workspace_id") ?? "first", workspace = { workspace_id, name: workspace_id };
     if (path === "/git/state") return {
       workspace, elsewhere: workspace_id === "second", view: { phase: "ready", counts: { conflicts: 0, changes: 0, staged: 0, [kind]: 2 } },
-      items: ["same", workspace_id].map(label => ({ path: [label], label, kind, code: kind === "staged" ? "M " : " M" })), next_cursor: next, handed: [],
+      items: ["same", workspace_id].map(label => ({ path: [label], label, kind, code: kind === "staged" ? "M " : " M" })), next_cursor: next, handed: waiting ? ["first"] : [],
     };
     if (path === "/git/summary") return { workspace, summary: { head_commit: "c".repeat(40), revision: workspace_id, branch: "main", branches: ["main"], merging: false, staged: [], conflicted: [], upstream: null, remotes: [] } };
     if (path === "/git/operations") return { workspace, items: [], next_cursor: null };
@@ -37,7 +37,7 @@ async function list(t: TestContext, action: "stage" | "unstage", locale: "zh" | 
   };
   const answer = (name = "first") => page.pending.get(take)![0]!.resolve({ handed: { paths: [name], message: "Handed over" } });
   const status = () => page.q("[data-git-sc-status]").textContent;
-  return { ...page, button, message, pick, picked, ready, open, post, receive, answer, status };
+  return { ...page, button, message, pick, picked, ready, open, post, receive, answer, status, stillWaiting: () => { waiting = true; } };
 }
 
 for (const action of ["stage", "unstage"] as const) {
@@ -156,4 +156,50 @@ test("returning to a folder cannot revive an earlier handover", async t => {
   assert.deepEqual(picked(), ["same"]);
   assert.equal(message.value, "");
   assert.equal(count(post), 0);
+});
+
+for (const change of ["pick", "unpick", "clear-text", "none", "moved", "gone"]) test("rechecking a failed handover after " + change, async t => {
+  const page = await list(t, "stage"), take = "POST /git/commits/taken";
+  await page.receive();
+  page.pending.get(take)![0]!.reject(new Error("interrupted receipt"));
+  await waitUntil(() => page.status() !== "", "asked to refresh");
+  if (change !== "gone") page.stillWaiting();
+  if (change === "pick" || change === "unpick") page.pick();
+  if (change === "unpick") page.pick();
+  if (change !== "none") for (const value of ["My words", ""]) {
+    page.message.value = value;
+    page.message.dispatchEvent({ type: "input" });
+  }
+  if (change === "moved") {
+    page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: handoverId("first"), intent: "restore" } });
+    page.open("second");
+  } else page.q("[data-git-refresh]").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.count(page.post), 0);
+  if (change === "moved" || change === "gone") {
+    assert.equal(page.count(take), 1);
+    await page.ready(change === "moved" ? "second" : "first");
+    assert.deepEqual(page.picked(), []);
+    return;
+  }
+  assert.equal(page.count(take), 2);
+  page.pending.get(take)![1]!.resolve({ handed: { paths: ["first"], message: "Handed over" } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(page.picked(), change === "pick" ? ["same"] : change === "unpick" ? [] : ["first"]);
+  assert.equal(page.message.value, change === "none" ? "Handed over" : "");
+  assert.equal(page.count(page.post), 0);
+});
+
+test("changing folders while the original handover is still offered does not pull the tab back", async t => {
+  const page = await list(t, "stage");
+  await page.receive();
+  page.stillWaiting();
+  page.open("second");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.count("POST /git/commits/taken"), 1);
+  page.answer();
+  await page.ready("second");
+  assert.deepEqual(page.picked(), []);
+  assert.equal(page.message.value, "");
+  assert.equal(page.count(page.post), 0);
 });

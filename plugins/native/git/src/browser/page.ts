@@ -147,7 +147,7 @@ export interface GitPage {
   /** The message offered while the box is empty: what was handed over with the changes, else one written from what is staged. */
   draft: string;
   /** The current handover, including edits made while the folder, handed files or later rows are read. */
-  handing: { folder: string; taking: boolean; picked: boolean; typed: boolean } | null;
+  handing: { folder: string; phase: "ready" | "taking" | "failed"; picked: boolean; typed: boolean } | null;
   /** The folder this page's tab is for, once something was handed over there: the next one comes to the same tab. */
   handedTo: string | null;
   handedMessage: string;

@@ -22,6 +22,13 @@ export function openHandover(page: GitPage, folder: string, again: boolean): voi
  * another folder is being read for it now.
  */
 export function handedAgain(page: GitPage, waiting: readonly string[]): boolean {
+  const hand = page.handing;
+  if (hand?.phase === "failed" && hand.folder === page.workspace) {
+    // A refresh after an interrupted receipt checks the same handover. Edits since it began still count.
+    if (waiting.includes(hand.folder)) hand.phase = "ready";
+    else page.handing = null;
+    return false;
+  }
   const folder = page.handedTo;
   if (folder === null || page.handing !== null || !waiting.includes(folder)) return false;
   expect(page, folder);
@@ -35,27 +42,29 @@ function expect(page: GitPage, folder: string): void {
   page.directoryItem = undefined; page.reopen = null;
   leavePull(page);
   if (inItem(page)) home(page);
-  page.handing = { folder, taking: false, picked: false, typed: false };
+  page.handing = { folder, phase: "ready", picked: false, typed: false };
 }
 
 /** Once the folder is read. What was handed over is given once, so what the person picks or writes after it stays theirs. */
 export async function takeHandover(page: GitPage): Promise<void> {
   const hand = page.handing;
-  if (!hand || hand.taking || page.workspace !== hand.folder || !page.view) return;
-  hand.taking = true;
+  if (!hand || hand.phase !== "ready" || page.workspace !== hand.folder || !page.view) return;
+  hand.phase = "taking";
   const { folder } = hand, end = begin(page);
   const current = () => page.lifetime.alive && page.handing === hand && page.workspace === folder;
   try {
     const { handed } = await request<{ handed: CommitHandover | null }>(page, "/commits/taken", "POST", { workspace_id: folder });
     if (handed && current()) await fill(page, handed, hand);
   } catch (error) {
-    if (current()) sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.handed.unread"), { retry: () => {
-      if (page.workspace !== folder || page.handing) return;
-      page.handing = { ...hand, taking: false };
+    if (!current()) return;
+    hand.phase = "failed";
+    sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.handed.unread"), { retry: () => {
+      if (!current() || hand.phase !== "failed") return;
+      hand.phase = "ready";
       void takeHandover(page);
     } }));
   } finally {
-    if (page.handing === hand) page.handing = null;
+    if (page.handing === hand && hand.phase !== "failed") page.handing = null;
     end();
   }
 }

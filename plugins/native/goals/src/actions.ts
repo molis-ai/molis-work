@@ -319,7 +319,7 @@ export type { GoalReadActionInput } from "./contract/goal-actions.js";
 export { goalsDeliverableActions, goalsArtifactInputActions, createGoalsDeliverableActionHandlers, type GoalDeliverable, type GoalDeliverablePorts } from "./deliverable-actions.js";
 export type { GoalListActionInput, GoalNoteActionInput } from "./action-schema.js";
 
-export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: GOALS_PLUGIN_ID, glyph: "target" }];
+export const goalSearchKinds = [{ kind: "goal", title: "Goal", title_text: { key: "goals.goal.artifact" }, surface: GOALS_PLUGIN_ID, glyph: "target" }];
 /** Goals' search source rereads when the page becomes visible again; the policy is declared on the listing action (`search_source`). */
 const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });

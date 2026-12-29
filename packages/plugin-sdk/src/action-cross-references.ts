@@ -327,6 +327,9 @@ function resultSubjectProblems(source: Declared): string[] {
   const declared = source.action.result_subject;
   if (declared === undefined || declared === null || declared === false) return [];
   if (!isRecord(declared)) return [`Action ${source.key}: the result subject declaration must be an object giving the output path of id (and optionally revision)`];
+  if (declared.kind !== undefined && (!isText(declared.kind) || !Array.isArray(source.action.subject_kinds) || !source.action.subject_kinds.includes(declared.kind))) {
+    return [`Action ${source.key}: result subject kind must be one of the action's subject_kinds`];
+  }
   const positions = declared.revision === undefined ? [declared.id] : [declared.id, declared.revision];
   return positions.flatMap(position => {
     if (typeof position !== "string") return [`Action ${source.key}: result subject positions must be written as paths in the output`];

@@ -32,11 +32,11 @@ import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-mo
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
-import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
+import { hostedPlace } from "../horizontal/assistant/dist/assistant-hosted.js";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { workflowsManifest } from "@molis-ai/molis-work-plugin-workflows";
-import { assistantActionContext, assistantActionRows, mayBeGiven } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
+import { assistantActionContext, assistantActionRows, mayBeGiven } from "../horizontal/assistant/dist/assistant-round-actions.js";
+import { endRounds, wroteInParts } from "../horizontal/assistant/dist/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";

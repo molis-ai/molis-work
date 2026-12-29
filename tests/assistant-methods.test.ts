@@ -26,8 +26,8 @@ import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host/testing";
-import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { roundSkillPicks } from "../apps/local-host/dist/assistant/assistant-work-reads.js";
+import { checkMaterials } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { roundSkillPicks } from "../horizontal/assistant/dist/assistant-work-reads.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";

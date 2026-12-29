@@ -5,9 +5,9 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
-import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { assistantScheduledRegistration, createScheduledWorks } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
+import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
+import { assistantActionContext } from "../horizontal/assistant/dist/assistant-round-actions.js";
+import { assistantScheduledRegistration, createScheduledWorks } from "../horizontal/assistant/dist/assistant-scheduled.js";
 import { toldNow } from "./fixtures/told-now.js";
 
 const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", PROJECT = "project-a";

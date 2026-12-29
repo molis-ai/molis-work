@@ -10,8 +10,8 @@ import type { HostHomeCatalog } from "./project-host-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { registerHostPlatformProviders } from "./project-host-platform.js";
 import type { mainlinePresentations } from "./mainline-actions.js";
-import type { projectActionInstallationsIn } from "./project-plugin-ports.js";
-import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import type { homeActionInstallationsIn, projectActionInstallationsIn } from "./project-plugin-ports.js";
+import type { SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import type { AutomationOfferHooks, RecommendationEntry } from "./automation-recommendations.js";
 import type { ActionCallLog } from "./action-call-log.js";
 import type { HostObservation } from "./observation-host.js";
@@ -62,6 +62,8 @@ export interface HostActionDirectory {
   refuseUnlistedAction: Actions["refuseUnlistedAction"];
   /** The installations a project's actions run as, observed without reactivating plugins; `null` when the project is not open. */
   projectActionInstallations(project: LocalHostProjectReference): Promise<ReturnType<typeof projectActionInstallationsIn> | null>;
+  /** Those the Home's own actions run as, while they run. */
+  readonly homeActionInstallations: ReturnType<typeof homeActionInstallationsIn>;
   /** A directory has already prepared these providers. Observe the same installation owner without reactivating plugins. */
   mainlinePresentations(project: string, client: BoundActionClient, subjects: ActionSubject[], signal: AbortSignal): ReturnType<typeof mainlinePresentations>;
 }

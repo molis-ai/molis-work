@@ -4,7 +4,7 @@ import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionDefinition, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,8 +12,9 @@ import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@mol
 import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantFailureWords } from "../apps/local-host/dist/assistant/assistant-errors.js";
-import { knownExecutors, WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { assistantFailureWords } from "../horizontal/assistant/dist/assistant-errors.js";
+import { knownExecutors } from "../apps/local-host/dist/executor-offers.js";
+import { WorkExecutor } from "../horizontal/assistant/dist/work-executor.js";
 
 // S-62 (specs/archive/repository-anti-corruption PG-036, C8-3): the Assistant hands a part to a plugin only by the
 // work-executor protocol and the plugin's id. A look-alike is not an executor; a plugin that is gone, unavailable or short of a role is
@@ -112,11 +113,10 @@ test("W1-f S-62 another plugin registering same-named executor roles does not ta
 });
 
 test("RAC-443 S-62 the Assistant names no plugin: assistant-coding.ts is gone and no file of the Assistant spells Coding's id, its actions or its work kind", () => {
-  const dir = join(process.cwd(), "apps/local-host/src/assistant");
-  assert.equal(existsSync(join(dir, "assistant-coding.ts")), false);
   const found: string[] = [];
-  for (const name of readdirSync(dir).filter(file => file.endsWith(".ts"))) {
-    const text = readFileSync(join(dir, name), "utf8");
+  for (const folder of ["horizontal/assistant/src", "apps/local-host/src/assistant"]) for (const name of readdirSync(join(process.cwd(), folder)).filter(file => file.endsWith(".ts"))) {
+    assert.notEqual(name, "assistant-coding.ts");
+    const text = readFileSync(join(process.cwd(), folder, name), "utf8");
     for (const pattern of [/["'`]coding["'`]/, /\bcoding\.(state|sessions|runs|executor)/, /4195638c-0ef3-4d89-9f95-e97baad5e8c8/, /CodingUnavailable|coding_unavailable|coding_session_id/]) {
       if (pattern.test(text)) found.push(`${name}: ${pattern}`);
     }

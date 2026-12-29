@@ -32,8 +32,8 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
-@media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:var(--window-titlebar-height);--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+@media ${PHONE}{${PAGE}{--out:12px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
@@ -82,37 +82,43 @@ ${PAGE} .tab-strip{
 
 /* The window is one ground without an edge: a page, the directory and the bar stand on it and nothing is drawn round them. Only a
    block of the right column floats over it. */
-${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
-${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
-${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
-/* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
-   above the measured dock so the last action is reachable without clearing the question. */
-${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
+${STAGE} {
+  & :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
+  & ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
+  & .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
+  /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
+     above the measured dock so the last action is reachable without clearing the question. */
+  & .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
+}
 ${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
 ${SETTINGS}{background:none}
 ${STAGE} ${FOOT}>*{bottom:var(--foot);block-size:auto}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{mask-image:none}
 /* Split: space parts two pages, and one short line half way along it, which is also what one takes hold of. The strips at the top stand
    in the top strip itself, each over its own page and clear of the keys at the two ends; what they leave empty still drags the window. */
-${STAGE}[data-split]{z-index:31;pointer-events:none}
-${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
-${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
-${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
-${STAGE} .tab-workspace[data-split] .tab-item{pointer-events:auto}
+${STAGE} {
+  &[data-split]{z-index:31;pointer-events:none}
+  & .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
+  & .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
+  & .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
+  & .tab-workspace[data-split] .tab-item{pointer-events:auto}
+}
 ${PANE}>.tab-strip{flex:none;height:46px;margin:0;padding:0 10px}
 ${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
 /* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
 ${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
 ${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
 ${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
-${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
-${STAGE} .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
-${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+${STAGE} {
+  & .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
+  & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
+  & .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
+  & .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
+  & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
+  & .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
+  & .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
+  & .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+}
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
@@ -312,13 +318,55 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.bar-panel[data-project-panel=matters]{width:364px;border-radius:18px}
-.project-panel-heading{display:flex;align-items:center;gap:6px;margin:6px 4px 3px}
-.project-panel-heading .mw-menu__item{min-width:0;gap:10px;font-size:17px;font-weight:650}
-.project-panel-heading .mw-menu__item[aria-current]:not(:hover,:focus-visible){background:none}
-.project-panel-heading .mw-menu__item>svg{width:19px;height:19px}
-.project-panel-heading .mw-btn{flex:none;color:var(--muted)}
-.project-panel-matters{display:flex;flex-direction:column;min-width:0}
+.bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;border-radius:18px;padding:10px 10px 0}
+.bar-panel[data-project-panel=matters][hidden],.bar-panel--projects [hidden]{display:none!important}
+.bar-panel[data-project-panel=matters] .project-panel-list,.project-picker{display:flex;flex:1;flex-direction:column;min-height:0}
+.project-strip{display:grid;flex:none;grid-template-columns:minmax(0,1fr) fit-content(58%) minmax(0,1fr);align-items:stretch;min-height:46px;padding:5px;box-sizing:border-box;border-radius:12px;background:var(--surface-soft);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.project-strip :is(button,a){display:flex;justify-content:center;align-items:center;min-width:0;padding:4px 9px;gap:7px;border:0;border-radius:10px;text-decoration:none;background:transparent;font:inherit;font-size:13px;line-height:1.4;font-weight:500;color:var(--muted);cursor:pointer;-webkit-user-drag:none}
+.project-strip [data-project-choose]{grid-column:2;grid-row:1;padding-inline:15px 11px;font-size:15px;font-weight:600;color:var(--ink);background:var(--popover);box-shadow:var(--lift-1)}
+.project-strip [data-project-choose]:only-child{grid-column:1/-1;max-width:90%;justify-self:center}
+.project-strip[data-pair]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.project-strip[data-pair] [data-project-choose]{grid-column:1}
+.project-strip[data-pair] .project-neighbor[data-project-step]{grid-column:2}
+.project-strip svg{width:15px;height:15px;flex:none;color:var(--muted)}
+.project-strip span{min-width:0;${ELLIPSIS}}
+.project-strip [data-project-choose] span{display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance}
+.project-strip [aria-expanded=true] svg{transform:rotate(180deg)}
+.project-strip .project-neighbor{grid-row:1;grid-column:1}
+.project-strip .project-neighbor[data-project-step="1"]{grid-column:3;flex-direction:row-reverse}
+.project-strip .project-neighbor span{flex:1;text-align:center}
+.project-strip .project-neighbor:is(:hover,:focus-visible){color:var(--ink);background:var(--nav-hover)}
+.project-strip :is(button,a):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
+.project-picker{padding:12px 2px 9px;gap:6px}
+.project-picker-find{display:flex;align-items:center;gap:6px}
+.project-picker-find label{display:flex;align-items:center;position:relative;min-width:0;flex:1}
+.project-picker-find label>svg{position:absolute;left:12px;width:15px;height:15px;color:var(--muted)}
+.project-picker-find .mw-input{width:100%;padding-inline-start:34px}
+.project-picker-find a.mw-menu__item{width:auto}
+.project-picker-items{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.project-picker-items p{margin:16px;text-align:center;color:var(--muted);font-size:13px}
+.project-picker-items .mw-menu__item>span{white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
+.project-actions.mw-menu{position:absolute;box-sizing:border-box;z-index:5;inset:auto 12px 50px auto;max-width:calc(100% - 24px);width:228px;max-height:calc(100% - 61px);overflow:auto;overscroll-behavior:contain;padding:5px;border-radius:13px;background:var(--popover);box-shadow:var(--lift-3)}
+.project-actions-space{display:flex;align-items:center;gap:4px}
+.project-actions-space [data-project-home]{min-width:0}
+.project-actions-space [data-project-home] span{min-width:0;${ELLIPSIS}}
+.project-actions-space .mw-btn{flex:none}
+.project-actions.mw-menu .mw-menu__item,.project-actions .project-panel-jot{min-height:34px}
+.project-actions .project-panel-jot{width:100%;margin:0;padding:6px 10px;gap:10px;border-radius:10px;color:var(--ink);font-size:13px;font-weight:500}
+.project-actions .project-panel-jot svg{width:16px;height:16px;color:var(--muted)}
+.project-actions.mw-menu hr{width:auto;margin:4px 5px}
+@container project (max-width:440px){
+  .project-strip :is(button,a){gap:3px;padding-inline:4px}
+  .project-strip [data-project-choose]{padding-inline:9px 6px}
+  .project-strip .project-neighbor svg{display:none}
+}
+@media ${PHONE},(pointer:coarse){
+  .bar-panel[data-project-panel=matters]{height:434px;padding:8px 8px 0}
+  .project-strip :is(a,button),.project-actions.mw-menu :is(.mw-menu__item,.project-panel-jot,.mw-btn),.project-picker :is(.mw-input,.mw-menu__item){min-height:44px}
+  .project-actions.mw-menu{bottom:57px;max-height:calc(100% - 66px)}
+  .project-picker-find .mw-input{font-size:16px}
+}
+.project-panel-matters{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
 .mw-account-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:11px;font-weight:600;line-height:18px;text-align:center}
 .mw-account-count[hidden]{display:none}
 .mw-menu__item[data-dot]::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border-radius:50%;background:var(--accent)}

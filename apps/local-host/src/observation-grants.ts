@@ -7,7 +7,7 @@ import type { PermissionChange } from "@molis-ai/molis-work-service-permissions"
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { liveObservation } from "./observation-live.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { invalidateExecutorOffers } from "./work-executor.js";
+import { invalidateExecutorOffers } from "./executor-offers.js";
 
 /** Whose a lasting grant is, where a record may name it as it is: our own ids. */
 const HOLDERS: Record<string, string> = { plugin: "plugin", mcp_client: "action_client", workflow: "workflow", scheduled_task: "scheduled_task", space: "space" };

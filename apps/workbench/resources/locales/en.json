@@ -8146,7 +8146,7 @@
     "workbench.home.layout.block.next": "Next steps",
     "workbench.home.layout.text-untitled": "Text block",
     "workbench.home.layout.custom-block-untitled": "Custom block",
-    "workbench.home.layout.ask-assistant": "Arrange with Assistant",
+    "workbench.home.layout.ask-assistant": "Describe layout changes to the Assistant",
     "workbench.home.layout.restore-hidden-rows": {
       "plural_arg": "count",
       "forms": {
@@ -8173,7 +8173,7 @@
     "workbench.home.layout.reset": "Restore default",
     "workbench.home.layout.done": "Done",
     "workbench.home.layout.saving": "Saving home layout…",
-    "workbench.home.layout.save-failed": "We couldn’t confirm whether your home layout was saved. Check the latest layout before saving your edits.",
+    "workbench.home.layout.save-failed": "Couldn’t confirm the save. Retrying checks the latest layout first.",
     "workbench.home.layout.read-failed": "Couldn’t load the latest layout. Reload it to resume saving your edits.",
     "workbench.home.layout.reload": "Reload layout",
     "workbench.home.layout.text-removed": "Block {position} was removed. You can save your edits as a new text block.",

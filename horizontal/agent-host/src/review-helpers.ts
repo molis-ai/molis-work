@@ -641,3 +641,15 @@ export async function executeRespondOne(ctx: RespondOneContext) {
     return { error, receipt: ctx.receipt(input.review_id)! };
   } finally { claim.responding = false; if (!claim.unknown && claims.get(input.review_id) === claim) claims.delete(input.review_id); }
 }
+
+/** Each owner waits for its own in-flight work on close. Concurrent reads of one project share the same refresh. */
+export function reviewRefresh(pending: Map<string, Promise<void>>, closed: () => boolean, refresh: (projectId: string) => Promise<void>) {
+  return (projectId: string) => {
+    if (closed()) return Promise.resolve();
+    const previous = pending.get(projectId);
+    if (previous) return previous;
+    const work = refresh(projectId).finally(() => pending.delete(projectId));
+    pending.set(projectId, work);
+    return work;
+  };
+}

@@ -20,6 +20,10 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveWebLocale } from "./web-locale.js";
 import { readLocalWebBody, requestHost, sendLocalWebJson } from "./web-http.js";
 
+function requireInstallationMenu(): never {
+  throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
+}
+
 /** One encrypted record; the storage owner supplies locking, encryption and atomic replacement. */
 export function createHostAccountStorage(home: string, config: AccountEnvironmentConfig): AccountSessionStorage {
   const binding = [realpathSync(home), config.environmentId, config.authOrigin, config.applicationId, config.clientId, config.productOrigin];
@@ -161,19 +165,13 @@ export function bindAccountHost(host: HostPersonEntry, home: string, options?: A
       create: (input, guard) => {
         // S-unified-account-borrowed-home: the installation entry owns login and switching; this Home only re-verifies.
         if (!input || typeof input !== "object" || !("purpose" in input) || !["BIND", "REPLACE"].includes(String(input.purpose))) {
-          throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
+          requireInstallationMenu();
         }
         return authentication!.create(input, guard);
       },
-      loginPassword: () => {
-        throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
-      },
-      sendVerification: () => {
-        throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
-      },
-      loginCode: () => {
-        throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
-      },
+      loginPassword: requireInstallationMenu,
+      sendVerification: requireInstallationMenu,
+      loginCode: requireInstallationMenu,
     } : authentication!, control)),
     matchesNativeCallback: (url, origin) => {
       if (!authentication) return false;
@@ -213,7 +211,7 @@ export async function handleAccountAuthenticationHttp(request: IncomingMessage, 
   const operation = provider ? "provider" : capabilities ? "get" : login ?? (create ? "create" : reset ? "reset" : reauth ? "reauthenticate" : sensitive ? "mutate" : match![2] ?? "get"), handle = match?.[1] ?? "";
   if (request.method !== (operation === "get" || operation === "wait" ? "GET" : "POST")) throw accountErrors.invalid_request("Invalid authentication method", { key: "common.error.invalid" });
   // S-unified-account-borrowed-home: the installation entry owns login and switching; a borrowed Home refuses direct login endpoints.
-  if ((login || provider) && account.borrowedSession) throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
+  if ((login || provider) && account.borrowedSession) requireInstallationMenu();
   await withResponseAbort(response, async signal => {
     const body = request.method === "GET" ? undefined : await readLocalWebBody(request, 4096);
     if (request.method === "GET" && (request.headers["transfer-encoding"] || Number(request.headers["content-length"] ?? 0) !== 0)) throw accountErrors.invalid_request("Authentication reads do not accept a body", { key: "common.error.invalid" });
@@ -295,7 +293,7 @@ export async function handleAccountHttp(request: IncomingMessage, response: Serv
   const activity = url.pathname === "/api/account/activity" && request.method === "POST";
   const logout = url.pathname === "/api/account/logout" && request.method === "POST";
   // S-unified-account-borrowed-home: signing out needs the installation's preparation barrier, not this Home's request.
-  if (logout && account.borrowedSession) throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
+  if (logout && account.borrowedSession) requireInstallationMenu();
   if (!read && !activity && !logout && !profile && !methods && !managementRoute) throw accountErrors.not_found("Account operation is not available", { key: "common.error.not-found" });
   if ((read || methods || (managementRoute && !managementRoute.write)) && (request.headers["transfer-encoding"] || (request.headers["content-length"] && request.headers["content-length"] !== "0")))
     throw accountErrors.invalid_request("Account session reads do not accept a body", { key: "common.error.invalid" });

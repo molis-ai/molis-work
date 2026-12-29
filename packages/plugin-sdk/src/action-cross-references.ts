@@ -1,5 +1,7 @@
-import { canonicalJsonText, isRecord } from "./json-value.js";
-import { isId, isOutputPath, isText } from "./action-declarations.js";
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
+import { isActionId as isId } from "@molis-ai/molis-work-contracts/platform/actions";
+import { canonicalJsonText, isNonBlankText as isText, isRecord } from "./json-value.js";
+import { isOutputPath } from "./action-declarations.js";
 import { readerKinds } from "./source-declarations.js";
 import { workExecutorSetProblems } from "./service-declarations.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -30,7 +32,7 @@ export function schemaFields(schema: unknown): { properties: string[]; required:
   const levels = isSchema(schema) ? [...levelsOf(schema, schema, new Map(), true)] : [];
   return {
     properties: [...new Set(levels.flatMap(level => isSchema(level.schema.properties) ? Object.keys(level.schema.properties) : []))],
-    required: [...new Set(levels.filter(level => level.always).flatMap(level => strings(level.schema.required)))],
+    required: [...new Set(levels.filter(level => level.always).flatMap(level => stringItems(level.schema.required)))],
   };
 }
 
@@ -85,10 +87,6 @@ function internalRef(root: Schema, ref: string): Schema | undefined {
 function decodePointer(part: string): string {
   try { return decodeURIComponent(part).replaceAll("~1", "/").replaceAll("~0", "~"); }
   catch { return part; }
-}
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 function isSchema(value: unknown): value is Schema {

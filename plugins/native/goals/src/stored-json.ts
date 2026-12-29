@@ -30,3 +30,11 @@ export function storedJson<T>(row: StoredRow, table: string, column: string, fal
   }
   throw storedRecordErrors.record_unreadable("Invalid JSON in a stored Goals record", { key: "common.error.internal" }, { storage: { table, column, row_ref: String(ref) } });
 }
+
+export function optionalText(value: unknown): string | null {
+  return value == null ? null : String(value);
+}
+
+export function number(value: unknown): number {
+  return Number(value ?? 0);
+}

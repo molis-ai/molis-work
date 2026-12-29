@@ -22,7 +22,6 @@ export const SYNC_HOME_TABLES: HomeTables = { block: 'sync', owner: 'modules/syn
 export function openSyncDatabase(home: string) {
   return openHomeBlockDatabase(home, SYNC_HOME_TABLES);
 }
-export const SYNC_HOME_STORE = { path: 'sync', library: { baseline: SYNC_STORE_BASELINE } } as const;
 
 const cycleDatabase = new AsyncLocalStorage<{ home: string; signal: AbortSignal; database: DatabaseSync | null }>();
 

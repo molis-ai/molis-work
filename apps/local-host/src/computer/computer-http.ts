@@ -2,7 +2,7 @@ import { accessSync, constants } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { WebSocket } from "ws";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, assertAuthorityThenCheckAbort, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -176,8 +176,7 @@ export const computerActions = {
     description: "Read whether AI computer use is enabled and which desktop apps are forbidden.",
     input_schema: { type: "object", properties: {} },
   }, (entry, _input, caller) => {
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     return readComputerSettings(entry);
   }),
   writeSettings: computerDoor.define({
@@ -188,8 +187,7 @@ export const computerActions = {
     input_schema: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     return writeComputerSettings(entry, input.enabled);
   }),
   setForbidden: computerDoor.define({
@@ -208,8 +206,7 @@ export const computerActions = {
   }, async (entry, input, caller) => {
     if (!input.remove) assertBundleId(input.bundle_id);
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     return updateComputerForbidden(entry, input);
   }),
   setPermissions: computerDoor.define({
@@ -224,8 +221,7 @@ export const computerActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     return requestComputerPermission(entry, input.kind);
   }),
   setControl: computerDoor.define({
@@ -240,8 +236,7 @@ export const computerActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     return runComputerControl(entry, input.action);
   }),
   deleteRecord: computerDoor.define({
@@ -257,8 +252,7 @@ export const computerActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
+    assertAuthorityThenCheckAbort(caller);
     return { removed: entry.records.remove(input.record_id) };
   }),
   receiveRecord: computerDoor.define({
@@ -277,8 +271,7 @@ export const computerActions = {
     },
   }, async (entry, input, caller) => {
     const checkCurrent = () => {
-      requireSynchronous(caller.assert_authority_current?.());
-      caller.signal?.throwIfAborted();
+      assertAuthorityThenCheckAbort(caller);
     };
     return receiveComputerRecord(entry, input, {
       beforeEffect: () => caller.beforeEffect(),

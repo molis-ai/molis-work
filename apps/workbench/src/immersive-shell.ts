@@ -1,7 +1,7 @@
 import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, t as uiText, icon as glyph, renderButton, renderMenuItem, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard } from "./plugin-catalog.js";
+import { extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard, type RailEntry } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
@@ -29,8 +29,8 @@ function renderPluginGlyph(icon: ImmersiveShellPrimitives["icon"], plugin: { gly
   return icon(plugin.glyph);
 }
 
-function directoryPlugins(directory: PluginDirectory, enabled: readonly string[]) {
-  return railEntries(enabled, directory).map(entry => ({
+function shellPlugin(entry: RailEntry) {
+  return {
     id: entry.id,
     surface: entry.surface,
     label: entry.label,
@@ -38,7 +38,7 @@ function directoryPlugins(directory: PluginDirectory, enabled: readonly string[]
     ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
     group: entry.group,
     rail: entry.rail,
-  }));
+  };
 }
 
 function pluginLink(
@@ -54,18 +54,6 @@ function pluginLink(
   // One line under the name says what the person gets there (the switcher shows it; the Dock does not).
   const hint = plugin.hint ? `<small class="plugin-rail-hint">${escapeHtml(plugin.hint)}</small>` : "";
   return `<button class="plugin-rail-item" type="button" data-plugin-id="${plugin.id}" data-work-surface-open="${plugin.surface}"${aria} title="${plugin.label}">${renderPluginGlyph(icon, plugin)}<span>${plugin.label}</span>${hint}${suffix}</button>`;
-}
-
-function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
-  return islandEntries(enabled, directory).map(entry => ({
-    id: entry.id,
-    surface: entry.surface,
-    label: entry.label,
-    glyph: entry.glyph as PluginIconName,
-    ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
-    group: entry.group,
-    rail: entry.rail,
-  }));
 }
 
 /**
@@ -106,8 +94,8 @@ export function renderPluginRail(
     .map(entry => entry.plugin_id);
   const addable = [...new Set([...cards.map(card => card.id), ...directoryAddable])].filter(id => !have.has(id) && !extendIds.has(id));
   const everyone = [...enabled, ...addable];
-  const entries = directoryPlugins(directory, everyone);
-  const islands = islandPlugins(directory, everyone);
+  const entries = railEntries(everyone, directory).map(shellPlugin);
+  const islands = islandEntries(everyone, directory).map(shellPlugin);
   const summaries = pluginStageSummaries(directory);
   // A summary is the Plugin's own text, so it is English in that Plugin's own words and nobody else's.
   const names = new Map<string, string>([...entries, ...islands].map(plugin => [plugin.id, plugin.label]));
@@ -201,7 +189,7 @@ export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enable
   // The platform's own surfaces with an extend place (the plugin studio, 47-1 C) are in every project, beside the market, read from
   // their declarations like a plugin's; nobody turns them on.
   const hosted = hostSurfaces ? hostSurfaceEntries().filter(entry => entry.rail === "extend") : [];
-  const builder = [...directoryPlugins(directory, enabled).filter(plugin => plugin.rail === "extend"), ...hosted]
+  const builder = [...railEntries(enabled, directory).map(shellPlugin).filter(plugin => plugin.rail === "extend"), ...hosted]
     .map(plugin => row({ ...plugin, glyph: plugin.glyph as PluginIconName })).join("");
   const market = row({ id: "market", surface: "market", label: uiText.text("workbench.plugin-panel.all"), glyph: "grid" },
     `<small data-plugin-panel-left></small><b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"></b>`);

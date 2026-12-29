@@ -1,4 +1,4 @@
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createElement as mk, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SideShown } from "./reviews.js";
 
 interface HelpTopic {
@@ -16,13 +16,6 @@ function mountHelp() {
   const bodyEl = root.querySelector<HTMLElement>("[data-side-help-body]");
 
   const str = (v: unknown) => (typeof v === "string" ? v : "");
-  const mk = (tag: string, cls: string, text?: string) => {
-    const el = document.createElement(tag);
-    if (cls) el.className = cls;
-    if (text !== undefined) el.textContent = text;
-    return el;
-  };
-
   function paint(target: HelpTopic) {
     if (!target || typeof target !== "object") return;
     const topicTitle = str(target.title);

@@ -25,6 +25,10 @@ export function isCanonicalUnsignedString(value) {
   return typeof value === 'string' && UNSIGNED_RE.test(value);
 }
 
+export function canonicalOr(value, fallback) {
+  return isCanonicalUnsignedString(value) ? value : fallback;
+}
+
 export function isCanonicalSignedString(value) {
   return typeof value === 'string' && SIGNED_RE.test(value);
 }
@@ -115,15 +119,6 @@ export function assertSafeTimestamp(value, field = 'timestamp') {
     throw new DecimalAmountError('INVALID_TIMESTAMP', field, `invalid non-negative timestamp: ${field}`);
   }
   return value;
-}
-
-/** Normalize a canonical decimal string or BigInt for lossless status output. */
-export function canonicalUnsignedString(value, field = 'amount') {
-  return toStorageDecimal(value, field);
-}
-
-export function canonicalSignedString(value, field = 'amount') {
-  return toStorageDecimal(value, field, { signed: true });
 }
 
 /** Round-half-up integer division for signed numerators and positive denominators. */

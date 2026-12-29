@@ -728,7 +728,13 @@ test("tools switch in one full-height panel without moving the main tab or reloa
   assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block]:not([hidden]) [data-side-switch]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
 
-  await b.click("[data-side-block]:not([hidden]) [data-side-switch]");
+  const title = "[data-side-block]:not([hidden]) [data-side-switch]";
+  await b.click(title);
+  const menu = await b.box("[data-side-panel] [role=menu]:popover-open");
+  const trigger = await b.box(title);
+  assert.ok(menu.top >= trigger.bottom && menu.top <= trigger.bottom + 8);
+  assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('[data-side-panel] [role=menuitemradio] svg')]
+    .filter(icon => getComputedStyle(icon).visibility === 'visible').map(icon => icon.closest('button').ariaChecked)`), ["true"]);
   await b.key("ArrowDown");
   await b.key("Enter");
   await b.settle();

@@ -84,7 +84,11 @@ function focusSideBlock(c: SideCtx, key: string, into = false) {
       frame.focus();
       frame.contentWindow?.focus();
     });
-  } else c.views.block(key)?.querySelector<HTMLElement>("[data-side-switch]")?.focus({ preventScroll: true });
+  } else {
+    // A nested editor can reclaim focus just after it is hidden. Use the same return path as a close.
+    c.back = c.views.block(key)?.querySelector<HTMLElement>("[data-side-switch]") ?? null;
+    c.back?.focus({ preventScroll: true });
+  }
 }
 
 function giveSideFocusBack(c: SideCtx, key: string) {

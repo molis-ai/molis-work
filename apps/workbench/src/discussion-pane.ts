@@ -86,6 +86,7 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-side-block[data-side-block=discussion]{container:discussion/inline-size}
 @container discussion (width < 308px){
   .mw-side-block[data-side-block=discussion]>header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:46px;gap:0 4px;height:auto;padding-inline:8px}
+  .mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{max-width:none}
   .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{grid-area:2/1/3/-1;margin:0;padding-bottom:4px}
   .mw-side-block .mw-btn.mw-disc-now{flex:1;min-width:0;padding-inline:4px}
 }
@@ -293,9 +294,9 @@ body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussi
   &[data-featured]{
     padding:4px 8px;
     &:not([data-open]) .mw-disc-conclusion-kind{color:var(--green);font-weight:600}
-    >button[aria-expanded]{padding:4px 0;align-items:flex-start;font:500 14px/1.6 var(--font);>svg{margin-top:4px;color:var(--muted)}}
+    >button[aria-expanded]{padding:4px 0;align-items:flex-start;font:500 14px/1.6 var(--font);text-wrap:pretty;>svg{margin-top:4px;color:var(--muted)}}
     >button[aria-expanded=true]>svg{rotate:180deg}
-    >.mw-btn{margin-inline-start:-8px;font-size:12px;color:var(--ink-soft)}
+    >.mw-btn{margin-inline-start:-8px;font-size:12px;color:var(--ink-soft);border-color:transparent;background:none;box-shadow:none;&:hover{background:var(--nav-hover)}}
     >.mw-disc-decision-more{padding:4px 0}
   }
 }

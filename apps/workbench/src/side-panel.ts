@@ -288,6 +288,7 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-btn[data-computer-action="stop"]{color:var(--red)}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
 .side-computer-status[hidden]{display:none}
+.side-computer-status p{margin:0;color:var(--ink-soft)}
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
@@ -385,7 +386,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:4px 14px 12px;border-bottom:1px solid var(--line)}
 .side-files-preview-title{display:grid;flex:1 1 15em;min-width:0}
 .side-files-preview-title strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px;font-weight:500}
-.side-files-preview-head .mw-btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
+.side-files-preview-head .mw-btn{margin-left:36px;max-width:calc(100% - 36px);height:auto;white-space:normal;overflow-wrap:anywhere}
 .side-files-preview-title small{color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .side-files-preview-head .mw-btn[hidden]{display:none}
 .side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
@@ -566,6 +567,9 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .mw-side-column [data-side-switch]:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
 [data-side-switch]>svg{flex:none;width:16px;height:16px;color:var(--ink-soft)}
 [data-side-switch]>svg:last-child{width:12px;height:12px;color:var(--muted);margin-inline-start:-3px}
+/* The same choices are also used before notifications load their sheet. */
+.mw-side-column .notice-menu{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 60px);overflow:auto}
+.mw-side-column .notice-menu__mark[data-empty]{visibility:hidden}
 [data-side-label]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(pointer:coarse){.mw-side-column [data-side-switch]{min-height:44px}}
 .mw-side-column .mw-side-block[hidden]{display:none}

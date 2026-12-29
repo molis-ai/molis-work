@@ -169,8 +169,7 @@ test("closing a nested capture frame keeps the next Tab in the visible workbench
   for (const step of [1, 2]) {
     await browser.click(switcher);
     await browser.click("[data-side-panel] [data-choice='1']");
-    if (step === 1) await browser.waitFor(`document.activeElement.matches('${switcher}')`);
-    else await capture.composerFocused();
+    await browser.waitFor(`document.activeElement.matches('${switcher}')`);
     assert.equal(await browser.evaluate(`document.hasFocus() && document.activeElement.checkVisibility() && Boolean(document.querySelector('[data-side-tool][aria-pressed=true][data-side-plugin]')?.dataset.sidePlugin.endsWith('/capture')) === ${step === 2}`), true);
   }
   await capture.until("$('[data-issue-composer] textarea')?.checkVisibility()");

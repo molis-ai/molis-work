@@ -91,8 +91,10 @@ export const SHELF_STYLES = `
     @container shelf (min-width: 265px) and (max-width: 420px) {
       .shelf-stage-chrome { margin-inline: 4px; }
       .shelf-tabs { gap: 0 12px; }
-      .shelf-row:not([aria-expanded=true]) .shelf-name__stem { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-      .shelf-row .shelf-name__ext { align-self: end; }
+      .shelf-row:not([aria-expanded=true]) .shelf-name:has(.shelf-name__stem) {
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+        .shelf-name__stem { white-space: normal; }
+      }
     }
   }
   [data-shelf] .shelf-side-op {

@@ -27,9 +27,12 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
   const { workspace_id } = await setProjectDefaultFolder(home.web, project_id, directory);
   const file = join(directory, "notes.txt");
   const before = "Ship on Friday\n";
-  await writeFile(file, before);
+  const fees = (rate: string) => Array.from({ length: 480 }, (_, i) =>
+    i % 8 === 0 ? `  fee-${i} ${rate}\n` : `Item ${i}\n`).join("");
+  const original = before + fees("old");
+  await writeFile(file, original);
   await home.web.post(prefix + "/api/materials/capture", { workspace_id, path: ["notes.txt"],
-    fingerprint: createHash("sha256").update(before).digest("hex"), port: "before" });
+    fingerprint: createHash("sha256").update(original).digest("hex"), port: "before" });
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   try {
@@ -46,7 +49,7 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open project materials");
     assert.doesNotMatch(await frame.evaluate<string>("document.body.innerText"), /diff\.stage\./);
     const after = 'Ship <em>on Monday</em> </script><script>window.ran=true</script>';
-    await writeFile(file, after + "\n");
+    await writeFile(file, after + "\n" + fees("new"));
     await frame.click(materials);
     await page.wait("document.querySelector('[data-side-files-root]')?.checkVisibility()");
     assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), DIFF_PLUGIN_ID);
@@ -63,7 +66,22 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     assert.ok(await frame.evaluate(rows + ".includes('Ship on Friday')"));
     assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
     assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('.mw-diff-rows :is(em,script)'))"), false);
+    const line = "[...document.querySelectorAll('.mw-diff-rows code')].find(el => el.textContent.includes('fee-240 new'))";
+    const inView = (element: string) => `(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.height > 0 &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })(${element})`;
+    await frame.evaluate(line + ".scrollIntoView({ block: 'center', behavior: 'instant' })");
+    for (const mode of ["split", "unified"]) {
+      const toggle = `[data-diff-layout="${mode}"]`;
+      assert.ok(await frame.evaluate(inView(`document.querySelector('${toggle}')`)), "the layout control stays within reach");
+      await frame.click(toggle);
+      await frame.waitFor(`document.querySelector('.mw-diff')?.dataset.mode === '${mode}'`);
+      assert.ok(await frame.evaluate(inView(line)), "the revised fee stays in view in " + mode);
+    }
     await writeFile(file, "Live only\n");
+    await frame.evaluate("document.querySelector('[data-companion-list]').scrollTop = 0");
     // Reading again brings the same fixed content, so what is on show stays as it is, with the reader's place in it.
     await frame.evaluate(`(() => { const original = window.molisWorkRequest; window.reads = 0; window.firstRows = document.querySelector('.mw-diff-rows');
       window.molisWorkRequest = Object.assign(async (...input) => { const answer = await original(...input); window.reads += 1; return answer; }, original); })()`);

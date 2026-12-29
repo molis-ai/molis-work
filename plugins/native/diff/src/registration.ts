@@ -13,5 +13,6 @@ export const registration: PluginRegistration = {
 export const workbench: PluginWorkbenchRegistration = {
   order: 23,
   contributions: [diffUiContribution],
+  stylesheet: `.mw-diff-sides:has([data-diff-layouts]:not([hidden])) { position: sticky; top: 0; z-index: 2; background: var(--paper); }`,
   clientFactory: new URL("./client.mjs", import.meta.url),
 };

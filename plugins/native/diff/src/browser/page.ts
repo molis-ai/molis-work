@@ -1,6 +1,6 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindDiffFolds, isAbort, pluginRequest, readStoredText, requiredQuery, revealDiffFold, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { alignSplitRows, renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { escapeHtml, icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -24,6 +24,30 @@ const required = requiredQuery(selector => `Diff page: ${selector} is missing`);
 const LAYOUT_KEY = "molis-diff-layout";
 /** Side by side needs two readable columns of code. */
 const SPLIT_FROM = 680;
+/** Match the row under the reader across layouts. Fold buttons have no source row, but folded lines still have one. */
+function readingPlace(body: HTMLElement, rows: DiffView["rows"], mode: DiffMode) {
+  const comparison = body.querySelector<HTMLElement>(".mw-diff[data-mode]");
+  if (!comparison || comparison.dataset.mode === mode) return;
+  const scroller = body.closest<HTMLElement>("[data-companion-list]");
+  if (!scroller?.scrollTop) return;
+  const box = scroller.getBoundingClientRect();
+  const selector = ".mw-diff-rows > li[data-kind]";
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  const row = hit?.closest(selector) ?? hit?.closest(".mw-diff-fold")?.previousElementSibling;
+  if (!row || !comparison.contains(row)) return;
+  const at = [...comparison.querySelectorAll(selector)].indexOf(row);
+  if (at < 0 || !rows[at]) return;
+  const pairs = alignSplitRows(rows);
+  const target = mode === "split"
+    ? pairs.findIndex(pair => pair.left === rows[at] || pair.right === rows[at])
+    : rows.findIndex(line => line === (pairs[at]?.right ?? pairs[at]?.left));
+  if (target < 0) return;
+  const top = row.getBoundingClientRect().top;
+  return () => {
+    const line = body.querySelectorAll(selector)[target];
+    if (line) scroller.scrollTop += line.getBoundingClientRect().top - top;
+  };
+}
 /** Where the content came from, in the words of its group. */
 const HELD = { snapshots: "diff.sides.held-snapshots", "change-set": "diff.sides.held-change-set", "git-change-set": "diff.sides.held-git" } as const;
 const waitingForSnapshots = (view: DiffView): boolean => view.phase === "waiting" && (view.group === null || view.group === "snapshots");
@@ -122,8 +146,10 @@ export function diffPage(host: Host): void {
     const switcher = renderSources(readySources(shown).map(source => source.group), shown.view.group);
     if (sources.innerHTML !== switcher) sources.innerHTML = switcher;
     sources.hidden = !switcher;
-    const html = drawComparison(shown.view, narrow() ? "unified" : layout, shown.sources);
+    const mode = narrow() ? "unified" : layout;
+    const html = drawComparison(shown.view, mode, shown.sources);
     if (html === drawn) { paintTools(); return; }
+    const restore = drawn ? readingPlace(body, shown.view.rows, mode) : undefined;
     drawn = html;
     body.innerHTML = html;
     body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => {
@@ -139,6 +165,7 @@ export function diffPage(host: Host): void {
     }
     paintTools();
     bar.append(tools);
+    restore?.();
   };
 
   const load = (refreshSignal?: AbortSignal): Promise<void> => work.track(async () => {

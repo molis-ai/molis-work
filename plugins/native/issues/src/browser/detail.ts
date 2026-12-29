@@ -405,12 +405,18 @@ async function closeEditor(page: IssuesPage): Promise<void> {
   await page.back();
 }
 
+// The shell rejects a longer notice together with its Undo. Never shorten the person's title.
+function recordedMessage(title: string): string {
+  const message = t.text("issues.capture.recorded", { title });
+  return message.length <= 4_000 ? message : t.text("issues.editor.saved");
+}
+
 function showSavedCapture(page: IssuesPage, item: Pending, created: CreatedIssue): void {
   const { record, token } = splitToken(created);
   dropPending(page, item);
   prependSaved(page, record);
   page.render();
-  page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? () => undoCapture(page, record, item, token) : undefined);
+  page.toast(recordedMessage(record.title), token ? () => undoCapture(page, record, item, token) : undefined);
 }
 
 async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIssue, original?: Pending): Promise<void> {
@@ -418,7 +424,7 @@ async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIs
   dropPending(page, item);
   prependSaved(page, record);
   await closeEditor(page);
-  page.toast(t.text("issues.capture.recorded", { title: record.title }), original && token ? () => undoCapture(page, record, original, token) : undefined);
+  page.toast(recordedMessage(record.title), original && token ? () => undoCapture(page, record, original, token) : undefined);
 }
 
 /** A lost reply confirms only the original submission. Review later edits on the saved record before writing any of them. */

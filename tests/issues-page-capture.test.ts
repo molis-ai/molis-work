@@ -28,7 +28,7 @@ class Element {
   contains() { return false; }
 }
 
-function mount(t: TestContext, { lose = false, locale = "zh", title = "Export stalled" } = {}) {
+function mount(t: TestContext, { lose = false, pick = false, locale = "zh", title = "Export stalled" } = {}) {
   const db = memoryPluginDatabase(ISSUES_DATABASE.schema);
   t.after(() => db.close());
   const store = new IssueStore(db, LOCAL_PERSON_ACTOR_ID), id = issuesManifest.plugin_uuid;
@@ -37,7 +37,7 @@ function mount(t: TestContext, { lose = false, locale = "zh", title = "Export st
     choices: () => [], availability: () => ({ available: true, runtime_label: "Local stand-in" }),
     async complete() {
       models++;
-      return { value: { status: "named", title, type: "bug" }, text: "", validateResult() {} };
+      return { value: { status: "named", title, type: pick ? null : "bug" }, text: "", validateResult() {} };
     },
   });
   const { boundActions } = createIsolatedPluginHarness({
@@ -73,6 +73,8 @@ function mount(t: TestContext, { lose = false, locale = "zh", title = "Export st
     async api(path: string, data: never) {
       calls.push(path);
       if (path === "prepare") return boundActions.invoke(issuesActions.prepare, data);
+      if (path === "cancel-capture") return boundActions.invoke(issuesActions.cancel, data);
+      if (path === "capture") return boundActions.invoke(issuesActions.capture, data);
       if (path === "list") return boundActions.invoke(issuesActions.list, {});
       if (path === "discard") return boundActions.invoke(issuesActions.discard, data);
       if (path === "update") return boundActions.invoke(issuesActions.update, data);
@@ -85,7 +87,11 @@ function mount(t: TestContext, { lose = false, locale = "zh", title = "Export st
     },
     async read(itemId: string) {
       if (++reads === 1 && lose) throw new Error("Read unavailable");
-      return boundActions.invoke(issuesActions.read, { id: itemId });
+      try { return await boundActions.invoke(issuesActions.read, { id: itemId }); }
+      catch (error) {
+        if ((error as { code?: string }).code === "actions.missing") throw Object.assign(new Error("Missing issue"), { status: 404 });
+        throw error;
+      }
     },
     toast(message: string, undo?: () => Promise<void>) { notices.push({ message, undo }); },
     composerDraft: { clear() {}, save() {} }, async pictures(change: (items: IssueImage[]) => IssueImage[]) { page.state.images = change(page.state.images); },
@@ -177,4 +183,54 @@ test("Issues keeps the held draft and the check action when another read fails",
   await p.check();
   assert.equal(p.page.state.current?.id, draft.id);
   assert.equal(p.models(), 1);
+});
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("Issues keeps undo for a long title in " + locale + " and preserves the next draft", async t => {
+    const title = "📋".repeat(2_000);
+    const p = mount(t, { locale, title }), description = p.desc.value;
+    await p.page.submit();
+    const [saved] = p.store.list({}).items;
+    assert.equal(saved?.title, title);
+    assert.equal(saved?.description, description);
+    const notice = p.notices[0]!;
+    assert.ok(notice.message.length > 0 && notice.message.length <= 4_000);
+    assert.ok(!notice.message.includes("📋"), "the notice should not contain a cut-off title");
+    p.desc.value = "  Different report\n";
+    await notice.undo!();
+    assert.equal(p.store.list({}).items.length, 0);
+    assert.equal(p.desc.value, "  Different report\n");
+  });
+}
+
+test("Issues names the saved item in a regular notice and refuses undo after another edit", async t => {
+  const title = "  Export 📋\nfailed  ";
+  const p = mount(t, { title });
+  await p.page.submit();
+  const { id } = p.store.list({}).items[0]!;
+  const notice = p.notices[0]!;
+  assert.equal(notice.message, p.word("issues.capture.recorded", { title: title.trim() }));
+  await p.store.update({ id, title: "Later title" });
+  await assert.rejects(notice.undo!(), { code: "actions.conflict" });
+  assert.equal(p.store.read(id).title, "Later title");
+  assert.equal(p.desc.value, "");
+});
+
+test("Issues restores the exact description when undoing a manual save with a long title", async t => {
+  const p = mount(t, { pick: true });
+  const description = p.desc.value, title = "  Title\n" + "長".repeat(4_000) + "  ";
+  await p.page.submit();
+  await p.page.open(p.page.state.pending[0]!.id);
+  p.page.el.titleInput.value = title;
+  p.page.pick("feature");
+  await p.page.save();
+  const saved = p.store.list({}).items[0]!;
+  assert.equal(saved.title, title);
+  assert.equal(saved.type, "feature");
+  assert.equal(p.models(), 1);
+  const notice = p.notices[0]!;
+  assert.ok(notice.message.length > 0 && notice.message.length <= 4_000);
+  await notice.undo!();
+  assert.equal(p.store.list({}).items.length, 0);
+  assert.equal(p.desc.value, description);
 });

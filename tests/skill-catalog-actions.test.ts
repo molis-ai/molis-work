@@ -5,6 +5,7 @@
 // Skills, the checks of the installation and its generation, the digests) is the catalog slice's (08-7), with the rest of SKC-05 to SKC-09.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CHARACTER_ROLE_CONTENT_SCHEMA } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +13,7 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { PLUGIN_INSTALL_WRITE } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import {
-  SKILL_REF_SCHEMA, SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
+  SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
   SKILLS_READ_PERMISSION, skillCatalogActions, skillErrors, skillImportActions, type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -195,10 +196,11 @@ test("SKC-07: one catalog for the Assistant and Coding, ordered by who a Skill w
 });
 
 test("UUID-09 a Skill identity contains its owner UUID and Skill ID alone", () => {
+  const skillRef = CHARACTER_ROLE_CONTENT_SCHEMA.properties.skills.items;
   const identity = { source: { kind: "plugin", plugin_id: "4cddea9a-0357-4f5d-8ab9-f37d41f2ea30" }, skill_id: "meeting-notes" };
-  assert.deepEqual(assertActionInput(SKILL_REF_SCHEMA, identity), identity);
+  assert.deepEqual(assertActionInput(skillRef, identity), identity);
   for (const extra of [{ plugin_version: "1.0.0" }, { publisher_signature: "claimed" }]) {
-    assert.deepEqual(assertActionInput(SKILL_REF_SCHEMA, { ...identity, source: { ...identity.source, ...extra } }), identity);
+    assert.deepEqual(assertActionInput(skillRef, { ...identity, source: { ...identity.source, ...extra } }), identity);
   }
 });
 

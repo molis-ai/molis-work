@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { build, transform } from "esbuild";
 import { poolClientLiterals } from "./client-literals.mjs";
 
-// Pool repeated strings as in the Workbench clients, retaining xterm's attribution in the served file.
+// Pool repeated strings and property names as in the Workbench clients, retaining xterm's attribution.
 const minify = { target: "es2022", charset: "utf8", minify: true, legalComments: "inline" };
 const { outputFiles: [script] } = await build({
   ...minify, entryPoints: ["apps/workbench/src/terminal-client.ts"], platform: "browser",
@@ -11,6 +11,6 @@ const { outputFiles: [script] } = await build({
   mangleProps: /^_[a-zA-Z]/,
   bundle: true, format: "iife", loader: { ".css": "text" }, write: false,
 });
-const { code } = await transform(poolClientLiterals(script.text, { byBytes: true }), minify);
+const { code } = await transform(poolClientLiterals(script.text, { byBytes: true, members: true }), minify);
 mkdirSync("dist/web", { recursive: true });
 writeFileSync("dist/web/pty-client.js", code);

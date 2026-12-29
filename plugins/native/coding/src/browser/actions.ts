@@ -10,7 +10,11 @@ export interface RunCard { readonly card_id: string; readonly revision: number; 
 export interface CardRun { readonly cards?: readonly RunCard[] }
 
 /** What the page keeps on a card it drew: the interaction bound to it and what it showed (FLOW-03). */
-export interface CardNode extends HTMLElement { ix?: UiPageInteraction; ixBase?: string }
+export interface CardNode extends HTMLElement {
+  ix?: UiPageInteraction;
+  ixBase?: string;
+  readRevision?: (revision: number) => void;
+}
 
 export interface CardPorts extends PagePorts {
   readonly interaction: (node: HTMLElement, options: { onAction: (action: string) => Promise<void> }) => UiPageInteraction;
@@ -45,6 +49,7 @@ export function cardRenderer(ports: CardPorts) {
       const html = renderInteractionOperation(card.view);
       let node = box.querySelector<CardNode>('[data-card="' + CSS.escape(card.card_id) + '"]');
       if (node?.dataset.html === html) {
+        node.readRevision?.(card.revision);
         box.append(node);
         continue;
       }
@@ -59,15 +64,29 @@ export function cardRenderer(ports: CardPorts) {
       node.dataset.card = card.card_id;
       node.dataset.html = html;
       box.append(node);
-      const id = current(), held = node, buttons = (on: boolean) => held.querySelectorAll('button').forEach(button => { button.disabled = !on; });
+      const id = current(), held = node;
+      let revision = card.revision;
+      let paused: HTMLButtonElement[] | undefined;
+      const release = () => {
+        paused?.forEach(button => { button.disabled = false; });
+        paused = undefined;
+      };
+      // Repeated failures can look identical. Keep edits in the node and wait for both the reply and a newer reading.
+      held.readRevision = next => {
+        if (next <= revision) return;
+        revision = next;
+        if (!held.dataset.busy) release();
+      };
       const client = held.ix = interaction(held, { onAction: async (action) => {
-          if (held.dataset.busy || !['run', 'dismiss'].includes(action))
+          if (held.dataset.busy || paused || !['run', 'dismiss'].includes(action))
             return;
+          const submitted = revision;
           held.dataset.busy = '1';
-          buttons(false);
+          paused = Array.from(held.querySelectorAll('button')).filter(button => !button.disabled);
+          paused.forEach(button => { button.disabled = true; });
           held.querySelector('[data-coding-card-error]')?.remove();
           try {
-            await api(sessionPath(id) + '/cards/' + encodeURIComponent(card.card_id) + '/' + action, 'POST', { revision: card.revision, values: client.read(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+            await api(sessionPath(id) + '/cards/' + encodeURIComponent(card.card_id) + '/' + action, 'POST', { revision: submitted, values: client.read(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
           }
           catch (error) {
             if (!lifetime.alive)
@@ -77,10 +96,11 @@ export function cardRenderer(ports: CardPorts) {
             note.dataset.codingCardError = '';
             showFailure(note, error);
             held.append(note);
-            buttons(true);
+            release();
           }
           finally {
             delete held.dataset.busy;
+            if (revision > submitted) release();
             if (current() === id)
               void readCurrent();
           }

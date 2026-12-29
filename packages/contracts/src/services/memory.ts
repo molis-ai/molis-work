@@ -22,7 +22,7 @@ export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgett
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
 export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
-  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryRound, MemoryTidied,
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
 export { isMemorySessionTarget };
 

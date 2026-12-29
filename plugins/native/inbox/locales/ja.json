@@ -135,6 +135,8 @@
     "inbox.permission.actions-delegate.reason": "あなたの権限で Feed の記事を読み取り、Pages での文書作成や判断ルールの取得を行うため",
     "inbox.permission.connections-use.reason": "文書にまとめるとき、連携済みの情報元アカウントから原文を読み取るため",
     "inbox.next.title": "受信箱の次のステップ提案",
+    "inbox.next.trigger": "項目が受信箱に入ったとき、または再判断するとき",
+    "inbox.next.description": "項目の内容から次のステップを提案して保存します。選ぶのはあなたで、自動では実行しません。",
     "inbox.next.rule.title": "受信箱項目の次のステップを提案",
     "inbox.next.rule.description": "受信箱の項目に対して実行可能な操作を提案し、実行するかどうかはあなたが決定します。",
     "inbox.actions.stage-read.title": "受信箱の画面を読み取る",

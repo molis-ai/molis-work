@@ -946,6 +946,85 @@ function mockMatterDom(t: import("node:test").TestContext) {
   return { noop, provide };
 }
 
+async function guidanceEditor(t: import("node:test").TestContext) {
+  const { provide } = mockMatterDom(t);
+  doc.body.innerHTML = `<section data-route-prefix="/projects/p1">
+    <script data-project-guidance-json></script><button data-guidance-edit="g1"></button>
+    <div data-guidance-receipt hidden><span data-guidance-receipt-text></span></div>
+    <div data-guidance-editor hidden>
+      <h2 data-guidance-editor-title></h2><p data-guidance-editor-description></p>
+      <form data-guidance-form>
+        <input name="action"><input name="guidance_id"><select name="kind"></select>
+        <textarea name="content"></textarea><input name="reason"><p data-guidance-editor-error></p>
+        <button type="submit"></button><button data-guidance-editor-close></button>
+      </form>
+    </div></section>`;
+  const scope = doc.body.firstElementChild!;
+  scope.querySelector("[data-project-guidance-json]")!.textContent = JSON.stringify({
+    entries: [{ guidance_id: "g1", kind: "context", content: "Before", active: true }],
+  });
+  const form = scope.querySelector("form")!;
+  provide(form, { reset: () => { for (const field of form.querySelectorAll("[name]")) field.value = ""; } });
+  const page = Promise.withResolvers<unknown>();
+  const writes: unknown[] = [];
+  let reads = 0;
+  requestHandler = async (url, init) => {
+    if (url.endsWith("/draft-reference/take")) return { text: JSON.stringify(["memory", 5]) };
+    if (url.includes("/memory/page?")) return ++reads === 1 ? { items: [], cursor: "next" } : page.promise;
+    writes.push([url, init?.body]);
+    return { changed: false };
+  };
+  const { mount } = await import("../apps/workbench/src/browser/settings/project/guidance.js");
+  mount(document.body.firstElementChild as HTMLElement, { search: "?draft_ref=example" });
+  await flush();
+  assert.equal(reads, 2);
+  const finish = async (version = 5) => {
+    page.resolve({ items: [{ memory_id: "memory", version, spaces: ["p1"], text: "Earlier  memory" }], exhausted: true });
+    await flush();
+  };
+  return {
+    finish, writes, form, edit: scope.querySelector("[data-guidance-edit]")!, editor: scope.querySelector("[data-guidance-editor]")!,
+    content: form.querySelector("[name=content]")!, reason: form.querySelector("[name=reason]")!,
+  };
+}
+
+test("project guidance retains the chosen entry, content and reason across a late memory page", async t => {
+  const { edit, content, reason, finish, writes, form } = await guidanceEditor(t);
+  edit.click();
+  content.value = "My own draft  +  相談";
+  reason.value = "My reason";
+  content.dispatchEvent(new FakeEvent("input"));
+  await finish();
+  assert.equal(content.value, "My own draft  +  相談");
+  assert.equal(reason.value, "My reason");
+  form.dispatchEvent(new FakeEvent("submit"));
+  await flush();
+  assert.deepEqual(writes, [["/projects/p1/api/project-guidance/g1", {
+    action: "edit", kind: "context", content: "My own draft  +  相談", reason: "My reason",
+  }]]);
+});
+
+test("project guidance does not reopen a cancelled edit when the memory page arrives", async t => {
+  const { edit, editor, finish } = await guidanceEditor(t);
+  edit.click();
+  editor.querySelector("[data-guidance-editor-close]")!.click();
+  await finish();
+  assert.equal(editor.hidden, true);
+});
+
+test("project guidance can still start from the selected memory and reports a changed version", async t => {
+  const draft = await guidanceEditor(t);
+  await draft.finish();
+  assert.equal(draft.editor.hidden, false);
+  assert.equal(draft.content.value, "Earlier  memory");
+  assert.deepEqual(draft.writes, []);
+  const changed = await guidanceEditor(t);
+  await changed.finish(6);
+  assert.equal(changed.editor.hidden, true);
+  assert.equal(doc.querySelector("[data-guidance-receipt]")!.hidden, false);
+  assert.equal(shownCalls.length, 1);
+});
+
 test("MLC-06 an open project chooser updates a renamed suffix and keeps the project selected", async t => {
   const { noop, provide } = mockMatterDom(t);
   const make = doc.createElement.bind(doc);

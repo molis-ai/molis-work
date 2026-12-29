@@ -207,7 +207,7 @@ const CHAIN: Command[] = [listControls, reviewControls, reminderControls, detail
 
 /** One click on a button of the page. Anything but reload and delete first saves what is being typed. */
 export async function runCommand(page: TodoPage, button: HTMLButtonElement): Promise<void> {
-  if (!button.matches("[data-todo-reload],[data-todo-reload-here],[data-todo-delete]")) {
+  if (!button.matches("[data-todo-reload],[data-todo-reload-here],[data-todo-delete],[data-todo-batch-action]")) {
     try { await page.flush(); } catch { page.closePop(); return; }
   }
   try { for (const command of CHAIN) if (await command(page, button)) return; }

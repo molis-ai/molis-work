@@ -221,6 +221,56 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await screenshot("after-delete");
 });
 
+test("Todo defers a selection only once while the batch is pending and keeps later picks", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
+  const store = openTodoStore(homeDirectory, undefined, projectId!);
+  const access = { actor: "user" as const, actorId: "test" };
+  const [first, second] = (() => {
+    try {
+      return store.inTransaction(() => ["Send the estimate", "Book the room"].map(title => store.create({ title, planned_date: "2031-12-31" }, access).item.id));
+    } finally { store.close(); }
+  })();
+  const dates = () => {
+    const read = openTodoStore(homeDirectory, undefined, projectId!);
+    try { return [first!, second!].map(id => read.get(id, access).planned_date); } finally { read.close(); }
+  };
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
+  await waitFor("document.querySelectorAll('[data-todo-row]').length === 2");
+  await click(`[data-todo-row="${first}"] [data-todo-pick]`);
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.batchWrites = 0;
+    const held = new Promise(resolve => window.releaseBatch = resolve);
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init.method === "POST" && String(url).split("?")[0].endsWith("/batch")) {
+        window.batchWrites++;
+        await held;
+      }
+      return request(url, init);
+    }, request);
+    const shift = document.querySelector("[data-todo-batch-action=shift]");
+    shift.click();
+    shift.click();
+  })()`);
+  await waitFor("window.batchWrites > 0");
+  try {
+    await click(`[data-todo-row="${second}"] [data-todo-pick]`);
+    assert.equal(await evaluate("window.batchWrites"), 1);
+    assert.deepEqual(dates(), ["2031-12-31", "2031-12-31"]);
+  } finally { await evaluate("window.releaseBatch()"); }
+  await waitFor("!document.querySelector('[data-todo-undo]').hidden");
+  assert.deepEqual(dates(), ["2032-01-01", "2031-12-31"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-pick]:checked')].map(input => input.dataset.todoPick)"), [second]);
+  assert.equal(await evaluate("document.querySelector('[data-todo-batch-action=shift]').disabled"), false);
+  await click("[data-todo-undo]");
+  await untilPasses(() => assert.deepEqual(dates(), ["2031-12-31", "2031-12-31"]), { timeout: 10_000 });
+});
+
 test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; ticked rows leave with the keyboard on the next; a refused tick puts the row back", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;

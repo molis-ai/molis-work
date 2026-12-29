@@ -202,14 +202,27 @@ function installBatch(page: TodoPage): void {
     page.$('[data-todo-batch-action="archive"]').hidden = state.view !== "closed";
     el.bench.setAttribute("data-todo-picking", state.picked.size ? "true" : "false");
   };
+  let submitting = false;
+  const actions = el.batchBar.querySelectorAll<HTMLButtonElement>('[data-todo-batch-action]:not([data-todo-batch-action="clear"])');
   page.runBatch = async (change, doneText) => {
+    if (submitting || !state.picked.size) return;
+    // Capture the selection before flushing the detail. A second shift would add a second day.
     const ids = [...state.picked];
-    const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
-    state.picked.clear();
-    await page.load();
-    if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
-    if (payload.batch_id) page.showNote(doneText(payload.changed_count), { undo: { batch_id: payload.batch_id } });
-    else page.showNote(uiText.text("todo.note.batch-unchanged"));
+    submitting = true;
+    for (const button of actions) button.disabled = true;
+    try {
+      try { await page.flush(); } catch { page.closePop(); return; }
+      const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
+      for (const id of ids) state.picked.delete(id);
+      page.paintPicks();
+      await page.load();
+      if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
+      if (payload.batch_id) page.showNote(doneText(payload.changed_count), { undo: { batch_id: payload.batch_id } });
+      else page.showNote(uiText.text("todo.note.batch-unchanged"));
+    } finally {
+      submitting = false;
+      for (const button of actions) button.disabled = false;
+    }
   };
 }
 

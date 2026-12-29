@@ -104,6 +104,53 @@ test("renaming a paused schedule preserves both recurrence limits without enabli
   assert.deepEqual([saved.id, saved.title, saved.repeat, saved.state, saved.next_at], [task.id, "跟进活动报名", repeat, "paused", null]);
 });
 
+test("Schedule saves only edited fields when another caller updates the same task", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, client, caller } = page;
+  const time = new Date(Date.now() + 3_600_000);
+  time.setUTCSeconds(37, 125);
+  const at = time.toISOString(), form = "document.querySelector('[data-schedule-form]')";
+  const task = await page.create("周报", { at, instructions: "查上周记录。\r\n列出全部进展。" });
+  const edit = async () => {
+    await child.click(act("edit"));
+    await child.waitFor(form);
+  };
+  const save = async () => {
+    await child.click(act("save"));
+    await child.waitFor(`!${form} && document.querySelector('${act("edit")}')`);
+    const [saved] = await page.list();
+    assert.ok(saved);
+    assert.equal(saved.id, task.id);
+    return saved;
+  };
+  await page.open();
+  await child.click(row(task.id));
+  await edit();
+  await child.evaluate(`${form}.elements.title.value = '报名进展'`);
+  const latest = "只查今天的报名。\r\n按部门汇总。";
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, instructions: latest });
+  const renamed = await save();
+  assert.deepEqual([renamed.title, renamed.instructions, renamed.run_at, renamed.next_at], ["报名进展", latest, at, at]);
+
+  // In the other direction, a new title and a pause must both survive an edit to the instructions.
+  await edit();
+  await child.evaluate(`${form}.elements.instructions.value = '只列新增人数。'`);
+  const title = "报名进展\r\n第二期";
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, title });
+  await client.invoke(caller, scheduleActions.setEnabled, { id: task.id, enabled: false });
+  const edited = await save();
+  assert.deepEqual([edited.title, edited.instructions, edited.run_at, edited.state, edited.next_at], [title, "只列新增人数。", at, "paused", null]);
+
+  // A browser shows LF in a textarea. Saving the other field must keep the original line endings.
+  await edit();
+  assert.equal(await child.evaluate(`${form}.elements.title.value`), "报名进展\n第二期");
+  await child.evaluate(`${form}.elements.instructions.value = '列出取消报名的人数。'`);
+  const paused = await save();
+  assert.deepEqual([paused.title, paused.instructions, paused.run_at, paused.state, paused.next_at], [title, "列出取消报名的人数。", at, "paused", null]);
+  await edit();
+  assert.deepEqual(await save(), paused, "saving an untouched form must not write a new revision");
+});
+
 test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { browser, child } = page;

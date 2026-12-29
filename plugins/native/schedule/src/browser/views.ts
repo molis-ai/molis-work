@@ -1,5 +1,5 @@
 import type { AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
-import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderPageHead, renderSkeleton, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderPageHead, renderSkeleton, renderStateRing, renderTextarea, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import type { ScheduleItem, ScheduleRunView } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
@@ -191,7 +191,7 @@ export function renderForm(draft: Draft): string {
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
   return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.action.new")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
-    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
+    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderTextarea({ rows: /[\r\n]/u.test(draft.title) ? 2 : 1, value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
     ${draft.inactive ? `<p class="sch-muted">${uiText("schedule.form.restart")}</p>` : ""}

@@ -18,8 +18,9 @@ export type Failure = Error & { status?: number; code?: string };
 type CallAction = <O>(capability: ScheduleAction, input: unknown) => Promise<O>;
 type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void) => void;
 
-/** What the person can write in the form, as one text to compare. */
-const written = (draft: Draft): string => JSON.stringify([draft.title, draft.instructions, draft.mode, draft.mode === "once" ? [draft.date, draft.time] : draft.repeat]);
+// Compare in the textarea's line endings and with the same outer trim as the store. Send the entered words.
+const comparable = (text: string): string => text.trim().replace(/\r\n?/gu, "\n");
+const written = (draft: Draft): string => JSON.stringify([comparable(draft.title), comparable(draft.instructions), draft.mode, draft.mode === "once" ? [draft.date, draft.time] : draft.repeat]);
 const isoWeekday = (day: string): number => new Date(`${day}T12:00:00`).getDay() || 7;
 
 function draftOf(item: ScheduleItem | null): Draft {
@@ -58,8 +59,9 @@ function validateAndBuildSaveInput(draft: Draft): { readonly ok: true; readonly 
   }
   if (timed && draft.mode === "repeat" && time === null) return { ok: false };
   const input = {
-    title: draft.title,
-    instructions: draft.instructions,
+    // Omitted fields keep the latest stored value, even if another caller saved while this form was open.
+    ...(!before || before[0] !== now[0] ? { title: draft.title } : {}),
+    ...(!before || before[1] !== now[1] ? { instructions: draft.instructions } : {}),
     ...(!timed ? {} : draft.mode === "once" ? { at: at.toISOString() } : { repeat: { ...draft.repeat, time } }),
   };
   return { ok: true, input };
@@ -132,7 +134,9 @@ async function saveScheduleDraft(
   hold(true);
   try {
     if (!draft.id) { await added(await create(built.input)); return; }
-    const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input });
+    const { item } = Object.keys(built.input).length
+      ? await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input })
+      : await call<{ item: ScheduleItem }>("schedule.tasks.get", { id: draft.id });
     recordLatest(item.id, item);
     if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
     await load();

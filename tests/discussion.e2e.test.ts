@@ -797,11 +797,22 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
 
 test("IM-01 a message says the day it was written unless that is today, and does so once the day is over", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
-  const [old] = kim.say(["three days ago"], null, before), [today] = kim.say(["just now"], null, now);
+  const [old] = kim.say(["three days ago"], null, before), [today, again] = kim.say(["just now", "more from Kim"], null, now);
   await page.evaluate("openDiscussion()");
   const shown = (id: string) => `document.querySelector('${side} > [data-message="${id}"] .mw-disc-msg-time')?.textContent`;
   await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'time')`);
   assert.ok(await page.evaluate(`${shown(old!)} === format.date('${before.toISOString()}', 'datetime')`));
+  const next = `${side} > [data-message="${again}"]`;
+  await page.wait(`document.querySelector('${next}')?.checkVisibility()`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const row = document.querySelector('${next}');
+    return [row.querySelector('.mw-disc-msg-time').checkVisibility(), row.querySelector('[data-discussion-act=more]').offsetHeight,
+      row.querySelector('.mw-disc-msg-body').innerText, document.querySelector('${side} > [data-message="${today}"] .mw-disc-msg-time').checkVisibility()];
+  })()`), [false, 28, "more from Kim", true]);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mw-disc-write > .mw-btn')].filter(el => el.checkVisibility()).map(el => el.offsetHeight)"), [28, 28]);
+  await page.click(next + " [data-discussion-act=more]");
+  await page.wait(`document.querySelector('${next} .notice-menu')?.checkVisibility()`);
+  await press(page, "Escape");
   // The page stays open into the next day.
   await page.evaluate("(() => { const Real = Date; globalThis.Date = class extends Real { constructor(...at) { super(...(at.length ? at : [Real.now() + 864e5])); } }; })()");
   await page.evaluate(`document.querySelector('${side} > [data-message="${today}"] [data-discussion-act=quote]').focus()`);

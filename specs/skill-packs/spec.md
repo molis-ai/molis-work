@@ -10,6 +10,8 @@
 
 助理与 Coding 的技能依据面板沿用同一分层。后续改为手动、自动或停用时，说明并且只改当前项目或个人空间。原来继承本人设置或包默认值时，撤销后继续继承。只重做本轮不写设置。用 `tests/pr34-settings-failures.test.ts` 和 `tests/skill-settings-layers.test.ts` 核对提交目标、原状态、撤销后的下一次继承和另一个项目的实际结果，不改变技能装配和授权。
 
+能力包详情中的技能正文、使用设置、撤销与当前目录使用同一范围。个人空间对应 `/projects/personal`，全局设置没有分区前缀。技能的安装来源和本次设置的适用范围分别说明。导入、安装、导入后选用与管理连接仍按原合同。用 `tests/settings-skills-client.test.ts` 覆盖个人空间、普通项目、全局的正文与开关请求、撤销和导入回归。
+
 ### 第 113 批 X 线 · 目录与安装身份
 
 > **2026-12-08 架构校准（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 88 补充 A3](../slimming-and-unified-permissions/spec.md#ruling-28-supplement)）**：第 `113-5` 与 `113.3` 已彻底移除运行期签名、插件版本号与 Skill 整数 `version` 字段；下文提及的 Manifest `id`/`version`/签名与按精确版本冻结均属历史记录，现行 Skill 永远只留最新版、保存即生效，修改权归 `UnifiedPermissionService`（`asset:edit:skill:<id>`）。

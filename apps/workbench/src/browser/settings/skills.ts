@@ -32,8 +32,7 @@ const button = (text: string, fn: () => void, variant = "secondary") => {
 };
 const projectScope = (project: string) => (project && project !== "personal" ? project : "");
 const api = <K extends keyof SkillReplies>(project: string, path: K, body: object = {}, key?: string) => {
-  const id = projectScope(project);
-  return molisWorkRequest<SkillReplies[K]>((id ? "/projects/" + encodeURIComponent(id) : "") + "/api/skills/" + path, {
+  return molisWorkRequest<SkillReplies[K]>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/skills/" + path, {
     body,
     key,
   });
@@ -138,17 +137,16 @@ const stateControls = (
       radio.checked = true;
       const was = skill.state;
       const restore = skill.local_state ?? "inherit";
-      const scopeId = projectScope(project);
       // Disabling the focused radio blurs it before the detail view can restore focus.
       group.ariaBusy = "true";
       const choices = group.querySelectorAll("input");
       for (const choice of choices) choice.disabled = choice !== radio;
       try {
         const next = await api(
-          scopeId,
+          project,
           "set",
           {
-            scope: scopeId ? "project" : "home",
+            scope: project ? "project" : "home",
             install_id: skill.ref.install_id,
             skill_id: skill.ref.skill_id,
             state,
@@ -452,10 +450,9 @@ const showSavedNotice = (
   notice.replaceChildren(el("p", "", readText("workbench.placement.saved")));
   const undo = button("workbench.context-bus.undo", async () => {
     undo.disabled = true;
-    const scopeId = projectScope(project);
     try {
-      const next = await api(scopeId, "set", {
-        scope: scopeId ? "project" : "home",
+      const next = await api(project, "set", {
+        scope: project ? "project" : "home",
         install_id: skill.ref.install_id,
         skill_id: skill.ref.skill_id,
         state: restore,
@@ -481,6 +478,13 @@ export const detail = (
 ) => {
   const header = el("header");
   const title = el("h3", "", skill.name, { tabIndex: -1 });
+  const source = readText(
+    skill.pack.scope === "home"
+      ? "workbench.settings-skills.global-skill"
+      : project === "personal"
+        ? "workbench.settings-skills.personal-skill"
+        : "workbench.settings-skills.project-skill",
+  );
   header.append(
     title,
     el("p", "", skill.description),
@@ -488,7 +492,14 @@ export const detail = (
     el(
       "p",
       "settings-muted",
-      readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project"),
+      readText(
+        !project
+          ? "workbench.settings-skills.changes-global"
+          : project === "personal"
+            ? "workbench.settings-skills.changes-personal"
+            : "workbench.settings-skills.changes-project",
+        { source },
+      ),
     ),
   );
   const failure = el("div", "", null, { hidden: true });

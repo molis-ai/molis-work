@@ -407,3 +407,46 @@ test("BL-skill-import-followups ① cancel closes preview without confirming or 
   const listReq = confirmed.requests.find(r => r.url.endsWith("/api/skills/list"));
   assert.equal(listReq?.url, "/api/skills/list", "personal post-import enable lists Home skills, not /projects/personal");
 });
+
+async function skillDetail(project: string, local?: "manual") {
+  const box = new FakeNode("section"), notice = new FakeNode("div");
+  const ref = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, install_id: "shared", skill_id: "review" };
+  const skill = { name: "Review", description: "Review notes", applies_to: "both", ref,
+    state: "manual", local_state: local, pack: { title: "Methods", scope: "home" }, availability: { available: true }, tools: [], resources: [] };
+  const requests: RequestRecord[] = [];
+  const context = {
+    document: { documentElement: {}, createElement: (tag: string) => new FakeNode(tag) }, crypto,
+    molisWorkRequest: async (url: string, init: { body: Record<string, unknown> }) => {
+      const body = structuredClone(init.body);
+      requests.push({ url, body });
+      if (url.endsWith("/api/skills/body")) return { results: [{ ok: true, body: "Read  notes\nfirst" }] };
+      if (url.endsWith("/api/skills/set")) return { ...skill, state: body.state === "inherit" ? "manual" : body.state };
+      throw new Error(url);
+    },
+    molisSkillUI: undefined as { detail(box: FakeNode, value: object, project: string, hooks: { notice: FakeNode; redraw(): void }): void } | undefined,
+  };
+  vm.runInNewContext(pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]) + "\n" + SKILL_SETTINGS_CLIENT_SCRIPT, context);
+  const draw = () => { box.replaceChildren(); context.molisSkillUI!.detail(box, skill, project, { notice, redraw: draw }); };
+  draw();
+  return { requests, box, notice, ref };
+}
+
+for (const [project, base, scope, previous, label] of [
+  ["personal", "/projects/personal", "project", "manual", "Global Skill · Changes apply only to your Personal Space"],
+  ["p", "/projects/p", "project", undefined, "Global Skill · Changes apply only to this project"],
+  ["", "", "home", "manual", "Global Skill · Changes apply to global settings"],
+] as const) test("Skill details read, change and restore in the selected settings layer " + (project || "global"), async () => {
+  const ui = await skillDetail(project, previous);
+  await ui.box.querySelector("[data-sk-body]")!.click();
+  assert.equal(ui.box.querySelector("pre")!.textContent, "Read  notes\nfirst");
+  await ui.box.findAll(n => n.tagName === "input" && n.value === "auto")[0]!.toggle(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "auto");
+  await ui.notice.querySelector("button")!.click();
+  const setting = (state: string) => ({ url: base + "/api/skills/set", body: { scope, install_id: "shared", skill_id: "review", state } });
+  assert.deepEqual(ui.requests, [
+    { url: base + "/api/skills/body", body: { refs: [ui.ref] } }, setting("auto"), setting(previous ?? "inherit"),
+  ]);
+  assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "manual");
+  assert.ok(ui.box.querySelector("header")!.allText().includes(label));
+});

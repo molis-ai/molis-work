@@ -782,6 +782,38 @@ test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, th
   assert.deepEqual([back.version!.claims[0]!.cites[0]!.gap, back.version!.claims[0]!.cites[0]!.title], [undefined, "探针"]);
 });
 
+test("WBR-25 a replacement source with the same kind and id cannot confirm another owner's saved facts", async t => {
+  const { call, host, here } = await fixture(t);
+  const subject = { kind: "probe", id: "reading" };
+  const register = (provider_id: string, title: string) => {
+    const reader = defineSubjectContextAction("probe.subject.read", "probe", "Probe", []);
+    return host.actionRegistry(here.reference).registerProvider({ provider: { provider_id, title, kind: "system", project_id: here.project_id },
+      definitions: [reader], handlers: [{ ...reader, handle: () => subjectContext({ subject, revision: "1", title, content: title }) }] });
+  };
+  const remove = register("first", "Review terms");
+  const input = { request_id: once(), draft: { claims: [{ text: "Follow up", cites: [subject] }],
+    attention: [{ subject, why: "Keep the original offer private" }] } };
+  const saved = await call<BriefSaved>(workBriefActions.save, input);
+  const brief_id = saved.brief.brief_id;
+  assert.equal(saved.version!.claims[0]!.cites[0]!.owner_plugin_id, "first");
+  assert.equal(saved.version!.attention.length, 1);
+  remove();
+  const stop = register("second", "Independent discussion");
+  const check = (version: BriefVersion) => {
+    const cite = version.claims[0]!.cites[0]!;
+    assert.deepEqual([cite.owner_plugin_id, cite.gap, cite.title, version.attention], ["", "unreadable", "", []]);
+  };
+  check((await call<BriefView>(workBriefActions.get, { brief_id })).version!);
+  check((await call<BriefSaved>(workBriefActions.save, input)).version!);
+  check((await call<BriefRefreshed>(workBriefActions.refresh, { brief_id })).version);
+  check((await call<{ version: BriefVersion }>(workBriefActions.fix, { brief_id })).version);
+  stop();
+  t.after(register("first", "Review terms"));
+  const visible = (await call<BriefRefreshed>(workBriefActions.refresh, { brief_id })).version;
+  assert.deepEqual(visible.claims[0]!.cites.map(cite => cite.title), ["Review terms"]);
+  assert.deepEqual(visible.attention.map(item => item.why), ["Keep the original offer private"]);
+});
+
 test("WBR-07 clear an interrupted step after replacement and reopen, then retry the same inbound write", { timeout: 90_000 }, async t => {
   const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid), 2);
   const here = target.project(), host = target.host;

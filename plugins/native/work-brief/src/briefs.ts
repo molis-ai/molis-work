@@ -41,6 +41,12 @@ async function mapLimited<Item, Result>(items: readonly Item[], work: (item: Ite
 
 type SubjectRead = { state: "ok"; context: ActionSubjectContext; owner_plugin_id: string } | { state: "gone" | "unreadable" };
 
+/** A saved basis belongs to its original owner. A different reader can have an unrelated object with the same kind and id. */
+function readForItem(reads: Map<string, SubjectRead>, item: Cite | AttentionItem): SubjectRead | undefined {
+  const found = reads.get(briefSubjectKey(item.subject));
+  return found?.state === "ok" && item.owner_plugin_id && found.owner_plugin_id !== item.owner_plugin_id ? { state: "unreadable" } : found;
+}
+
 /** One object as its owner reads it for this caller now. A refusal or a missing reader is `unreadable`; an owner's "not found" is `gone`. */
 async function readBriefSubject(directory: BriefDirectory, views: readonly ActionView[], subject: ActionSubject): Promise<SubjectRead> {
   const lookup = findSubjectReader(views, subject.kind);
@@ -272,9 +278,9 @@ function shownTo<T extends BriefBody>(version: T, views: readonly ActionView[], 
   return { ...version,
     sources: version.sources.map(row => offered.get(row.plugin_id)?.some(view => view.availability.available)
       ? { ...sourceView(row), subjects: row.subjects.filter(readable) } : { plugin_id: row.plugin_id, name: row.name, read: "unauthorized", subjects: [], turn: "idle" }),
-    claims: version.claims.map(claim => ({ ...claim, cites: claim.cites.map(cite => readable(cite.subject) ? cite
+    claims: version.claims.map(claim => ({ ...claim, cites: claim.cites.map(cite => readForItem(reads, cite)?.state === "ok" ? cite
       : { subject: cite.subject, owner_plugin_id: "", revision: "", title: "", read_at: cite.read_at, gap: gap(cite.subject) }) })),
-    attention: version.attention.filter(item => readable(item.subject)),
+    attention: version.attention.filter(item => readForItem(reads, item)?.state === "ok"),
     next: version.next.map(option => {
       const subject = option.subject && !readable(option.subject) ? undefined : option.subject;
       const act = option.act.kind === "card" && !cardVisible(option.act.card, option.subject, views, readable)
@@ -384,7 +390,7 @@ async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput,
   // What each sentence stands on, as it is now: a changed object is frozen anew, one gone or unreadable keeps its last words with the gap named.
   const asked = new Set(current ? subjectsOf(current).map(briefSubjectKey) : []);
   const restated = (claim: Claim): Claim => ({ ...claim, cites: claim.cites.map((cite): Cite => {
-    const key = briefSubjectKey(cite.subject), now = reads.get(key);
+    const key = briefSubjectKey(cite.subject), now = readForItem(reads, cite);
     // A cite this refresh did not ask for (a sentence added while it read) stays as it was.
     if (!asked.has(key)) return cite;
     // Only the person's own refresh records a gap: another caller's narrower reach is not the brief's.

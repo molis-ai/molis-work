@@ -55,6 +55,11 @@ test("CUI-03: one glyph has a moving edge, and only new assistant text in an ope
   // Compare the actual text under the moving edge, including partial words.
   const render = (text: string) => renderRichText(text, { link: (_target, label) => `<a>${label}</a>` });
   for (const [before, delta, expected] of [
+    ["**", "水**", "水"],
+    ["__", "水__", "水"],
+    ["~~", "水~~", "水"],
+    ["[", "水](https://example.com)", "水"],
+    ["`", "js`水", "水"],
     ["先**审核", "**水", "水"],
     ["先", "看**水**", "看水"],
     ["**审", "核**水", "核水"],

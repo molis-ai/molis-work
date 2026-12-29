@@ -97,7 +97,13 @@ function inlinePrefix(current: ChildNode[], incoming: Node[]) {
   for (const node of incoming) {
     for (const letter of node.textContent ?? "") {
       const at = previous.indexOf(letter, from);
-      if (at < 0) return read || undefined;
+      if (at < 0) {
+        if (read) return read;
+        // A packet of Markdown openers has no visible label yet. Only
+        // structural punctuation may disappear before the first letter.
+        for (const mark of previous.trim()) if (!"*_~`[!".includes(mark)) return undefined;
+        return 0;
+      }
       from = at + letter.length;
       read += letter.length;
     }

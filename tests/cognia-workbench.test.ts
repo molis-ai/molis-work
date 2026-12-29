@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { materialFileRules, materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
-import { COGNIA_LIMITS, fileType, ignoredPath } from "@molis-ai/molis-work-plugin-cognia";
+import { COGNIA_LIMITS, fileType, ignoredPath } from "../plugins/native/cognia/src/types.js";
 import { pageText } from "./fixtures/page-text.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 

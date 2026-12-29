@@ -69,18 +69,22 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
     if (of === null) { if (typed === entry) typed = undefined; return; }
     if (entry.sent) return;
     entry.sent = true;
-    try {
-      const view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words });
-      if (typed === entry) typed = undefined;
-      if (!adoptView(of, view)) return;
-      paint();
-      if (view.done_when && ["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) await api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look")));
-    } catch (error) {
+    let view: View;
+    try { view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words }); }
+    catch (error) {
       entry.sent = false;
       // Still in the field, or typed over there since, it is not lost.
       if (typed?.of !== of) unsaved.set(of, words);
       host.showToast?.(error);
+      return;
     }
+    // Kept from here on: a look that could not be asked for leaves nothing to keep again.
+    try {
+      if (typed === entry) typed = undefined;
+      if (!adoptView(of, view)) return;
+      paint();
+      if (view.done_when && ["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) await api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look")));
+    } catch (error) { host.showToast?.(error); }
   };
   field?.addEventListener("input", () => {
     typed = { of: session.curId, at: here(), words: field.value };

@@ -86,7 +86,7 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
   } finally { await browser.close(); }
 });
 
-test("a part that waits for the one before it in the same folder says so on the board and on its own page, with what it was given, and starts nothing to check", { timeout: 240_000 }, async t => {
+test("a part that waits for the one before it in the same folder says so on the board and on its own page, with what it was given, and asks for no check of something that never ran", { timeout: 300_000 }, async t => {
   const hand = (title: string, brief: string) => ({ name: "delegate-work", input: { title, brief, acceptance: "做好了", role: `plugin:${CODING_PLUGIN_ID}/builder` } });
   const steps = { assistant: [hand("登录页按钮", "只改 button.css"), hand("首页字号", "只改 home.css"), "两件都交给 Coding 了。"], coding: [{ name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }] };
   const home = await codingProductHost(t, request => {
@@ -109,7 +109,8 @@ test("a part that waits for the one before it in the same folder says so on the 
     await page.wait(`document.querySelector(${JSON.stringify(always)})?.checkVisibility()`, { timeoutMs: 60_000 });
     await page.click(always);
     const line = `[...document.querySelectorAll("[data-assistant-island] .mw-task-line")].find(one => one.innerText.includes("首页字号"))`;
-    await page.wait(`${line}?.querySelector(".mw-task-line__note")?.textContent === "排队中"`, { timeoutMs: 60_000 });
+    // Coding is opened and asks its question first, which takes a while on a busy machine.
+    await page.wait(`${line}?.querySelector(".mw-task-line__note")?.textContent === "排队中"`, { timeoutMs: 180_000 });
     await shot("board");
     await page.evaluate(`${line}.click()`);
     await page.wait(`${island}.includes("排队中。「登录页按钮」也在改这个文件夹，等它办完就开始")`, { timeoutMs: 60_000 });

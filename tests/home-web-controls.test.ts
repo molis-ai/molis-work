@@ -111,7 +111,7 @@ test("a queued drawing waits for a confirmed save and sees each preceding result
   view.source.draw = async next => { seen.push(next); return { ...answer, html: "<p>" + next.request + "</p>" }; };
   await view.field.submit({ text: "Blue", delivery: "after-run" });
   await view.field.submit({ text: "Bigger", delivery: "after-run" });
-  assert.deepEqual(seen, []);
+  assert.equal(seen.length, 0);
   view.reply.resolve(answer); await setImmediate();
   assert.deepEqual([view.calls, seen.length], [["save"], 0]);
   pending.resolve(); await setImmediate();

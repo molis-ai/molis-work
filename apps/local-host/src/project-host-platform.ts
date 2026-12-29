@@ -28,7 +28,7 @@ import { assistantDelegationProvider } from "./assistant/assistant-delegation-ac
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
 import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
 import { modelSettingsProvider } from "@molis-ai/molis-work-service-models";
-import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import type { SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import { authorizationManagementProvider } from "./authorization-management.js";
 import { automationAdoptionProvider } from "./automation-adoption.js";
 import type { RecommendationEntry } from "./automation-recommendations.js";

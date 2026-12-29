@@ -16,7 +16,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   MEMORY_GATE_POLICY, MEMORY_GATE_VERSION,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource,
+  type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type AssistantMemorySourceWork,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -30,7 +30,7 @@ import {
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
 } from "./memory-effect.js";
 import { dispatchMemoryHttp, memoryConversationSetAction, type MemoryHttpPorts } from "./memory-http.js";
-import { learnFromQueuedWork, pluginMemoryLearning, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type AssistantMemorySourceWork } from "./memory-learning.js";
+import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
 import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";

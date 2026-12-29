@@ -1,12 +1,11 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { pendingAssistantControl, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
+import { pendingAssistantControl, RUNTIME, sessionRef, workPartition, type AssistantHostParts } from "./assistant-service-shared.js";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { CONNECTOR_SETUP_CHECKER } from "@molis-ai/molis-work-service-connectors";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -26,7 +25,7 @@ const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", 
 /** What waited may go on now, or is being asked about: the runtime's own word for it. A wait the person gave up has none. */
 const isDue = (next: AgentContinuationView | undefined): boolean => next?.state === "eligible" || next?.state === "claimed";
 
-type Ports = {
+type Ports = Pick<AssistantHostParts, "serveStarts"> & {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. */
   start(work: StoredWork, from: { readonly rounds: readonly string[] } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
@@ -77,7 +76,7 @@ export class AssistantContinuations {
     if (this.stopped.signal.aborted) return;
     this.serving ??= this.ports.host().then(host => {
       if (this.stopped.signal.aborted) return;
-      this.withdraw_ = agentContinuationStarts(host).serve(ASSISTANT_OWNER, request => {
+      this.withdraw_ = this.ports.serveStarts(host, ASSISTANT_OWNER, request => {
         // A wait is over: what the person's own pages show of it may have changed.
         attentionChanged(null);
         return this.startFor(request);

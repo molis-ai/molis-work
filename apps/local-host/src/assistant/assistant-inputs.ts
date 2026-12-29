@@ -1,9 +1,10 @@
+import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -113,9 +114,6 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
    * a task no conversation started or, with `schedule_label`, does what a schedule's time came for.
    */
   report_only?: true }
-
-/** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
-export interface AssistantMemorySourceRef { run_id: string; input_id: string | null; /** @record-revision Initial revision of immutable source input. */ version: "1"; original?: AgentOriginalInputRef }
 
 export interface AssistantMemorySource extends AssistantMemorySourceRef { text: string }
 

@@ -2,12 +2,12 @@ import { memoryStorePlace, type AgentMemoryTools, type AgentMemoryExecutionContr
 import { findSubjectReader, ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantMemoryChange, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { setTimeout } from "node:timers/promises";
-import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession } from "./assistant-store.js";
+import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
-import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt } from "@molis-ai/molis-work-service-memory";
+import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
@@ -19,11 +19,9 @@ import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
-import { type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest } from "../memory/memory-learning.js";
 import { sessionGone, PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
-import { typedMemorySources, memorySourceIdentity, type AssistantMemorySourceRef } from "./assistant-inputs.js";
+import { typedMemorySources, memorySourceIdentity } from "./assistant-inputs.js";
 
-export { sessionGone, type AssistantMemoryLearningRequest };
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput">; delegations: Pick<AssistantDelegations, "parentOf"> };
 
@@ -455,10 +453,10 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
 export async function assistantWordsFor(home: string, actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]> {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
-    const store = new AssistantStore(db), work = assistantWorkCarriedIn(db, actorId, conversationId);
+    const work = assistantWorkCarriedIn(db, actorId, conversationId);
     if (!work) return [];
-    for (let tries = 0; latest && tries < 40 && !store.rounds(work.work_id).some(round => round.run_id === latest); tries++) await setTimeout(50);
-    return store.rounds(work.work_id).flatMap(({ written_by, opening, text, started_at }) => written_by || opening ? [] : [{ text, occurred_at_ms: Date.parse(started_at) }]);
+    for (let tries = 0; latest && tries < 40 && !assistantRoundsIn(db, work.work_id).some(round => round.run_id === latest); tries++) await setTimeout(50);
+    return assistantRoundsIn(db, work.work_id).flatMap(({ written_by, opening, text, started_at }) => written_by || opening ? [] : [{ text, occurred_at_ms: Date.parse(started_at) }]);
   } finally { db.close(); }
 }
 
@@ -483,7 +481,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
   if (!nonempty(actor) || !nonempty(workId) || !nonempty(task.session_id)) return null;
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
-    const store = new AssistantStore(db), work = store.get(actor, workId), rounds = store.rounds(workId);
+    const work = assistantWorkIn(db, actor, workId), rounds = assistantRoundsIn(db, workId);
     if (work.archived || work.delegated_by || work.continuation_hold || work.session_id !== task.session_id) return null;
     const trigger = rounds.find(round => task.key === `memory-learn:${workId}:${round.run_id}`);
     if (!trigger || body.run_id !== trigger.run_id || body.session_id !== task.session_id) return null;
@@ -534,7 +532,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     }
     if (!snapshots.length) return null;
     if ((await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id }))?.view.state !== "active") return null;
-    const current = store.get(actor, workId);
+    const current = assistantWorkIn(db, actor, workId);
     if (current.archived || current.delegated_by || current.continuation_hold || current.session_id !== task.session_id
       || workPartition(current) !== projectId) return null;
     return { source: { actor_id: actor, work_id: workId, session_id: task.session_id, run_id: trigger.run_id, sources: refs },

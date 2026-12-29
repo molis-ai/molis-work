@@ -1,4 +1,3 @@
-import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -304,12 +303,12 @@ function withLateAnswers(activity: AssistantActivity[], run_id: string, late: re
  * What became of each material of a round that is over, by its frozen start (how each was given), its steps (which were opened) and its replies
  * (which are cited). One the start does not list came with a later message, or is a role or a method: nothing follows it, so nothing is said.
  */
-function materialUses(round: StoredRound, view: AgentRunView | undefined): (material: ReadMaterial, index: number) => AgentMaterialUse | undefined {
+function materialUses(link: Pick<AssistantWorkReadsLinks, "citedMaterials">, round: StoredRound, view: AgentRunView | undefined): (material: ReadMaterial, index: number) => AgentMaterialUse | undefined {
   const frozen = view?.frozen;
   if (!frozen || !isTerminalAgentPhase(view.phase) || !round.materials.length) return () => undefined;
   const texts = new Map(frozen.text_materials.map(item => [item.material_id, item])), images = new Set(frozen.image_materials?.map(item => item.material_id));
   const opened = new Set(view.activity.flatMap(item => item.state === "completed" && item.read_material_id ? [item.read_material_id] : []));
-  const cited = assistantCitedMaterials(view.turns.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []), round.materials.map(item => item.citation));
+  const cited = link.citedMaterials(view.turns.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []), round.materials.map(item => item.citation));
   return (material, index) => {
     if (material.method) return undefined;
     if (images.has(material.material_id)) return "given";
@@ -342,7 +341,7 @@ function unreadStill(rounds: readonly AssistantRound[], views: ReadonlyMap<strin
 }
 
 function projectRoundView(
-  link: Pick<AssistantWorkReadsLinks, "holdsImage">,
+  link: Pick<AssistantWorkReadsLinks, "holdsImage" | "citedMaterials">,
   round: StoredRound,
   view: AgentRunView | undefined,
   stepWords: CapabilityStepReader | undefined,
@@ -352,7 +351,7 @@ function projectRoundView(
   const character = storedCharacter(round.character);
   const text = openingText(round);
   const turns = spokenTurns(view?.turns ?? [], text), activity = view?.activity ?? [];
-  const useOf = materialUses(round, view);
+  const useOf = materialUses(link, round, view);
   return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" || round.written_by === "assistant" ? { written_by: "host" as const } : {}),
     ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : round.opening?.kind === "delegation" ? { person_said: round.opening.person_said } : {}),
     materials: round.materials.map((material: ReadMaterial, index) => {

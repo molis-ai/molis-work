@@ -1,3 +1,4 @@
+import type { WorkAccounts } from "../assistant/assistant-work-connections.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -66,6 +67,9 @@ export async function homeCategoryAccounts(home: string): Promise<CategoryAccoun
   }
   return accounts;
 }
+
+/** This Home's accounts, for the work that uses them (`WorkAccounts`). */
+export const workAccounts = (home: string): WorkAccounts => ({ byCategory: () => homeCategoryAccounts(home), reading: withWorkSkillConnections });
 
 /** Unavailable with the categories that have no account (ASC-38), or null when every declared category has one. */
 export function categoryAvailability(declared: readonly string[], accounts: CategoryAccounts): Extract<SkillAvailability, { available: false }> | null {

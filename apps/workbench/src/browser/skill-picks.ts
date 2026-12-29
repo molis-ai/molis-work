@@ -47,7 +47,7 @@ const NOW_DETAIL = {
  */
 export function mountSkillPicks(ports: Ports): void {
   const api = <T>(path: string, body: unknown, key?: string) =>
-    molisWorkRequest<T>((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body, key });
+    molisWorkRequest<T>((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body, key, readOnly: path === "list" });
   const redo = (request: SkillPickRequest, named: SkillRedo["named"]) => {
     // Skills chosen for another round fly from the picker to the input carrying them (spatial transfer, T-21).
     if (named.length && request.box.width > 0 && request.box.height > 0) requestTransfer({

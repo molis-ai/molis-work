@@ -37,6 +37,7 @@ const api = <K extends keyof SkillReplies>(project: string, path: K, body: objec
   return molisWorkRequest<SkillReplies[K]>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/skills/" + path, {
     body,
     key,
+    readOnly: path === "list" || path === "body",
   });
 };
 const installApi = <K extends keyof InstallReplies>(project: string, path: K, body: object = {}) =>

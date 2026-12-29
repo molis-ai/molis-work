@@ -31,9 +31,9 @@ export const esc = escapeHtml;
 export const skillUi = (): SkillUi | undefined => page.molisSkillUI;
 export { listArg };
 
-/** One of the page's actions (apps/local-host/src/kit-settings-http.ts), as the person, in the page's project or personal space. */
+/** The catalog is queried by POST in the page's project or personal space. */
 export function post<T>(project: string, path: string, body: object = {}): Promise<T> {
-  return page.molisWorkRequest((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/kit/" + path, { body }) as Promise<T>;
+  return page.molisWorkRequest<T>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/kit/" + path, { body, readOnly: path === "list" });
 }
 
 export const KIND_GLYPH: Record<KitKind, PluginIconName> = { role: "user", prompt: "text", skill: "book", mcp: "network", tool: "wand" };

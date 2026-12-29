@@ -37,7 +37,9 @@ import { act, bothWord, button, DIFF_WORDS, esc, readText, sceneWord, skillScene
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
 const settingsPath = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
 const writingPath = (project: string, path: string) => `/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/${path}`;
-const call = <T>(project: string, path: string, body: object) => page.molisWorkRequest<T>(settingsPath(project, path), { body });
+const call = <T>(project: string, path: string, body: object) => page.molisWorkRequest<T>(settingsPath(project, path), {
+  body, readOnly: path === "source" || path === "cases/list" || path === "sources/read",
+});
 
 export const readSource = (project: string, skill: SkillCatalogEntry) => call<SkillAuthoredSource>(project, "source", { ref: skill.ref });
 /** A Skill's state is kept per place it is used in: `scope` is that place (by default the layer of the open settings page). */

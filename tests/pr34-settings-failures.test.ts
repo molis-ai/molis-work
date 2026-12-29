@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
+import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
+import { pageRequest } from "./fixtures/page-request.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -171,7 +173,7 @@ const windowEvents = new FakeNode("#window");
 
 interface ShownCall { target: FakeElement; error: unknown; fallback?: string; steps?: Record<string, unknown> }
 const shownCalls: ShownCall[] = [];
-let requestHandler: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown> = async () => ({});
+let requestHandler: (url: string, init?: UiRequestInit) => Promise<unknown> = async () => ({});
 
 const sdkUi = await import("@molis-ai/molis-work-plugin-sdk/ui");
 sdkUi.installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] });
@@ -179,7 +181,7 @@ const requestText = (err: unknown, fallback?: string) =>
   err instanceof Error && err.message ? err.message : fallback ?? sdkUi.t.text("common.request-client.can-t-do-that-right-now-try-again");
 
 const molisWorkRequestMock = Object.assign(
-  (url: string, init?: { method?: string; body?: unknown }) => requestHandler(url, init),
+  (url: string, init?: UiRequestInit) => requestHandler(url, init),
   {
     text: requestText,
     show: (target: FakeElement, error: unknown, fallback?: string, steps?: Record<string, unknown>) => {
@@ -894,18 +896,23 @@ test("project directories add the chosen path once and retain it on refusal for 
   assert.equal(page.status.textContent, "Linked “B”. Undo");
 });
 
+function offlinePage(t: TestContext, root = doc.body) {
+  const events = new AbortController();
+  t.after(() => events.abort());
+  const request = pageRequest({
+    origin: "http://localhost", readText: sdkUi.t.text, token: () => "page", newKey: () => crypto.randomUUID(),
+    fetch: async () => { throw new Error("Offline"); },
+  }, undefined, {
+    documentElement: { dataset: {} },
+    addEventListener: (type, run) => root.addEventListener(type, event => run({ target: event.target }), { signal: events.signal }),
+  });
+  override(t, molisWorkRequestMock, { show: request.show });
+  return request;
+}
+
 test("project directories retry a failed read without submitting a draft and keep the server's retry action", async t => {
   const page = await directoryPanel(t, null);
-  const { createUiFailureView } = await import("@molis-ai/molis-work-ui-host");
-  const view = createUiFailureView({
-    createElement: tag => document.createElement(tag), readText: sdkUi.t.text,
-    copy: async () => {}, setTimeout, clearTimeout: () => {},
-  });
-  view.install({
-    documentElement: { dataset: {} },
-    addEventListener: (type, run) => page.root.addEventListener(type, event => run({ target: event.target })),
-  });
-  page.provide(molisWorkRequestMock, { show: view.show });
+  offlinePage(t, page.root);
   const add = page.form.querySelector("[type=submit]")!;
   page.edit("/folders/Draft");
   await refuse(page.calls[0]!.pending, {});
@@ -3214,10 +3221,9 @@ test("Role skills leave no changes after cancelling a draft with a project-only 
 });
 
 function retryKitFailure() {
-  const retry = shownCalls.at(-1)?.steps?.retry;
-  assert.ok(typeof retry === "function");
-  retry();
-  return flush();
+  const controls = doc.querySelectorAll("[data-molis-failure-step=retry]");
+  assert.equal(controls.length, 1);
+  return clickAndWait(controls[0]!);
 }
 
 function kitDom(t: TestContext) {
@@ -3226,7 +3232,7 @@ function kitDom(t: TestContext) {
     getClientRects: () => [],
     replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
   });
-  return { provide, realm: {
+  return { provide, offline: offlinePage(t), realm: {
     document: doc, window, Element: FakeElement, HTMLElement: FakeElement, HTMLAnchorElement: class {}, matchMedia,
     CSS, URL, URLSearchParams, crypto, AbortController, queueMicrotask, setTimeout, clearTimeout, requestAnimationFrame,
     t: sdkUi.t, format: sdkUi.format,
@@ -3253,7 +3259,7 @@ async function editKitPrompt(root: FakeElement, key: "a" | "instructions") {
 }
 
 async function inlineKitPrompt(t: TestContext) {
-  const { realm } = kitDom(t);
+  const { realm, offline } = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   doc.body.innerHTML = renderKitSettings({ projectId: "p" });
   const root = doc.querySelector("[data-kit-settings]")!;
@@ -3272,7 +3278,7 @@ async function inlineKitPrompt(t: TestContext) {
       if (!writes.length) return catalog;
       const pending = Promise.withResolvers<unknown>();
       lists.push(pending);
-      return pending.promise;
+      return pending.promise.catch(() => offline(path, init));
     }
     if (!init?.body) {
       opened.push(path);
@@ -3311,7 +3317,7 @@ async function inlineKitPrompt(t: TestContext) {
     return respond(call.pending, response("a", body));
   };
   const undo = () => click("[data-kit-prompt-undo]");
-  return { get, field, type, expectText, click, open, toggle, writes, lists, opened, save, saved, retry: retryKitFailure, undo, response, catalog };
+  return { get, field, type, expectText, click, open, toggle, writes, lists, opened, save, saved, retry: retryKitFailure, offline, undo, response, catalog };
 }
 
 test("Inline kit prompt keeps edits and selection across the save reply and the later catalog refresh", async t => {
@@ -3476,7 +3482,7 @@ for (const swap of [true, false]) test("Skill picks redo just this turn without 
 });
 
 async function linkedSkillDirectory(t: TestContext, project = "p", issue?: string) {
-  const { provide, realm: sharedRealm } = kitDom(t);
+  const { provide, offline, realm: sharedRealm } = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   const origin = "http://localhost";
   const base = "/projects/" + project;
@@ -3534,7 +3540,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
       }
       if (path === base + "/api/kit/list") {
         reads++;
-        if (fail) { fail = false; throw new Error("offline"); }
+        if (fail) { fail = false; return offline(path, init); }
         if (issue === "loading") await save.promise;
         return structuredClone({ entries, packs, issues: [] });
       }
@@ -3545,7 +3551,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
       }
       if (path === base + "/api/skills/list") {
         checks++;
-        if (fail) { fail = false; throw new Error("Check failed"); }
+        if (fail) { fail = false; return offline(path, init); }
         return { skills: structuredClone([builtInSkill, shared.skill]) };
       }
       if (path === base + "/api/skills/set") {
@@ -3592,7 +3598,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   };
   const assertWrites = (...writes: string[][]) => assert.deepEqual(settings,
     writes.map(([install_id, state]) => ({ install_id, state, skill_id: "review", scope: "project" })));
-  return { open, openInstructions, directory, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites,
+  return { open, openInstructions, directory, offline, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites,
     stored: () => shared.skill.local_state, elsewhere: (state: string) => apply(shared.skill, state), reads: () => reads, checks: () => checks,
     fail: () => { fail = true; } };
 }
@@ -3665,15 +3671,17 @@ for (const project of ["p", "personal"]) test("Skill picks open the exact Skill 
   const ui = await linkedSkillDirectory(t, project);
   const ref = project === "p" ? ui.ref : ui.hostRef;
   const paths: string[] = [];
-  requestHandler = async path => {
+  requestHandler = async (path, init) => {
     paths.push(path);
+    if (paths.length === 1) return ui.offline(path, init);
     return { skills: [ui.ref, ui.hostRef].map(ref => ({ ref, name: "Review", state: "auto", availability: { available: true }, pack: { title: "Tools" } })) };
   };
   const picker = await openSkillPick(project, ref);
+  await retryKitFailure();
   const target = project === "p" ? ui.address : ui.kit + "?install=host%3Ateam&skill=review";
   await picker.openSettings("http://localhost" + target);
   assert.deepEqual(picker.cards, [], "opening the link does not change usage");
-  assert.deepEqual(paths, ["/projects/" + project + "/api/skills/list"]);
+  assert.deepEqual(paths, Array(2).fill("/projects/" + project + "/api/skills/list"));
   assert.deepEqual(ui.selected, [{ ref, project }]);
   assert.deepEqual(ui.pages, [target + "&embed=1"]);
   assert.equal(ui.root().querySelector(".kit-rail [data-kit-act=item][aria-current=true]")!.dataset.kitV,
@@ -3697,8 +3705,8 @@ for (const action of ["retry", "search", "switch"]) test("Kit follows a delayed 
   if (action !== "search") ui.fail();
   await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
   assert.deepEqual(ui.selected, []);
-  const { click, get } = settingsControls(ui.root());
-  if (action !== "search") await click("[data-kit-act=retry]");
+  const { get } = settingsControls(ui.root());
+  if (action !== "search") await retryKitFailure();
   if (action === "switch") await chooseKitPrompts(ui.root());
   if (action === "search") setField(get("[data-kit-search]"), "Review ");
   await respond(ui.save, null);
@@ -3766,11 +3774,11 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
     ui.assertWrites(...writes);
     writes.push(["shared", "off"]);
   }
-  if (after === "refused") await refuse(ui.save, new Error("Save refused"));
+  if (after === "refused") await refuse(ui.save, makeError("Save refused", { recovery: "retry" }));
   else await respond(ui.save, undefined);
   if (after === "refused" || after === "reject replacement") {
     assert.equal(ui.selectedState(), after === "refused" ? "auto" : "manual");
-    assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, "Save refused");
+    assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, after === "refused" ? "Save refused Try again" : "Save refused");
     if (after === "refused") {
       await retryKitFailure();
       writes.push(["shared", "manual"]);
@@ -3849,7 +3857,7 @@ for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit resto
   else await refuse(ui.save, makeError("Undo status unknown", { recovery: "check_result" }));
   if (after === "check failed") {
     ui.assertWrites(...writes);
-    assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, "Check failed");
+    assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, sdkUi.t.text("common.request-client.can-t-reach-molis-work-service-try-again") + " Try again");
     await retryKitFailure();
   }
   assert.equal(ui.get("[data-kit-notice] button").textContent, "Undo");
@@ -3877,7 +3885,7 @@ for (const after of ["check", "reload before", "reload during", "switch"]) test(
     ui.fail();
     await ui.noticeAction();
     assert.equal(ui.reads(), 2);
-    await clickAndWait(ui.get("[data-kit-act=retry]"));
+    await retryKitFailure();
     assert.equal(ui.reads(), 3);
   } else {
     await respond(ui.save, undefined);
@@ -4254,7 +4262,7 @@ test("Inline kit prompt rechecks saved text on return and keeps the draft throug
     if (init?.body) return read(url, init);
     assert.equal(url, "/api/agent-definitions/prompt?key=builtin%2Fa");
     if (++opens === 1) return late.promise;
-    if (opens === 2) throw new Error("Offline");
+    if (opens === 2) return ui.offline(url, init);
     return ui.response("a", "Currently saved");
   };
   await ui.open("a");

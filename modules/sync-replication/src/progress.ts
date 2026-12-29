@@ -1,23 +1,5 @@
-import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import type { SpaceSyncPolicy, SpaceSyncProgress } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { syncNamespace } from './sync-errors.js';
-import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
-
-type Conflict = { key: string; reason: string; waiting?: boolean };
-
-export type ConflictCursor = ReplicaConflictCursor;
-
-export function conflictPage(conflicts: Conflict[], after?: ConflictCursor): ReplicaConflictPage {
-  // The owner has already filtered this list. Without its own revision it must be read afresh on every call.
-  const window = createSyncConflictIndex(() => null);
-  const visible = () => conflicts;
-  let page = window(after ? { after } : {}, visible);
-  const restarted = !!after && page.snapshot !== after.snapshot;
-  if (restarted) page = window({}, visible);
-  const items = page.conflicts.slice(0, 100), last = items.at(-1);
-  return { conflicts: items, waitingCount: page.waitingCount, restarted, decisionCount: page.decisionCount,
-    nextConflict: last && page.conflicts.length > items.length ? { key: last.key, waiting: !!last.waiting, snapshot: page.snapshot } : null };
-}
 
 /** Presentation only; this never acknowledges an owner or changes policy/cursors. */
 export function syncProgress(input: {

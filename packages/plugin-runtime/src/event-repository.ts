@@ -1,3 +1,4 @@
+import { withSavepoint } from "@molis-ai/molis-work-plugin-sdk";
 import type { PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
@@ -9,7 +10,7 @@ import type {
   PluginEventSubscriberIdentity,
   PluginEventsRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { withSavepoint, type PluginRuntimeDatabase } from "./repository.js";
+import type { PluginRuntimeDatabase } from "./repository.js";
 
 export type PluginEventsDatabase = Pick<PluginRuntimeDatabase, "exec" | "prepare">;
 

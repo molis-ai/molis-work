@@ -4,10 +4,9 @@ import { ActionError, defineErrorCodes, platformErrorKind, type ActionErrorText 
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { SYNC_ERROR_TEXT_KEYS, syncErrorTextKey, type SyncConflictState, type SyncErrorCode, type SyncEvent, type SyncLocalProtection, type SyncMutation, type SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { canonicalJsonValue, createSyncConflictIndex, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
+import { canonicalJsonValue, createSyncConflictIndex, isRecord, sqliteTableExists, syncFailureCode, withSavepoint } from '@molis-ai/molis-work-plugin-sdk';
 import { rollbackPreservingError, sqliteErrorName } from '@molis-ai/molis-work-storage';
 import { rememberScopedConflictJournal, registerProtectedConflictPages, registerReplicaConflictPage } from './replica-conflict-page.js';
-import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
@@ -235,7 +234,7 @@ const LOCAL_DELETION_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
  * to a library that already exists. The triggers write and drop a time in the transaction that writes or drops its record.
  */
 export function replicaDeletionSchemaSql(namespace:string):string {
-  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  assertReplicaNamespace(namespace);
   const p=namespace+'_replica_';
   return `
     CREATE TABLE IF NOT EXISTS ${p}deletions (resolution_id INTEGER PRIMARY KEY, deleted_at INTEGER NOT NULL);
@@ -302,14 +301,14 @@ export function initializeReplica(db: ReplicaDatabase,initialize=true): boolean 
 
 /** Owner supplies an SQL key expression; identifiers/expressions must never come from user input. */
 export function replicaMarkSql(keyExpression: string, condition = '1=1', namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  if (namespace !== undefined) assertReplicaNamespace(namespace);
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT ${keyExpression} WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0 AND (${condition});`;
 }
 
 /** Trusted owner SELECT returns a column named key. Enqueue all affected keys in the business transaction. */
 export function replicaMarkRowsSql(selectKeys: string, namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  if (namespace !== undefined) assertReplicaNamespace(namespace);
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT key FROM (${selectKeys}) WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0;`;
 }
@@ -328,8 +327,8 @@ export function readReplicaExtras(db: ReplicaDatabase, key: string): Record<stri
   const row = db.prepare('SELECT json FROM replica_extras WHERE key=?').get(key);
   if (!row) return undefined;
   const value: unknown = JSON.parse(String(row.json));
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', 'sync.retained_content_invalid', { sync_key: key });
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw syncError('invalid', 'sync.retained_content_invalid', { sync_key: key });
+  return value;
 }
 /** Write in the owner's apply transaction; `undefined` (nothing unknown, or the key deleted) removes the row. */
 export function writeReplicaExtras(db: ReplicaDatabase, key: string, extras: Record<string, unknown> | undefined): void {
@@ -355,9 +354,7 @@ export function retainLocalReplicaSnapshot(db:{prepare(sql:string):{run(...param
 }
 
 export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
-  db.exec('SAVEPOINT replica_write');
-  try { const result=run(); db.exec('RELEASE replica_write'); return result; }
-  catch(error) { rollbackPreservingError(error, () => db.exec('ROLLBACK TO replica_write; RELEASE replica_write')); throw error; }
+  return withSavepoint(db, 'replica_write', run);
 }
 
 const SYNC_JOURNAL_TABLE = /^(sync_[a-f0-9]{28}_)?replica_(changes|outbox|conflicts)$/;

@@ -272,6 +272,19 @@ export function parseRetryAfter(header: string | null | undefined, now: number):
   return Number.isFinite(at) && Math.abs(at) <= LATEST_TIME ? at : undefined;
 }
 
+/** Runs `run` in a savepoint of its own: kept as a whole, or undone as a whole when it throws. */
+export function withSavepoint<T>(db: { exec(sql: string): unknown }, name: string, run: () => T): T {
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    const result = run();
+    db.exec(`RELEASE ${name}`);
+    return result;
+  } catch (error) {
+    rollbackPreservingError(error, () => db.exec(`ROLLBACK TO ${name}; RELEASE ${name}`));
+    throw error;
+  }
+}
+
 /** D0056/D0294: a failed rollback is diagnostic; it must never replace the failure that caused it. */
 export function rollbackPreservingError(original: unknown, rollback: () => unknown): void {
   try { rollback(); }

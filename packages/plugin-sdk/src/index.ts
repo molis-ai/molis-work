@@ -1,6 +1,6 @@
 export * from "./realtime-room.js";
 export { passageDraft, type PassageDraft } from "./passage-draft.js";
-export { rollbackPreservingError } from "./errors.js";
+export { rollbackPreservingError, withSavepoint } from "./errors.js";
 export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./declaration-problems.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";
 /** The page runtime installs this helper; its shape is owned by the UI contract. */

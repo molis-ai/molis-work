@@ -3,7 +3,8 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createHash } from 'node:crypto';
 import type { SyncLocalProtection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ReplicaDatabase } from './replica.js';
-import { rollbackPreservingError, runImmediateTransaction } from '@molis-ai/molis-work-storage';
+import { createSyncConflictIndex, withSavepoint } from '@molis-ai/molis-work-plugin-sdk';
+import { runImmediateTransaction } from '@molis-ai/molis-work-storage';
 
 export interface ReplicaConflictCursor {
   key: string;
@@ -26,16 +27,20 @@ type Window = { partitions?: ReplicaConflictPage['partitions']; snapshot: string
 type WindowReader = (after?: Position, wireOrder?: boolean) => Window;
 const readers = new WeakMap<SyncReplicaAdapter, WindowReader>();
 
-/** The reader includes one lookahead row. A changed snapshot restarts at the current first page. */
-export function readReplicaConflictPage(adapter: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage | undefined {
-  const read = readers.get(adapter) ?? (adapter.conflictWindow && ((after?: Position): Window => adapter.conflictWindow!({ after })));
-  if (!read) return undefined;
+/** One page out of a window, which includes one lookahead row. A changed snapshot restarts at the current first page. */
+export function replicaConflictPage(read: WindowReader, after?: ReplicaConflictCursor): ReplicaConflictPage {
   let window = read(after);
   const restarted = !!after && after.snapshot !== window.snapshot;
   if (restarted) window = read();
   const conflicts = window.conflicts.slice(0, pageSize), last = conflicts.at(-1);
   return { conflicts, restarted, ...(window.partitions?.length ? { partitions: window.partitions } : {}), decisionCount: window.decisionCount, waitingCount: window.waitingCount,
     nextConflict: last && window.conflicts.length > pageSize ? { key: last.key, waiting: !!last.waiting, snapshot: window.snapshot } : null };
+}
+
+/** Undefined for an owner without a window of its own: `visibleConflicts` reads that one from its whole list. */
+export function readReplicaConflictPage(adapter: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage | undefined {
+  const read = readers.get(adapter) ?? (adapter.conflictWindow && ((at?: Position): Window => adapter.conflictWindow!({ after: at })));
+  return read && replicaConflictPage(read, after);
 }
 
 // The public multi-owner cursor predates SQLite paging and compares JavaScript UTF-16 code units.
@@ -59,14 +64,9 @@ function mergeWindow(left: Window['conflicts'], right: Window['conflicts']): Win
   return merged;
 }
 
-function visibleWindow(replica: SyncReplicaAdapter, after?: Position): Window {
-  // Document plugins and value-scoped owners alone know which rows are visible under today's grants.
-  const visible = [...replica.conflicts()].sort(compare);
-  const waitingCount = visible.reduce((sum, row) => sum + Number(!!row.waiting), 0);
-  const first = after ? visible.findIndex(row => compare(row, after) > 0) : 0;
-  return { conflicts: first < 0 ? [] : visible.slice(first, first + pageSize + 1), waitingCount, decisionCount: visible.length - waitingCount,
-    snapshot: createHash('sha256').update(JSON.stringify(visible)).digest('base64url') };
-}
+/** Document plugins and value-scoped owners alone know which rows are visible under today's grants, so their list is read afresh every time. */
+export const visibleConflicts = (replica: Pick<SyncReplicaAdapter, 'conflicts'>): WindowReader =>
+  after => createSyncConflictIndex(() => null)({ after }, () => replica.conflicts());
 
 /** Keys supplied by each partition are already qualified in the collection's wire namespace. */
 export function registerPartitionConflictPages(adapter: SyncReplicaAdapter, options: {
@@ -83,7 +83,7 @@ export function registerPartitionConflictPages(adapter: SyncReplicaAdapter, opti
     let conflicts: Window['conflicts'] = [];
     for (const id of ids) {
       options.authorize();
-      const part = options.withPartition(id, replica => readers.get(replica)?.(after, wireOrder) ?? replica.conflictWindow?.({ after }) ?? visibleWindow(replica, after));
+      const part = options.withPartition(id, replica => readers.get(replica)?.(after, wireOrder) ?? replica.conflictWindow?.({ after }) ?? visibleConflicts(replica)(after));
       hash.update(JSON.stringify([id, part.snapshot]));
       if (options.partitionTitle && part.decisionCount + part.waitingCount) partitions.push({ id, title: options.partitionTitle(id) });
       decisionCount += part.decisionCount;
@@ -210,29 +210,21 @@ export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: Rep
       db.exec(`CREATE INDEX IF NOT EXISTS replica_conflict_wire_keys ON replica_conflict_page(waiting,${wireKey('key')})`);
     }
     // The counts, token and bounded page must be from one SQLite read snapshot.
-    db.exec('SAVEPOINT replica_conflict_page_read');
-    try {
+    return withSavepoint(db, 'replica_conflict_page_read', () => {
       const state = db.prepare('SELECT snapshot,decisions,waiting FROM replica_conflict_page_state WHERE id=1').get();
       if (!state) throw new ActionError('sync.conflict_page_state_missing', 'Conflict page state missing', { kind: 'internal', text_key: 'workbench.sync-error.conflict-page-state-missing' });
       const snapshot = String(state.snapshot);
       const total = Number(state.waiting) + Number(state.decisions);
       if (wholeScope && !wholeScope(snapshot, total)) {
-        const result = visibleWindow(adapter, after);
+        const result = visibleConflicts(adapter)(after);
         authorize();
-        db.exec('RELEASE replica_conflict_page_read');
         return result;
       }
       const rows = readWindowRows(db, after, wireOrder);
       const conflicts = rows.map(row => ({ key: String(row.key), reason: String(row.reason), waiting: !!row.waiting }));
       authorize();
       if (wholeScope && !wholeScope(snapshot, total)) throw new ActionError('sync.conflict_scope_changed', 'Conflict lookup scope changed', { kind: 'internal', text_key: 'workbench.sync-error.conflict-scope-changed' });
-      db.exec('RELEASE replica_conflict_page_read');
-      return {
-        conflicts, waitingCount: Number(state.waiting), decisionCount: Number(state.decisions), snapshot,
-      };
-    } catch (error) {
-      rollbackPreservingError(error, () => db.exec('ROLLBACK TO replica_conflict_page_read; RELEASE replica_conflict_page_read'));
-      throw error;
-    }
+      return { conflicts, waitingCount: Number(state.waiting), decisionCount: Number(state.decisions), snapshot };
+    });
   });
 }

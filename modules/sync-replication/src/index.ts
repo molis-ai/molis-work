@@ -5,8 +5,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { blobTransfer, type BlobChannel } from './blob-transfer.js';
 import { cloudHistory, retainConflict } from './cloud-history.js';
 import { pinSyncProtection, withSyncCycleDatabase, withSyncDatabase } from './database.js';
+import type { ReplicaConflictCursor } from '@molis-ai/molis-work-sync-journal';
 import { readOwnerConflictPage } from './partitioned-replica.js';
-import { conflictPage, syncProgress, type ConflictCursor } from './progress.js';
+import { syncProgress } from './progress.js';
 import { buildSpaceSyncPolicyWire, parseServerPurgedAt, parseSpaceSyncPolicy, preserveSpaceSyncPolicy, syncDevicePreference, validateSyncEndpoint } from './protocol.js';
 import { assertSyncDependencies, assertSyncRegistration, syncRegistrations, withSyncMutation, type SyncMutationScope } from './registrations.js';
 import { commitIncomingEvent, readSyncFailures, runSyncCycle, syncItemFailures, syncScheduler, type SyncCycleState } from './sync-cycle.js';
@@ -345,8 +346,8 @@ export class PersonalSync {
     const collections = registrations.map(r => {
       const namespace = syncNamespace(r.selection), group = r.group ?? 'plugin';
       return selected.has(namespace)
-        ? { selection: r.selection, title: r.title, group, ...followed(r.selection), ...r.withReplica(a => ({ pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflictPage(a.conflicts())) })), failures: failuresByNamespace.get(namespace) ?? [] }
-        : { selection: r.selection, title: r.title, group, ...followed(r.selection), pending: 0, ...conflictPage([]), failures: [] };
+        ? { selection: r.selection, title: r.title, group, ...followed(r.selection), ...r.withReplica(a => ({ pending: a.counts().pending, ...readOwnerConflictPage(a) })), failures: failuresByNamespace.get(namespace) ?? [] }
+        : { selection: r.selection, title: r.title, group, ...followed(r.selection), pending: 0, conflicts: [], waitingCount: 0, decisionCount: 0, restarted: false, nextConflict: null, failures: [] };
     });
     const running = !!this.running || this.transfers.size > 0;
     const progress = syncProgress({ policy: shownPolicy(policy, available, this.options.follows), collections, running, error: this.error, lastSuccess: this.lastSuccess });
@@ -410,8 +411,8 @@ export class PersonalSync {
     await this.run();
   }
 
-  listConflicts(namespace: string, after?: ConflictCursor) {
-    return this.selected(namespace).withReplica(replica => readOwnerConflictPage(replica, after) ?? conflictPage(replica.conflicts(), after));
+  listConflicts(namespace: string, after?: ReplicaConflictCursor) {
+    return this.selected(namespace).withReplica(replica => readOwnerConflictPage(replica, after));
   }
   inspectConflict(namespace: string, key: string) {
     const registration = this.selected(namespace), view = registration.withReplica(r => r.inspectConflict?.(key) ?? null);

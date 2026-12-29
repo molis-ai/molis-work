@@ -1,3 +1,4 @@
+import { withSavepoint } from "@molis-ai/molis-work-plugin-sdk";
 import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -21,7 +22,7 @@ import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import type { PluginArtifactReaderPort, PluginWiringPeers } from "./wiring.js";
-import { withSavepoint, type PluginRuntimeDatabase } from "./repository.js";
+import type { PluginRuntimeDatabase } from "./repository.js";
 
 export type PluginWiringDatabase = Pick<PluginRuntimeDatabase, "exec" | "prepare">;
 

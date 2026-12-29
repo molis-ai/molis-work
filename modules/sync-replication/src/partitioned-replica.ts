@@ -2,12 +2,12 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import {syncError} from './sync-errors.js';
 import {withSyncDatabase} from './database.js';
 import type {SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
+import { readReplicaConflictPage, replicaConflictPage, visibleConflicts, type ReplicaConflictCursor, type ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
 
 const readPartitionedConflictPage = new WeakMap<SyncReplicaAdapter, (after?: ReplicaConflictCursor) => ReplicaConflictPage | undefined>();
 
-export function readOwnerConflictPage(replica: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage | undefined {
-  return readPartitionedConflictPage.get(replica)?.(after) ?? readReplicaConflictPage(replica, after);
+export function readOwnerConflictPage(replica: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage {
+  return readPartitionedConflictPage.get(replica)?.(after) ?? readReplicaConflictPage(replica, after) ?? replicaConflictPage(visibleConflicts(replica), after);
 }
 
 /** Business data and its receipt commit in the partition first. A crash before the shared

@@ -7,7 +7,7 @@ import type {
   PluginManifest,
   PluginRuntimeRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionSchemaProblems, rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
+import { partitionSchemaProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { advanceReadCheckGeneration } from "./action-scope.js";
 import { deepFreeze, freezeManifestWithDigest, pluginManifestDigest } from "./lifecycle.js";
 import { cloneRecord } from "./runtime-rules.js";
@@ -104,19 +104,6 @@ export function readInstalledManifest(
 function readRecords(db: Pick<PluginRuntimeDatabase, "prepare">, table: string): PluginInstanceRecord[] {
   return db.prepare(`SELECT record_json FROM ${table} ORDER BY install_id`).all()
     .map(row => JSON.parse((row as { record_json: string }).record_json) as PluginInstanceRecord);
-}
-
-/** Runs `run` in a savepoint of its own: kept as a whole, or undone as a whole when it throws. */
-export function withSavepoint<T>(db: Pick<PluginRuntimeDatabase, "exec">, name: string, run: () => T): T {
-  db.exec(`SAVEPOINT ${name}`);
-  try {
-    const result = run();
-    db.exec(`RELEASE ${name}`);
-    return result;
-  } catch (error) {
-    rollbackPreservingError(error, () => db.exec(`ROLLBACK TO ${name}; RELEASE ${name}`));
-    throw error;
-  }
 }
 
 /** Appends only a trusted caller's SQLite attached schema name to a fixed table name. */

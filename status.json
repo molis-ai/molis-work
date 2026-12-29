@@ -1,6 +1,6 @@
 {
-  "revision": "53e1af9e2b45fa5a8a3db07f1c63892ce33ed5cd",
-  "generatedAt": "2026-12-29T00:09:35Z",
+  "revision": "121fc41be484c199284ff324c34564704e5e0e88",
+  "generatedAt": "2026-12-29T00:22:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8980,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/53e1af9e2b45fa5a8a3db07f1c63892ce33ed5cd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/121fc41be484c199284ff324c34564704e5e0e88/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10176,12 +10176,8 @@
       "title": "在窄窗说明跳过引导会创建空项目"
     },
     {
-      "number": 4554,
-      "title": "归档与回收站沿用目标树的缩进，保留深层标题"
-    },
-    {
-      "number": 4555,
-      "title": "项目首页分清待处理事项与最近读过的内容"
+      "number": 4556,
+      "title": "测试工作台的成果入口只出现在项目菜单"
     }
   ]
 }

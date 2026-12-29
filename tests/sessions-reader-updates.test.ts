@@ -445,31 +445,47 @@ for (const [viewName, expected] of [["unfiled", ["one", "two"]], ["project", ["f
   });
 }
 
-test("SRB-15: assigning a body-only match and undoing it updates those results without another search", async () => {
-  const { body, hint, result, choose, root, next, calls, refresh } = await searchIn("unfiled");
-  result.resolve({ sessions: structuredClone(toolHits), skipped_count: 0 });
-  await setImmediate();
-  assert.ok(body.innerHTML.includes('data-unfiled-file="two"'));
-  choose("one", "beta");
-  choose("two", "beta");
-  root.clickOn("[data-unfiled-file]", { unfiledFile: "two" });
-  root.clickOn("[data-unfiled-file]", { unfiledFile: "two" });
-  const assignment = await next("attribution");
-  assert.deepEqual(assignment.body, { session_key: "two", decision: { kind: "project", project_id: "beta" } });
-  assignment.resolve({ ...two, attribution: { state: "manual", project: beta } });
-  await refresh();
-  assert.ok(!body.innerHTML.includes('data-session-key="two"'));
-  assert.ok(body.innerHTML.includes('value="beta" selected'));
-  assert.equal(hint.textContent, text("workbench.sessions.droid-matched", { count: 1 }));
-  root.querySelector("[data-sessions-undo]")!.children[0]!.onclick!();
-  const undo = await next("attribution");
-  assert.deepEqual(undo.body, { session_key: "two", decision: { kind: "undo" } });
-  undo.resolve(two);
-  await refresh();
-  assert.ok(body.innerHTML.indexOf('data-session-key="two"') > body.innerHTML.indexOf('data-session-key="one"'));
-  assert.equal(hint.textContent, text("workbench.sessions.droid-matched", { count: 2 }));
-  assert.deepEqual(calls, []);
-});
+for (const both of [false, true]) {
+  test("SRB-15: file body matches and undo only the last without losing search order or selections — " + (both ? "overlapping" : "single"), async () => {
+    const { body, hint, result, choose, root, next, calls, refresh } = await searchIn("unfiled");
+    result.resolve({ sessions: structuredClone(toolHits), skipped_count: 0 });
+    await setImmediate();
+    assert.ok(body.innerHTML.includes('data-unfiled-file="two"'));
+    for (const id of ["one", "two"]) choose(id, "beta");
+    if (both) root.clickOn("[data-unfiled-file]", { unfiledFile: "one" });
+    for (let i = 0; i < 2; i++) root.clickOn("[data-unfiled-file]", { unfiledFile: "two" });
+    const first = both && await next("attribution");
+    const last = await next("attribution"), manual = { state: "manual", project: beta };
+    assert.deepEqual(last.body, { session_key: "two", decision: { kind: "project", project_id: "beta" } });
+    if (first) {
+      assert.equal(first.body.session_key, "one");
+      first.resolve({ ...one, attribution: manual });
+    }
+    const earlier = first && await next("scope?counts=0");
+    last.resolve({ ...two, attribution: manual });
+    await setImmediate();
+    if (earlier) earlier.resolve(scope);
+    await setImmediate();
+    if (calls[0]?.name === "scope?counts=0") await refresh();
+    else { (await next("list")).resolve(noTitles); await setImmediate(); }
+    const at = (key: string) => body.innerHTML.indexOf('data-session-key="' + key + '"');
+    assert.equal(at("two"), -1);
+    assert.equal(at("one") >= 0, !both);
+    if (!both) {
+      assert.ok(body.innerHTML.includes('value="beta" selected'));
+      assert.equal(hint.textContent, text("workbench.sessions.droid-matched", { count: 1 }));
+    }
+    root.querySelector("[data-sessions-undo]")!.children[0]!.onclick!();
+    const undo = await next("attribution");
+    assert.deepEqual(undo.body, { session_key: "two", decision: { kind: "undo" } });
+    undo.resolve(two);
+    await refresh();
+    assert.equal(at("one") >= 0, !both);
+    assert.ok(at("two") > at("one"));
+    assert.equal(hint.textContent, text("workbench.sessions.droid-matched", { count: both ? 1 : 2 }));
+    assert.deepEqual(calls, []);
+  });
+}
 
 test("SRB-15: a body-only match can be left unfiled from the result the person sees", async () => {
   const { body, result, root, next, calls, refresh } = await searchIn("unfiled");

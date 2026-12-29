@@ -51,6 +51,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   readonly bodyEl: HTMLElement;
   scope: SessionScopeWithMeta | null;
   scopeSeq: number;
+  filingEpoch: number;
   invalidate: () => void;
   saved: (next: SessionScopeWithMeta) => void;
   readonly droidBar: HTMLElement;
@@ -382,27 +383,26 @@ async function applySurfaceAttribution(
   decision: ExternalSessionAttributionInput["decision"],
   signal?: AbortSignal,
 ): Promise<void> {
-  const revision = ctx.scopeSeq, chosen = ctx.dirtyChoices.get(row.session_key);
+  // A scope reset retires pending assignments. A metadata read for another row does not.
+  const epoch = ctx.filingEpoch, chosen = ctx.dirtyChoices.get(row.session_key);
+  const current = () => epoch === ctx.filingEpoch && !signal?.aborted;
   // Keep the tool's matching order even when the person has already started another search.
-  const updateMatch = (changed: ExternalSessionRow) => {
+  const refresh = async (changed: ExternalSessionRow) => {
     if (ctx.listRead?.state === "loading") ctx.listRead.tool?.assigned.set(changed.session_key, changed);
     if (ctx.droid) ctx.droid.sessions = ctx.droid.sessions.map(match => match.session_key === changed.session_key ? changed : match);
-  };
-  const refresh = async () => {
+    if (ctx.detail?.row.session_key === changed.session_key) { ctx.detail = { ...ctx.detail, row: changed }; paintReader(ctx); }
+    organizer.invalidate();
+    if (!await loadSurfaceScopeMeta(ctx)) return;
+    void organizer.refresh();
     const pending = ctx.listRead;
     if (pending?.state === "loading" && pending.tool) pending.tool.refresh = true;
     else await loadSurfaceList(ctx, !ctx.droid);
   };
   const updated = await sessionsApi.attributionSet({ session_key: row.session_key, decision });
   invalidateDirectory();
-  if (revision !== ctx.scopeSeq || signal?.aborted) return;
-  updateMatch(updated);
-  if (!await loadSurfaceScopeMeta(ctx)) return;
-  const assigned = ctx.scopeSeq;
+  if (!current()) return;
   if (ctx.dirtyChoices.get(row.session_key) === chosen) ctx.dirtyChoices.delete(row.session_key);
   ctx.liveSuggestions.delete(row.session_key);
-  organizer.invalidate();
-  void organizer.refresh();
   undo.replaceChildren();
   if (decision.kind === "project" && updated.attribution.state === "manual") {
     const button = document.createElement("button");
@@ -410,22 +410,16 @@ async function applySurfaceAttribution(
     button.textContent = uiText.text("workbench.sessions.undo-attribution");
     button.onclick = () => {
       button.disabled = true;
-      void sessionsApi.attributionSet({ session_key: row.session_key, decision: { kind: "undo" } }).then(async (result) => {
+      void sessionsApi.attributionSet({ session_key: row.session_key, decision: { kind: "undo" } }).then((result) => {
         invalidateDirectory();
-        if (assigned !== ctx.scopeSeq || signal?.aborted) return;
-        updateMatch(result);
-        if (!await loadSurfaceScopeMeta(ctx)) return;
-        undo.replaceChildren();
-        organizer.invalidate();
-        void organizer.refresh();
-        if (ctx.detail?.row.session_key === result.session_key) { ctx.detail = { ...ctx.detail, row: result }; paintReader(ctx); }
-        return refresh();
+        if (!current()) return;
+        if (undo.firstElementChild === button) undo.replaceChildren();
+        return refresh(result);
       }).catch((error) => { button.disabled = false; showError(error); });
     };
     undo.append(uiText.text("workbench.sessions.filed", { project: updated.attribution.project.display_name }), button);
   }
-  if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: updated }; paintReader(ctx); }
-  await refresh();
+  await refresh(updated);
 }
 
 function createScopeLifecycle(
@@ -462,6 +456,7 @@ function createScopeLifecycle(
   function scopeSaved(scope?: SessionScopeWithMeta) {
     invalidateDirectory();
     ++ctx.scopeSeq;
+    ++ctx.filingEpoch;
     resetOrganizer();
     document.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
     undoEl.replaceChildren();
@@ -520,7 +515,7 @@ function mountSessionsSurface(
   });
   ctx = {
     root, sourcesEl: q("[data-sessions-sources]"), sourceButton: q("[data-sources-toggle]"), bodyEl: q("[data-sessions-body]"),
-    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, invalidate: () => lifecycle.scopeSaved(), saved: (next) => scopeSheet.notify(next),
+    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, filingEpoch: 0, invalidate: () => lifecycle.scopeSaved(), saved: (next) => scopeSheet.notify(next),
     toolSelect: q("[data-sessions-tool-filter]"), searchInput: q("[data-sessions-search]"),
     droidBar: q("[data-sessions-droid-bar]"), droidHint: q("[data-sessions-droid-hint]"),
     unfiledBadge: q("[data-sessions-unfiled-count]"), attrDialog: ensureAttributionDialog(), poller,

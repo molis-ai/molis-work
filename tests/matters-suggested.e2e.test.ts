@@ -36,7 +36,7 @@ test("122-3 the person has their matters checked: what two of them say different
   await f.open(0);
 
   await t.test("nothing is read before the person asks, and stopped, nothing is kept", async () => {
-    assert.equal(await evaluate(CHECK), "检查事项关联助理将阅读 3 件事项的资料");
+    await waitFor(`${CHECK} === '检查事项关联助理将阅读 3 件事项的资料'`); // the page may open before the last thing given to a matter has reached the window
     assert.equal(f.model!.requests.length, 0);
     let release!: () => void; finds(ref => [differ(ref)], new Promise<void>(done => { release = done; }));
     await check();

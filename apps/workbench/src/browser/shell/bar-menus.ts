@@ -8,7 +8,7 @@ export { trackWindowActive } from "./window-focus.js";
 interface MenuHooks {
   opened?(): void;
   closed?(): void;
-  keepOpenOnPlaceChange?(): boolean;
+  keepOpenOnItemRestore?: boolean;
 }
 
 /**
@@ -115,8 +115,9 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     event.preventDefault();
     next?.focus();
   });
-  document.addEventListener("molis-work:place-changed", () => {
-    if (!hooks.get(shown)?.keepOpenOnPlaceChange?.()) close();
+  document.addEventListener("molis-work:place-changed", (event) => {
+    if ((event as CustomEvent).detail?.restoringItem && hooks.get(shown)?.keepOpenOnItemRestore) return;
+    close();
   });
   addEventListener("molis:surface-interaction", () => close(false));
   addEventListener("blur", () => close(false));

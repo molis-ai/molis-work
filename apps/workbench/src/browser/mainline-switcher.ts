@@ -346,7 +346,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     paint();
     if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
   });
-  let readGeneration = 0, switchGeneration = 0, restoringLayout = false;
+  let readGeneration = 0, switchGeneration = 0;
   let reading: Promise<MainlineViewResponse | null> | undefined;
   const refresh = (emit = true): Promise<MainlineViewResponse | null> => {
     // Another read may begin meanwhile and be shown in its place: whoever asked is answered once that one is there, never with what stood before.
@@ -368,10 +368,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
       if (emit || changed) {
-        // Restoring the saved panes can synchronously change the active tab after the menu opened.
-        restoringLayout = firstRead;
-        try { announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then)); }
-        finally { restoringLayout = false; }
+        announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then));
       }
       // Their page says it where they stand; anywhere else in the window the person is told.
       if (!matters?.showing()) for (const { first, then } of turned) host.showToast(uiText.text("workbench.matters.turned", { first: nameIn(first), then: nameIn(then) }));
@@ -442,7 +439,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const strip = mountProjectStrip(panel, slot);
   host.menus.on("projects", {
     opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(false); },
-    keepOpenOnPlaceChange: () => restoringLayout,
+    keepOpenOnItemRestore: true,
     closed() {
       strip?.reset(); matters?.menu(null); line.hidden = false; index.hidden = true;
       resetQuery();

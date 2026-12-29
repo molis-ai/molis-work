@@ -36,7 +36,7 @@ test("the bottom menu switches workbenches, searches projects and creates only i
   const add = async (display_name: string) => (await web.post<{ project: { project_id: string } }>("/api/settings/projects", { display_name, user_confirmed: true })).project.project_id;
   const others = [await add("城市放映计划"), await add("冬季影展")];
   await web.post(`/api/settings/projects/${projectId}/rename`, { display_name: "露天电影周" });
-  const names = async (id: string) => (await web.post<{ mainline: Mainline }>(`/projects/${id}/api/mainline/items/view`, {})).mainline.items.map(item => item.name);
+  const items = async (id: string) => (await web.post<{ mainline: Mainline }>(`/projects/${id}/api/mainline/items/view`, {})).mainline.items;
   for (const [i, name] of ["确认周六放映的场地", "发出嘉宾邀请函", "交付第二版海报", "整理观众来信"].entries()) {
     await web.post(`/projects/${projectId}/api/mainline/items/create`, { create_as: { kind: "todo_item", name, date: day(i - 1) }, request_id: "screening-" + i });
   }
@@ -76,13 +76,19 @@ test("the bottom menu switches workbenches, searches projects and creates only i
   await command("Input.insertText", { text: "试映清单" }, sessionId);
   await click("[data-ml-create-submit]");
   await waitFor(`${panel}.querySelector('.mt-line').textContent.includes('试映清单')`);
-  assert.deepEqual(await names(target), ["试映清单"]);
-  assert.equal((await names(projectId!)).includes("试映清单"), false);
+  assert.deepEqual((await items(target)).map(item => item.name), ["试映清单"]);
+  const original = await items(projectId!);
+  assert.equal(original.some(item => item.name === "试映清单"), false);
+  // The other project now has a current to-do whose source tab this window has never opened.
+  await web.post(`/projects/${projectId}/api/mainline/switch`, { item_id: original[0]!.item_id });
   await click("[data-project-choose]");
   await command("Input.insertText", { text: "露天电影" }, sessionId);
   assert.equal(await evaluate("document.querySelectorAll('[data-project-choice]:not([hidden])').length"), 1);
   await navigate(() => click("[data-project-choice]:not([hidden])"));
   await waitFor(`location.pathname === '/projects/${projectId}/' && ${panel}?.checkVisibility() && ${panel}.querySelector('.mt-line')?.textContent.includes('整理观众来信')`);
+  await b.surfaceReady(builtinPluginUuid("todo"));
+  await waitFor(`[...document.querySelectorAll('[data-work-surface="${builtinPluginUuid("todo")}"]')].some(node => node.checkVisibility())`);
+  assert.equal(await evaluate(`${panel}.checkVisibility()`), true, "opening the restored source keeps the project menu available");
   await click("[data-project-more]");
   await waitFor("document.querySelector('[data-project-home]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-project-home]').textContent.trim()"), "露天电影周");

@@ -1466,6 +1466,56 @@ test("P0-09: work-brief.subject.read and briefs.get redact hidden risk cites, at
   assert.equal(revokedView.marks[0]!.card, undefined);
 });
 
+test("WBR-06 P0-09: closing a step's separate source hides its receipts across versions and stops stale clicks", { timeout: 60_000 }, async t => {
+  const { host, here, call, client, caller, risk } = await fixture(t);
+  const subject = { kind: "probe", id: "restricted-source" };
+  const reader = defineSubjectContextAction("probe.subject.read", "probe", "Probe", []);
+  let granted = true;
+  t.after(host.actionRegistry(here.reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
+    definitions: [reader], handlers: [{ ...reader, handle: () => {
+      if (!granted) throw new ActionError("probe.forbidden", "Source access revoked", { kind: "forbidden", text_key: "common.error.forbidden" });
+      return subjectContext({ subject, revision: "1", title: "Restricted source", content: "Restricted details" });
+    } }] }));
+  const first = await risk("First target"), second = await risk("Second target");
+  const view = (await client.discover(caller)).find(row => row.capability_id === riskActions.addNote.capability_id)!;
+  const reference = { ...ref(riskActions.addNote), provider_id: view.provider.provider_id };
+  const before = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [] } });
+  const brief_id = before.brief.brief_id, version = before.version!.version;
+  const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), brief_id, draft: { claims: [],
+    next: [first, second].map(({ risk_id }) => ({ text: "Add note", why: "Follow up", subject,
+      act: { kind: "action", reference, input: { risk_id, text: "Restricted note" } } })) } });
+  assert.deepEqual(saved.version!.next.map(option => option.act.kind), ["card", "card"]);
+  const [done, pending] = saved.version!.next.map(option => option.option_id) as [string, string];
+  const ran = await call<{ mark: BriefView["marks"][number] }>(workBriefActions.runNext, { brief_id, option_id: done });
+  assert.equal(ran.mark.state, "done");
+  assert.ok(ran.mark.card);
+  assert.ok(!JSON.stringify(ran.mark).includes(subject.id));
+  const prior = () => call<BriefView>(workBriefActions.get, { brief_id, version });
+  assert.deepEqual((await prior()).marks[0]?.card, JSON.parse(JSON.stringify(ran.mark.card)));
+
+  // The target, its write permission and its revision are unchanged. Only the option's source disappeared.
+  granted = false;
+  const current = await call<BriefView>(workBriefActions.get, { brief_id });
+  assert.equal(current.version!.next[1]!.act.kind, "unavailable");
+  assert.equal(current.marks[0]?.card, undefined);
+  const stale = await refusal(call(workBriefActions.runNext, { brief_id, option_id: pending }));
+  const target = await call(riskActions.get, { risk_id: second.risk_id });
+  const replaced = await call<BriefSaved>(workBriefActions.save, { request_id: once(), brief_id, draft: { claims: [],
+    next: [{ text: "Check back", why: "Next week", act: { kind: "assistant" } }] } });
+  const receipt = await call<Pick<BriefView, "marks">>(workBriefActions.setNext,
+    { brief_id, option_id: replaced.version!.next[0]!.option_id, state: "later" });
+  const visible = ({ marks }: Pick<BriefView, "marks">) => {
+    const mark = marks.find(item => item.option_id === done);
+    assert.equal(mark?.state, "done");
+    return !!mark?.card;
+  };
+  assert.deepEqual({ stale, changed: JSON.stringify(target).includes("Restricted note"),
+    old: visible(await prior()), latest: visible(await call<BriefView>(workBriefActions.get, { brief_id })), receipt: visible(receipt) },
+  { stale: ["work_brief.option_stale", "work-brief.next.unavailable-note"], changed: false, old: false, latest: false, receipt: false });
+  granted = true;
+  assert.deepEqual((await prior()).marks.find(item => item.option_id === done)?.card, JSON.parse(JSON.stringify(ran.mark.card)));
+});
+
 test("P0-03: Work Brief refuses delegated and scene-bound human callers on person-only writes and treats their saves as non-person", { timeout: 60_000 }, async t => {
   const { call, caller, risk } = await fixture(t);
   await risk("Source risk");

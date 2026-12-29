@@ -1,5 +1,5 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ACTION_SUBJECT_SCHEMA, searchRevisionOf, type ActionAudience, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_SUBJECT_SCHEMA, searchRevisionOf, type ActionAudience, type ActionSchema, type ActionSubject, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -9,7 +9,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, finishMappedPage, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, nullableSchema, objectSchema as object, overviewRows, parseJson, parseJsonTupleCursor, setOwnProperty, splitFields, sqlPlaceholders, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BRIEF_KIND, BRIEF_LIMITS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
+import { BRIEF_KIND, BRIEF_LIMITS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type NextCard, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
 /** Work Brief's own error codes, every one `work_brief.<reason>`; the kind decides the status at the Host's edge (SDK `actionHttpStatus`). */
 export const workBriefErrors = defineErrorCodes("work_brief", {
@@ -133,6 +133,9 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     ...(extra.invalidates ? { invalidates: extra.invalidates } : {}),
     ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.brief_id ? { input_subject: { id: "brief_id" } } : {}),
   });
+
+/** Only the local mark remembers the step's source. The step may no longer exist in the requested version. */
+export type StoredNextMark = Omit<NextMark, "card"> & { card?: NextCard & { option_subject?: ActionSubject } };
 
 export interface BriefView {
   brief: BriefRecord | null;
@@ -363,11 +366,11 @@ export class BriefStore {
   }
   dropProposal(briefId: string): void { this.tx.run("DELETE FROM brief_proposals WHERE brief_id = ?", [briefId]); }
 
-  marks(briefId: string): NextMark[] {
+  marks(briefId: string): StoredNextMark[] {
     return this.db.all("SELECT * FROM brief_next_marks WHERE brief_id = ? ORDER BY at, option_id", [briefId]).map(row => ({ option_id: str(row.option_id),
-      state: str(row.state) as NextMarkState, ...(row.card_json ? { card: parseJson<NextMark["card"]>(row.card_json, undefined) } : {}), actor_id: str(row.actor_id), at: str(row.at) }));
+      state: str(row.state) as NextMarkState, ...(row.card_json ? { card: parseJson<StoredNextMark["card"]>(row.card_json, undefined) } : {}), actor_id: str(row.actor_id), at: str(row.at) }));
   }
-  mark(briefId: string, mark: NextMark | { option_id: string; state: null }): void {
+  mark(briefId: string, mark: StoredNextMark | { option_id: string; state: null }): void {
     this.tx.run("DELETE FROM brief_next_marks WHERE brief_id = ? AND option_id = ?", [briefId, mark.option_id]);
     if (mark.state === null) return;
     this.tx.run("INSERT INTO brief_next_marks (brief_id, option_id, state, card_json, actor_id, at) VALUES (?, ?, ?, ?, ?, ?)",

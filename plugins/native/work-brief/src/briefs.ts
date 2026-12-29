@@ -12,7 +12,7 @@ import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOw
 import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_NAME, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
   type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextCard, type NextMark, type NextMarkState, type NextOption,
   type ProducedBy, type ProposalConflict, type SourceRow } from "./model.js";
-import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, type BriefStore, type BriefView } from "./store.js";
+import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, type BriefStore, type BriefView, type StoredNextMark } from "./store.js";
 
 /**
  * The Host's action directory as the running action's caller sees it (`actions:delegate`). Everything Work Brief knows of another
@@ -284,13 +284,14 @@ function shownTo<T extends BriefBody>(version: T, views: readonly ActionView[], 
 }
 
 /** Strip action card payloads from marks targeting objects or providers this caller may not read. */
-function shownMarks(marks: readonly NextMark[], options: readonly NextOption[] | undefined, views: readonly ActionView[], reads: Map<string, SubjectRead>): NextMark[] {
+function shownMarks(marks: readonly StoredNextMark[], options: readonly NextOption[] | undefined, views: readonly ActionView[], reads: Map<string, SubjectRead>): NextMark[] {
   const readable = (subject: ActionSubject) => isReadable(reads, subject);
   const optionById = new Map((options ?? []).map(option => [option.option_id, option]));
   return marks.map(mark => {
-    if (!mark.card || cardVisible(mark.card, optionById.get(mark.option_id)?.subject, views, readable)) return mark;
-    const { card: _hidden, ...rest } = mark;
-    return rest;
+    const { card: saved, ...rest } = mark;
+    if (!saved) return rest;
+    const { option_subject, ...card } = saved;
+    return cardVisible(card, option_subject ?? optionById.get(mark.option_id)?.subject, views, readable) ? { ...rest, card } : rest;
   });
 }
 
@@ -303,21 +304,21 @@ function keptSources(read: readonly SourceRow[], before: readonly SourceRow[]): 
   const kept = before.map(old => { const row = now.get(old.plugin_id); now.delete(old.plugin_id); return !row || row.read === "unauthorized" ? old : row; });
   return [...kept, ...now.values()].sort((a, b) => compareCodeUnits(a.plugin_id, b.plugin_id));
 }
-const subjectsOf = (version: BriefBody, marks: readonly NextMark[] = []) => [
+const subjectsOf = (version: BriefBody) => [
   ...version.sources.flatMap(row => row.subjects),
   ...version.claims.flatMap(claim => claim.cites.map(cite => cite.subject)),
   ...version.attention.map(item => item.subject),
   ...version.next.flatMap(option => [...(option.subject ? [option.subject] : []), ...(option.act.kind === "card" ? cardSubjects(option.act.card) : [])]),
-  ...marks.flatMap(mark => cardSubjects(mark.card)),
 ];
 
-async function briefViewReader(directory: BriefDirectory, bodies: readonly (BriefBody | null | undefined)[], marks: readonly NextMark[] = []) {
+async function briefViewReader(directory: BriefDirectory, bodies: readonly (BriefBody | null | undefined)[], marks: readonly StoredNextMark[] = []) {
   const views = await directory.discover();
-  const subjects = [...bodies.flatMap(body => body ? subjectsOf(body) : []), ...marks.flatMap(mark => cardSubjects(mark.card))];
+  const subjects = [...bodies.flatMap(body => body ? subjectsOf(body) : []),
+    ...marks.flatMap(({ card }) => [...cardSubjects(card), ...(card?.option_subject ? [card.option_subject] : [])])];
   const reads = await readBriefSubjects(directory, views, subjects);
   return {
     body: <T extends BriefBody>(body: T) => shownTo(body, views, reads),
-    marks: (items: readonly NextMark[], options?: readonly NextOption[]) => shownMarks(items, options, views, reads),
+    marks: (items: readonly StoredNextMark[], options?: readonly NextOption[]) => shownMarks(items, options, views, reads),
   };
 }
 
@@ -530,7 +531,7 @@ function staleStepText(card: NextCard, invoked: boolean): ActionErrorText {
 // for it, and it reads as `unknown`, as an action card does (`actionCardStatus`).
 const flight = (briefId: string, optionId: string) => JSON.stringify(["work-brief.next", briefId, optionId]);
 /** The marks as they stand now: a `running` one that nothing is running any more is `unknown` (the stored row is not rewritten by a read). */
-const settledMarks = (briefId: string, marks: readonly NextMark[]): NextMark[] =>
+const settledMarks = (briefId: string, marks: readonly StoredNextMark[]): StoredNextMark[] =>
   marks.map(mark => mark.state === "running" && !actionCardRunInFlight(flight(briefId, mark.option_id)) ? { ...mark, state: "unknown" } : mark);
 
 /**
@@ -554,19 +555,24 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if (actionCardRunInFlight(key)) throw refuseDealt(option_id, "running");
       return trackActionCardRun(key, async () => {
         // Read the current step and claim it in one write. A replacement draft may have removed it while the write waited.
-        const start = await write(store => {
+        const { start, subject } = await write(store => {
           const found = option(store, brief_id, option_id);
           if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("Step was unavailable when the brief was saved", { key: "work-brief.next.unavailable-note" }, { option_id });
           if (found.act.kind !== "card") throw workBriefErrors.invalid("An assistant handoff has no runnable action", { key: "work-brief.error.step-handoff" }, { option_id });
           const now = store.marks(brief_id).find(entry => entry.option_id === option_id);
           if (now && now.state !== "later" && now.state !== "failed") throw refuseDealt(option_id, now.state === "running" ? "unknown" : now.state);
-          const { failure: _previous, ...prepared }: NextCard = now?.card ?? found.act.card;
-          store.mark(brief_id, { option_id, state: "running", card: prepared, actor_id: caller.actor_id, at: ports.now() });
-          return prepared;
+          const { failure: _previous, option_subject: _local, ...prepared }: NonNullable<StoredNextMark["card"]> = now?.card ?? found.act.card;
+          const card = { ...prepared, option_subject: found.subject };
+          store.mark(brief_id, { option_id, state: "running", card, actor_id: caller.actor_id, at: ports.now() });
+          return { start: prepared, subject: found.subject };
         });
         let card: NextCard, invoked = false, failure: unknown;
         try {
           const views = await directory.discover();
+          // The SDK rechecks the action's target. A separate source attached to the step must still be readable too.
+          if (subject && (!start.target || briefSubjectKey(start.target) !== briefSubjectKey(subject))
+            && (await readBriefSubject(directory, views, subject)).state !== "ok")
+            throw workBriefErrors.option_stale("Step source is no longer readable", { key: "work-brief.next.unavailable-note" }, { option_id });
           card = await runActionCard(start, { revision: start.revision, values: {} }, { store: memoryCards(), now: () => new Date(ports.now()),
             authority: async () => ({ discover: async () => views, invoke: async (reference, input) => {
               invoked = true;
@@ -590,7 +596,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         }
         const result: NextMark = { option_id, state: stateOf(card), card, actor_id: caller.actor_id, at: ports.now() };
         // `unknown` is a read-time state, not a stored one: keep the `running` claim until the person clears it after checking at the owner's.
-        if (result.state !== "unknown") await write(store => store.mark(brief_id, result));
+        if (result.state !== "unknown") await write(store => store.mark(brief_id, { ...result, card: { ...card, option_subject: subject } }));
         if (card.status === "stale") throw workBriefErrors.option_stale("Prepared brief step is stale", staleStepText(card, invoked), { option_id });
         return { brief_id, mark: result };
       });

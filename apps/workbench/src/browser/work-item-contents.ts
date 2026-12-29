@@ -1,6 +1,6 @@
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSubject, PlacementRelationCandidates, PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, collectPages, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { toggleMatterFolder } from "./matter-folders.js";
 import { runBusy } from "./browser-utils.js";
 import {
@@ -10,7 +10,7 @@ import {
 import { showUndoOrToast } from "./mainline-names.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 
-type MainlineApi = <T = unknown>(path: string, body?: Record<string, unknown>) => Promise<T>;
+type MainlineApi = <T = unknown>(path: string, body: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 type PlacementToastGlobal = {
   molisWorkRequest?: UiRequest;
   molisPlacement?: {
@@ -82,52 +82,77 @@ function paintWorkItemContents(
   }
 }
 
-async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, allItems: readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
+/** Each current link is marked by its owner, including the ones beyond the first page. */
+export function workItemCandidates(api: MainlineApi, subject: ActionSubject, signal?: AbortSignal) {
+  return collectPages<PlacementRelationCandidates["items"][number]>(cursor =>
+    api<PlacementRelationCandidates>("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) }, signal), { signal });
+}
+
+async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, items: () => readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
+  const dlg = document.createElement("dialog"), controller = new AbortController();
   try {
-    const [cand, list] = await Promise.all([
-      api<{ targets: Array<{ subject: ActionSubject; current?: boolean }> }>("/api/mainline/holds/candidates", { subject }),
-      api<{ targets: ActionSubject[] }>("/api/mainline/holds/list", { subject }),
-    ]);
-    const heldSet = new Set(list.targets.map((t) => t.id));
-    const nameOf = (id: string) => allItems.find((item) => item.item_id === id)?.name || id;
-    const dlg = document.createElement("dialog");
     dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlineHoldDialog = "";
-    const rows = cand.targets.map((t) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(t.subject.id)}"${heldSet.has(t.subject.id) ? " checked" : ""}><span>${e(nameOf(t.subject.id))}</span></label>`).join("");
     dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.hold-dialog-title"))}${title ? ` · ${e(title)}` : ""}</h2>`
       + `<p>${e(uiText.text("workbench.mainline.hold-dialog-desc"))}</p>`
-      + `<div class="ml-hold-list" data-hold-list>${rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`}</div>`
-      + `<form class="ml-hold-create" data-hold-create><input class="mw-input ml-create-input" type="text" data-hold-new-name placeholder="${e(uiText.text("workbench.mainline.hold-new-placeholder"))}">`
+      + `<div class="ml-hold-list" data-hold-list><p class="side-ic-empty" role="status">${e(uiText.text("workbench.assistant-tabs.loading"))}</p></div>`
+      + `<form class="ml-hold-create" data-hold-create hidden><input class="mw-input ml-create-input" type="text" data-hold-new-name placeholder="${e(uiText.text("workbench.mainline.hold-new-placeholder"))}">`
       + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.hold-new-button"), type: "submit", attrs: { "data-hold-create-submit": "" } })
       + `</form><div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-hold-close": "" } })}</div></div>`;
     document.body.append(dlg);
     // What was put into matters flies there once the person closes the dialog (spatial transfer, T-16): under it, it would not show.
     const bound = new Set<string>();
-    dlg.addEventListener("close", () => { dlg.remove(); if (bound.size) requestTransfer({ to: { kind: "work-item" }, count: bound.size }); });
-    dlg.addEventListener("click", (ev) => { if ((ev.target as Element)?.closest("[data-hold-close]")) dlg.close(); });
-    dlg.addEventListener("change", (ev) => {
-      const box = (ev.target as Element)?.closest<HTMLInputElement>('input[name="item"]');
-      if (!box) return;
-      void api(box.checked ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", { subject, target: { kind: "work_item", id: box.value } }).then(async () => {
-        if (box.checked) bound.add(box.value); else bound.delete(box.value);
-        host.showToast(uiText.text("workbench.mainline.hold-saved-toast")); await host.refreshMainline();
-      }).catch((err) => { box.checked = !box.checked; host.showToast(err, true); });
-    });
-    let creatingHold = false;
-    dlg.addEventListener("submit", (ev) => {
-      const form = (ev.target as Element)?.closest<HTMLFormElement>("[data-hold-create]");
-      if (!form) return;
-      ev.preventDefault();
-      if (creatingHold) return;
-      const name = form.querySelector<HTMLInputElement>("[data-hold-new-name]")?.value.trim() ?? "";
-      if (!name) return;
-      creatingHold = true;
-      void runBusy(form.querySelector<HTMLButtonElement>("[data-hold-create-submit]"), async () => {
-        try { await api("/api/mainline/holds/create", { subject, name }); dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline(); }
-        catch (err) { host.showToast(err, true); } finally { creatingHold = false; }
-      });
-    });
+    const transfer = () => {
+      if (dlg.open || !bound.size) return;
+      requestTransfer({ to: { kind: "work-item" }, count: bound.size });
+      bound.clear();
+    };
+    dlg.addEventListener("close", () => { controller.abort(); dlg.remove(); transfer(); });
+    dlg.querySelector("[data-hold-close]")!.addEventListener("click", () => dlg.close());
     dlg.showModal();
-  } catch (error) { host.showToast(error, true); }
+    const candidates = await workItemCandidates(api, subject, controller.signal);
+    if (!dlg.open) return;
+    const names = new Map(items().map(item => [item.item_id, item.name]));
+    const rows = candidates.map((t) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(t.subject.id)}"${t.current ? " checked" : ""}><span>${e(names.get(t.subject.id) || t.subject.id)}</span></label>`).join("");
+    dlg.querySelector("[data-hold-list]")!.innerHTML = rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`;
+    dlg.addEventListener("change", async (ev) => {
+      const box = (ev.target as Element)?.closest<HTMLInputElement>('input[name="item"]');
+      if (!box || box.disabled) return;
+      const id = box.value, add = box.checked;
+      box.disabled = true;
+      try {
+        await api(add ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", { subject, target: { kind: "work_item", id } });
+      } catch (err) { box.checked = !add; host.showToast(err, true); return; }
+      finally { box.disabled = false; }
+      if (add && !box.defaultChecked) bound.add(id); else bound.delete(id);
+      transfer();
+      host.showToast(uiText.text("workbench.mainline.hold-saved-toast"));
+      void host.refreshMainline().catch(err => host.showToast(err, true));
+    });
+    const form = dlg.querySelector<HTMLFormElement>("[data-hold-create]")!;
+    const input = form.querySelector<HTMLInputElement>("[data-hold-new-name]")!, attempts = new Map<string, string>();
+    form.hidden = false;
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const name = input.value.trim();
+      if (input.readOnly || !name) return;
+      const request_id = attempts.get(name) ?? crypto.randomUUID();
+      attempts.set(name, request_id);
+      input.readOnly = true;
+      try {
+        const { targets } = await runBusy(form.querySelector<HTMLButtonElement>("[data-hold-create-submit]"), () =>
+          api<PlacementRelationResult>("/api/mainline/holds/create", { subject, name, request_id }));
+        bound.add(targets[0]!.id);
+        if (dlg.open) dlg.close(); else transfer();
+        host.showToast(uiText.text("workbench.mainline.put-in-toast"));
+        await host.refreshMainline();
+      } catch (err) { host.showToast(err, true); }
+      finally { input.readOnly = false; }
+    });
+  } catch (error) {
+    if (!dlg.open) return;
+    dlg.close();
+    host.showToast(error, true);
+  }
 }
 
 async function openWorkItemPickObjectDialog(
@@ -198,11 +223,14 @@ async function openWorkItemPickObjectDialog(
     repaint();
     more.addEventListener("click", () => void find(true));
     search.addEventListener("input", () => { searchCursor = null; if (search.value.trim()) { objects.length = 0; repaint(); } void find(false); });
+    let linking = false;
     const link = (subject: ActionSubject, button: HTMLElement) => {
+      if (linking) return;
+      linking = true;
       void runBusy(button, async () => {
         await api("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id: itemId } });
         dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline();
-      }).catch((err) => host.showToast(err, true));
+      }).catch((err) => { linking = false; host.showToast(err, true); });
     };
     dlg.addEventListener("click", (ev) => {
       const el = ev.target instanceof Element ? ev.target : null;
@@ -248,17 +276,18 @@ function handleContentsClick(
     if (entry?.open) host.openBeside(entry.open.surface, entry.open.id, entry.open.title);
     return;
   }
-  const relBtn = target.closest<HTMLElement>("[data-ic-release]");
-  if (relBtn?.dataset.icRelease && currentItemId) {
-    const entry = entries.find((one) => `${one.subject.kind}|${one.subject.id}` === relBtn.dataset.icRelease), itemId = currentItemId;
+  const relBtn = target.closest<HTMLButtonElement>("[data-ic-release]");
+  if (relBtn?.dataset.icRelease && !relBtn.disabled && currentItemId) {
+    const entry = entries.find((one) => `${one.subject.kind}|${one.subject.id}` === relBtn.dataset.icRelease);
     if (!entry) return;
-    void api("/api/mainline/holds/release", { subject: entry.subject, target: { kind: "work_item", id: itemId } }).then(async () => {
-      await host.refreshMainline();
+    const link = { subject: entry.subject, target: { kind: "work_item", id: currentItemId } };
+    relBtn.disabled = true;
+    void api("/api/mainline/holds/release", link).then(() => {
       showUndoOrToast(uiText.text("workbench.mainline.taken-out-toast"), () => {
-        void api("/api/mainline/holds/bind", { subject: entry.subject, target: { kind: "work_item", id: itemId } })
-          .then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
+        void api("/api/mainline/holds/bind", link).then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
       }, host.showToast);
-    }).catch((err) => host.showToast(err, true));
+      return host.refreshMainline();
+    }).catch((err) => host.showToast(err, true)).finally(() => { relBtn.disabled = false; });
   }
 }
 
@@ -272,12 +301,17 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   let allItems: readonly WorkItemSummary[] = [], entries: readonly MainlineContentEntryView[] = [];
   let phase: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null, readGeneration = 0;
 
-  const api: MainlineApi = (path, body = {}) => request(host.route(path), { method: "POST", body });
+  const api: MainlineApi = (path, body, signal) => request(host.route(path), { method: "POST", body, signal });
   const block = root.closest<HTMLElement>("[data-side-block]");
   const visible = () => !block || !block.hidden;
   const settled = afterPress((target) => root.contains(target));
   const paint = () => settled(draw);
-  const draw = () => paintWorkItemContents(root, request, currentItemId, currentItemName, entries, phase, loadError, () => void load());
+  const draw = () => {
+    // A switch can finish between press and click while afterPress is still showing the previous matter.
+    const shown = entries, itemId = currentItemId;
+    paintWorkItemContents(root, request, itemId, currentItemName, shown, phase, loadError, () => void load());
+    root.onclick = event => handleContentsClick(event, shown, itemId, api, host, load, openPickObject);
+  };
   const load = async () => {
     if (!currentItemId) { entries = []; entriesItemId = null; phase = "idle"; loadError = null; paint(); return; }
     const readingFor = currentItemId, generation = ++readGeneration;
@@ -292,13 +326,12 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
       if (generation === readGeneration && readingFor === currentItemId) { phase = "error"; loadError = error; paint(); }
     }
   };
-  const openHoldDialog = (subject: ActionSubject, title?: string) => openWorkItemHoldDialog(api, host, allItems, subject, title);
+  const openHoldDialog = (subject: ActionSubject, title?: string) => openWorkItemHoldDialog(api, host, () => allItems, subject, title);
   const openPickObject = (itemId: string, held?: readonly MainlineContentEntryView[]) =>
     openWorkItemPickObjectDialog(request, api, host, itemId,
       held ?? (itemId === entriesItemId && phase === "ready" ? entries : undefined),
       allItems.find(item => item.item_id === itemId && item.state === "ok")?.name);
 
-  root.addEventListener("click", (event) => handleContentsClick(event, entries, currentItemId, api, host, load, openPickObject));
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
     if (currentItemId !== detail.item_id) { entries = []; entriesItemId = null; phase = detail.item_id && visible() ? "loading" : "idle"; loadError = null; ++readGeneration; }

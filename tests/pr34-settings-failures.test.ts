@@ -2592,46 +2592,129 @@ function workItemPanel() {
   const root = doc.createElement("div");
   root.dataset.sideItemContents = "";
   doc.body.append(root);
-  const errors: unknown[] = [];
+  const errors: unknown[] = [], calls: PendingCall[] = [];
+  requestHandler = (path, init) => recordCall(calls, path, init?.body);
+  const requests = (from = 0) => calls.slice(from).map(({ path, body }) => [path, body]);
   const contents = mountWorkItemContents({
     route: p => p, showToast: (message, error) => { if (error) errors.push(message); },
     openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline: async () => {},
   })!;
-  return { root, contents, errors };
+  return { root, contents, errors, calls, requests };
 }
 
+test("adding an object reads every matter with its membership and changes only the chosen ones", async () => {
+  const subject = { kind: "note", id: "summary" }, a = { kind: "work_item", id: "a" }, b = { ...a, id: "b" };
+  const transfers: unknown[] = [];
+  doc.addEventListener("molis-work:transfer-animate", e => transfers.push(e.detail));
+  const { calls, requests, errors } = workItemPanel();
+  doc.dispatchEvent(new FakeEvent("molis-work:work-item-hold-open", { detail: { subject, title: "Summary", mode: "hold" } }));
+  await respond(calls[0]!.pending, { items: [{ subject: a, current: true }], next_cursor: "rest" });
+  doc.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id: null, items: [
+    { item_id: "a", name: "Launch" }, { item_id: "b", name: "Review" },
+  ] } }));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(requests(), [
+    ["/api/mainline/holds/candidates", { subject }], ["/api/mainline/holds/candidates", { subject, cursor: "rest" }],
+  ]);
+  await respond(calls[1]!.pending, { items: [{ subject: b, current: false }], next_cursor: null });
+  const boxes = doc.querySelectorAll('input[name="item"]');
+  assert.deepEqual(boxes.map(box => [box.parentElement!.textContent, box.checked]), [["Launch", true], ["Review", false]]);
+  for (const box of boxes) { box.checked = !box.checked; box.dispatchEvent(new FakeEvent("change")); }
+  assert.deepEqual(requests(2), [
+    ["/api/mainline/holds/release", { subject, target: a }], ["/api/mainline/holds/bind", { subject, target: b }],
+  ]);
+  assert.ok(boxes.every(box => box.disabled));
+  const offline = makeError("offline");
+  await refuse(calls[2]!.pending, offline);
+  assert.deepEqual(errors, [offline]);
+  assert.ok(boxes[0]!.checked && !boxes[0]!.disabled);
+  doc.querySelector("[data-hold-close]")!.click();
+  await respond(calls[3]!.pending, { targets: [a, b] });
+  assert.deepEqual(transfers, [{ to: { kind: "work-item" }, count: 1 }]);
+});
+
+test("creating a matter from an object ignores a closed picker and retries by name", async () => {
+  const subject = { kind: "note", id: "new" };
+  const { contents, errors, calls, requests } = workItemPanel();
+  const first = contents.openHoldDialog({ ...subject, id: "old" });
+  assert.ok(doc.querySelector("[data-mainline-hold-dialog]")?.open);
+  doc.querySelector("[data-hold-close]")!.click();
+  const next = contents.openHoldDialog(subject);
+  await respond(calls[1]!.pending, { items: [], next_cursor: null });
+  await respond(calls[0]!.pending, { items: [], next_cursor: "more" });
+  await Promise.all([first, next]);
+  const form = doc.querySelector("[data-hold-create]")!, field = form.querySelector("[data-hold-new-name]")!;
+  const lost = makeError("lost reply");
+  for (const name of ["Launch", "Review"]) {
+    typeIn(field, name);
+    await submitAndWait(form);
+    await submitAndWait(form);
+    await refuse(calls.at(-1)!.pending, lost);
+  }
+  typeIn(field, "Launch");
+  await submitAndWait(form);
+  const [a, b] = calls.slice(2).map(call => (call.body as { request_id: string }).request_id);
+  assert.ok(a && b && a !== b);
+  assert.deepEqual(requests(2), [
+    ["/api/mainline/holds/create", { subject, name: "Launch", request_id: a }],
+    ["/api/mainline/holds/create", { subject, name: "Review", request_id: b }],
+    ["/api/mainline/holds/create", { subject, name: "Launch", request_id: a }],
+  ]);
+  await respond(calls[4]!.pending, { targets: [{ kind: "work_item", id: "launch" }] });
+  assert.deepEqual(errors, [lost, lost]);
+  assert.equal(doc.querySelector("[data-mainline-hold-dialog]"), null);
+});
+
 test("closing a pending matter picker keeps its late results out of the next matter", async () => {
-  const slow = Promise.withResolvers<unknown>(), writes: unknown[] = [];
   const sources = (id: string) => ({ sources: [{ id: "notes", title: "Notes", state: "ready",
     page: { entries: [{ title: id, subject: { kind: "note", id } }] } }] });
-  let first = true;
-  requestHandler = async (url, init) => {
-    if (url === "/api/side/files/sources?first_pages=1") {
-      if (first) { first = false; return slow.promise; }
-      return sources("Fresh");
-    }
-    writes.push({ url, body: init?.body });
-    return {};
-  };
-  const { contents, errors } = workItemPanel();
+  const { contents, errors, calls, requests } = workItemPanel();
   const dialog = "[data-mainline-pick-object-dialog]";
   const pending = contents.openPickObject("a", []);
   assert.ok(doc.querySelector(dialog)?.open);
   doc.querySelector("[data-pick-close]")!.click();
-  await contents.openPickObject("b", []);
-  slow.resolve(sources("Old"));
-  await pending;
+  const next = contents.openPickObject("b", []);
+  await respond(calls[1]!.pending, sources("Fresh"));
+  await respond(calls[0]!.pending, sources("Old"));
+  await Promise.all([pending, next]);
   assert.equal(doc.querySelectorAll(dialog).length, 1);
   assert.ok(doc.querySelector(dialog)?.textContent.includes("Fresh"));
   assert.ok(!doc.querySelector(dialog)?.textContent.includes("Old"));
-  await clickAndWait(doc.querySelector("[data-pick-obj]")!);
-  assert.deepEqual(writes, [{ url: "/api/mainline/holds/bind",
-    body: { subject: { kind: "note", id: "Fresh" }, target: { kind: "work_item", id: "b" } } }]);
+  doc.querySelector("[data-pick-obj]")!.click();
+  setField(doc.querySelector("[data-pick-search]")!, " ");
+  doc.querySelector("[data-pick-obj]")!.click();
+  assert.deepEqual(requests(2), [["/api/mainline/holds/bind",
+    { subject: { kind: "note", id: "Fresh" }, target: { kind: "work_item", id: "b" } }]]);
+  await respond(calls[2]!.pending, {});
   assert.deepEqual(errors, []);
   assert.equal(doc.querySelector(dialog), null);
 });
 
+test("work-item contents takes an object out of the matter actually pressed and can put it back", async t => {
+  const subject = { kind: "note", id: "summary" }, undo: { run(): void }[] = [];
+  override(t, globalThis, { molisPlacement: { card(_title: string, _detail: string, actions: typeof undo) { undo.push(...actions); } } });
+  const { root, calls, requests } = workItemPanel();
+  const show = async (item_id: string) => {
+    doc.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id, item_name: item_id, items: [] } }));
+    await respond(calls.at(-1)!.pending, { entries: [{ state: "ok", origin: "held", title: "Summary", removable: true, subject }] });
+  };
+  await show("a");
+  const remove = root.querySelector("[data-ic-release]")!;
+  windowEvents.dispatchEvent(Object.assign(new FakeEvent("pointerdown"), { target: remove }));
+  await show("b");
+  remove.click();
+  remove.click();
+  const relation = { subject, target: { kind: "work_item", id: "a" } };
+  assert.deepEqual(requests(2), [["/api/mainline/holds/release", relation]]);
+  await respond(calls[2]!.pending, { targets: [] });
+  assert.equal(undo.length, 1);
+  undo[0]!.run();
+  assert.deepEqual(requests(3), [["/api/mainline/holds/bind", relation]]);
+  await respond(calls[3]!.pending, { targets: [relation.target] });
+});
+
 test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {
+  const { root } = workItemPanel();
   let mode: "fail" | "ok" = "fail";
   requestHandler = async () => {
     if (mode === "fail") throw makeError("contents offline", { callId: "call-ic-1" });
@@ -2640,7 +2723,6 @@ test("work-item contents keeps last good list on refresh failure and never fakes
     };
   };
 
-  const { root } = workItemPanel();
   doc.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id: "i1", item_name: "Launch", items: [] } }));
   await flush();
   assert.equal(root.querySelector("[data-side-ic-empty]"), null, "initial failure must not render empty copy");

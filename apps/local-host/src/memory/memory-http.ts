@@ -8,7 +8,7 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import {
   isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions,
   type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse,
-  type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
+  type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import {
@@ -68,7 +68,7 @@ export const memoryConversationSetAction: ActionDefinition<InferActionInput<type
 };
 
 export interface MemoryHttpHost {
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "conversation" | "sessionClear">;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "sessionClear">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -198,6 +198,16 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
     const [prefs, readers, who, unfinished] = await Promise.all([call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
       call(memoryActions.readers, { scope: wanted }) as Promise<MemoryReadersView>, readerCards(), call(memoryActions.operations, {}) as Promise<MemoryOperationsPage>]);
     return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.filter(one => one.forgetting !== "not-accepted").length } };
+  }
+  // Asked again whenever a conversation's latest answer is drawn, so it reads no more than the line under that answer says.
+  if (session && parts.length === 1 && parts[0] === "kept") {
+    const since = url.searchParams.get("since") ?? "", host = hostOf()!, project_id = projectRef?.project_id ?? null;
+    if (new Date(Date.parse(since) || 0).toISOString() !== since) throw memoryErrors.invalid("What was kept is asked for from a time on", { key: "common.error.invalid" });
+    // Theirs wherever it is used by now: one they moved to another project was still kept here.
+    const { actor_id } = host.caller(await context()), kept = await host.service.keptInSession({ actor_id, project_id: null, consumer: "ui", person: true, signal: abort.signal }, session.session, since);
+    session.assertCurrent();
+    const title = kept.length && project_id ? (await host.projectNames()).find(one => one.project_id === project_id)?.display_name : undefined;
+    return { status: 200, body: { kept, place: { project_id, ...(title ? { title } : {}) } } satisfies MemoryKeptHere };
   }
   if (session && parts.length === 1 && parts[0] === "round") {
     const host = hostOf()!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];

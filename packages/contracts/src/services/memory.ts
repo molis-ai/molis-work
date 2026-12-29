@@ -22,7 +22,7 @@ export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgett
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
 export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
-  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryRound, MemoryTidied,
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
 export { isMemorySessionTarget };
 
@@ -259,6 +259,9 @@ export interface MemoryChange {
   undoable: boolean;
   state: "active" | "undone";
 }
+
+/** A change with where its memory is used by now: null once it is gone, absent when that could not be read. */
+export type MemoryKept = MemoryChange & { now?: MemorySpaces | null };
 
 /* ---- memory.recall: the person's memories by card, for who does not open them in a round: a selection's suggestions, an outside tool ---- */
 
@@ -840,6 +843,8 @@ export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version
  */
 export interface MemoryChangeRecord extends MemoryChange {
   operation_id?: string;
+  /** The conversation it was made in, for one an AI made or that was drawn out of what the person said there. */
+  session_id?: string;
   /** What kind the memory is after this change; absent on what names none. The store's question names a memory and says nothing of it. */
   memory_kind?: MemoryFormalKind;
   /** Whose work alone it is for after this change, null for anyone's: on the changes that may say so. */
@@ -921,7 +926,9 @@ export interface MemoryLedgerPort {
   /** Newest first. Only records visible in the requested work and session count toward the limit. */
   changes(actorId: string, limit: number, filter?: {
     work_id?: string;
-    include?(change: Pick<MemoryChangeRecord, "spaces" | "memory_id">): boolean;
+    /** Only those recorded at this time or later. */
+    since?: string;
+    include?(change: Pick<MemoryChangeRecord, "spaces" | "memory_id" | "session_id">): boolean;
   }): MemoryChangeRecord[];
   /** Every change recorded for one memory, newest first. */
   changesOf(memoryId: string): MemoryChangeRecord[];

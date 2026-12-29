@@ -253,6 +253,17 @@ export interface UiPageNetwork<Element = unknown> {
   show(element: Element, session: import("../services/agent-host.js").AgentSessionRef | null): void;
 }
 
+/** Which conversation of the page's plugin, by its scene (`memory_scene`), and since when: when the round began that the person last spoke in. */
+export interface UiKeptMemoryAbout { readonly session_id: string; readonly scene: string; readonly since: string }
+/**
+ * What the platform kept in the person's memory from an AI conversation of the page (116-4): `element` is an empty place the page keeps right under
+ * its latest answer once that is over. The shell reads what was kept, says it there in one folded line and answers its buttons; the page learns
+ * none of it. Called again whenever that answer is drawn; `null` gives the place back.
+ */
+export interface UiPageMemory<Element = unknown> {
+  show(element: Element, about: UiKeptMemoryAbout | null): void;
+}
+
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */
 export interface UiConfirmOptions {
   readonly title: string;

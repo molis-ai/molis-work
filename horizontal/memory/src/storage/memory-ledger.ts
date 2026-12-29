@@ -344,6 +344,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       if (limit === 0) return [];
       const where = ["entry='change'", "actor_id=?"], values = [actorId];
       if (filter?.work_id !== undefined) { where.push("work_id=?"); values.push(filter.work_id); }
+      if (filter?.since !== undefined) { where.push("at>=?"); values.push(filter.since); }
       const select = db.prepare(`SELECT body FROM memory_events WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC`);
       // Stop the cursor after the requested number of visible records. Forgetting uses -1 for all records.
       const result: MemoryChangeRecord[] = [];

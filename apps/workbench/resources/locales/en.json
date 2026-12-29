@@ -1967,8 +1967,16 @@
         "other": "Available in {count} projects."
       }
     },
+    "workbench.memory-page.noted-one": "Saved “{text}”",
+    "workbench.memory-page.noted-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Saved {count} memory",
+        "other": "Saved {count} memories"
+      }
+    },
+    "workbench.memory-page.noted-undone": "Undone. Nothing was saved",
     "workbench.memory-page.ack-undone": "This change isn’t in effect.",
-    "workbench.memory-page.ack-show": "View details",
     "workbench.memory-page.ack-everywhere-do": "Use in all spaces",
     "workbench.memory-page.save-again": "Retry save",
     "workbench.memory-page.save-not": "Discard edits",

@@ -41,7 +41,7 @@ export interface MemoryPromotionApi {
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean;
   linked(actor: string, memory: string): readonly AgentMemorySourceRef[];
   link(actor: string, memory: string, refs: readonly AgentMemorySourceRef[]): void;
-  recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id">, input: {
+  recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id"> & { session_id?: string }, input: {
     operation_id: string; candidate_id: string;
     entry: Omit<AgentMemoryEntry, "scope" | "owner">; before_version?: number; policy: { policy: string; version: number }; at: string;
   }): MemoryChangeRecord;
@@ -107,7 +107,7 @@ export function createMemoryPromotion(ports: {
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: before !== undefined ? "replaced" : "created", by: "policy", at: input.at });
       const trigger_evidence = facts.evidence.length ? facts.evidence
         : sources.map(source => ({ kind: "said" as const, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: input.at }));
-      const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id,
+      const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id, ...(caller.session_id ? { session_id: caller.session_id } : {}),
         spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),

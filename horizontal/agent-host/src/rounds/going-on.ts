@@ -341,7 +341,7 @@ export interface RoundLookups {
  * a sub-task may outlive its round, and the next round answers only for what it looks up itself.
  */
 const memoryCheckers = new WeakMap<AgentMemoryTools, (memoryIds: readonly string[]) => void>();
-type StrictMemoryHandOver = (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<void>) => Promise<{ given: readonly string[]; above: readonly string[] }>;
+type StrictMemoryHandOver = (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<boolean>) => Promise<{ given: readonly string[]; above: readonly string[] }>;
 const strictMemoryHandOvers = new WeakMap<AgentMemoryTools, StrictMemoryHandOver>();
 
 /** Synchronously verifies that `memoryIds` still stand for the round that owns `tools` before any text is returned (C-09). */
@@ -356,6 +356,11 @@ export function inheritRoundMemories<T extends AgentMemoryTools>(derived: T, bas
   return derived;
 }
 
+/** Fails closed when a live re-read shows any memory from a lookup disappeared or changed version/text before return (C-09). */
+export function assertMemoryLookupCurrent(unchanged: boolean): void {
+  if (!unchanged) throw new ActionError("actions.unavailable", "Memory changed during lookup", { text_key: "common.error.unavailable" });
+}
+
 /** Registers the binding's strict hand_over so tool dispatch can supply a live-list recheck on prior-memory storage conflicts. */
 export function registerStrictHandOver(tools: AgentMemoryTools, handler: StrictMemoryHandOver): void {
   strictMemoryHandOvers.set(tools, handler);
@@ -366,7 +371,7 @@ export function runMemoryHandOver(
   tools: AgentMemoryTools,
   memoryIds: readonly string[],
   signal: AbortSignal,
-  verifyLive?: (ids: readonly string[]) => Promise<void>,
+  verifyLive?: (ids: readonly string[]) => Promise<boolean>,
 ): Promise<{ given: readonly string[]; above: readonly string[] }> {
   const strict = strictMemoryHandOvers.get(tools);
   if (strict) return strict(memoryIds, signal, verifyLive);

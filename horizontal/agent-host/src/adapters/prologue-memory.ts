@@ -10,7 +10,7 @@ import { ActionError, exactBoundActionView, requireSynchronous, type ActionView,
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologuePhaseOf } from "./prologue-stream.js";
 import type { RunRecord } from "./prologue-run-store.js";
-import { assertRoundMemories, inheritRoundMemories, registerStrictHandOver } from "../rounds/going-on.js";
+import { assertMemoryLookupCurrent, assertRoundMemories, inheritRoundMemories, registerStrictHandOver } from "../rounds/going-on.js";
 
 /**
  * The platform memory port over the runtime's memory and candidate stores, and the exact references of the memories the
@@ -324,7 +324,7 @@ export function createRunMemoryBinding(
   };
   /** The round's own look-ups: the runtime brings the words, and what it brought is the conversation's from then on. */
   const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => {
-    const handOver = async (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<void>) => {
+    const handOver = async (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<boolean>) => {
       const receipt = await expand(memoryIds.map(memory_id => ({ memory_id })), signal);
       // What it left out it has already, or has no room for: the last request says which, and what was handed over since.
       const last = held?.record.state.memory_recalled?.contexts.at(-1), given = receipt.queued.map(one => one.ref.id);
@@ -355,7 +355,7 @@ export function createRunMemoryBinding(
       }
       if (storageConflictWithPrior) {
         // A previously admitted memory changed mid-round: prove none of the requested memories disappeared or changed concurrently (e.g. memory.erase).
-        await verifyLive!(memoryIds);
+        assertMemoryLookupCurrent(await verifyLive!(memoryIds));
       }
       for (const id of given) { since.ids.add(id); handed.add(id); }
       // The conversation's from now on, also what this round had no room for. The next one takes the latest first, so what the runtime brought is said last,

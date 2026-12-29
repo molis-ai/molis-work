@@ -6,7 +6,7 @@ import { mainlineActions, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-
 import type { ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import type { WorkPathAhead } from "@molis-ai/molis-work-contracts/services/work-line";
 import { hostLog, runWithLocale } from "@molis-ai/molis-work-host-base";
-import { readPersonPath } from "./assistant/assistant-work-line.js";
+import { readPersonPath } from "@molis-ai/molis-work-service-assistant";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { withPersonNotices } from "./notifications/person-notices.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";

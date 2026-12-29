@@ -1,9 +1,9 @@
-import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, RelationProject } from "@molis-ai/molis-work-contracts/services/relations";
 import { actionErrorKind, errorCode, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
-import { pluginBehind, readLinks, type StoredLink } from "./links.js";
+import { readLinks, type StoredLink } from "./links.js";
 import { isAcross, type Quoted, readPassage, readSuggestions, type SaidPart, subjectKey as keyOf, type Suggestion } from "./suggestions.js";
 
 // What the matters of one project are and what stands in them, as one caller may read it: finding how they bear on each other, checking them and

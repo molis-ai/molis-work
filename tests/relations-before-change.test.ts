@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
-import { nobodyAsked } from "../apps/local-host/dist/assistant/assistant-hosted.js";
-import type { StoredRound } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { nobodyAsked } from "../horizontal/assistant/dist/assistant-hosted.js";
+import type { StoredRound } from "../horizontal/assistant/dist/assistant-store.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*

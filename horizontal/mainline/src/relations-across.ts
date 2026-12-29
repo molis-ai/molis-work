@@ -1,9 +1,9 @@
-import { ActionError, type ActionClient, type ActionExecutionContext, answersModel } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient, type ActionExecutionContext, answersModel, pluginBehind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { Relation, RelationDecideRequest, RelationDecideResult, RelationMatter, RelationPart, RelationProject, RelationsMissing } from "@molis-ai/molis-work-contracts/services/relations";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
 import { untilCancelled } from "./sources.js";
-import { pluginBehind, writeLink } from "./links.js";
+import { writeLink } from "./links.js";
 import { type JoinedProjects, type MatterProject, type Matters, mattersOf, type Names, namesFor, type RelationPorts } from "./matter-text.js";
 import { pairOf } from "./relations.js";
 import type { SaidPart, Suggestion } from "./suggestions.js";

@@ -1,7 +1,7 @@
 import { refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { ASSISTANT_WORK_KIND, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
-import { RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginBehind, RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -16,7 +16,6 @@ import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { promptReadResult } from "@molis-ai/molis-work-service-agent-host";
-import { pluginBehind } from "@molis-ai/molis-work-service-mainline";
 import { createActionDefinition, type ActionShape, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { checkedRoleSelection } from "./assistant-attachments.js";
 import type { AssistantService } from "./assistant-service.js";

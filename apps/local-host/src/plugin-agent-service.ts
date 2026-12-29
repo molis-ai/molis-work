@@ -11,7 +11,7 @@ import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import type { OwnRole } from "./agent-works.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-question-card.js";
 import { agentQuestionView } from "./agent-question-card.js";
-import { pressedByPerson } from "./assistant/assistant-hosted.js";
+import { pressedByPerson } from "@molis-ai/molis-work-service-assistant";
 import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";

@@ -37,9 +37,7 @@ import { workDelegationKey, type AgentHost, type WorkDelegationStore } from "@mo
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
 import { keptScopes, resolveAssistantDelegationChoices } from "./assistant/assistant-delegation-actions.js";
-import { whenThere } from "./assistant/assistant-errors.js";
-import type { AssistantStore, StoredWork } from "./assistant/assistant-store.js";
-import { assistantWorkPermission } from "./assistant/assistant-work-permissions.js";
+import { whenThere, type AssistantStore, type StoredWork, assistantWorkPermission } from "@molis-ai/molis-work-service-assistant";
 import { consentsChanged } from "./entry-user-action.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { homeConsentLedger } from "./home-plugin-store.js";

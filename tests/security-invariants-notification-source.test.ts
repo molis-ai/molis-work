@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { directEligible } from "../apps/local-host/dist/assistant/change-undos.js";
+import { directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { notificationActions, notificationsProvider, QUIET_ACTIONS } from "../apps/local-host/dist/notifications/http.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { homeProbe } from "./fixtures/home-runtime.js";

@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors, type MainlineOrder } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { BareRelation } from "./relations.js";
 
@@ -25,9 +24,6 @@ const COLUMNS = "relation_id, item_a, item_b, first_item, relation, decided_at";
 export const readLinks = ({ db, actorId, projectId }: LinkScope): StoredLink[] =>
   (db.prepare(`SELECT ${COLUMNS} FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? ORDER BY decided_at, relation_id`).all(actorId, projectId) as unknown as LinkRow[])
     .map(row => ({ relation_id: row.relation_id, first: row.first_item, relation: JSON.parse(row.relation) as BareRelation }));
-
-/** Whether a plugin is behind a call. How the person's matters bear on each other is not told to one here (S-plugin-context). */
-export const pluginBehind = (caller: ActionCallContext): boolean => caller.principal?.kind === "plugin" || !!caller.host_plugin || caller.delegated_by !== undefined || !!caller.enclosing_plugins?.length || !!caller.answers_plugins?.length;
 
 /** Which matter the person put before which. */
 export const readOrders = ({ db, actorId, projectId }: LinkScope): MainlineOrder[] =>

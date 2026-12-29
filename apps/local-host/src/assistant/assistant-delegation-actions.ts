@@ -3,10 +3,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput, type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope, type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput, type AgentDelegationWorkChoice, type AgentDelegationActionChoice, type AgentDelegationCandidate, type AgentDelegationOperationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
-import { assistantWorkPermission } from "./assistant-work-permissions.js";
-import { assistantErrors, unavailableWords } from "./assistant-errors.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { workReference } from "./assistant-service-shared.js";
+import { assistantWorkPermission, assistantErrors, unavailableWords, type AssistantStore, type StoredWork, workReference, assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope, actionKey } from "@molis-ai/molis-work-service-assistant";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -15,8 +12,6 @@ import { type ManifestTextResolver, providerTextOwner, type TextOwner, t, tryOwn
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
-import { assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
-import { actionKey } from "./change-undos.js";
 
 interface Ports {
   readonly host: HostPersonEntry;

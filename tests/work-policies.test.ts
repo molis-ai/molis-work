@@ -12,7 +12,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASKBOARD_PROMP
 import { PROMPT_TABLES_SQL, PromptRegister, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../apps/local-host/dist/assistant/assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../horizontal/assistant/dist/assistant-agent.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";

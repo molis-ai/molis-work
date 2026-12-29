@@ -594,7 +594,7 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
 });
 
 /** Authoring replies can arrive late or get lost after the real rule service has committed. */
-async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { delay?: "get" | "update" | "preview" | "ask"; hold?: string; locale?: string } = {}) {
+async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { delay?: "get" | "update" | "preview" | "ask" | "validate"; hold?: string; locale?: string } = {}) {
   const editor = captureComposer(), pending = Promise.withResolvers<void>();
   const updates: string[] = [], created: string[] = [], asked: JudgmentQuestion[] = [], trials: unknown[] = [];
   const home = mkdtempSync(join(tmpdir(), "feed-rule-preview-"));
@@ -608,7 +608,12 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
   const actions = new ActionService(undefined, {
     pluginPermits: (caller, _action, provider) => caller.project_id === PERSONAL_SPACE_PROJECT_ID && provider.provider_id === "system.functions",
   });
-  t.after(actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true, holdEdit: () => () => true })));
+  t.after(actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true, holdEdit: () => () => true,
+    checkSave: async (_before, next) => {
+      if (delay === "validate" && next.instructions === hold) { delay = undefined; await pending.promise; }
+      return {};
+    },
+  })));
   const page = await feedPage(t, [editor.section], async (ref, input) => {
     if (ref.capability_id === "functions.authoring.preview") trials.push(structuredClone(input));
     const { function: record } = await actions.invoke({ actor_id: FEED_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin",
@@ -629,15 +634,15 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
     await page.click(editor.preview);
     await page.reply("/out-rules/preview", { samples: inputs.map(input => ({ item_id: input, title: input, input })) });
   };
-  const saveRule = async () => {
-    await page.click(editor.save);
+  const submitted = () => {
     const request = page.underWay("POST", "/out-rules");
     const { name, judgment } = request.body as { name: string; judgment: { capability_id: string } };
     const key = judgment.capability_id.slice("functions.rule.".length);
     return { request, name, instructions: () => service.getByKey(key)?.instructions };
   };
+  const saveRule = async () => { await page.click(editor.save); return submitted(); };
   const previews = () => asked.map(question => question.instructions);
-  return { ...editor, page, pending, edit, tryRule, saveRule, service, asked, previews, trials, created, updates };
+  return { ...editor, page, pending, edit, tryRule, saveRule, submitted, service, asked, previews, trials, created, updates };
 }
 
 for (const locale of ["zh", "en", "ja"]) {
@@ -724,15 +729,21 @@ for (const delay of ["update", "preview"] as const) for (const receipt of ["late
   });
 }
 
-for (const preview of [false, true]) test("a changed judgment must keep its external edit when the same description is " + (preview ? "previewed" : "saved"), async t => {
-  const { saveRule, service, tryRule, previews } = await previewedRule(t);
+for (const [delay, preview, value] of [
+  [undefined, false, "A"], [undefined, true, "A"], ["get", false, "A"], ["get", true, "B"], ["validate", true, "B"], ["update", false, "B"],
+] as const) test("an external edit " + (delay ? "during " + delay : "before lookup") + " survives " + (preview ? "previewing " : "saving ") + value, async t => {
+  const { page, pending, save, submitted, saveRule, service, tryRule, previews, edit } = await naturalRulePage(t, { delay, hold: delay === "get" ? "A" : "B" });
+  await tryRule("A");
   const { id } = service.list()[0]!;
-  service.update(id, { instructions: "External" });
-  if (preview) await tryRule("A");
-  const enabled = await saveRule();
-  assert.equal(enabled.instructions(), "A");
+  const external = () => service.update(id, { instructions: "External" });
+  if (!delay) external();
+  if (preview) await tryRule(value);
+  else { edit(value); await page.click(save); }
+  if (delay) { external(); pending.resolve(); await settle(); }
+  const enabled = preview ? await saveRule() : submitted();
+  assert.equal(enabled.instructions(), value);
   assert.equal(service.get(id).instructions, "External");
-  assert.deepEqual(previews(), preview ? ["A", "A"] : ["A"]);
+  assert.deepEqual(previews(), preview ? ["A", value] : ["A"]);
   await finish(enabled.request, {});
 });
 
@@ -771,6 +782,33 @@ for (const [change, delay] of [["edit", "ask"], ["delete", "ask"], ["edit", "pre
     assert.equal(results.hidden, false);
     assert.equal(service.get(id).instructions, "External");
   }
+});
+
+for (const state of ["enabled", "missing", "disabled", "edited"]) test("a lost enable reply checks the original judgment and rule: " + state, async t => {
+  const { page, save, saveRule, service, description, previews, status } = await previewedRule(t);
+  const { request } = await saveRule();
+  const { judgment } = request.body as { judgment: ActionReference };
+  await finish(request, new Error("Lost reply"));
+  await page.returnToSource();
+  await page.click(save);
+  await page.reply("/out-rules", new Error("Offline"), "GET");
+  assert.equal(description.value, "A");
+  if (state === "edited") service.update(service.list()[0]!.id, { instructions: "External" });
+  await page.click(save);
+  const rule = { enabled: state !== "disabled", name: "A", admission: "suggest", match: { source_id: "source-1" }, judgment };
+  await page.reply("/out-rules", { rules: [state === "missing" ? { ...rule, judgment: null } : rule] }, "GET");
+  if (state === "missing") {
+    const retry = page.underWay("POST", "/out-rules");
+    assert.deepEqual(retry.body, request.body);
+    await finish(retry, {});
+  }
+  const committed = state === "enabled" || state === "missing";
+  assert.deepEqual(page.sent.filter(req => req.url === "/out-rules").map(req => req.method), ["POST", "GET", "GET", ...state === "missing" ? ["POST"] : []]);
+  assert.deepEqual(service.list().map(fn => fn.instructions), [state === "edited" ? "External" : "A"]);
+  assert.deepEqual(previews(), ["A"]);
+  assert.equal(description.value, committed ? "" : "A");
+  assert.equal(status.hidden, committed);
+  assert.equal(page.toasts.includes("feed.rule-authoring.rule-enabled-new-updated-messages"), committed);
 });
 
 test("a missing Feed save reply cannot make a new preview change the enabled judgment", async t => {

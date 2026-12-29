@@ -79,7 +79,8 @@ export const functionAuthoringActions = {
   list: withResultItems(defineAuthoring<{ functions: JudgmentRuleRecord[] }>()("list", "管理判断规则", "List saved decision rules. Rule management permission is required.", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true), { list: "functions", id: "id", title: "name" }),
   get: defineAuthoring<RecordResult>()("get", "读取判断定义", "Read a decision rule by stable record ID with its definition, samples and last test result.", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
   create: defineAuthoring<RecordResult>()("create", "新建判断规则", "Save a rule, effective immediately without automatic binding. To undo deletion supply the full definition with its original key and optional samples. Existing references reconnect. Refuse a key already in use.", createInput, recordResult, "local_write", false, true),
-  update: defineAuthoring<RecordResult>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins.", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
+  update: defineAuthoring<RecordResult>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins. Only when reusing a preview, supply its updated_at as reuse_preview_at to leave a changed rule alone.",
+    objectSchema({ id, patch: patchSchema, reuse_preview_at: text }, ["id", "patch"]), recordResult, "local_write", false, true),
   preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Supply the rule's updated_at as expected_updated_at to stop before the model call if the rule has changed. Keep the result only if it still matches the rule. Do not execute recommended business actions. Testing is optional and does not activate the rule.",
     objectSchema({ id, input: { type: "string", minLength: 1 }, expected_updated_at: text }, ["id", "input"]), recordResult, "local_write", true, true),
   delete: defineAuthoring<RecordResult>()("delete", "删除判断规则", "Delete the rule and return its complete definition. Its uses show it as deleted until it is created again from that definition under the original key, which takes the deletion back.", objectSchema({ id }, ["id"]), recordResult, "local_write", false, false,
@@ -235,7 +236,13 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
     }),
     bindActionHandler(functionAuthoringActions.update, async (args, caller) => {
       const assertMayEdit = mayChange(args.id, caller);
+      const checkPreview = (record: JudgmentRuleRecord) => {
+        if (args.reuse_preview_at !== undefined && record.updated_at !== args.reuse_preview_at) {
+          throw functionsErrors.version_conflict("Previewed rule changed before reuse", { key: "common.error.conflict" });
+        }
+      };
       const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
+      checkPreview(current);
       if (next === current) return { function: current };
       keepsEvaluating(current, next);
       const checked = await ports.checkSave?.(current, next, caller);
@@ -245,6 +252,7 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
         // Inside the write, after everything that waits (C-09): this call is still current, and so is the permission it was let in on.
         assertCallerCurrent(caller);
         assertMayEdit();
+        checkPreview(stored);
         unchanged(stored, saved);
         if (checked && (service.breaksStandIn(saved) || (checked.use && (stored.use_owner !== current.use_owner || stored.use_id !== current.use_id)))) {
           throw functionsErrors.conflict("Rule binding changed during validation", { key: "common.error.conflict" });

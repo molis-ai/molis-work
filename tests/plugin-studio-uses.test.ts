@@ -35,7 +35,7 @@ test("after a build it is the package's, and says what was planned and is not th
 });
 
 test("once installed it is the installed copy's, with what the person turned off", () => {
-  const installed = { manifest: manifest({ permissions: [{ permission: "model:invoke", reason: "Read" }, { permission: "storage:private", reason: "Keep" }] }), off: ["model:invoke"] };
+  const installed = { manifest: manifest({ permissions: [{ permission: "model:invoke", reason: "Read" }, { permission: "storage:private", reason: "Keep" }] }), trial: false, content: "", off: ["model:invoke"] };
   const { from, uses } = studioUses(plan, manifest({ permissions: [] }), installed, catalog);
   assert.deepEqual([from, uses.map(({ id, state }) => [id, state])], ["installed", [["model:invoke", "off"], ["storage:private", "on"]]]);
 });

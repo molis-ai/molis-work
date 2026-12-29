@@ -52,16 +52,30 @@ export const saidView = (text: string, id = "said", files: readonly string[] = [
   + `<p class="as-me" translate="no" ${key(id)}>${esc(text)}</p>`;
 /** What the person handed over with a message. The rest a turn is given (the draft, the plan) goes by names of the Studio's own, a file by its attachment's id. */
 const filesOf = ({ frozen }: AgentRunView): string[] => [...frozen.text_materials, ...(frozen.image_materials ?? [])].flatMap(({ material_id, title }) => title && isUuid(material_id) ? [title] : []);
-/** What was said, as it reads: the person's words, and of the assistant's what each turn came to. What it wrote to itself on the way is not said. */
+/** What the person answered to the round's questions, each where it was asked. */
+const answersOf = ({ activity }: AgentRunView) => activity.flatMap(({ call_id, sequence = 0, answers, answered_by_parent }) => {
+  const text = answered_by_parent ? "" : (answers ?? []).flatMap(({ values }) => values).join("\n");
+  return text.trim() ? [{ call_id, sequence, text }] : [];
+});
+/** What was said, as it reads: the person's words, their answers among them, and of the assistant's what each turn came to. What it wrote to itself on the way is not said. */
 export function threadView(rounds: readonly AgentRunView[]): string {
-  const messages = agentRoundMessages(rounds), last = new Map<string, string>(), files = new Map(rounds.map(round => [round.ref.run_id, filesOf(round)]));
-  for (const { kind, run, turn_id, text } of messages) if (kind === "assistant" && text.trim()) last.set(run.run_id, turn_id);
-  return messages.flatMap(({ kind, run, turn_id, text }) => {
-    if (!text.trim() || kind !== "user" && last.get(run.run_id) !== turn_id) return [];
-    // The files came with what opened the turn.
-    const given = kind === "user" ? files.get(run.run_id) : undefined;
-    if (given) files.delete(run.run_id);
-    return [kind === "user" ? saidView(text, turn_id, given) : `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>`];
+  // Over all of them at once: a round that goes on with what an earlier one was given does not say it again.
+  const everything = agentRoundMessages(rounds).filter(({ text }) => text.trim());
+  return rounds.map(round => {
+    const messages = everything.filter(({ run }) => run.run_id === round.ref.run_id), last = messages.filter(({ kind }) => kind === "assistant").at(-1)?.turn_id;
+    let files = filesOf(round);
+    const said = messages.flatMap(({ kind, turn_id, sequence = 0, text }) => {
+      if (kind !== "user") return turn_id === last ? [{ sequence, html: `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>` }] : [];
+      const html = saidView(text, turn_id, files);
+      // The files came with what opened the turn.
+      files = [];
+      return [{ sequence, html }];
+    });
+    for (const { call_id, sequence, text } of answersOf(round)) {
+      const at = said.findIndex(one => one.sequence > sequence);
+      said.splice(at < 0 ? said.length : at, 0, { sequence, html: saidView(text, `answer:${call_id}`) });
+    }
+    return said.map(one => one.html).join("");
   }).join("");
 }
 export const paintThread = (root: HTMLElement, rounds: readonly AgentRunView[]): boolean => paintReading(root, threadView(rounds));

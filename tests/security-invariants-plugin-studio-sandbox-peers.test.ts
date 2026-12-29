@@ -167,7 +167,9 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
 
   await h.built("Expenses", first.code, first.manifest, {}, draft);
-  await h.studio("sandbox.reset", { build_uuid });
+  await h.studio("sandbox.reset", { build_uuid }, true);
+  // The person has this build open before their table is in: it comes in while they look.
+  assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
   assert.partialDeepStrictEqual(await place(), { given: 4, kept: 3 });
   const amounts = { amounts: ["120.50", "88", "36.4"] };
   assert.deepEqual((await h.run(draft, "expenses.list")).output, amounts);

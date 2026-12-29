@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { asked, connected, doingNow, ruleParts, stageOf, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
+import { threadView } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
 // records (closing the page, stopping, answering from elsewhere) must lead to the same screen.
@@ -79,4 +80,16 @@ test("only what a build holds is connected, and only what QA could not see is le
   const seen = { version: "2", requirements: [requirement({ result: "passed" }), requirement({ requirement_id: "q2", result: "unverifiable" }), requirement({ requirement_id: "q3", result: "unverifiable", person: { result: "right", version: "2" } }),
     requirement({ requirement_id: "q4", result: "unverifiable", person: { result: "right", version: "1" } })] };
   assert.deepEqual(toLookAt(seen as never).map(one => one.requirement_id), ["q2", "q4"], "what they saw on an earlier build says nothing of this one");
+});
+
+test("the conversation reads as it went: the person's words once, their answers where they were asked, and what each turn came to", () => {
+  const given = { ref: { input_id: "i1" }, text: "Track contracts", written_by: "person" }, frozen = { text_materials: [], image_materials: [] };
+  const turn = (turn_id: string, kind: string, text: string, sequence: number) => ({ turn_id, kind, text, sequence });
+  const rounds = [
+    { ref: { session_id: "s", run_id: "1" }, original_input: given, frozen, turns: [turn("a", "user", "Track contracts", 1), turn("b", "assistant", "Looking first", 2), turn("c", "assistant", "Three ways to do it", 6)],
+      activity: [{ call_id: "q", sequence: 4, answers: [{ values: ["30 days before", "<b>mine</b>"] }] }, { call_id: "helper", sequence: 5, answered_by_parent: true, answers: [{ values: ["not theirs"] }] }] },
+    { ref: { session_id: "s", run_id: "2" }, original_input: given, frozen: { ...frozen, continued_from: {} }, turns: [turn("a", "user", "Track contracts", 1), turn("d", "assistant", "It is ready", 3)], activity: [] },
+  ];
+  const said = threadView(rounds as never).replace(/<[^>]+>/g, "|").split("|").map(one => one.trim()).filter(Boolean);
+  assert.deepEqual(said, ["Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "Three ways to do it", "It is ready"]);
 });

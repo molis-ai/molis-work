@@ -486,10 +486,15 @@ function selectPluginView(ws: OpeningsWorkspace, pane: Pane, plugin: string, sel
   );
 }
 
-/** A page that is the person's own (`HostSurfaceRegistration.personal`) opens in their space, from whichever project it is asked for. */
-function opensInPersonalSpace(plugin: string): boolean {
+/**
+ * A page that is the person's own (`HostSurfaceRegistration.personal`) opens in their space, from whichever project it is asked for.
+ * An address that asked for it is replaced, so going back does not come through here again.
+ */
+export function opensInPersonalSpace(plugin: string, from: "press" | "address" = "press"): boolean {
   if (document.body.dataset.projectId === PERSONAL_SPACE_PROJECT_ID || !findTopLevelSurface(plugin)?.hasAttribute("data-personal-page")) return false;
-  location.assign(`/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${encodeURIComponent(plugin)}`);
+  const there = `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${encodeURIComponent(plugin)}`;
+  if (from === "address") location.replace(there);
+  else location.assign(there);
   return true;
 }
 

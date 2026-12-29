@@ -27,7 +27,7 @@ export const exampleWords = (index: number): string => t(EXAMPLES[index]!.said);
 /** The start: the work somebody keeps doing by hand, not a plugin's name. */
 export function startView(drafts: readonly StudioDraft[], failed: boolean): string {
   return `<div class="as-start"><h1>${esc(t("plugin-builder.page.start.title"))}</h1><p class="as-note">${esc(t("plugin-builder.page.start.note"))}</p>`
-    + `<div class="as-pairs">${EXAMPLES.map(({ was, will }, index) => `<button type="button" class="as-pair" data-act="example" data-value="${index}"><span class="as-was">${esc(t(was))}</span>${glyph("arrow")}<span class="as-will">${esc(t(will))}</span></button>`).join("")}</div>`
+    + `<div class="as-pairs">${EXAMPLE_INDEXES.map(index => `<button type="button" class="as-pair" data-act="example" data-value="${index}"><span class="as-was">${esc(t(EXAMPLES[index]!.was))}</span>${glyph("arrow")}<span class="as-will">${esc(t(EXAMPLES[index]!.will))}</span></button>`).join("")}</div>`
     + `<p class="as-note">${esc(t("plugin-builder.page.start.any-size"))}</p>`
     + (failed ? `<div class="as-drafts" data-load-failed role="alert"></div>` : drafts.length ? `<section class="as-drafts"><h2>${esc(t("plugin-builder.page.start.unfinished"))}</h2><ul>${drafts.map(draft => `<li ${key(draft.build_uuid)}><button type="button" data-act="open" data-value="${esc(draft.build_uuid)}">${esc(draft.title)}${drafts.some(other => other !== draft && other.title === draft.title) ? `<span class="as-whose">${esc(format.date(draft.created_at, "datetime-with-seconds"))}</span>` : ""}</button></li>`).join("")}</ul></section>` : "")
     + `<div class="as-foot">${press("settings", t("plugin-builder.page.settings"))}</div></div>`;

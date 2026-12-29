@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -23,7 +24,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   const over = new Promise<void>(resolve => { settled = resolve; });
   const ports = {
     // The Host says when the work a message is for is done (`StudioCall.finished`).
-    agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished!; return { session_id: "s", run_id: "r" }; } }),
+    agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished!; return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
     catalog: () => ({ installed: () => ({ manifest: {}, trial: given.trial ?? true, content: "one", off: [] }) }),
     sandbox: () => ({ async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
@@ -37,7 +38,8 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   const [one] = qa.save(build_uuid, [{ statement: "Adds a row", expected: "One row more" }]);
   return { build_uuid, done, call,
     record: (result: "passed" | "failed" | "unverifiable") => { qa.record(build_uuid, drafts.version(build_uuid)!, "s", [{ requirement_id: one!.requirement_id, result, evidence: "looked" }]); },
-    finish: () => { finished(); }, over: () => over,
+    change: async () => { await appendFile(join(drafts.folders(build_uuid).draft, "src/index.ts"), "\nglobalThis.console.debug(\"another version\");\n"); assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true); return drafts.version(build_uuid)!; },
+    version: () => drafts.version(build_uuid)!, finish: () => { finished(); }, over: () => over,
     installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
 }
 /** Lets what was started after the answer come to where it would have acted. */
@@ -92,4 +94,15 @@ test("what the person keeps for good is replaced by nobody but them", async t =>
   h.finish();
   await later();
   assert.deepEqual(h.done, []);
+});
+
+test("going back to an earlier version puts that one in, tried on a copy like any other", async t => {
+  const h = await studio(t), before = h.version();
+  h.record("passed");
+  assert.notEqual(await h.change(), before);
+  assert.equal((await h.call<{ ok: boolean; version: string }>("builds.restore", { build_uuid: h.build_uuid, version: before })).version, before);
+  await h.over();
+  await later();
+  assert.deepEqual(h.done, ["rehearsed", "renewed"]);
+  assert.partialDeepStrictEqual(await h.installed(), { current: true, renewal: null });
 });

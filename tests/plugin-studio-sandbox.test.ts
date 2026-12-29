@@ -406,6 +406,8 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       start: async () => { throw new Error("unused"); },
       invoke: async () => { throw new Error("unused"); },
       preview: async () => { throw new Error("unused"); },
+      rehearse: async () => { throw new Error("unused"); },
+      kept: () => [],
       reset: async () => { throw new Error("unused"); },
       running: () => null,
       clear: async () => { resetEntered.resolve(); await resetRelease.promise; },

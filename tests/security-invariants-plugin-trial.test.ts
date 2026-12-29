@@ -201,7 +201,7 @@ test("S-plugin-trial only its own source renews it, only while it is on, and onl
     await assert.rejects(h.renew(next, { source }), refused("actions.provider_changed"), JSON.stringify(source));
   }
   await assert.rejects(h.renew(next, { expected: { installation_generation: h.record().installation_generation, package_digest: "0".repeat(64) } }), refused("actions.provider_changed"));
-  await assert.rejects(h.renew(next, { assertCurrent: () => { throw new ActionError("actions.cancelled", "The draft is gone"); } }), refused("actions.cancelled"));
+  await assert.rejects(h.renew(next, { assertCurrent: () => { throw new ActionError("actions.cancelled", "The draft is gone", { text_key: "" }); } }), refused("actions.cancelled"));
   await assert.rejects(h.renew(codeBundle(packageAuthor(), undefined, { version: "2" })), refused("plugin.definition_conflict"));
   const off = await h.f.request(h.home + "/api/plugin-trust/installed/disable", { method: "POST", body: { plugin_id: ID } });
   assert.equal(off.status, 200, await off.clone().text());

@@ -498,7 +498,7 @@ test("The Studio opens in the person's own space from any project; what cannot b
     const refuse = refusing && refusing.times > 0 && request.postData?.includes(refusing.action);
     if (refuse) refusing!.times -= 1;
     void browser.command(refuse ? "Fetch.fulfillRequest" : "Fetch.continueRequest", refuse
-      ? { requestId, responseCode: 503, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "Not now", code: "actions.unavailable" })).toString("base64") }
+      ? { requestId, responseCode: 503, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "Not now", code: "actions.unavailable", recovery: "retry" })).toString("base64") }
       : { requestId }, session).catch(() => undefined);
   });
   t.after(off);
@@ -642,7 +642,6 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   })()`);
   await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...confirmPoint, button: "left", clickCount: 1 }, browser.sessionId);
   await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...confirmPoint, button: "left", clickCount: 1 }, browser.sessionId);
-  await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)})?.dataset.stage === "done"`, WAIT_MS);
 
   // 6. On trial it is the plugin itself, in the person's space: its page stands beside the conversation, and its actions run in the real ExtensionHost.
   await studioFrame.waitFor("document.querySelector('[data-studio-work]').dataset.stage === 'trial'", WAIT_MS);

@@ -672,7 +672,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         return drafts.build(build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: null });
       };
       const team = ports.agent?.();
-      return localizeBuildResult(await (team ? team.whileStill(build_uuid, drafts.session(build_uuid), work) : work()), caller.locale ?? null);
+      const built = await (team ? team.whileStill(build_uuid, drafts.session(build_uuid), work) : work());
+      // The person's own word: the version they went back to goes into what they try the way a better one does.
+      if (built.ok) whenDone(build_uuid, caller)();
+      return localizeBuildResult(built, caller.locale ?? null);
     })),
     defineAction(pluginStudioActions.filesRead, async (_caller, input) => {
       const { draft: root } = drafts.folders(drafts.get(input.build_uuid).build_uuid);
@@ -824,12 +827,17 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!sheet) throw failed("sheet", sheets?.length ? `Name one of its sheets: ${sheets.map(({ name }) => name).join(", ")}` : "The file is not a table");
       await caller.beforeEffect();
       const own = sandboxed(caller, build_uuid), item: StudioImport = { ref, sheet: sheet.name, take: input.take, progress: input.progress };
-      let placed: StudioImported;
-      try {
-        placed = await placeSheet(sheet, item, orThrow((capability_id, given) => sandbox().invoke(own, { capability_id, input: given }, caller.signal)), { twice: true, ...(caller.signal ? { signal: caller.signal } : {}) });
-      } catch (error) { caller.signal?.throwIfAborted(); throw failed(error instanceof ImportProblem ? error.reason : "refused", reasonOf(error)); }
+      const place = async (into: SandboxDraftRef, twice: boolean) => {
+        try {
+          return await placeSheet(sheet, item, orThrow((capability_id, given) => sandbox().invoke(into, { capability_id, input: given }, caller.signal)), { twice, ...(caller.signal ? { signal: caller.signal } : {}) });
+        } catch (error) { caller.signal?.throwIfAborted(); throw failed(error instanceof ImportProblem ? error.reason : "refused", reasonOf(error)); }
+      };
+      const placed = await place(own, true);
       await caller.beforeEffect();
       imports.keep(build_uuid, item, callGuard(caller).assertCurrent);
+      // The person may have this very build open, in a sandbox of their own: their rows come in while they look, not at its next start.
+      const theirs = { ...own, conversation: PERSON_SANDBOX };
+      if (own.conversation !== PERSON_SANDBOX && sandbox().running(theirs) === sandbox().running(own)) await place(theirs, false);
       return placed;
     }),
     defineAction(pluginStudioActions.tablesMove, async (caller, input) => {

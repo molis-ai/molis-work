@@ -663,7 +663,7 @@ test("R1 external-plugin parity: disabled external installed plugin stays in Mar
   }
 });
 
-test("jot.ts preserves the visible destination plugin when Enter submits before personal space plugins finish loading", async () => {
+const jotBeforeLoad = async (changed?: "same words" | "different words") => {
   const flush = () => new Promise<void>(resolve => setImmediate(resolve));
   const extPlugin = "ext-notes-plugin", todoPlugin = "builtin-todo-plugin";
   const dirJson = JSON.stringify([
@@ -676,7 +676,7 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
   const requests: Array<{ path: string; method?: string; body?: Record<string, unknown> }> = [];
   const cards: Array<unknown[]> = [];
 
-  let hold: Promise<void> | undefined;
+  let hold: Promise<void> | undefined, loseReceipt = false;
   class FakeOption {
     text: string;
     value: string;
@@ -751,7 +751,11 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
           return { projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] };
         }
         if (path === "/api/settings/projects/personal/plugins") return {};
-        if (path === "/projects/personal/api/contextual/create") { await hold; return { created: true, draft: {} }; }
+        if (path === "/projects/personal/api/contextual/create") {
+          await hold;
+          if (loseReceipt) throw Object.assign(new Error("Offline"), { recovery: "check_result" });
+          return { created: true, draft: {} };
+        }
         return {};
       },
       { show(node: { textContent: string }, error: unknown) { node.textContent = String(error); } },
@@ -762,19 +766,33 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
   const mod = browserModule("jot", realm);
   const dispose = mod.bindJotLine(rootEl);
   const enter = () => textEl.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter", keyCode: 13 }));
+  const type = (value: string) => { textEl.value = value; textEl.dispatchEvent(new Event("input")); };
+  const key = "molis.jot-draft";
+  const anotherWindow = (words: string, notify: boolean) => {
+    const next = { text: words, sent: { id: crypto.randomUUID(), words, plugin: todoPlugin } };
+    storage.set(key, JSON.stringify(next));
+    if (notify) winTarget.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    return next;
+  };
   try {
     assert.equal(toEl.value, extPlugin, "initial visible select target before load is extPlugin");
     // Focus triggers load(), user types and hits Enter before spacePlugins resolves.
     formEl.dispatchEvent(new Event("focusin"));
-    textEl.value = "买放映机灯泡";
-    textEl.dispatchEvent(new Event("input"));
+    type("买放映机灯泡");
     enter();
+    const next = changed && anotherWindow(changed === "same words" ? "买放映机灯泡" : "买明天的票", changed === "same words");
 
     // spacePlugins finishes reporting only todoPlugin enabled in personal space.
     spaceDeferred.resolve({ projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] });
     await flush();
     await flush();
 
+    if (next) {
+      assert.deepEqual([textEl.value, toEl.value], [next.text, todoPlugin]);
+      assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), next);
+      assert.equal(requests.filter(req => req.path.endsWith("/create") || req.path.endsWith("/plugins")).length, 0);
+      return;
+    }
     assert.equal(toEl.value, extPlugin, "submitting before load finishes must keep the visible target instead of jumping to todoPlugin");
     const enableCall = requests.find(req => req.path === "/api/settings/projects/personal/plugins");
     assert.deepEqual({ ...enableCall?.body }, { plugin_id: extPlugin, expected_revision: "rev-1" }, "off visible target is enabled in personal space");
@@ -786,28 +804,38 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
       const reply = Promise.withResolvers<void>();
       hold = reply.promise;
       toEl.value = extPlugin;
-      textEl.value = "订椅子";
-      textEl.dispatchEvent(new Event("input"));
+      type("订椅子");
       enter();
       await flush();
       assert.equal(requests.at(-1)?.body?.plugin_id, extPlugin);
-      const key = "molis.jot-draft", id = crypto.randomUUID();
-      const later = { text: words, sent: { id, words, plugin: todoPlugin } };
-      storage.set(key, JSON.stringify(later));
-      if (words === "约会场") winTarget.dispatchEvent(Object.assign(new Event("storage"), { key }));
+      const later = anotherWindow(words, words === "约会场");
       reply.resolve();
       await flush();
       assert.deepEqual([textEl.value, toEl.value], [words, todoPlugin]);
       assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), later);
       enter();
       await flush();
-      assert.equal(requests.at(-1)?.body?.request_id, id);
+      assert.equal(requests.at(-1)?.body?.request_id, later.sent.id);
       assert.equal(storage.has(key), false);
     }
-  } finally {
-    dispose();
-  }
-});
+    const submit = async (words: string) => {
+      type(words); enter(); await flush();
+      assert.ok(requests.at(-1)?.path.endsWith("/create"));
+      assert.ok(requests.at(-1)?.body?.request_id);
+      return requests.at(-1)?.body?.request_id;
+    };
+    loseReceipt = true;
+    const first = await submit("订车");
+    assert.notEqual(await submit("订房"), first);
+    loseReceipt = false;
+    assert.equal(await submit("订车"), first);
+    assert.notEqual(await submit("订车"), first, "confirmed receipt starts a fresh note");
+  } finally { dispose(); }
+};
+test("jot.ts preserves the visible destination and retries only the same unconfirmed submission", () => jotBeforeLoad());
+for (const change of ["same words", "different words"] as const) {
+  test("jot.ts preserves another window's pending note before the directory loads: " + change, () => jotBeforeLoad(change));
+}
 
 test("attachmentFilesByOwner returns empty without creating home.db on an uninitialized Home", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-attachments-readonly-"));

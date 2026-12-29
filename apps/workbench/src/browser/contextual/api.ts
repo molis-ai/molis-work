@@ -88,6 +88,13 @@ export function newRequestId() {
   return crypto.randomUUID ? crypto.randomUUID() : "cx-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+/** Edits may return to a previously submitted value. Reuse its ID only for the lifetime of this draft. */
+export function pendingRequest(pending: Map<string, string>, key: string, initial?: string) {
+  const id = pending.get(key) ?? (pending.size || !initial ? newRequestId() : initial);
+  pending.set(key, id);
+  return id;
+}
+
 export function createContextApi(route: (path: string) => string) {
   function post<T>(path: string, body: object, signal?: AbortSignal, page?: string) {
     return molisWorkRequest<T>(route(path), {

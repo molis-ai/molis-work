@@ -1,6 +1,6 @@
 import type { ContextualDraft, ContextualDraftField } from "@molis-ai/molis-work-contracts/services/contextual";
 import { escapeHtml, icon, isCalendarDate, renderButton, renderSpinner, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { newRequestId, type Destination, type Found, type Target } from "./api.js";
+import { pendingRequest, type Destination, type Found, type Target } from "./api.js";
 import type { Wrote } from "./make-loader.js";
 
 /** The creation panel's look, taken up when its program loads (docs/design/whole-product `mkp`). */
@@ -160,10 +160,7 @@ export function sending(row: MakeRow): Record<string, unknown> {
   if (typeof input.request_id !== "string") return input;
   const { request_id, ...fields } = input;
   const key = JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]));
-  const pending = row.pending ??= new Map<string, string>();
-  const id = pending.get(key) ?? (pending.size ? newRequestId() : request_id);
-  pending.set(key, id);
-  input.request_id = id;
+  input.request_id = pendingRequest(row.pending ??= new Map(), key, request_id);
   return input;
 }
 

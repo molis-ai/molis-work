@@ -5,7 +5,7 @@ import { createImeGuard, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser"
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginDirectory, readClientPluginTitles } from "../client-directory.js";
 import { enablePlugin, readBase64, spacePlugins } from "./browser-utils.js";
-import { createContextApi, newRequestId } from "./contextual/api.js";
+import { createContextApi, pendingRequest } from "./contextual/api.js";
 import { importTeamFile, teamDestination, teamSaveNotice } from "./team-workbench.js";
 import type { BarMenus } from "./shell/bar-menus.js";
 import type { createPlacement } from "./shell/placement.js";
@@ -20,17 +20,27 @@ interface Draft { text: string; sent?: { id: string; plugin: string; words: stri
 const LAST = "molis.home-action:jot-to", DRAFT = "molis.jot-draft";
 const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string) => {
-  try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); }
-  catch { /* Storage may be blocked: the page itself still holds the words. */ }
+  try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); return true; }
+  catch { return false; } // Storage may be blocked. This page still holds the words.
 };
-const storedDraft = (): Draft => {
-  try { return JSON.parse(stored(DRAFT) ?? "null") ?? { text: "" }; } catch { return { text: "" }; }
+const storedDraft = (raw: string | null): Draft => {
+  try { return JSON.parse(raw ?? "null") ?? { text: "" }; } catch { return { text: "" }; }
 };
 const fields = /* @__PURE__ */ new Set<() => void>();
-let draft: Draft | undefined;
+const pending = /* @__PURE__ */ new Map<string, string>();
+const keyOf = (plugin: string, words: string) => JSON.stringify([plugin, words]);
+let draft: Draft | undefined, shared: string | null;
 const readShared = () => {
-  draft = storedDraft();
-  for (const show of fields) show();
+  const raw = stored(DRAFT);
+  if (!draft || shared !== raw) {
+    shared = raw;
+    draft = storedDraft(raw);
+    pending.clear();
+    const { sent } = draft;
+    if (sent) pending.set(keyOf(sent.plugin, sent.words), sent.id);
+    for (const show of fields) show();
+  }
+  return draft;
 };
 const unsaved = () => {
   if (draft) return draft;
@@ -38,11 +48,14 @@ const unsaved = () => {
     if (event.key !== DRAFT) return;
     readShared();
   });
-  return draft = storedDraft();
+  return readShared();
 };
 const keep = (next: Draft) => {
-  draft = next.text.trim() ? next : { text: next.text };
-  store(DRAFT, next.text.trim() ? JSON.stringify(next) : "");
+  const hasText = next.text.trim();
+  if (!hasText) pending.clear();
+  draft = hasText ? next : { text: next.text };
+  const raw = hasText ? JSON.stringify(next) : "";
+  if (store(DRAFT, raw)) shared = raw || null;
   for (const show of fields) show();
 };
 
@@ -95,7 +108,7 @@ function jotReceipt(place: Place, words: string, token?: string): void {
       token = undefined;
       try {
         await api.undo(spent);
-        if (!unsaved().text) keep({ text: words });
+        if (!readShared().text) keep({ text: words });
         card(t.text("workbench.context-bus.undone"), "", [], "done");
       } catch (error) { card(t.text("workbench.context-bus.could-not-undo"), error, [], "error"); }
     },
@@ -155,23 +168,28 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
   const save = async () => {
     const words = text.value.trim();
     if (saving || !words) return;
+    const original = unsaved();
+    const current = () => readShared() === original && original.text.trim() === words;
     saving = true; text.readOnly = to.disabled = true; form.setAttribute("aria-busy", "true"); submittingTo = to.value || undefined;
     try {
       await load(); await turning;
+      if (!current()) { tell(); return; }
       const place = chosen();
       if (!place) { fail(t.text("workbench.jot.nowhere")); return; }
-      if (!place.on) await turnOn(place);
-      if (unsaved().text.trim() !== words) { tell(); return; }
-      const before = unsaved().sent;
-      const sent = before?.plugin === place.plugin && before.words === words ? before : { id: newRequestId(), plugin: place.plugin, words };
-      picked = place.plugin; store(LAST, place.plugin); keep({ text: unsaved().text, sent });
-      const shared = stored(DRAFT);
+      if (!place.on) {
+        await turnOn(place);
+        if (!current()) { tell(); return; }
+      }
+      const sent = { id: pendingRequest(pending, keyOf(place.plugin, words)), plugin: place.plugin, words };
+      picked = place.plugin; store(LAST, place.plugin); keep({ text: original.text, sent });
       const made = await api.create({ focus: focusOf(words), intake_id: place.intake, plugin_id: place.plugin, request_id: sent.id });
       if (!made.created) { fail(t.text("workbench.jot.needs-more", { plugin: place.name })); return; }
       // The receipt can arrive before another window's storage event, even for identical words.
-      if (stored(DRAFT) !== shared) readShared();
-      const current = unsaved();
-      if (current.sent?.id === sent.id) keep({ text: current.text.trim() === words ? "" : current.text });
+      const latest = readShared();
+      if (latest.sent?.id === sent.id) {
+        pending.clear();
+        keep({ text: latest.text.trim() === words ? "" : latest.text });
+      }
       tell(); jotReceipt(place, words, made.undo_token); saved?.();
     } catch (error) {
       if (signal.aborted) return;

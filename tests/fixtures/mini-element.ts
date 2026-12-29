@@ -255,6 +255,7 @@ export class MiniElement {
     this.parentNode = null;
   }
   focus() {}
+  select() {}
   scrollIntoView() {}
   showModal() { this.open = true; }
   close(value?: string) {

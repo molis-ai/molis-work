@@ -187,6 +187,13 @@ export class DatasetStore {
       const current = this.table(id), version = current.version + 1;
       const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version, patch.removed_columns) : current.columns;
       const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
+      // A cell may target a column added in this edit. Never silently drop a change to one that disappeared.
+      if (patch.edited_cells?.length) {
+        const present = new Set(columns.map(column => column.id));
+        if (patch.edited_cells.some(cell => !present.has(cell.column_id))) {
+          throw datasetErrors.conflict("An edited column no longer exists", { key: "dataset.error.changed-before-save" });
+        }
+      }
       const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
       if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
       const rows = sent.length ? mergeRows(this.records.some(id, current.columns, ids), sent, columns, patch.read_version, new Set(ids), patch.edited_cells, version) : [];

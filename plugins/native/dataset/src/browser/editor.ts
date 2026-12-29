@@ -29,10 +29,11 @@ const addedIds = (before: readonly { id: string }[], after: readonly { id: strin
 };
 
 /** Only after checking the original ids, including rows outside the filter, is an absent row a deletion. */
-function editsRemovedItem(read: Table, sent: Table, now: Table, stored: Table): boolean {
-  const columns = new Set(addedIds(stored.columns, read.columns)), rows = new Set(addedIds(stored.rows, read.rows));
+function editsRemovedItem(bases: [Table, ...Table[]], now: Table, stored: Table): boolean {
+  const [known] = bases;
+  const columns = new Set(addedIds(stored.columns, known.columns)), rows = new Set(addedIds(stored.rows, known.rows));
   if (!columns.size && !rows.size) return false;
-  return [read, sent].some(base => {
+  return bases.some(base => {
     if (editedColumns(base.columns, now.columns).some(id => columns.has(id))) return true;
     const before = new Map(base.rows.map(row => [row.id, row]));
     return now.rows.some(row => now.columns.some(({ id }) =>
@@ -185,8 +186,8 @@ function createSaver(page: DatasetPage) {
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
         for (const id of removed) s.removedRows.delete(id);
-        if (payload.dataset.version !== read.version + 1) {
-          // The receipt confirms this write, but does not include other writers’ rows.
+        if (payload.dataset.version !== read.version + 1 || s.editRev > revision) {
+          // Other writers may have changed rows before this save or removed one while its reply was in flight.
           s.pendingCheck = { sent: draft, confirmed: true };
           continue;
         }
@@ -387,10 +388,10 @@ export function installEditor(page: DatasetPage): void {
   page.bringIn = ({ outside, ...record }, read = s.read ?? record, sent = s.pendingCheck?.sent ?? read) => {
     const stored = outside?.length ? { ...record, rows: [...record.rows, ...outside] } : record;
     const before = page.readDraft(), { pendingCheck, removal } = s;
-    if (outside !== undefined && editsRemovedItem(read, sent, before, stored)) throw new Error(uiText.text("dataset.error.changed-before-save"));
-    // A removal during the write or its refresh can include a cell cleared or changed back since sending.
-    // Without an answer the Host may hold either version, so keep edits against both.
+    // A receipt confirms new rows and columns as well. Without one the Host may hold either version.
     const uncertain = pendingCheck && !pendingCheck.confirmed;
+    if (outside !== undefined && editsRemovedItem(uncertain ? [read, sent] : [sent], before, stored)) throw new Error(uiText.text("dataset.error.changed-before-save"));
+    // A removal during the write or its refresh can include a cell cleared or changed back since sending.
     if (sent !== read && removal?.table === read.id && !removal.kept && (removal.column ? sent.columns : sent.rows).some(item => item.id === removal.id)) {
       const typed = pendingCells(removal, sent);
       removal.typed = uncertain ? { ...removal.typed, ...typed } : typed;

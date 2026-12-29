@@ -1584,6 +1584,64 @@ for (const removed of ["column", "row"] as const) {
   });
 }
 
+test("DPRV-06 a cell edited after another window deleted the column keeps the entire edit for retry", async t => {
+  const f = await mountDatasetClient(t);
+  const { id, version } = f.a;
+  await f.open();
+  const deletion = f.elsewhere(db => db.edit(id, { read_version: version, keep_removed: true, columns: [] }));
+  const stored = f.readStored(id);
+  typeValue(f.find("title"), "Updated");
+  typeValue(f.bench.querySelector("[data-cell]")!, "Draft");
+  await f.wait(() => !!f.saving(), "first save");
+  await f.saving();
+  assert.deepEqual(f.readStored(id), stored, "the title and version did not change either");
+  assert.deepEqual([f.saved(), f.find("title").value, f.bench.querySelector("[data-cell]")?.value], [false, "Updated", "Draft"]);
+  assert.ok(f.find("note").textContent.includes(f.words("dataset.error.changed-before-save")));
+  f.elsewhere(db => db.edit(id, { read_version: stored.version, restore: deletion.removed }));
+  f.find("editor-status").querySelector("[data-save-retry]")!.click();
+  await f.wait(f.saved, "save after restore");
+  const saved = f.readStored(id);
+  assert.deepEqual([saved.title, toCsv(saved)], ["Updated", "名称\nDraft"]);
+});
+
+for (const added of ["row", "column"]) for (const receipt of ["after another edit", "unsent", "confirmed"]) {
+  test(`DPRV-06 keep typing in a new ${added}: ${receipt}`, async t => {
+    const f = await holdSave(t, receipt === "unsent" ? "unsent" : "confirmed");
+    const { id } = f.a;
+    const cells = () => f.bench.querySelectorAll("[data-cell]");
+    const csv = (value: string) => added === "column" ? `名称,Note\nA 原内容,${value}` : `名称\nA 原内容\n${value}`;
+    await f.open();
+    if (receipt === "after another edit") f.elsewhere(db => db.update(id, { description: "Elsewhere" }));
+    f.find("add-" + added).click();
+    if (added === "column") typeValue(f.bench.querySelectorAll("[data-column-name]")[1]!, "Note");
+    typeValue(cells()[1]!, "甲");
+    await f.wait(f.first.waiting, "first save held");
+    const first = f.readStored(id);
+    assert.equal(toCsv(first), receipt === "unsent" ? "名称\nA 原内容" : csv("甲"));
+    const deletion = receipt === "unsent" ? null : f.elsewhere(db => db.edit(id, { read_version: first.version, keep_removed: true,
+      ...(added === "column" ? { columns: f.a.columns } : { removed_rows: [first.rows[1]!.id] }) }));
+    const stored = f.readStored(id);
+    assert.equal(toCsv(stored), "名称\nA 原内容");
+    typeValue(cells()[1]!, "乙");
+    f.first.release();
+    await f.saving();
+    if (deletion) {
+      assert.deepEqual(f.readStored(id), stored);
+      assert.deepEqual(cells().map(cell => cell.value), ["A 原内容", "乙"]);
+      assert.deepEqual([f.saved(), f.saves(), f.checks()], [false, 1, 1]);
+      assert.ok(f.find("note").textContent.includes(f.words("dataset.error.changed-before-save")));
+      f.elsewhere(db => db.edit(id, { read_version: stored.version, restore: deletion.removed }));
+      f.check()!.click();
+    }
+    await f.wait(f.saved, "stored the later edit");
+    assert.equal(f.saves(), 2);
+    const saved = f.readStored(id);
+    assert.equal(saved.description, stored.description);
+    assert.equal(toCsv(saved), csv("乙"));
+    assert.equal(cells()[1]!.value, "乙");
+  });
+}
+
 for (const change of ["saved", "delete", "revert", "confirmed"] as const) {
   test(`DPRV-06 save when the row leaves the filter: ${change}`, async t => {
     const f = await holdSave(t, change === "delete" ? "unsent" : change === "confirmed" ? "confirmed" : "lost", change === "saved" || change === "confirmed");

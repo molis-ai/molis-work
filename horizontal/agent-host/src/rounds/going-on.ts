@@ -340,16 +340,32 @@ export interface RoundLookups {
  * leaves out of every request after that, and it is `opened` for the rounds of its conversation after it. Kept with the round, never by conversation:
  * a sub-task may outlive its round, and the next round answers only for what it looks up itself.
  */
+const memoryCheckers = new WeakMap<AgentMemoryTools, (memoryIds: readonly string[]) => void>();
+
+/** Synchronously verifies that `memoryIds` still stand for the round that owns `tools` before any text is returned (C-09). */
+export function assertRoundMemories(tools: AgentMemoryTools, memoryIds: readonly string[]): void {
+  if (memoryIds.length) memoryCheckers.get(tools)?.(memoryIds);
+}
+
+/** Preserves the standing check across wrappers around a round's `AgentMemoryTools`. */
+export function inheritRoundMemories<T extends AgentMemoryTools>(derived: T, base: AgentMemoryTools): T {
+  const check = memoryCheckers.get(base);
+  if (check) memoryCheckers.set(derived, check);
+  return derived;
+}
+
 export function roundLookups(assertCurrent: ((memoryIds: readonly string[]) => void) | undefined, opened?: (memoryIds: readonly string[]) => void): RoundLookups {
   const own = new Set<string>(), handed = new Set<string>();
   return {
     through: (tools, of) => {
       const { erase } = tools, held = of ? handed : own;
-      return { ...tools, shown: ids => { for (const id of ids) held.add(id); },
+      const wrapped: AgentMemoryTools = { ...tools, shown: ids => { for (const id of ids) held.add(id); },
         ...(of ? {} : { opened: ids => { for (const id of ids) held.add(id); opened?.(ids); } }),
         // Taken out on the person's asking in this very round, which goes on to say so with what is left; a sub-task that looked it up has the words still.
         ...(erase ? { erase: async (...asked: Parameters<typeof erase>) => { const result = await erase(...asked);
           if (result.erased) { held.delete(asked[0].memory_id); if (result.memory_id) held.add(result.memory_id); } return result; } } : {}) };
+      if (assertCurrent) memoryCheckers.set(wrapped, assertCurrent);
+      return wrapped;
     },
     assertCurrent: () => { if (own.size || handed.size) assertCurrent?.([...new Set([...own, ...handed])]); },
   };

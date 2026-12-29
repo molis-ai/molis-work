@@ -11,6 +11,7 @@ import { toolFeedback, type ActionToolExecution } from "./prologue-action-invoca
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RoundTool } from "./prologue-action-tools.js";
 import { repeatableRead } from "./prologue-common.js";
+import { assertRoundMemories } from "../rounds/going-on.js";
 
 const MAX_DELEGATE_WAIT_SECONDS = 50;
 
@@ -134,7 +135,7 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
   return {
     [MEMORY_TOOLS.remember]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forCharacter = args.for_character === true;
-      const kind = args.kind === undefined ? undefined : ["preference", "convention", "fact", "experience"].includes(String(args.kind)) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
+      const kind = args.kind === undefined ? undefined : typeof args.kind === "string" && ["preference", "convention", "fact", "experience"].includes(args.kind) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
       if (kind === null) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryKind"), { text_key: "common.error.invalid" }));
       const expires = args.expires_at === undefined ? undefined : typeof args.expires_at === "string" ? Date.parse(args.expires_at) : Number.NaN;
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
@@ -158,11 +159,20 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
       const page = pageByKey(items, request, 40, inOrder, reader, ["memories", card_id ?? "", query ?? "", args.asked_for === true]);
-      const ids = page.items.map(memory => memory.memory_id), { hand_over, shown } = available();
+      const ids = page.items.map(memory => memory.memory_id), tools = available(), { hand_over, shown } = tools;
       const { given, above } = hand_over && ids.length ? await hand_over(ids, signal) : { given: [], above: [] };
       const rest = page.items.filter(({ memory_id }) => !given.includes(memory_id) && !above.includes(memory_id));
-      shown?.(rest.map(one => one.memory_id));
-      if (hand_over && rest.length) await answered?.(rest.flatMap(({ memory_id, version }) => version === undefined ? [] : [{ memory_id, version }]), callId);
+      const restIds = rest.map(one => one.memory_id);
+      if (restIds.length) {
+        signal.throwIfAborted();
+        assertRoundMemories(tools, restIds);
+      }
+      shown?.(restIds);
+      if (hand_over && rest.length) {
+        await answered?.(rest.flatMap(({ memory_id, version }) => version === undefined ? [] : [{ memory_id, version }]), callId);
+        signal.throwIfAborted();
+        assertRoundMemories(tools, restIds);
+      }
       return JSON.stringify({ ...page, ...(page.next_cursor ? { items_in_all: items.length } : {}), items: page.items.map(({ version: _version, text, ...line }) =>
         ({ ...line, ...(given.includes(line.memory_id) ? { words: "given after this result" } : above.includes(line.memory_id) ? { words: "given above" } : { text }) })) });
     }),

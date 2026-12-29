@@ -10,6 +10,7 @@ import { ActionError, exactBoundActionView, requireSynchronous, type ActionView,
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologuePhaseOf } from "./prologue-stream.js";
 import type { RunRecord } from "./prologue-run-store.js";
+import { assertRoundMemories, inheritRoundMemories } from "../rounds/going-on.js";
 
 /**
  * The platform memory port over the runtime's memory and candidate stores, and the exact references of the memories the
@@ -284,7 +285,11 @@ async function waitWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise
   return signal ? untilAborted(work, signal) : work;
 }
 
-export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, beforeDispatch?: AgentStartExecution["beforeDispatch"]): RunMemoryBinding {
+export function createRunMemoryBinding(
+  recipe: AgentRecalledMemory | undefined,
+  beforeDispatch?: AgentStartExecution["beforeDispatch"],
+  assertBeforeDispatch?: () => void,
+): RunMemoryBinding {
   let resolveReady!: (held: { record: RunRecord; memory: AgentMemoryControl } | undefined) => void;
   const ready = new Promise<{ record: RunRecord; memory: AgentMemoryControl } | undefined>(resolve => { resolveReady = resolve; });
   let held: { record: RunRecord; memory: AgentMemoryControl } | undefined;
@@ -318,20 +323,30 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     return receipt;
   };
   /** The round's own look-ups: the runtime brings the words, and what it brought is the conversation's from then on. */
-  const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => ({ ...tools, hand_over: async (memoryIds, signal) => {
+  const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => inheritRoundMemories({ ...tools, hand_over: async (memoryIds, signal) => {
     const receipt = await expand(memoryIds.map(memory_id => ({ memory_id })), signal);
-    if (receipt.outcome === "cancelled") throw new ActionError("actions.unavailable", "Memory expansion was cancelled", { text_key: "common.error.unavailable" });
+    const allowed = receipt.outcome === "queued" || receipt.outcome === "none"
+      || (receipt.outcome === "failed" && (receipt.errorCode === "CONTEXT_BUDGET_EXCEEDED" || receipt.errorCode === "STORAGE_CONFLICT"));
+    if (!allowed)
+      throw new ActionError("actions.unavailable", `Memory expansion ${receipt.outcome}`, { text_key: "common.error.unavailable" });
     // What it left out it has already, or has no room for: the last request says which, and what was handed over since.
     const last = held?.record.state.memory_recalled?.contexts.at(-1), given = receipt.queued.map(one => one.ref.id);
     if (since.call !== last?.call_id) since = { call: last?.call_id, ids: new Set() };
     const has = new Set([...last?.references.map(one => one.memory_id) ?? [], ...since.ids]), above = receipt.omitted.map(one => one.ref.id).filter(id => has.has(id));
+    const restIds = memoryIds.filter(id => !given.includes(id) && !above.includes(id));
+    if (restIds.length || receipt.outcome !== "queued") {
+      // Fail closed before any memory text can be returned inline in a persistent tool-result (S-memory-spaces / C-09).
+      await current(signal);
+      assertBeforeDispatch?.();
+      assertRoundMemories(tools, memoryIds);
+    }
     for (const id of given) { since.ids.add(id); handed.add(id); }
     // The conversation's from now on, also what this round had no room for. The next one takes the latest first, so what the runtime brought is said last,
     // that of an earlier look-up too: its words are this round's only, while the others' stay in the look-up's own answer until that is cleared or compacted.
     const brought = new Set([...above, ...handed]);
     tools.opened?.([...memoryIds.filter(id => !brought.has(id)), ...brought]);
     return { given, above };
-  } });
+  } }, tools);
   const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({
     ...base, ...(base.memory ? { memory: handingOver(base.memory) } : {}),
     invoke: async (reference, input, signal, memorySelection, review, holdRead, step) => {

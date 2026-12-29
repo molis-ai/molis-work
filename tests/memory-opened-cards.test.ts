@@ -13,6 +13,10 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { createRunMemoryBinding } from "../horizontal/agent-host/dist/adapters/prologue-memory.js";
+import { memoryExecutors } from "../horizontal/agent-host/dist/adapters/prologue-action-delegations.js";
+import { MEMORY_TOOLS } from "../horizontal/agent-host/dist/gateway-prompts.js";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", CARDS = ["notices", "working", "naming"].map(id => `system.assistant/conversation/${id}`);
@@ -242,4 +246,75 @@ test("what a conversation opened is that conversation's and a branch's of it, an
   service.saveConversation(person, "talk", { incognito: false, no_earlier: false });
   assert.deepEqual(await given("talk"), [kept], "the choice is kept beside it, not over it");
   await env.close();
+});
+
+test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget failed receipts and mid-lookup revocation", async () => {
+  const BODY = "PRIVATE_MEMORY_WORDING";
+  const recipe = { scopes: [{ scope: "project" as const, owner: "here" }], allowEmpty: true, mode: "explicit" as const } as never;
+  const dummyRun = { view: { phase: "running" }, control: { state: "running" }, state: { memory_recalled: { contexts: [] } } } as never;
+
+  const runTool = (run: Parameters<Parameters<typeof memoryExecutors>[2]>[0], operationId: string) =>
+    (async (call: { args: Record<string, unknown>; signal: AbortSignal; callId: string }) =>
+      run(call.args, { signal: call.signal, callId: call.callId, dispatchWrite: async (_tool: string, fn: () => Promise<unknown>) => fn() } as never, operationId)) as never;
+
+  for (const receipt of [
+    { receiptId: "r1", outcome: "denied" as never, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r2", outcome: "unavailable" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r3", outcome: "cancelled" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r3b", outcome: "timeout" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r4", outcome: "failed" as const, errorCode: "INTERNAL", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+  ]) {
+    let openedCalled = false;
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(dummyRun, { expand: async () => receipt } as never);
+    const wrapped = binding.client({
+      discover: async () => [],
+      invoke: async () => assert.fail("unused"),
+      memory: {
+        list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+        opened: () => { openedCalled = true; },
+      },
+    });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-1"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c1" } as never),
+      (error: unknown) => (error as { code?: string }).code === "actions.unavailable" && !String((error as Error).message).includes(BODY),
+      `outcome=${receipt.outcome} must fail closed without leaking plaintext`,
+    );
+    assert.equal(openedCalled, false, `outcome=${receipt.outcome} must not record opened`);
+  }
+
+  // When expand omits/withholds a memory (restIds > 0) or fails with CONTEXT_BUDGET_EXCEEDED,
+  // mid-lookup revocation (assertStands failing) must fail closed before returning inline text or recording opened.
+  for (const receipt of [
+    { receiptId: "r5", outcome: "none" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r5b", outcome: "queued" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r6", outcome: "failed" as const, errorCode: "CONTEXT_BUDGET_EXCEEDED", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r7", outcome: "failed" as const, errorCode: "STORAGE_CONFLICT", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+  ]) {
+    let revoked = false, openedCalled = false, shownCalled = false;
+    const lookups = roundLookups(ids => {
+      if (revoked && ids.includes("m1")) throw Object.assign(new Error("revoked"), { code: "memory.forbidden" });
+    });
+    const baseTools = lookups.through({
+      list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+      opened: () => { openedCalled = true; },
+      shown: () => { shownCalled = true; },
+    });
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(dummyRun, {
+      expand: async () => {
+        revoked = true;
+        return receipt;
+      },
+    } as never);
+    const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-2"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c2" } as never),
+      (error: unknown) => (error as { code?: string }).code === "memory.forbidden" && !String((error as Error).message).includes(BODY),
+    );
+    assert.equal(openedCalled, false, "revoked memory must not be recorded in opened");
+    assert.equal(shownCalled, false, "revoked memory must not be recorded in shown");
+  }
 });

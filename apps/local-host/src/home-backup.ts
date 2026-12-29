@@ -341,7 +341,7 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
     const byPartition = (test: (p: string) => boolean) => rels.filter(test).map(p => [fold(partitionOfRelativePath(p)!), p] as const);
     const mains = new Map(byPartition(partitionMain)), libraries = byPartition(partitionLibrary);
     const personal = fold(PERSONAL_SPACE_PROJECT_ID), hasCatalog = rels.some(p => fold(p) === `${PROJECTS_DIRECTORY}/catalog.db`);
-    if (hasCatalog || mains.has(personal) || libraries.some(([id]) => id === personal)) {
+    if (hasCatalog || mains.size > 0 || libraries.length > 0) {
       let listed: { all: Set<string>; live: Set<string> };
       try {
         if (!hasCatalog) throw new Error("no catalog");
@@ -361,9 +361,9 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
   }
 }
 
-function assertSealedContent(home: string, source: string, entries: readonly HomeSnapshotEntry[]): void {
+function assertSealedContent(home: string, dataRoot: string, entries: readonly HomeSnapshotEntry[]): void {
   for (const prefix of snapshotRoots(entries)) {
-    const data = join(source, DATA, prefix), target = join(home, prefix);
+    const data = join(dataRoot, prefix), target = join(home, prefix);
     const security = join(data, "security"), vaultFile = join(security, "secrets.json");
     const vault = lstatSync(vaultFile, { throwIfNoEntry: false })?.isFile() ? readFileSync(vaultFile, "utf8") : undefined;
     try {
@@ -483,12 +483,13 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     }
     const real = realpathSync(source), manifest = readManifest(home, real), held = spaces;
     const control = () => { options.signal?.throwIfAborted(); assertStorageOwner(root, owner); held.assert(); };
-    assertPartitions(join(real, DATA), manifest.entries, homeRestoreErrors.invalid);
-    assertSealedContent(home, real, manifest.entries);
     for (const name of homeRestoreLeftovers(home)) if (isPrefixedUuid(name, STAGE)) rmSync(join(home, name), { recursive: true, force: true });
     const operation = randomUUID(), stage = join(home, STAGE + operation), originals = join(home, ORIGINALS + operation);
     try {
       stageSnapshot(real, manifest, stage, control);
+      control();
+      assertPartitions(stage, manifest.entries, homeRestoreErrors.invalid);
+      assertSealedContent(home, stage, manifest.entries);
       control();
       swapIntoHome(home, stage, originals, manifest);
     } finally { rmSync(stage, { recursive: true, force: true }); }

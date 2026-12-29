@@ -115,6 +115,7 @@ export function createMemoryPromotion(ports: {
         undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
         content: facts.evidence.length ? { evidence: true } : {} };
       ports.ledger.saveChange(change);
+      ports.ledger.savePrefsNote(caller.actor_id, "memory-expiry", entry.memory_id, { expires_at: facts.expires_at });
       return change;
     },
   };

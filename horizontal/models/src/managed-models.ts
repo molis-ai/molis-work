@@ -224,8 +224,9 @@ function parsePreferences(track: string | null, model: string | null): ManagedPr
 type PreferenceKeys = { activeTrack: string; modelId: string };
 
 // Only local Homes are shared across logins. An unbound preference can never authorize a signed-in local payer.
-function preferenceKeys(home: string): PreferenceKeys {
-  return existingHomeTable(home, managedOwners)?.localKeys ?? MANAGED_PREFERENCE_KEYS;
+function preferenceKeys(home: string): PreferenceKeys | null {
+  if (managedSpaceOf(home).spaceKind !== "local") return MANAGED_PREFERENCE_KEYS;
+  return existingHomeTable(home, managedOwners)?.localKeys ?? null;
 }
 
 function readPreferences(keys: PreferenceKeys, read: (key: string) => string | null): ManagedPreferences {
@@ -263,6 +264,7 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
 
 export function readManagedPreferences(home: string, store?: Pick<ModelProviderStore, "getPreference"> | null): ManagedPreferences {
   const keys = preferenceKeys(home);
+  if (!keys) return { model_id: DEFAULT_MANAGED_MODEL_ID };
   if (store) return readPreferences(keys, key => store.getPreference(key));
   try {
     return withPreferenceDatabase(home, false, read => readPreferences(keys, read));
@@ -277,7 +279,7 @@ export function saveManagedPreferences(
   store?: Pick<ModelProviderStore, "getPreference" | "setPreference"> | null,
 ): ManagedPreferences {
   const keys = preferenceKeys(home);
-  if (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home)) {
+  if (!keys || (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home))) {
     throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const save = (read: (key: string) => string | null, write: (key: string, value: string) => void) => {
@@ -407,7 +409,8 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
 
 /** A conversation may name a platform model saved under another local login. Only this payer's switch authorizes spending. */
 export function allowsManagedInference(home: string, preferences: ManagedPreferences): boolean {
-  return !existingHomeTable(home, managedOwners)?.localKeys || preferences.active_track === "managed";
+  if (managedSpaceOf(home).spaceKind !== "local") return true;
+  return Boolean(existingHomeTable(home, managedOwners)?.localKeys) && preferences.active_track === "managed";
 }
 
 export function managedInferenceLease(home: string, store: Pick<ModelProviderStore, "getPreference">): ManagedAccountLease | undefined {

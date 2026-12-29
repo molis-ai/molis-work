@@ -106,6 +106,7 @@ export interface MemoryUpkeepPorts {
     undo: MemoryUndoPlan | null;
     applied_version: number;
     memory_kind: MemoryChangeRecord["memory_kind"];
+    expires_at?: string | null;
   }): MemoryChangeRecord;
 }
 
@@ -399,7 +400,7 @@ export async function recordMissedRevisions(ctx: UpkeepStepContext, caller: Memo
       const change = version === 1 ? "created" : MISSED_VERSION[one?.step.kind.split(":")[0] ?? ""] ?? "edited";
       ctx.ports.ledger.addRevision(memory_id, { version, change, by, at: new Date(entry.updated_at_ms).toISOString() });
       if (request && kind) ctx.ports.recordChange({ ...caller, operation_id: request.id }, {
-        kind, spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id,
+        kind, spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, expires_at: meta.expires_at, memory_id,
         text: entry.text, by, rule: null, reason: null, applied_version: version, undo: undoing ? null : editUndo(decided!),
       });
       const undone = undoing ? ctx.ports.ledger.change(undoing) : null;

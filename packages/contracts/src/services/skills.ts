@@ -738,3 +738,16 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };
+
+/** Who read a Skill's body for a round, as the catalog shows it: `assistant`, a plugin scene (its Manifest's `memory_scene`), or `agent`. */
+export type SkillUseCaller = string;
+
+/** One accepted use, with the reference and name the round used. */
+export interface SkillUse {
+  ref: SkillSelection;
+  name: string;
+  scope_ref: string;
+  caller: SkillUseCaller;
+  run_ref?: string;
+  at: string;
+}

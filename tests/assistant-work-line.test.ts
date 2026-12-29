@@ -6,9 +6,9 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, lineOrder, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
-import { AssistantOutcomes } from "../apps/local-host/dist/assistant/assistant-outcomes.js";
-import { directEligible } from "../apps/local-host/dist/change-undos.js";
+import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, lineOrder, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../horizontal/assistant/dist/assistant-work-line.js";
+import { AssistantOutcomes } from "../horizontal/assistant/dist/assistant-outcomes.js";
+import { directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 

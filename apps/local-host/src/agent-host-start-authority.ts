@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -44,8 +44,9 @@ import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from 
 import { assertMemories, memoryForAgentRun, openedMemories } from "./memory/memory-host.js";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
-import { declaredAndHeld, servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect, WORKSPACE_READ_PERMISSION } from "./plugin-callers.js";
+import { servicePermission } from "./permission-host.js";
+import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { RoundChanges, undoneFor } from "./plugin-changes.js";
 import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";

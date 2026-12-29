@@ -60,7 +60,8 @@ import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillDisplayWords } from "./display-words.js";
 import { HOST_METHOD_OWNERS, hostMethodInstallId, systemPackInstallId, systemSkillPacks, type SystemSkillPack } from "./host-methods.js";
 import { homeAgentDefinitions, materialPrompt, promptRequest } from "./instructions.js";
-import { categoryAvailability, homeCategoryAccounts, isOwnSkill, SkillCatalog, skillFields, type CatalogSkill, type CategoryAccounts, type SkillCatalogPorts } from "./skill-catalog.js";
+import { categoryAvailability, homeCategoryAccounts, isOwnSkill, SkillCatalog, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
+import { type CategoryAccounts } from "@molis-ai/molis-work-service-connectors";
 import { skillCases, type SkillCaseStore } from "./skill-settings.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE, TRIAL_ASSISTANT } from "./system-prompts.js";
 

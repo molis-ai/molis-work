@@ -198,6 +198,7 @@ export interface PathProjectionInput {
   readonly path: WorkPath;
   readonly just: Just | undefined;
   readonly starting: string;
+  readonly later?: string;
   detail(id: string, hasStep: boolean, foldable: boolean): string;
   readonly earlierOpen: boolean;
   readonly open: string;
@@ -208,6 +209,13 @@ export interface PathProjectionInput {
   readonly linked: Linked | undefined;
   /** Another project's, on the personal space's line. */
   readonly away?: Pick<AwayMatters, "stage" | "row">;
+}
+
+/** The same clock on a collapsed step and on its question. A date-only reminder never invents a time. */
+function stepTime(step: WorkPathNow): { menuTime?: string } {
+  const own = ownReason(step.reason);
+  const at = own && "at" in own ? own.at : own && "since" in own ? own.since : step.asks[0]?.updated_at ?? step.event?.occurred_at;
+  return at ? { menuTime: dayWords(at, new Date(), true) } : {};
 }
 
 function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowView {
@@ -221,13 +229,12 @@ function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowV
     ? renderButton({ variant: go ? "secondary" : "primary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-finish": step.key } })
     : renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one"), attrs: { "data-mt-pass": step.key } });
   const there = questions ? undefined : renderButton({ variant: "primary", size: "sm", label: t.text(can ? "workbench.matters.done-next" : "workbench.matters.next-one"), attrs: { [can ? "data-mt-finish" : "data-mt-pass"]: step.key } });
-  const own = ownReason(step.reason), at = own && "since" in own ? own.since : step.asks[0]?.updated_at;
   const who = step.asks[0]?.executor.label ?? "", lead = leadOf(step.reason), why = whyOf(step, matter, view);
   if (isMatter(step)) {
     // It shows what is in it, or the ways to begin. Whether it is done comes first where another one waits for that.
     const id = step.subject.id, begun = begunBefore(view, id), waited = step.reason.code === "waited", title = itemName(view, id);
     const done = begun || waited ? renderButton({ variant: begun && waited ? "primary" : "secondary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-done": id } }) : "";
-    return { key: step.key, state: "now", lead, why, title, canPutOff: true, actions: done + pass, matter: { id, title, detail: detail(id, false, false) } };
+    return { key: step.key, state: "now", ...stepTime(step), lead, why, title, canPutOff: true, actions: done + pass, matter: { id, title, detail: detail(id, false, false) } };
   }
   const after = [...(who && questions ? [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] : []),
     // One that waits for another one as well does not come up yet; the one it is drawn together with says it there.
@@ -236,7 +243,7 @@ function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowV
   return {
     key: step.key, state: "now", lead, why, title: titleOf(step), canPutOff: true,
     ...(step.item_id && matter ? { matter: { id: step.item_id, title: matter, detail: detail(step.item_id, true, true) } } : {}),
-    ...(at ? { when: localDate(new Date(at)) === localDate(new Date()) ? format.date(at, "time") : dayWords(at) } : {}),
+    ...stepTime(step),
     ...(questions ? { body: questions } : {}), ...(source ? { source } : {}),
     actions: questions ? "" : go + pass, ...(there ? { there } : {}),
     ...(after.length ? { after: { lead: t.text("workbench.matters.after"), rows: after } } : {}),
@@ -260,10 +267,28 @@ function projectStartView(id: string, { view, detail }: PathProjectionInput): Pa
   };
 }
 
+function laterTime(step: WorkPathAhead): { menuTime?: string } {
+  return "at" in step.way && step.way.at ? { menuTime: dayWords(step.way.at, new Date(), true) } : {};
+}
+
+/** An upcoming step can be read before its turn. A deferred one stays deferred until explicitly resumed. */
+function projectLaterView(step: WorkPathAhead, { view, detail }: PathProjectionInput): PathNowView {
+  const { title, note, when } = aheadRow(step, view), id = step.item_id;
+  const deferred = step.way.code === "put_off";
+  const actions = deferred || placeOf(step) ? renderButton({ variant: "secondary", size: "sm",
+    label: t.text(deferred ? "workbench.project-menu.resume" : "workbench.matters.go-look"), attrs: { [deferred ? "data-mt-resume" : "data-mt-revisit"]: step.key } }) : "";
+  return {
+    key: "ahead:" + step.key, state: "now", ...laterTime(step), lead: when ?? "", why: deferred ? step.title === title ? "" : step.title : note ?? "",
+    title, canPutOff: false, actions,
+    ...(id ? { matter: { id, title, detail: detail(id, true, true) } } : {}),
+  };
+}
+
 export function buildPathView(input: PathProjectionInput): PathView {
   const { view, path: read, just, starting, earlierOpen, open, settled, detail } = input;
-  const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? input.away?.stage(read.now[0]) ?? projectNowView(read.now[0], input) : undefined;
-  const rest = just || starting ? read.now : read.now.slice(1), stage = just || starting ? undefined : read.now[0];
+  const later = input.later ? read.ahead.find(step => step.key === input.later) : undefined;
+  const now = just ? projectJustView(just, read) : later ? projectLaterView(later, input) : starting ? projectStartView(starting, input) : read.now[0] ? input.away?.stage(read.now[0]) ?? projectNowView(read.now[0], input) : undefined;
+  const stage = just || later || starting ? undefined : read.now[0], rest = stage ? read.now.slice(1) : read.now;
   const quiet = read.idle.filter(id => id !== starting), still = [true, false].map(begun => quiet.filter(id => begunBefore(view, id) === begun));
   // A matter behind another one is one row, whatever is asked in it: it comes up as a whole.
   const waits = new Set<string>(), coming = read.ahead.filter(({ way, key, item_id = key }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
@@ -271,11 +296,11 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.matter_id === undefined ? "" : itemName(view, it.matter_id); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
   const nowPaired = now && stage ? pair(stage.item_id) : {};
   // One whose turn has come says so where it stands, though something else is before the person.
-  const next = rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));
-  const ahead = coming.map(step => {
+  const next = rest.map(step => ({ key: step.key, ...stepTime(step), ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));
+  const ahead = coming.filter(step => step !== later).map(step => {
     const { note, ...row } = aheadRow(step, view), its = paired(step.item_id, row.title);
     // The words at its end say what it waits for.
-    return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...input.away?.row(step.key), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: detail(step.item_id, false, false) } : {}) };
+    return { ...row, ...its, ...laterTime(step), note: saysOrder(view, its) ? "" : note ?? "", ...input.away?.row(step.key), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: detail(step.item_id, false, false) } : {}) };
   });
   const resting = (ids: readonly string[]) => ids.map(id => ({ key: id, itemId: id, title: itemName(view, id), ...paired(id, itemName(view, id)) }));
   return {

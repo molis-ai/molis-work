@@ -1158,7 +1158,7 @@
     "workbench.catalog-board.wb.fn-cap-overflow-end": "超出宽度 · 右侧有更多",
     "workbench.catalog-board.wb.fn-cap-overflow-mid": "滚到中间 · 两侧都有",
     "workbench.catalog-board.wb.fn-cap-rtl": "从右到左",
-    "workbench.catalog-board.wb.fn-cap-stream-2": "新写出的文字 · 2px（选用）",
+    "workbench.catalog-board.wb.fn-cap-stream-2": "流水渐显 · 320 毫秒",
     "workbench.catalog-board.wb.fn-cap-stream-6": "新写出的文字 · 6px（对照上限）",
     "workbench.catalog-board.wb.fn-copy-fail": "复制（会失败）",
     "workbench.catalog-board.wb.fn-copy-ok": "复制",

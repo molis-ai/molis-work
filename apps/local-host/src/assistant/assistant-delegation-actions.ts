@@ -3,10 +3,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput, type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope, type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput, type AgentDelegationWorkChoice, type AgentDelegationActionChoice, type AgentDelegationCandidate, type AgentDelegationOperationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
-import { assistantWorkPermission } from "./assistant-work-permissions.js";
-import { assistantErrors, unavailableWords } from "./assistant-errors.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { workReference } from "./assistant-service-shared.js";
+import { assistantWorkPermission, assistantErrors, unavailableWords, type AssistantStore, type StoredWork, workReference, assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope, actionKey } from "@molis-ai/molis-work-service-assistant";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -15,8 +12,6 @@ import { type ManifestTextResolver, providerTextOwner, type TextOwner, t, tryOwn
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
-import { assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
-import { actionKey } from "../change-undos.js";
 
 interface Ports {
   readonly host: HostPersonEntry;
@@ -293,7 +288,7 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
   const metadata = await host.inspectPreparedActionMetadata(base, project);
   const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id), permissions));
   const catalog = await host.actionClient(project, false).discover(context);
-  const owners = await assistantActionOwners(host, work, catalog), targets = new CandidateTargets(owners);
+  const installed = await host.projectActionInstallations(project), owners = await assistantActionOwners({ projectActionInstallations: async () => installed, homeActionInstallations: host.homeActionInstallations }, work, catalog), targets = new CandidateTargets(owners);
   const asked = new Map(catalog.map(view => [actionKey(actionReferenceOf(view)), view]));
   const confirmation = store.confirmAlways(work.actor_id);
   const resolve = async (choice: AgentDelegationActionChoice): Promise<CandidateResolution> => {
@@ -327,7 +322,7 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
     };
     let binding: Binding | Refusal;
     if (choice.kind === "objects") {
-      const source = await provider.text();
+      const source = await (view.provider.project_id ? installed : host.homeActionInstallations)?.text({ plugin_id: provider.pluginId, install_id: provider.installId });
       const word = scopeWords(providerTextOwner(view.provider), directoryWordResolver(source?.reader ?? null, caller.locale));
       binding = objectBinding(view, choice, targets, identity, word);
     }

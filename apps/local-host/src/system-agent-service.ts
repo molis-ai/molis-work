@@ -18,7 +18,7 @@ import { computerSurfacesFor } from "./computer/computer-http.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { assistantMemorySourcePort } from "./assistant/assistant-memory-bridge.js";
+import { assistantMemorySourcePort } from "@molis-ai/molis-work-service-assistant";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";

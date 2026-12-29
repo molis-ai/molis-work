@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { AssistantOutcomes } from "../../apps/local-host/dist/assistant/assistant-outcomes.js";
-import { AssistantStore, type StoredRoundResult } from "../../apps/local-host/dist/assistant/assistant-store.js";
+import { AssistantOutcomes } from "../../horizontal/assistant/dist/assistant-outcomes.js";
+import { HostAssistantStore as AssistantStore } from "../../apps/local-host/dist/assistant/assistant-host-store.js";
+import type { StoredRoundResult } from "../../horizontal/assistant/dist/assistant-store.js";
 import type { ActionDefinition, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** One call that succeeded: the action as declared, what it was asked and what it really answered. */

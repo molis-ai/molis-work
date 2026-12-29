@@ -12,7 +12,7 @@ import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type Promp
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { isPromptEditBody, PROMPT_USES_KEPT, type PromptEditor, type PromptRegister } from "@molis-ai/molis-work-service-prompts";
-import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "@molis-ai/molis-work-service-assistant";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";

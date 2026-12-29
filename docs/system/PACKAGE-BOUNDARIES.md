@@ -261,31 +261,32 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 528 | `shell.ts` 275 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 439 | 128,531 | `plugin-host-services.ts` 796 | 2 | 48 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 393 | 112,538 | `context-onboarding-service.ts` 801 | 2 | 49 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,011 | `runtime-context-tools.ts` 268 | 1 | 2 | 1 | in use | medium | reviewed |
-| `apps/workbench` | app | 554 | 136,106 | `browser/shell/initialization.ts` 799 | 5 | 7 | 1 | in use | deep | reviewed |
+| `apps/workbench` | app | 561 | 137,594 | `browser/settings/models/entry.ts` 1,282 | 5 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,527 | `client.ts` 750 | 1 | 2 | 2 | in use | medium | pending |
-| `horizontal/agent-host` | horizontal | 141 | 41,790 | `adapters/prologue-recovery.ts` 697 | 2 | 6 | 3 | in use | deep | pending |
+| `horizontal/agent-host` | horizontal | 146 | 42,497 | `adapters/prologue-recovery.ts` 709 | 2 | 6 | 4 | in use | deep | pending |
 | `horizontal/appearance` | horizontal | 3 | 573 | `index.ts` 245 | 1 | 5 | 1 | in use | shallow | pending |
-| `horizontal/attention` | horizontal | 5 | 676 | `reader.ts` 265 | 1 | 5 | 1 | in use | shallow | pending |
+| `horizontal/assistant` | horizontal | 54 | 16,125 | `assistant-store.ts` 765 | 1 | 14 | 1 | in use | medium | pending |
+| `horizontal/attention` | horizontal | 5 | 676 | `reader.ts` 265 | 1 | 5 | 2 | in use | shallow | pending |
 | `horizontal/blueprints` | horizontal | 7 | 1,772 | `store.ts` 434 | 1 | 4 | 1 | in use | shallow | pending |
 | `horizontal/browser` | horizontal | 20 | 2,800 | `page-cdp.ts` 471 | 2 | 5 | 1 | in use | medium | pending |
 | `horizontal/code-intelligence` | horizontal | 5 | 1,318 | `lsp-client.ts` 516 | 2 | 3 | 2 | in use | medium | pending |
 | `horizontal/computer` | horizontal | 11 | 2,402 | `computer-driver.ts` 578 | 2 | 4 | 1 | in use | medium | pending |
-| `horizontal/connectors` | horizontal | 32 | 11,499 | `store-connections.ts` 784 | 2 | 13 | 2 | in use | medium | pending |
+| `horizontal/connectors` | horizontal | 33 | 11,522 | `store-connections.ts` 784 | 2 | 13 | 3 | in use | medium | pending |
 | `horizontal/evaluation` | horizontal | 17 | 4,134 | `rules.ts` 657 | 2 | 3 | 1 | in use | medium | pending |
 | `horizontal/installer` | horizontal | 19 | 4,549 | `runtime-config-adapters.ts` 540 | 2 | 7 | 1 | in use | medium | pending |
 | `horizontal/knowledge` | horizontal | 7 | 2,158 | `index.ts` 661 | 1 | 3 | 1 | in use | shallow | pending |
 | `horizontal/mainline` | horizontal | 4 | 1,309 | `items.ts` 791 | 1 | 3 | 1 | in use | shallow | pending |
-| `horizontal/materials` | horizontal | 21 | 4,327 | `ooxml-archive.ts` 598 | 2 | 5 | 2 | in use | medium | pending |
-| `horizontal/memory` | horizontal | 29 | 7,377 | `forgetting.ts` 494 | 1 | 3 | 2 | in use | medium | reviewed |
+| `horizontal/materials` | horizontal | 21 | 4,327 | `ooxml-archive.ts` 598 | 2 | 5 | 3 | in use | medium | pending |
+| `horizontal/memory` | horizontal | 31 | 7,481 | `forgetting.ts` 494 | 1 | 3 | 3 | in use | medium | reviewed |
 | `horizontal/models` | horizontal | 14 | 3,428 | `host-complete-text.ts` 796 | 2 | 8 | 1 | in use | medium | pending |
-| `horizontal/notifications` | horizontal | 2 | 363 | `index.ts` 323 | 1 | 3 | 1 | in use | medium | pending |
+| `horizontal/notifications` | horizontal | 4 | 480 | `notifications.ts` 323 | 1 | 3 | 2 | in use | medium | pending |
 | `horizontal/observation` | horizontal | 13 | 3,962 | `management-actions.ts` 635 | 1 | 3 | 2 | in use | medium | pending |
-| `horizontal/permissions` | horizontal | 5 | 1,985 | `permission-service.ts` 736 | 1 | 4 | 2 | in use | medium | pending |
+| `horizontal/permissions` | horizontal | 6 | 2,006 | `permission-service.ts` 736 | 1 | 4 | 3 | in use | medium | pending |
 | `horizontal/placement` | horizontal | 7 | 2,754 | `operations.ts` 697 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/plugin-studio` | horizontal | 13 | 2,419 | `actions.ts` 540 | 2 | 5 | 2 | in use | medium | reviewed |
-| `horizontal/prompts` | horizontal | 3 | 737 | `index.ts` 528 | 1 | 4 | 3 | in use | shallow | pending |
+| `horizontal/prompts` | horizontal | 3 | 737 | `index.ts` 528 | 1 | 4 | 4 | in use | shallow | pending |
 | `horizontal/runtime-host` | horizontal | 5 | 1,018 | `adapters/terminal-pty.ts` 573 | 1 | 2 | 6 | in use | shallow | reviewed |
 | `horizontal/scheduler` | horizontal | 1 | 702 | `index.ts` 702 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/search` | horizontal | 4 | 1,645 | `search-sync.ts` 576 | 1 | 3 | 2 | in use | medium | reviewed |
@@ -301,16 +302,16 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/projects` | module | 17 | 4,132 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
 | `modules/shelf` | module | 57 | 10,840 | `surface/styles.ts` 630 | 4 | 3 | 3 | in use | medium | reviewed |
 | `modules/sync-replication` | module | 17 | 3,832 | `sync-cycle.ts` 692 | 2 | 5 | 1 | in use | deep | pending |
-| `packages/contracts` | foundation | 158 | 43,909 | `platform/ui.ts` 1,013 | 127 | 0 | 74 | in use | deep | pending |
+| `packages/contracts` | foundation | 159 | 44,157 | `services/agent-host-start.ts` 1,028 | 127 | 0 | 75 | in use | deep | pending |
 | `packages/design-system` | foundation | 72 | 17,232 | `styles/craft-finish.ts` 1,016 | 10 | 2 | 4 | in use | deep | reviewed |
-| `packages/host-base` | foundation | 15 | 3,262 | `ui-error-words.ts` 518 | 3 | 6 | 14 | in use | medium | pending |
-| `packages/kernel` | foundation | 12 | 2,863 | `action-execution-context.ts` 442 | 1 | 2 | 6 | in use | deep | reviewed |
-| `packages/plugin-runtime` | foundation | 26 | 9,866 | `runtime-rules.ts` 702 | 2 | 3 | 6 | in use | deep | pending |
-| `packages/plugin-sdk` | foundation | 130 | 31,126 | `host-declarations.ts` 733 | 28 | 1 | 69 | in use | medium | pending |
-| `packages/storage` | foundation | 19 | 5,989 | `sqlite-connection.ts` 686 | 1 | 2 | 32 | in use | medium | reviewed |
+| `packages/host-base` | foundation | 16 | 3,338 | `ui-error-words.ts` 518 | 3 | 6 | 15 | in use | medium | pending |
+| `packages/kernel` | foundation | 12 | 2,888 | `action-execution-context.ts` 442 | 1 | 2 | 7 | in use | deep | reviewed |
+| `packages/plugin-runtime` | foundation | 26 | 9,860 | `runtime-rules.ts` 702 | 2 | 3 | 7 | in use | deep | pending |
+| `packages/plugin-sdk` | foundation | 130 | 31,262 | `host-declarations.ts` 733 | 28 | 1 | 70 | in use | medium | pending |
+| `packages/storage` | foundation | 19 | 6,000 | `sqlite-connection.ts` 686 | 1 | 2 | 33 | in use | medium | reviewed |
 | `packages/sync-journal` | foundation | 4 | 1,131 | `replica.ts` 738 | 1 | 3 | 12 | in use | medium | pending |
 | `packages/test-kit` | foundation | 8 | 2,302 | `boundaries.ts` 771 | 4 | 3 | 0 | non-product | medium | reviewed |
-| `packages/ui-host` | foundation | 7 | 1,458 | `request-client.ts` 431 | 3 | 2 | 4 | in use | shallow | reviewed |
+| `packages/ui-host` | foundation | 7 | 1,447 | `request-client.ts` 431 | 3 | 2 | 4 | in use | shallow | reviewed |
 | `plugins/native/coding` | plugin | 117 | 25,149 | `store.ts` 705 | 4 | 2 | 1 | Runtime | deep | reviewed |
 | `plugins/native/cognia` | plugin | 20 | 3,696 | `store.ts` 459 | 2 | 2 | 0 | Runtime | medium | reviewed |
 | `plugins/native/dataset` | plugin | 22 | 3,970 | `store.ts` 780 | 3 | 2 | 0 | Runtime | medium | pending |

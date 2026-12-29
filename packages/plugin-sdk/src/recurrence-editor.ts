@@ -44,7 +44,7 @@ type Unit = RecurrenceRule["unit"];
 type End = keyof typeof END;
 interface Fields {
   unit: Unit; every: number; weekdays: number[]; month: number; on: RecurrenceDay["on"]; date: number; nth: number; weekday: number; missing: "last" | "skip";
-  end: End; until: string; count: number; start: string; time: string | null; zone: string | null;
+  end: End; until: string; count: string; start: string; time: string | null; zone: string | null;
 }
 
 const UNITS = { day: "common.recurrence.unit-day", week: "common.recurrence.unit-week", month: "common.recurrence.unit-month", quarter: "common.recurrence.unit-quarter", year: "common.recurrence.unit-year" } as const;
@@ -67,7 +67,7 @@ function fieldsOf({ rule, start, time, time_zone }: RecurrenceDraft): Fields {
     unit: rule.unit, every: rule.every, weekdays: [...(rule.weekdays ?? [weekday])], month: rule.month ?? month, on: day?.on ?? "date",
     date: day?.on === "date" ? day.date : date, nth: day?.on === "weekday" ? day.nth : Math.min(5, Math.ceil(date / 7)), weekday: day?.on === "weekday" ? day.weekday : weekday,
     missing: rule.missing ?? "last", end,
-    until: rule.until ?? `${Number(start.slice(0, 4)) + 1}${start.slice(4) === "-02-29" ? "-02-28" : start.slice(4)}`, count: rule.count ?? 5, start, time, zone: time_zone,
+    until: rule.until ?? `${Number(start.slice(0, 4)) + 1}${start.slice(4) === "-02-29" ? "-02-28" : start.slice(4)}`, count: String(rule.count ?? 5), start, time, zone: time_zone,
   };
 }
 
@@ -85,7 +85,7 @@ function ruleOf(fields: Fields): RecurrenceRule {
     ...(monthly(fields.unit) ? { day, ...(fields.missing === "skip" && mayMiss(fields) ? { missing: "skip" as const } : {}) } : {}),
     ...(fields.unit === "year" ? { month: fields.month } : fields.unit === "quarter" ? { month: (fields.month - 1) % 3 + 1 } : {}),
     ...(fields.end === "until" || fields.end === "both" ? { until: fields.until } : {}),
-    ...(fields.end === "count" || fields.end === "both" ? { count: fields.count } : {}),
+    ...(fields.end === "count" || fields.end === "both" ? { count: Number(fields.count) } : {}),
   };
 }
 
@@ -130,7 +130,7 @@ function saidHtml(said: Said): string {
   if (said.state === "untimed") return note("check", t.text("common.recurrence.say-untimed"));
   if (said.state === "failed") return note("sparkles", t.text("common.recurrence.say-failed"));
   if (said.state === "unclear") return note("sparkles", said.part ? t.text("common.recurrence.say-unclear", { part: t.text("common.punctuation.quoted", { value: said.part }) }) : t.text("common.recurrence.say-unclear-whole"));
-  return `<p class="mw-rec-hint">${t("common.recurrence.say-hint")}</p>`;
+  return "";
 }
 
 function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
@@ -168,7 +168,7 @@ function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
   }
   rows.push(row(text("common.recurrence.field-end"), select("end", text("common.recurrence.field-end"), fields.end, (Object.keys(END) as End[]).map(end => [end, text(END[end])]))
     + (fields.end === "until" || fields.end === "both" ? renderInput({ type: "date", size: "sm", value: fields.until, attrs: { "data-rec": "until", "data-mw-date": true, min: fields.start, "aria-label": text("common.recurrence.end-date") } }) : "")
-    + (fields.end === "count" || fields.end === "both" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
+    + (fields.end === "count" || fields.end === "both" ? renderInput({ type: "number", size: "sm", value: fields.count, className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
   return rows.join("");
 }
 
@@ -178,23 +178,28 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
   let fields = fieldsOf(options.value), said: Said = { state: "idle" }, reading: AbortController | undefined;
   root.classList.add("mw-rec");
   root.innerHTML = `<div class="mw-rec-title" aria-live="polite" data-rec-title></div>
-    ${read ? `<div class="mw-rec-say">${renderInput({ attrs: { "data-rec-say": true, "aria-label": t.text("common.recurrence.say-label"), autocomplete: "off" }, placeholder: t.text("common.recurrence.say-placeholder") })}<div data-rec-said aria-live="polite"></div></div>` : ""}
+    ${read ? `<div class="mw-rec-say">${renderInput({ attrs: { "data-rec-say": true, "aria-label": t.text("common.recurrence.say-label"), autocomplete: "off" }, placeholder: t.text("common.recurrence.say-placeholder") })}<p class="mw-rec-hint">${t("common.recurrence.say-hint")}</p><div data-rec-said aria-live="polite"></div></div>` : ""}
     <div class="mw-rec-rows" data-rec-rows></div><div data-rec-zone></div>
     <h3 class="mw-rec-head">${t("common.recurrence.next")}</h3><div data-rec-next></div>`;
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-rec-${name}]`)!;
   const draft = (): RecurrenceDraft => ({ rule: ruleOf(fields), start: fields.start, time: fields.time, time_zone: fields.zone });
-  const usable = () => recurrenceProblem(ruleOf(fields), fields.start) === null;
+  const problem = (rule: RecurrenceRule) => fields.time === "" ? "time" : recurrenceProblem(rule, fields.start);
+  const usable = () => problem(ruleOf(fields)) === null;
 
-  const paint = (): void => {
-    const rule = ruleOf(fields), ok = usable(), rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const preview = ok ? options.preview?.(rule) ?? { rule, start: fields.start } : undefined;
-    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule: preview?.rule ?? rule, time: fields.time });
-    part("title").textContent = words;
+  const paint = (redraw = true): void => {
+    const rule = ruleOf(fields), issue = problem(rule);
+    const preview = issue ? undefined : options.preview?.(rule) ?? { rule, start: fields.start };
+    part("title").textContent = issue === "time" ? t.text("common.recurrence.need-time")
+      : issue === "until" ? t.text("common.recurrence.need-until", { start: dateArg(fields.start, "date") })
+      : issue === "count" ? t.text("common.recurrence.need-count", { max: RECURRENCE_MAX_COUNT })
+      : preview ? recurrenceTimingText({ rule: preview.rule, time: fields.time }) : "";
+    part("next").innerHTML = issue === "time" || issue === "until" || issue === "count" ? "" : nextHtml(fields, preview);
     if (read) part("said").innerHTML = saidHtml(said);
+    if (!redraw) return;
+    const rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     rows.innerHTML = controlsHtml(fields, timeElsewhere);
     window.molisEnhanceDateInputs?.(rows);
     part("zone").innerHTML = fields.time === null ? "" : note("clock", fields.zone === null ? t.text("common.recurrence.zone-follow-note") : t.text("common.recurrence.zone-fixed-note", { zone: zoneName(fields.zone) }));
-    part("next").innerHTML = nextHtml(fields, preview);
     // The rows are drawn again under the person's hands: the control they were on keeps the focus.
     if (held?.dataset.rec && !held.isConnected) {
       const value = held.dataset.value === undefined ? "" : `[data-value="${CSS.escape(held.dataset.value)}"]`;
@@ -210,17 +215,16 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
       if (read) part("said").innerHTML = saidHtml(said);
     }
   };
-  const change = (next: Partial<Fields>): void => {
+  const change = (next: Partial<Fields>, redraw = true): void => {
     stopReading();
     fields = { ...fields, ...next };
     if (fields.unit === "year") fields.date = Math.min(fields.date, new Date(Date.UTC(2028, fields.month, 0)).getUTCDate());
-    paint();
+    paint(redraw);
     onChange?.(draft());
   };
   const say = async (input: HTMLInputElement): Promise<void> => {
     const text = input.value;
-    if (!read || !text.trim()) return;
-    reading?.abort();
+    if (!read || !text.trim() || reading) return;
     const own = reading = new AbortController();
     said = { state: "reading" };
     paint();
@@ -251,24 +255,26 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
   // Typing can precede a change event by an entire request. Keep the focused control and its uncommitted value in place.
   root.addEventListener("input", event => {
     const field = event.target;
-    if (field instanceof HTMLInputElement && (field.dataset.recSay !== undefined || field.dataset.rec !== undefined)) stopReading();
+    if (!(field instanceof HTMLInputElement)) return;
+    const name = field.dataset.rec;
+    if (field.dataset.recSay !== undefined || name !== undefined) stopReading();
+    // Losing focus is not required for a keyboard submit. Keep the control itself in place while it is incomplete.
+    if ((name === "time" || name === "until" || name === "count") && (!field.value || !field.validity.valid || !usable())) change({ [name]: field.value }, false);
   }, { signal });
   root.addEventListener("change", event => {
     const control = event.target as HTMLInputElement | HTMLSelectElement, name = control.dataset.rec, value = control.value;
     if (name === "every" || name === "date" || name === "nth" || name === "weekday" || name === "month") change({ [name]: Number(value) });
-    else if (name === "count") change({ count: Math.min(RECURRENCE_MAX_COUNT, Math.max(1, Math.trunc(Number(value)) || 1)) });
+    else if (name === "count" || name === "until" || name === "time") change({ [name]: value }, false);
     else if (name === "on") change({ on: value as RecurrenceDay["on"] });
     else if (name === "missing") change({ missing: value as Fields["missing"] });
     else if (name === "end") change({ end: value as End });
     else if (name === "zone") change({ zone: value || null });
-    else if (name === "until" && value) change({ until: value });
-    else if (name === "time" && value) change({ time: value });
   }, { signal });
   root.addEventListener("keydown", event => {
     if (event.key !== "Enter" || composing(event) || !(event.target instanceof HTMLInputElement) || event.target.dataset.recSay === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    void say(event.target);
+    if (!event.repeat) void say(event.target);
   }, { signal });
   signal.addEventListener("abort", () => reading?.abort(), { once: true });
   paint();
@@ -277,7 +283,6 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
     set(value) {
       if ((value.start !== undefined && value.start !== fields.start) || (value.time !== undefined && value.time !== fields.time)) stopReading();
       fields = { ...fields, ...value };
-      if (fields.until < fields.start) fields.until = fields.start;
       paint();
     },
   };

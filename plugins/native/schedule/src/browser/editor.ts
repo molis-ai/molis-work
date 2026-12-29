@@ -186,7 +186,8 @@ export function createScheduleEditor(
   const saveable = () => {
     // Update the summary in place. Changing the cached form markup on refresh would replace unsaved fields.
     const timing = panel.querySelector<HTMLElement>("[data-schedule-timing]");
-    if (timing && state.draft?.mode === "repeat") timing.textContent = recurrenceTimingText(state.draft.repeat);
+    if (timing && state.draft?.mode === "repeat") timing.textContent = editor?.usable() === false
+      ? uiText.text("schedule.error.repeat-invalid") : recurrenceTimingText(state.draft.repeat);
     const button = panel.querySelector<HTMLButtonElement>('[data-schedule-act="save"]');
     if (button && !button.hasAttribute("data-loading")) button.disabled = state.draft?.mode === "repeat" && editor?.usable() === false;
   };
@@ -292,7 +293,10 @@ export function createScheduleEditor(
       if (state.sentence === sentence) panel.inert = sentence.busy = false;
     }
   }
-  const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, added);
+  const save = async () => {
+    if (state.draft?.mode === "repeat" && editor?.usable() === false) return;
+    return saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, added);
+  };
   function paintDraft(draft: Draft): void {
     if (draw(panel, renderForm(draft))) {
       const box = panel.querySelector<HTMLElement>("[data-schedule-recurrence]");

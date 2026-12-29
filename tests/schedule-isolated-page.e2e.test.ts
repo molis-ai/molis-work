@@ -330,6 +330,20 @@ test("restoring a repeat time before saving keeps a paused schedule off and pres
   for (const task of tasks) {
     await child.click(row(task.id));
     await edit();
+    if (task === tasks[0]) {
+      for (const [field, empty, restore] of [["time", "", base.time], ["until", "", ends.until], ["count", "2.5", "3"]] as const) {
+        await set(field, empty);
+        assert.deepEqual(await child.evaluate(`[
+          document.querySelector('${act("save")}').disabled,
+          document.querySelector('[data-rec="${field}"]').value,
+          document.querySelectorAll('[data-rec-next] time').length
+        ]`), [true, empty, 0], field);
+        await child.evaluate("document.querySelector('[data-schedule-form]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))");
+        assert.deepEqual((await page.list()).find(item => item.id === task.id)?.repeat, task.repeat);
+        await set(field, restore);
+        assert.equal(await child.evaluate(`document.querySelector('${act("save")}').disabled`), false);
+      }
+    }
     await set("time", "11:30");
     await child.click('[data-schedule-mode="once"]');
     await child.click('[data-schedule-mode="repeat"]');

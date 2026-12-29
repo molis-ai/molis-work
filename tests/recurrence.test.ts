@@ -139,7 +139,8 @@ test("quarter month and both end limits describe the dates the scheduler actuall
   }
 });
 
-function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string; value: RecurrenceDraft } {
+function mountEditorMarkup(draft: RecurrenceDraft, edits: readonly [string, string][] = []) {
+  const listeners = new Map<string, (event: unknown) => void>();
   const parts = new Map<string, { innerHTML: string; textContent: string }>();
   const part = (name: string) => {
     let slot = parts.get(name);
@@ -150,7 +151,7 @@ function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string
     classList: { add() {} },
     innerHTML: "",
     contains: () => false,
-    addEventListener() {},
+    addEventListener(name: string, receive: (event: unknown) => void) { listeners.set(name, receive); },
     querySelector: (selector: string) => {
       const match = /^\[data-rec-(\w+)\]$/u.exec(selector);
       return match ? part(match[1]!) : null;
@@ -163,7 +164,8 @@ function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string
   const controller = new AbortController();
   try {
     const editor = mountRecurrenceEditor(root as unknown as HTMLElement, { value: draft, signal: controller.signal });
-    return { rows: part("rows").innerHTML, next: part("next").innerHTML, value: editor.value() };
+    for (const [rec, value] of edits) listeners.get("change")!({ target: { dataset: { rec }, value } });
+    return { rows: part("rows").innerHTML, next: part("next").innerHTML, value: editor.value(), usable: editor.usable() };
   } finally {
     controller.abort();
     if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
@@ -184,6 +186,29 @@ test("opening a recurrence with two limits keeps whichever limit stops the serie
   assert.deepEqual(bounded, draft);
   const earlier = open({ ...draft, rule: { ...draft.rule, until: draft.start } });
   assert.deepEqual(next(earlier.rule, earlier.start), [draft.start]);
+});
+
+test("clearing an active recurrence field or typing an invalid count never saves the previous limit or a rounded one", () => {
+  const draft: RecurrenceDraft = {
+    rule: { unit: "day", every: 1, until: "2090-05-05", count: 3 }, start: "2090-05-01", time: "09:00", time_zone: "UTC",
+  };
+  for (const locale of ["zh", "en", "ja"] as const) withPagePacks(locale, [shippedPagePack("workbench", locale)], () => {
+    for (const [field, input] of [["time", ""], ["until", ""], ["until", "2090-04-30"], ["count", ""], ["count", "0"], ["count", "2.5"], ["count", "10001"]] as const) {
+      const edited = mountEditorMarkup(draft, [[field, input]]);
+      assert.equal(edited.usable, false, field + " " + input);
+      assert.ok(!edited.next.includes("<time "), "the last valid dates must not look like the new preview");
+    }
+    const fixed = mountEditorMarkup(draft, [["time", ""], ["count", ""], ["until", ""], ["time", "10:15"], ["count", "2"], ["until", "2090-05-03"]]);
+    assert.equal(fixed.usable, true);
+    assert.deepEqual(fixed.value, { ...draft, time: "10:15", rule: { ...draft.rule, count: 2, until: "2090-05-03" } });
+    assert.deepEqual(next(fixed.value.rule, draft.start), ["2090-05-01", "2090-05-02"]);
+    const byCount = mountEditorMarkup({ ...draft, time: null }, [["until", ""], ["end", "count"]]);
+    assert.equal(byCount.usable, true);
+    assert.deepEqual(byCount.value.rule, { unit: "day", every: 1, count: 3 });
+    const until = mountEditorMarkup(draft, [["count", ""], ["end", "until"]]);
+    assert.equal(until.usable, true);
+    assert.deepEqual(until.value.rule, { unit: "day", every: 1, until: "2090-05-05" });
+  });
 });
 
 test("recurrence editor orders weekday buttons and nth-weekday options by the active locale's first day of week", () => {

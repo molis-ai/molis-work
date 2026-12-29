@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { materialLabels } from "../plugins/native/coding/dist/words.js";
 import { buildRoundMaterialsHtml } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
 import { createRoundReading } from "../plugins/native/coding/dist/page/round-reading.js";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -110,6 +111,26 @@ test("B9: the execution report distinguishes verified writes from those that sti
     assert.ok(report.body_markdown.includes(read("coding.reading.checked-done", { what: "write · ok.ts" })), locale);
     assert.ok(report.body_markdown.includes(read("coding.reading.checked-failed", { what: "write · bad.ts" })));
     assert.ok(report.body_markdown.includes("write · pending.ts · " + read("coding.report.doc.activity-unknown")));
+  });
+});
+
+test("B10: a pasted task is readable as written and cannot consume the next report sections", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), input = reportInput();
+    const missing = reportHtml(createCodingExecutionReport(input));
+    assert.ok(missing.includes(`<p>${read("coding.turn.request-unavailable")}</p>`));
+    const task = "请看 **这里**\n```ts\nconst x = 1", answer = "**Reviewed**";
+    input.run.original_input = { ref: { session_id: "s1", input_id: "task", version: 1 }, written_by: "person", text: task, occurred_at: "2026-09-21T00:00:00Z" };
+    input.run.turns = [{ turn_id: "reply", kind: "assistant", text: answer, at: null }];
+    const report = createCodingExecutionReport(input), html = reportHtml(report);
+    assert.equal(report.task, task);
+    assert.ok(report.body_markdown.includes(task));
+    assert.ok(html.includes(task), locale);
+    assert.equal(report.model_answer, answer);
+    assert.ok(html.includes("<strong>Reviewed</strong>"));
+    for (const key of ["coding.report.doc.answer-heading", "coding.report.doc.commands-heading", "coding.report.doc.usage-heading"]) {
+      assert.ok(html.includes(`<h2>${read(key)}</h2>`), locale + " " + key);
+    }
   });
 });
 

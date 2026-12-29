@@ -85,8 +85,9 @@ export async function readCodingExecutionReport(context: PluginStartContext, ses
 }
 
 function literal(value: string): string {
-  const fences = value.match(/`+/g) ?? [];
-  const fence = "`".repeat(Math.max(3, ...fences.map(item => item.length + 1)));
+  let width = 3;
+  for (const [marks] of value.matchAll(/`+/gu)) width = Math.max(width, marks.length + 1);
+  const fence = "`".repeat(width);
   return `${fence}\n${value}\n${fence}`;
 }
 
@@ -104,7 +105,8 @@ export function createCodingExecutionReport(input: {
     throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   }
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
-  const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
+  const request = roundRequest(run);
+  const task = request || codingText("coding.turn.request-unavailable");
   // Why the round ended, in the same words its card says; the run's `stop_reason` is for developers.
   const failure = run.phase === "completed" ? null : explainCodingFailure(run, codingText);
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
@@ -191,7 +193,7 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.verified-heading"), verifiedSummary),
       section(codingText("coding.report.doc.remaining-heading"), remainingSummary),
       section(codingText("coding.report.doc.where-heading"), whereSummary),
-      section(codingText("coding.report.doc.task-heading"), task || codingText("coding.report.doc.task-missing")),
+      section(codingText("coding.report.doc.task-heading"), request ? literal(request) : task || codingText("coding.report.doc.task-missing")),
       ...(input.steps ? [codingReportStepsMarkdown(run, input.steps, literal)] : []),
       ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: listArg(input.goal_source_error.references.map(fixedTitle)) })}`)}`)] : []),
       ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: fixedTitle(input.goal.reference) })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),

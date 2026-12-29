@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { bindActions } from "../apps/workbench/src/browser/onboarding/actions.js";
 import { askView } from "../apps/workbench/src/browser/onboarding/ask.js";
-import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { materialsView } from "../apps/workbench/src/browser/onboarding/materials.js";
 import { planView } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { modelView, talkView } from "../apps/workbench/src/browser/onboarding/talk.js";
-import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
-import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey } from "../apps/workbench/src/browser/onboarding/state.js";
-import { installPageClientText, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { onboardingPage } from "./fixtures/onboarding-page.js";
+import type { Journey } from "../apps/workbench/src/browser/onboarding/state.js";
 
 const first = "Keep  these words\n原来的要求", later = "Still  writing\n未提交";
 type Message = { text: string; request_id: string };
 
 // The page's own inputs and presses, its real selection queue and conversation. Only the Host and the frame are stand-ins.
 function round(t: TestContext, locale = "en", tidy = true) {
-  const packs = [shippedPagePack("workbench", locale)], word = pageTextForPacks(locale, packs);
-  t.after(installPageClientText(locale, packs));
   const original: Journey = { id: "round", project_id: tidy ? "p" : "", existing: tidy, project_title: "Example", phase: "selecting", sources: [], model: null, summary: null, error: null };
   const saved: (string | undefined)[] = [], sent: Message[] = [], picks: Journey["pick"][] = [];
   const api = {
@@ -25,41 +20,17 @@ function round(t: TestContext, locale = "en", tidy = true) {
     say: async (_body: Message): Promise<Journey> => ({ ...original, phase: "arranging" }),
     request: async (path: string, _body: Record<string, unknown>): Promise<unknown> => { throw new Error("Unexpected request " + path); },
   };
-  const frame = new EventTarget();
-  const globals = {
-    document: { body: { dataset: { onboardingMode: "new-project" } }, addEventListener() {}, hidden: false },
-    window: { addEventListener() {}, setTimeout: () => 1_000_001 },
-    location: { search: "?journey=round" + (tidy ? "&project=p&tidy" : "") },
-    molisWorkRequest: Object.assign(async (path: string, { body }: { body: Message & { wish?: string; pick?: Journey["pick"] } }) => {
+  const { host, word, emit, click } = onboardingPage(t, locale, original, tidy,
+    async (path: string, { body }: { body: Message & { wish?: string; pick?: Journey["pick"] } }) => {
       if (path === "/api/onboarding/context/round/selection") {
         saved.push(body.wish); picks.push(body.pick); await api.save(); return { ...original, wish: body.wish, pick: body.pick };
       }
       if (path.endsWith("/say")) { sent.push(body); return api.say(body); }
       if (path === "/api/onboarding/context/round/reopen") return api.reopen();
       return api.request(path, body);
-    }, { text: (error: Error) => error.message }),
-  };
-  for (const [key, value] of Object.entries(globals)) {
-    const old = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
-  }
-  const selection = new Selection(), page = new Page(), saves = createSaves(selection);
-  page.tidy = tidy;
-  selection.journey = structuredClone(original);
-  selection.config.ai_available = true;
-  const base = { page, selection, saves, requests: journeyRequests(selection), progress: new Progress(), choices: new Choices(),
-    sources: createSelection(selection, false), render() {}, firstRun: false, installWords: async () => false,
-    sessions: { async refresh() {} }, directories: { async refreshGrants() {} }, store: { async restoreUploadFiles() {}, async clearJourneyUploads() {} } };
-  const flow = createFlow(base as unknown as Parameters<typeof createFlow>[0]);
-  const host = { ...base, ...flow, frame, app: frame, flow, welcome: { endTyping: () => false }, uploads: {} };
-  bindActions(host as unknown as Parameters<typeof bindActions>[0]);
-  const emit = (event: string, target: object) => frame.dispatchEvent(Object.defineProperty(new Event(event), "target", { value: target }));
+    });
+  const { selection, page, flow } = host;
   const type = (value: string) => emit("input", { id: "ob-wish", value, dataset: {} });
-  const click = (dataset: { action: string } | { wish: string } | { part: string }) => {
-    const button = { dataset, closest: (selector: string): object | null => selector === "button" ? button : null };
-    emit("click", button);
-  };
   const edit = (id: string, textContent: string) => emit("input", { id, textContent, dataset: {} });
   return { api, word, selection, page, host, flow, saved, picks, sent, type, click, edit, begin: () => click({ action: "begin" }),
     html: () => askView(host, null).left, quick: word("workbench.arrange.tidy.finish"), other: word("workbench.arrange.tidy.slim") };

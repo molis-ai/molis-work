@@ -1,34 +1,25 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { bindActions } from "../apps/workbench/src/browser/onboarding/actions.js";
 import { askView } from "../apps/workbench/src/browser/onboarding/ask.js";
-import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
+import { included } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { groupsOf, materialsView } from "../apps/workbench/src/browser/onboarding/materials.js";
-import { createSelection, createSessions, included } from "../apps/workbench/src/browser/onboarding/selection.js";
-import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Source } from "../apps/workbench/src/browser/onboarding/state.js";
-import { createUploadStore, createUploads } from "../apps/workbench/src/browser/onboarding/uploads.js";
-import { installPageClientText, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { onboardingPage } from "./fixtures/onboarding-page.js";
+import type { Source } from "../apps/workbench/src/browser/onboarding/state.js";
 
 type Kind = "files" | "chat" | "directory";
 const file = (name: string, text = name) => new File([text], name, { lastModified: 42 });
 
 // Actual chooser, group and per-file actions, scan and save queue. Only the frame and Host are stand-ins.
 function round(t: TestContext, locale = "en") {
-  const packs = [shippedPagePack("workbench", locale)], word = pageTextForPacks(locale, packs);
-  t.after(installPageClientText(locale, packs));
-  const frame = new EventTarget(), selection = new Selection(), progress = new Progress(), page = new Page(), saves = createSaves(selection);
-  selection.journey = { id: "round", project_id: "p", existing: true, project_title: "Example", phase: "selecting", summary: null, error: null, model: null,
-    sources: (["files", "chat", "directory", "sessions"] as const).map(kind => ({ kind, selected: false })) };
-  selection.config.ai_available = true;
   const saved: Source[][] = [], staged: [string, string][] = [], starts: Source[][] = [];
   const counts: string[] = [];
   const api = { save: async () => {}, upload: async (_path: string) => {}, count: async () => 3 };
-  const globals = {
-    document: { body: { dataset: { onboardingMode: "new-project" } }, addEventListener() {}, hidden: false },
-    window: { addEventListener() {}, setTimeout: () => 1_000_001 },
-    location: { search: "?journey=round&project=p" },
-    molisWorkRequest: Object.assign(async (path: string, { body, file }: { body: { sources: Source[] }; file: File }) => {
+  const { host, word, emit: dispatch, click } = onboardingPage(t, locale, {
+    id: "round", project_id: "p", existing: true, project_title: "Example", phase: "selecting", summary: null, error: null, model: null,
+    sources: (["files", "chat", "directory", "sessions"] as const).map(kind => ({ kind, selected: false })),
+  }, false,
+    async (path: string, { body, file }: { body: { sources: Source[] }; file: File }): Promise<unknown> => {
       if (path.includes("/api/sessions/")) {
         counts.push(path); assert.equal(body, undefined);
         return { project_ai_reads: [{ current: true, allowed: true, counts: { ai_readable: await api.count() } }] };
@@ -44,33 +35,15 @@ function round(t: TestContext, locale = "en") {
         starts.push(saved.at(-1)!.filter(source => source.selected)); return { ...selection.journey, phase: "reading" };
       }
       throw new Error("Unexpected request " + path);
-    }, { text: (error: Error) => error.message }),
-  };
-  for (const [key, value] of Object.entries(globals)) {
-    const old = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
-  }
-  const store = createUploadStore(selection, progress);
+    }, render);
+  const { selection, progress, page, uploads, sessions } = host;
   let finishScan: (() => void) | undefined, pause = false;
   function render() {
     if (pause && progress.counting && !progress.counting.saving) uploads.stop();
     if (finishScan && !page.busy) { finishScan(); finishScan = undefined; pause = false; }
   }
-  const uploads = createUploads(selection, progress, page, render, saves.save, store);
-  const base = { selection, page, progress, saves, requests: journeyRequests(selection), choices: new Choices(),
-    sources: createSelection(selection, false), render, firstRun: false, installWords: async () => false, store, sessions: createSessions(selection), directories: {} };
-  const flow = createFlow(base as unknown as Parameters<typeof createFlow>[0]);
-  const host = { ...base, ...flow, frame, app: frame, flow, welcome: { endTyping: () => false }, uploads };
-  bindActions(host as unknown as Parameters<typeof bindActions>[0]);
-  const emit = async (event: string, target: object) => {
-    frame.dispatchEvent(Object.defineProperty(new Event(event), "target", { value: target }));
-    await setImmediate();
-  };
-  const press = (dataset: Record<string, string>) => {
-    const button = { dataset, closest: (selector: string): object | null => selector === "button" ? button : null };
-    return emit("click", button);
-  };
+  const emit = async (event: string, target: object) => { dispatch(event, target); await setImmediate(); };
+  const press = async (dataset: Record<string, string>) => { click(dataset); await setImmediate(); };
   const scanUntilPaint = async (start: () => Promise<void>, stop: boolean) => {
     const done = Promise.withResolvers<void>();
     finishScan = done.resolve; pause = stop;
@@ -78,7 +51,7 @@ function round(t: TestContext, locale = "en") {
     assert.equal(page.error, "");
   };
   return {
-    selection, page, api, staged, saved, starts, word, press, counts, sessions: base.sessions,
+    selection, page, api, staged, saved, starts, word, press, counts, sessions,
     click: (action: string) => press({ action }),
     take: (kind: Kind, ...files: File[]) => emit("change", { dataset: { upload: kind }, files }),
     toggle: (kind: Kind, path: string, checked = false) => emit("change", { dataset: { file: kind, path }, id: "file", checked }),

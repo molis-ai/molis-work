@@ -2,6 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { pageText } from "./fixtures/page-text.js";
@@ -137,6 +138,71 @@ test("Cognia reader URL-encodes revision query values and localizes assistant su
   reading.publishContext(page);
   const context = JSON.parse(attrs["data-assistant-context"] ?? "{}") as { plugin_id?: string; surface_title?: string };
   assert.deepEqual(context, { plugin_id: "cognia-id", surface_title: "Localized Cognia Surface" });
+});
+
+test("Cognia import preview in a second page keeps the choices and requires a fresh preview after the source changes", async t => {
+  let picks = 0, folder = "";
+  const f = await serveHomeRuntime(t, {}, { chooseDirectory: async () => { picks++; return { status: "picked", path: folder }; } });
+  const pluginId = builtinPluginUuid("cognia");
+  folder = join(f.home, "Notes");
+  await mkdir(folder);
+  const original = "# Index\nA  B\n";
+  await writeFile(join(folder, "index.md"), original);
+  const project = await f.project("Shared library", [pluginId]);
+  const prefix = "/projects/" + project.project_id, library = prefix + "/api/plugins/" + pluginId + "/library";
+  const { domain } = await f.web.post<{ domain: { id: string; name: string } }>(library + "/domains", { name: "Other" });
+  const read = () => f.web.get<{ items: { id: string; domain_id: string | null; role: string; revision: number }[] }>(library);
+  const open = (asWiki: boolean) => {
+    const selected = { value: "" }, wiki = { checked: asWiki }, failure = { hidden: true, textContent: "" };
+    const dialog = { innerHTML: "", open: true, focus() {}, classList: { toggle() {} },
+      querySelector: (key: string) => key === "[name=domain_id]" ? selected : key === "[name=wiki]" ? wiki : key === "[data-cognia-error]" ? failure : null };
+    const commands = pageModule<{
+      openImport(page: object): void;
+      chooseFolder(page: object): Promise<void>;
+      commitImport(page: object, button: object): Promise<void>;
+    }>('export { openImport, chooseFolder, commitImport } from "./importing.ts";', {
+      AbortController, AbortSignal, URLSearchParams, navigator: { platform: "Mac" },
+      molisWorkRequest: Object.assign((url: string, init: { body: unknown }) => f.web.post(url, init.body), {
+        show: (slot: typeof failure, error: Error) => { slot.textContent = error.message; },
+      }),
+    });
+    const page = {
+      dialog, state: { domains: [domain], sources: [] }, host: { route: (url: string) => prefix + url, pluginId, scope: { signal: new AbortController().signal, alive: true } },
+      root: { querySelector: () => ({ value: "" }) }, seq: 0, picks: new Set(), listSettled() {},
+      work: { press: (_button: object, action: () => Promise<unknown>) => action() },
+      async api(path: string, body?: unknown) {
+        const reply = await f.request(library + path, body ? { method: "POST", body } : {});
+        const result = await reply.json();
+        if (!reply.ok) throw Object.assign(new Error(result.error), { code: result.code, status: reply.status });
+        return result;
+      },
+    };
+    commands.openImport(page);
+    if (asWiki) selected.value = domain.id;
+    return { dialog, failure, selected, choose: () => commands.chooseFolder(page), commit: () => commands.commitImport(page, {}) };
+  };
+  const writer = open(false), other = open(true);
+  await writer.choose();
+  await writeFile(join(folder, "extra.md"), "Only in the later preview");
+  await other.choose();
+  assert.ok(other.dialog.innerHTML.includes("LLM Wiki"));
+  await writer.commit();
+  const before = await read();
+  assert.equal(before.items.length, 1);
+  await other.commit();
+  assert.deepEqual(await read(), before, "no files from the second preview were imported into the other domain");
+  assert.equal(other.failure.textContent, pageText("zh", "cognia")("cognia.error.preview-source-changed"));
+  assert.ok(other.dialog.innerHTML.includes("choose-folder"));
+  assert.equal(other.selected.value, domain.id);
+  assert.equal(picks, 2, "a conflict does not read the folder again");
+  await other.choose();
+  assert.ok(other.dialog.innerHTML.includes("Markdown") && other.dialog.innerHTML.includes("extra.md"));
+  assert.deepEqual(await read(), before, "previewing again does not commit");
+  await other.commit();
+  const saved = await read();
+  assert.deepEqual(saved.items.map(item => [item.domain_id, item.role, item.revision]), [[null, "material", 1], [null, "material", 1]]);
+  const { material } = await f.web.get<{ material: { body: string } }>(library + "/materials/" + before.items[0]!.id);
+  assert.equal(material.body, original);
 });
 
 for (const locale of ["zh", "en", "ja"] as const) {

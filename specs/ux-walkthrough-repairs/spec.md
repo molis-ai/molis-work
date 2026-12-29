@@ -211,7 +211,9 @@
 
 只在本人可读的预览里，由同一项目的预览事务补充来源是否已存在和当时的领域名。复用原有格式与角色，不把展示信息写回文件或数据库，不增发给模型和其他调用方。领域改名后仍按原编号导入。领域移除后沿用原有预览失效提示，不能把资料改投别的领域。
 
-用 `node scripts/run-tests.mjs --test-name-pattern='Cognia import preview|uploaded and directory imports' tests/cognia-actions.test.ts tests/cognia-workbench.test.ts tests/cognia-http.test.ts` 核对三语、沿用与新建、领域变更、原文、角色、不同项目及调用方。CI 的 `tests/cognia-review.e2e.test.ts` 覆盖选目录和拖放时的实际显示。
+两个窗口先后预览同一个尚未入库的本机目录。先提交的一方已建来源，如果另一份预览的领域编号或格式与已建来源不同，继续沿用预览冲突处理。本次不导入任何文件，不改变先前的结果。提示重新选择目录预览，保留所选领域与 LLM Wiki 选项。本人重新选择并确认前不再次读取或导入。设置相同时沿用原有去重规则，重复提交仍返回原回执。
+
+用 `node scripts/run-tests.mjs --test-name-pattern='Cognia import preview|uploaded and directory imports|conflicting previews' tests/cognia-actions.test.ts tests/cognia-workbench.test.ts tests/cognia-http.test.ts` 核对三语、沿用与新建、领域变更、原文、角色、不同项目及调用方、并发提交和重试。CI 的 `tests/cognia-review.e2e.test.ts` 覆盖选目录、双窗口和拖放时的实际显示。
 
 ### 知识库保存时的草稿
 

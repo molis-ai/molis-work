@@ -86,6 +86,7 @@
     "cognia.error.preview-changed": "プレビュー後に「{path}」が変更されました。もう一度プレビューしてから取り込んでください。",
     "cognia.error.preview-expired": "取り込みプレビューの有効期限が切れました。もう一度プレビューしてください。",
     "cognia.error.preview-not-found": "取り込みプレビューが見つかりません。フォルダーを選び直してもう一度プレビューしてください。",
+    "cognia.error.preview-source-changed": "このフォルダーは別の分野または形式で取り込まれました。フォルダーを選び直し、プレビューを確認してから取り込んでください。",
     "cognia.error.question-required": "質問を入力してください。",
     "cognia.error.revision-not-found": "指定した版の資料が見つかりません。",
     "cognia.error.source-folder-mismatch": "選択した取り込み元とフォルダーが一致しません。元のフォルダーを選ぶか、取り込み元を新しく作成してください。",

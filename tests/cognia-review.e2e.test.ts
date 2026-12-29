@@ -236,6 +236,57 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
   assert.equal(picks, 1, "reopening does not reuse or request a directory grant");
 });
 
+test("Cognia import preview in two windows shows the source that was created before the second confirmation", { timeout: 120_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "cognia-windows-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "index.md"), "# Index\nBody");
+  let picks = 0;
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+    projectPlugins: ["cognia"], requireChrome: true,
+    chooseDirectory: async () => { picks++; return { status: "picked", path: root }; },
+  });
+  assert.ok(browser);
+  const url = browser.origin + "/projects/" + browser.projectId + "/?openPlugin=" + COGNIA_PLUGIN_ID;
+  const path = "/projects/" + browser.projectId + "/api/plugins/" + COGNIA_PLUGIN_ID + "/library";
+  const read = () => browser.web.get<{ items: Material[] }>(path);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.surfaceReady(COGNIA_PLUGIN_ID);
+  const first = await pluginFrameBrowser(t, browser, COGNIA_PLUGIN_ID);
+  const choose = "[data-cognia-action=choose-folder]", confirm = "[data-cognia-action=import-commit]";
+  await first.click("[data-cognia-action=import]");
+  await first.click("[data-cognia-dialog] details summary");
+  await first.click("[data-cognia-dialog] .mw-check-row");
+  await first.click(choose);
+  await first.waitFor("document.querySelector('.cognia-files li em')?.textContent.includes(globalThis.t.text('cognia.role.index'))");
+
+  const { targetId } = await browser.command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+  t.after(() => browser.command("Target.closeTarget", { targetId }).catch(() => undefined));
+  const other = await browser.openPage(targetId);
+  await other.viewport(1440, 900);
+  const second = await pluginFrameBrowser(t, { ...browser, sessionId: other.sessionId, evaluate: <T>(expression: string) => other.evaluate<T>(expression) }, COGNIA_PLUGIN_ID);
+  await other.command("Page.navigate", { url });
+  await second.clientReady(30_000);
+  await second.click("[data-cognia-action=import]");
+  await second.click(choose);
+  await second.waitFor("document.querySelector('.cognia-files li em')?.textContent.includes(globalThis.t.text('cognia.role.material'))");
+  await second.click(confirm);
+  await second.waitFor("document.querySelector('[data-cognia-action=see-source]')?.checkVisibility()");
+  const saved = await read();
+  assert.deepEqual(saved.items.map(item => [item.role, item.revision]), [["material", 1]]);
+
+  await browser.command("Page.bringToFront", {}, browser.sessionId);
+  await first.click(confirm);
+  await first.waitFor("document.querySelector('[data-cognia-error]')?.textContent.includes(globalThis.t.text('cognia.error.preview-source-changed'))");
+  assert.equal(await first.evaluate("document.querySelector('[name=wiki]')?.checked"), true);
+  assert.equal(picks, 2);
+  await first.click(choose);
+  await first.waitFor("document.querySelector('.cognia-files li[data-status=unchanged] em')?.textContent.includes(globalThis.t.text('cognia.role.material'))");
+  assert.equal(await first.evaluate("document.querySelector('[data-cognia-action=import-commit]')"), null);
+  assert.equal(picks, 3);
+  assert.deepEqual((await read()).items, saved.items);
+});
+
 test("a folder dropped on the page is looked at before it comes in, one of the same name asks whether it is the same, and the library's domains and sources are kept in one place", { timeout: 90_000 }, async t => {
   const place = await realpath(await mkdtemp(join(tmpdir(), "cognia-drop-"))), folder = join(place, "Field notes");
   t.after(() => rm(place, { recursive: true, force: true }));

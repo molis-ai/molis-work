@@ -333,6 +333,8 @@ export class CogniaStore {
       requireCognia(preview.expires_at > Date.now(), "Import preview expired", { key: "cognia.error.preview-expired" }, cogniaErrors.conflict);
       // Another preview of the same new directory may already have committed.
       const source = directorySource(this.db, preview.source.locator) ?? preview.source;
+      requireCognia(source.domain_id === preview.source.domain_id && source.kind === preview.source.kind,
+        "The existing directory source has a different domain or format", { key: "cognia.error.preview-source-changed" }, cogniaErrors.conflict);
       const receipt: Receipt = { id, source_id: source.id, added: 0, updated: 0, unchanged: 0, kept: 0, skipped: preview.entries.filter(e => e.status === "skipped").length, material_ids: [], entries: structuredClone(preview.entries) };
       ensureSource(this.db, source);
       for (const file of preview.files) {

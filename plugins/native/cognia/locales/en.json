@@ -86,6 +86,7 @@
     "cognia.error.preview-changed": "“{path}” has changed since the preview. Preview the import again.",
     "cognia.error.preview-expired": "This import preview has expired. Preview the import again.",
     "cognia.error.preview-not-found": "This import preview is no longer available. Select the folder and preview it again.",
+    "cognia.error.preview-source-changed": "This folder was imported with a different domain or format. Choose the folder again and check the preview before importing.",
     "cognia.error.question-required": "Enter a question.",
     "cognia.error.revision-not-found": "This version of the material couldn’t be found.",
     "cognia.error.source-folder-mismatch": "This folder doesn’t match the selected source. Choose the original folder or create a new source.",

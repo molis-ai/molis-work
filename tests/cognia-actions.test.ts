@@ -266,10 +266,18 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const importInput = { kind: "markdown" as const, name: "Local", locator: "local:/test", domain_id: domain.id, files: [file("a.md", "original")] };
   const first = await f.bound.invoke(actions.preview, importInput);
   const parallel = await f.bound.invoke(actions.preview, importInput);
+  const otherDomain = await f.bound.invoke(actions.preview, { ...importInput, domain_id: null });
+  const otherFormat = await f.bound.invoke(actions.preview, { ...importInput, kind: "llm-wiki", files: [file("index.md", "Not a Markdown material")] });
   const committed = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
   const repeated = await f.bound.invoke(actions.commit, { preview_id: parallel.preview.id });
   assert.equal(repeated.receipt.source_id, committed.receipt.source_id);
   assert.deepEqual(repeated.receipt.material_ids, committed.receipt.material_ids);
+  for (const { preview } of [otherDomain, otherFormat]) {
+    await assert.rejects(f.bound.invoke(actions.commit, { preview_id: preview.id }),
+      { code: "cognia.conflict", text_key: "cognia.error.preview-source-changed" });
+  }
+  assert.deepEqual(await f.bound.invoke(actions.commit, { preview_id: first.preview.id }), committed);
+  assert.deepEqual((await f.read()).items.map(item => [item.path, item.domain_id, item.revision]), [["a.md", domain.id, 1]]);
   const stale = await f.bound.invoke(actions.preview, { ...importInput, files: [file("new.md", "must roll back"), file("a.md", "stale")] });
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });

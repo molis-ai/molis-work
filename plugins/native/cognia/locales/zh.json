@@ -86,6 +86,7 @@
     "cognia.error.preview-changed": "「{path}」在预览后有变化。请重新预览后再导入。",
     "cognia.error.preview-expired": "导入预览已过期，请重新预览。",
     "cognia.error.preview-not-found": "找不到此次导入预览。请重新选择文件夹并预览。",
+    "cognia.error.preview-source-changed": "这个文件夹已按不同的领域或格式导入。请重新选择文件夹，核对预览后再导入。",
     "cognia.error.question-required": "请输入问题。",
     "cognia.error.revision-not-found": "找不到这份资料的指定版本。",
     "cognia.error.source-folder-mismatch": "所选文件夹与该来源不匹配。请选择原来的文件夹，或新建导入来源。",

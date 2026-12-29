@@ -225,6 +225,12 @@ export async function commitImport(page: CogniaPage, button: HTMLButtonElement):
   } catch (error) {
     if (now !== turn) { noticeFailure(page, error, { check_result: () => void reload(page) }); return; }
     turn.preview = preview;
+    // A local directory must be chosen again for a fresh preview. Keep the person's choices, never retry the stale commit.
+    if (localPath(preview.source) && (error as { code?: string } | null)?.code === "cognia.conflict") {
+      void importAgain(page);
+      dialogFailure(page, error);
+      return;
+    }
     dialogFailure(page, error, { retry: () => void commitImport(page, button), check_result: () => { page.dialog.close(); void reload(page); } });
   }
 }

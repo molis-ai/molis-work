@@ -99,11 +99,41 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
   box.replaceChildren(words);
 };
 
-// Serialize writes to the same setting, including across catalog reloads. Other Skills stay independent.
-const pendingSettings = new Map<string, {
-  skill: SkillCatalogEntry; state: SkillState; key: string; done: Promise<void>;
-  saved(restore: Restore): void; failed(cause: unknown): void;
-}>();
+interface SettingChange {
+  state: Restore;
+  key?: string;
+  saved(restore: Restore): void;
+  failed(cause: unknown): void;
+}
+const settingId = (project: string, { ref }: SkillCatalogEntry) => JSON.stringify([project, ref.install_id, ref.skill_id]);
+const pendingSettings = new Map<string, SettingChange & { skill: SkillCatalogEntry; done: Promise<void> }>();
+
+// Saving and undoing change the same setting. Only the last press owns the controls,
+// but every successful write supplies the state the next press can restore.
+const writeSetting = (project: string, skill: SkillCatalogEntry, request: SettingChange) => {
+  const id = settingId(project, skill);
+  const save = async (): Promise<void> => {
+    const restore = pendingSettings.get(id)!.skill.local_state ?? "inherit";
+    try {
+      const next = await api(project, "set", {
+        scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: request.state,
+      }, request.key);
+      const latest = pendingSettings.get(id)!;
+      Object.assign(latest.skill, next, { enabled: next.enabled, local_state: next.local_state });
+      if (latest !== change) return;
+    } catch (cause) {
+      if (pendingSettings.get(id) === change) change.failed(cause);
+      return;
+    } finally {
+      if (pendingSettings.get(id) === change) pendingSettings.delete(id);
+    }
+    change.saved(restore);
+  };
+  const previous = pendingSettings.get(id)?.done ?? Promise.resolve();
+  const change = { ...request, skill, done: previous.then(save) };
+  pendingSettings.set(id, change);
+  return change.done;
+};
 
 const stateControls = (
   skill: SkillCatalogEntry,
@@ -111,8 +141,7 @@ const stateControls = (
   changed: (restore?: Restore) => void,
   failure: (cause: unknown, retry: Retry) => void,
 ) => {
-  const id = JSON.stringify([project, skill.ref.install_id, skill.ref.skill_id]);
-  const pending = pendingSettings.get(id);
+  const pending = pendingSettings.get(settingId(project, skill));
   if (pending) pending.skill = skill;
   const group = el("fieldset", "mw-toggle-group skill-segments");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
@@ -123,7 +152,7 @@ const stateControls = (
       type: "radio",
       name: "skill-state-" + skillKey(skill),
       value: state,
-      checked: (pending?.state ?? skill.state) === state,
+      checked: (pending?.key ? pending.state : skill.state) === state,
     });
     label.append(radio, el("span", "", readText(STATES[state])));
     const failed = (cause: unknown, key: string) => {
@@ -131,40 +160,22 @@ const stateControls = (
       failure(cause, () => void set(key));
     };
     // On return, redraw the new controls and leave any later Undo alone.
-    if (pending?.state === state) {
+    if (pending?.key && pending.state === state) {
+      const key = pending.key;
       pending.saved = () => changed();
-      pending.failed = cause => failed(cause, pending.key);
+      pending.failed = cause => failed(cause, key);
     }
-    const set = (key: string) => {
+    const set = async (key: string) => {
       if (group.disabled || group.ariaBusy === "true") return;
       radio.checked = true;
       // Disabling the focused radio blurs it before the detail view can restore focus.
       group.ariaBusy = "true";
       const choices = group.querySelectorAll("input");
       for (const choice of choices) choice.disabled = choice !== radio;
-      const save = async (): Promise<void> => {
-        const restore = pendingSettings.get(id)!.skill.local_state ?? "inherit";
-        try {
-          const next = await api(project, "set", {
-            scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state,
-          }, key);
-          const latest = pendingSettings.get(id)!;
-          Object.assign(latest.skill, next, { enabled: next.enabled, local_state: next.local_state });
-          if (latest !== change) return;
-        } catch (cause) {
-          if (pendingSettings.get(id) === change) change.failed(cause);
-          return;
-        } finally {
-          if (pendingSettings.get(id) === change) pendingSettings.delete(id);
-          for (const choice of choices) choice.disabled = false;
-          group.ariaBusy = null;
-          group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
-        }
-        change.saved(restore);
-      };
-      const previous = pendingSettings.get(id)?.done ?? Promise.resolve();
-      const change = { skill, state, key, done: previous.then(save), saved: changed, failed: (cause: unknown) => failed(cause, key) };
-      pendingSettings.set(id, change);
+      await writeSetting(project, skill, { state, key, saved: changed, failed: cause => failed(cause, key) });
+      for (const choice of choices) choice.disabled = false;
+      group.ariaBusy = null;
+      group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
     };
     radio.addEventListener("change", () => void set(crypto.randomUUID()));
     group.append(label);
@@ -443,8 +454,10 @@ interface SkillDetailHooks {
   redraw(): void;
   reload(): void;
 }
+// The page keeps its notice when a refreshed catalog replaces the detail's entry.
+const shownSkill = new WeakMap<HTMLElement, { skill: SkillCatalogEntry; changed(): void }>();
 const showSavedNotice = (
-  { notice, redraw, reload }: SkillDetailHooks,
+  { notice, reload }: SkillDetailHooks,
   skill: SkillCatalogEntry,
   project: string,
   restore: Restore,
@@ -452,31 +465,32 @@ const showSavedNotice = (
   notice.hidden = false;
   notice.className = "mw-alert";
   notice.replaceChildren(el("p", "", readText("workbench.placement.saved")));
-  const undo = button("workbench.context-bus.undo", async () => {
+  const current = () => {
+    const shown = shownSkill.get(notice);
+    return shown && skillKey(shown.skill) === skillKey(skill) ? shown : undefined;
+  };
+  const undo = button("workbench.context-bus.undo", () => {
+    const target = current();
+    if (!target || notice.hidden || !notice.contains(undo)) return;
     undo.disabled = true;
-    try {
-      const next = await api(project, "set", {
-        scope: project ? "project" : "home",
-        install_id: skill.ref.install_id,
-        skill_id: skill.ref.skill_id,
-        state: restore,
-      });
-      if (!notice.contains(undo)) return;
-      Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
-      if (notice.hidden) return;
-      notice.hidden = true;
-      redraw();
-    } catch (cause) {
-      if (notice.hidden || !notice.contains(undo)) return;
-      showError(notice, cause);
-      // The setting may have changed again since this undo. Recheck it without repeating the write.
-      const check = button("common.recovery.check-result", () => {
-        if (notice.hidden || !notice.contains(check)) return;
-        notice.hidden = true;
-        reload();
-      });
-      notice.append(check);
-    }
+    void writeSetting(project, target.skill, {
+      state: restore,
+      saved() {
+        if (notice.contains(undo)) notice.hidden = true;
+        current()?.changed();
+      },
+      failed(cause) {
+        if (notice.hidden || !notice.contains(undo)) return;
+        showError(notice, cause);
+        // The setting may have changed again since this undo. Recheck without repeating the write.
+        const check = button("common.recovery.check-result", () => {
+          if (notice.hidden || !notice.contains(check)) return;
+          notice.hidden = true;
+          reload();
+        });
+        notice.append(check);
+      },
+    });
   });
   const actions = el("div", "mw-alert__actions");
   actions.append(undo);
@@ -518,20 +532,17 @@ export const detail = (
   );
   const failure = el("div", "", null, { hidden: true });
   const usage = el("div", "kit-skill-use");
+  const changed = (restore?: Restore) => {
+    // The kit can be cached offscreen. A replaced detail no longer shares its page's Undo.
+    if (box.closest("[data-kit-settings]") !== hooks.notice.closest("[data-kit-settings]")) return;
+    failure.hidden = true;
+    hooks.redraw();
+    if (restore) showSavedNotice(hooks, skill, project, restore);
+  };
+  shownSkill.set(hooks.notice, { skill, changed });
   usage.append(
     el("span", "", readText("workbench.settings-skills.usage"), { ariaHidden: "true" }),
-    stateControls(
-      skill,
-      project,
-      restore => {
-        // The kit can be cached offscreen. A replaced detail no longer shares its page's Undo.
-        if (box.closest("[data-kit-settings]") !== hooks.notice.closest("[data-kit-settings]")) return;
-        failure.hidden = true;
-        hooks.redraw();
-        if (restore) showSavedNotice(hooks, skill, project, restore);
-      },
-      (cause, retry) => showError(failure, cause, retry),
-    ),
+    stateControls(skill, project, changed, (cause, retry) => showError(failure, cause, retry)),
   );
   const controls = el("div", "kit-reading-controls");
   box.append(header, usage, failure);

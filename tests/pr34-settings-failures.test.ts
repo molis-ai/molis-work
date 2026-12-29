@@ -3892,7 +3892,6 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         reads++;
         if (fail) { fail = false; throw new Error("offline"); }
         if (issue === "loading") await save.promise;
-        if (issue === "undo" && reads > 1) shared.skill.state = "off";
         return structuredClone({ entries, packs, issues: [] });
       }
       if (path === base + "/api/skills/body") {
@@ -3904,8 +3903,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         settings.push(structuredClone(init?.body));
         const { state, install_id } = init.body as { state: string; install_id: string };
         const current = install_id === hostRef.install_id ? builtInSkill : shared.skill;
-        if (issue === "undo" && state === "inherit") return save.promise;
-        if (issue === "before-write" && settings.length === 1) await save.promise;
+        if (issue === "undo" && state === "inherit" || issue === "before-write" && settings.length === 1) await save.promise;
         if (fail) { fail = false; throw new Error("Save refused"); }
         current.local_state = state === "inherit" ? undefined : state;
         current.state = current.local_state ?? "auto";
@@ -3949,7 +3947,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const assertWrites = (...writes: string[][]) => assert.deepEqual(settings,
     writes.map(([install_id, state]) => ({ install_id, state, skill_id: "review", scope: "project" })));
   return { open, openInstructions, directory, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites,
-    stored: () => shared.skill.local_state, reads: () => reads,
+    stored: () => shared.skill.local_state, turnOffElsewhere: () => { shared.skill.local_state = shared.skill.state = "off"; }, reads: () => reads,
     fail: () => { fail = true; } };
 }
 
@@ -4082,26 +4080,32 @@ test("Kit restores a prompt save error when returning to the same settings page"
   assert.equal(get(".kit-prompt-form .mw-btn--primary").disabled, false);
 });
 
-for (const after of ["stay", "return", "refused", "replace", "reject replacement", "undo", "reload"]) test("Kit keeps each Skill's last saved setting and Undo: " + after, async t => {
-  const ui = await linkedSkillDirectory(t, "p", after === "refused" || after === "reload" ? "before-write" : "race");
+async function savingSkill(t: import("node:test").TestContext, issue: "before-write" | "race" | "undo") {
+  const ui = await linkedSkillDirectory(t, "p", issue);
   await ui.open(ui.kit);
   const { click, get } = settingsControls(ui.root());
-  const first = "[data-kit-act=item][data-kit-v=review]", second = "[data-kit-act=item][data-kit-v=builtin]", undo = "[data-kit-notice] button";
-  const writes = [["shared", "manual"], ["host:team", "off"]];
-  await click(first);
+  const first = () => click("[data-kit-act=item][data-kit-v=review]"), second = () => click("[data-kit-act=item][data-kit-v=builtin]");
+  const reload = async () => {
+    await ui.directory.loadProjectSection("general");
+    await ui.directory.loadProjectSection("kit");
+    await flush();
+    assert.equal(ui.reads(), 2);
+  };
+  await first();
   await ui.set("manual");
-  await click(second);
+  return { ...ui, get, first, second, reload, undo: () => click("[data-kit-notice] button") };
+}
+
+for (const after of ["stay", "return", "refused", "replace", "reject replacement", "undo", "reload"]) test("Kit keeps each Skill's last saved setting and Undo: " + after, async t => {
+  const ui = await savingSkill(t, after === "refused" || after === "reload" ? "before-write" : "race");
+  const writes = [["shared", "manual"], ["host:team", "off"]];
+  await ui.second();
   await ui.set("off");
-  const latest = get(undo);
+  const latest = ui.get("[data-kit-notice] button");
   assert.equal(latest.textContent, "Undo");
   if (after !== "stay") {
-    await click(first);
-    if (after === "reload") {
-      await ui.directory.loadProjectSection("general");
-      await ui.directory.loadProjectSection("kit");
-      await flush();
-      assert.equal(ui.reads(), 2);
-    }
+    await ui.first();
+    if (after === "reload") await ui.reload();
     assert.equal(ui.selectedState(), "manual");
   }
   const replace = ["replace", "reject replacement", "undo", "reload"].includes(after);
@@ -4116,7 +4120,7 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
   else await respond(ui.save, undefined);
   if (after === "refused" || after === "reject replacement") {
     assert.equal(ui.selectedState(), after === "refused" ? "auto" : "manual");
-    assert.equal(get("[data-kit-skill] [role=alert]").textContent, "Save refused");
+    assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, "Save refused");
     if (after === "refused") {
       const retry = shownCalls.at(-1)?.steps?.retry;
       assert.ok(typeof retry === "function");
@@ -4128,48 +4132,59 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
     assert.equal(ui.selectedState(), "off");
     assert.equal(ui.stored(), "off");
     if (after !== "replace") {
-      await click(undo);
+      await ui.undo();
       writes.push(["shared", "manual"]);
     }
   } else {
-    assert.equal(get(undo) === latest, true, "the older reply cannot take over another Skill's notice");
+    assert.equal(ui.get("[data-kit-notice] button") === latest, true, "the older reply cannot take over another Skill's notice");
   }
   const expected = after === "replace" ? "off" : "manual";
   if (after === "stay") {
-    await click(undo);
+    await ui.undo();
     writes.push(["host:team", "inherit"]);
     assert.equal(ui.selectedState(), "auto");
   } else {
     assert.equal(ui.selectedState(), expected);
-    await click(second);
+    await ui.second();
     assert.equal(ui.selectedState(), "off");
   }
-  await click(first);
+  await ui.first();
   assert.equal(ui.selectedState(), expected);
   assert.equal(ui.stored(), expected);
   ui.assertWrites(...writes);
 });
 
-for (const changed of [false, true]) test("Kit verifies an uncertain undo without overwriting a later choice, changed " + changed, async t => {
-  const ui = await linkedSkillDirectory(t, "p", "undo");
-  await ui.open();
-  const notice = ui.root().querySelector("[data-kit-notice]")!;
-  await ui.set("manual");
-  await clickAndWait(notice.querySelector("button")!);
-  if (changed) await ui.set("off");
-  await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
+for (const after of ["late", "unknown", "check", "reload before", "reload during", "switch"]) test("Kit restores only the intended Skill and keeps a later choice: " + after, async t => {
+  const ui = await savingSkill(t, "undo");
+  if (after === "reload before") await ui.reload();
+  await ui.undo();
+  if (after === "reload during") await ui.reload();
+  if (after === "switch") { await ui.second(); await ui.first(); }
+  const changed = after === "late" || after === "unknown";
   if (changed) {
-    assert.equal(notice.querySelector("button")!.textContent, "Undo");
-    assert.equal(ui.reads(), 1);
-  } else {
-    assert.ok(notice.textContent.includes("Undo status unknown"));
-    ui.fail();
-    await clickAndWait(notice.querySelector("button")!);
-    assert.equal(ui.reads(), 2);
-    await clickAndWait(ui.root().querySelector("[data-kit-act=retry]")!);
-    assert.equal(ui.reads(), 3);
+    await ui.set("off");
+    assert.equal(ui.selectedState(), "off");
+    ui.assertWrites(["shared", "manual"], ["shared", "inherit"]);
   }
-  assert.equal(ui.selectedState(), "off");
+  if (after === "unknown" || after === "check") await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
+  else await respond(ui.save, undefined);
+  if (changed) {
+    assert.equal(ui.get("[data-kit-notice] button").textContent, "Undo");
+    assert.equal(ui.reads(), 1);
+    assert.equal(ui.stored(), "off");
+  } else if (after === "check") {
+    assert.ok(ui.get("[data-kit-notice]").textContent.includes("Undo status unknown"));
+    ui.turnOffElsewhere();
+    ui.fail();
+    await ui.undo();
+    assert.equal(ui.reads(), 2);
+    await clickAndWait(ui.get("[data-kit-act=retry]"));
+    assert.equal(ui.reads(), 3);
+  } else {
+    assert.equal(ui.stored(), undefined);
+    assert.equal(ui.get("[data-kit-notice]").hidden, true);
+  }
+  assert.equal(ui.selectedState(), changed || after === "check" ? "off" : "auto");
   ui.assertWrites(["shared", "manual"], ["shared", "inherit"], ...(changed ? [["shared", "off"]] : []));
 });
 

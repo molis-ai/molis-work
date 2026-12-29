@@ -7,7 +7,7 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
-import { ASSISTANT_ROLE_ID } from "../apps/local-host/dist/assistant/assistant-agent.js";
+import { ASSISTANT_ROLE_ID } from "../horizontal/assistant/dist/assistant-agent.js";
 import { actionToolRefs } from "../horizontal/agent-host/dist/adapters/prologue-action-tools.js";
 import { assistantGateway, count, until, write } from "./fixtures/assistant-gateway.js";
 import { offeredAction } from "./fixtures/agent-prompts.js";

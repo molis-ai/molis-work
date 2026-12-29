@@ -235,15 +235,15 @@ async function armHelpersWait(runtime: Runtime, index: Pick<SessionIndexStore, "
 
 /**
  * Whether the runtime ends a wait for helpers itself with what is there now: it does once none is at work, and as one asks. It looks at the last question of each,
- * and not again at one it went on for, nor at one from before the time the wait names (one left for the person as the round failed or was stopped). What else is a reason to go on before all is back it does not know (`waitsForOthers`).
+ * and not again at one it went on for, nor at one it has left for the person, which the wait names while that helper is still out. What else is a reason to go on before all is back it does not know (`waitsForOthers`).
  */
 function stepWaitEndsItself(runtime: Runtime, graph: string, wait: StepWait): boolean {
   const back = backIn(wait), heard = heardOf(runtime, graph, wait.scope.node, wait.session.id), out = partsOf(graph, wait).filter(id => !back.includes(id));
+  const forPerson = wait.observations.flatMap(seen => seen.status === "pending" && seen.source?.ref ? [seen.source.ref] : []);
   const left = helpersOf(runtime, graph, wait.session.id).filter(child => out.includes(child.authority!.node) && (child.state === "running" || child.queued));
   return !left.length || left.some(child => {
     const last = runtime.effects.pendings.openOf(child.session.id).filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-    const on = wait.on.find(one => one.kind === "node" && one.node === child.authority!.node), since = on?.kind === "node" ? on.asks?.since ?? 0 : 0;
-    return last !== undefined && last.preparedAtMs >= since && !heard.includes(last.ref.id);
+    return last !== undefined && !forPerson.includes(last.ref.id) && !heard.includes(last.ref.id);
   });
 }
 

@@ -197,6 +197,10 @@ export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled
 /** A current owner projection, never permission to execute or a replacement for checking at decision time. */
 export type AgentReviewDecisionAvailability = ReviewDecisionAvailability;
 
+/** The approval owner refuses because the card cannot be read. The card itself already says so, so no surface repeats the reason. */
+export const refusedAsUnreadable = (approve: AgentReviewDecisionAvailability): boolean =>
+  !approve.available && "key" in approve.reason && approve.reason.key === "workbench.agent-review.unreadable";
+
 export interface AgentReviewDecisions {
   readonly approve: AgentReviewDecisionAvailability;
   readonly reject: AgentReviewDecisionAvailability;

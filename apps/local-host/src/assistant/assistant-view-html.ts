@@ -6,17 +6,15 @@ import { renderInteractionNextSteps, renderInteractionOperation, type Interactio
 import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantAskedFromHtml, assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
+import { factualQuestion, drawReviewWords } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml, thisTimeOnly } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
-import { drawReviewWords, drawWithPluginWords } from "../ui-text-provider.js";
-import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
+import { assistantReviewDisplay, shownInQueue } from "@molis-ai/molis-work-service-assistant";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isIrreversible, validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { actionCardView, wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
-import type { StoredCard } from "./assistant-store.js";
+import { wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * A reply's text drawn as HTML, by language, the work's objects and the text itself (B-08): every read of a view drew every reply
@@ -399,14 +397,6 @@ function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Ne
     .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.works-client.work-result"),
       ...(index ? { primary: false } : {}) }));
 }
-
-/**
- * An action card as the person sees it (specs/ai-interaction-experience H2): its fields as they read them (the SDK's
- * `actionCardView`, which every keeper of cards uses), and the card drawn on the Host with the design system's operation card, so
- * the page only binds its buttons. What the card's controls send back is turned into the strings its input takes here, beside the
- * card that drew them.
- */
-export const cardView = (card: StoredCard): AssistantCard => drawWithPluginWords(card.text_owner?.owner, () => actionCardView(card));
 
 const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
   exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",

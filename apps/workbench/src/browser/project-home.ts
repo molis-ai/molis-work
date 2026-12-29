@@ -215,9 +215,13 @@ function createHomePeek(
     inspecting?.abort(); inspecting = null; inspected = null;
     if (peek.open) peek.close();
   };
-  const open = (display: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, nextOpener: PeekOpener) => {
-    opener = nextOpener; inspecting?.abort(); inspecting = new AbortController(); inspected = row;
-    peekContent.innerHTML = renderHomePeek(display, row, controls);
+  const open = (display: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, nextOpener: PeekOpener, control: HomeControl) => {
+    if (!peek.open) opener = nextOpener;
+    inspecting?.abort(); inspecting = new AbortController(); inspected = row;
+    controls.clear();
+    const retry = row.read.state === "unreadable" && control.target.kind === "peek";
+    if (retry) controls.set("retry-peek", control);
+    peekContent.innerHTML = renderHomePeek(display, row, controls) + (retry ? homeButton("retry-peek", homeWord("workbench.home.retry")) : "");
     if (!peek.open) peek.showModal();
     peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
     if (row.read.state === "ok") offers.refresh();
@@ -251,7 +255,7 @@ function createHomePeek(
       !== JSON.stringify(next.display.rows.find(r => subjectKey(r.owner, r.subject) === key))) close();
   };
   const refreshOffers = (ifOk = false) => { if (inspected && (!ifOk || inspected.read.state === "ok")) offers.refresh(); };
-  return [controls, close, open, onClose, checkChanged, refreshOffers] as const;
+  return [controls, close, open, onClose, checkChanged, refreshOffers, () => inspecting] as const;
 }
 
 type HomeShared = [SurfaceHomeDisplay | null, AbortController | null, string | undefined, AbortController | null];
@@ -465,7 +469,7 @@ export function mountHome(host: HomeHost) {
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root);
-  const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
+  const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers, peekRequest] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
     { source: () => ({}), expanded: () => false, visible, displayed: () => shared[0] ?? undefined, lookup: key => controls.get(key), navigate: async () => {} });
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, { display: () => shared[0],
@@ -803,7 +807,7 @@ export function mountHome(host: HomeHost) {
   }
 
   async function act(key: string, focus: HTMLElement) {
-    if (!visible() || clicking) return;
+    if (!visible() || (clicking && !clicking.signal.aborted)) return;
     if (key === "adjust" || key === "layout:done") return customize(key === "adjust");
     if (key === "layout:undo" || key === "layout:reset") { own.flush(); 
       // What could not be saved is the last change: taking it back is leaving it, and what the Host has stands.
@@ -833,12 +837,17 @@ export function mountHome(host: HomeHost) {
     if (isPlacementControl(control.target.kind)) { placement.open(key, focus); return; }
     const row = focus.matches(peekTitle) ? focus.closest<HTMLElement>("[data-home-row-peek]") : null;
     const opener = { element: focus, row: row?.dataset.homeRowPeek, group: row?.closest<HTMLElement>("[data-home-group]")?.dataset.homeGroup };
-    const navigate = host.navigationFrom(root), request = clicking = new AbortController();
+    // Retrying belongs to this dialog. Dismissing it frees the page even if the reply is still being decoded.
+    const retry = key === "retry-peek", request = retry ? peekRequest() : new AbortController();
+    if (!request) return;
+    clicking = request;
+    const navigate = host.navigationFrom(root);
+    const current = () => !request.signal.aborted && clicking === request && visible() && (!retry || (peek.open && peek.contains(focus)));
     focus.setAttribute("aria-busy", "true");
     try {
       const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);
-      if (request.signal.aborted || clicking !== request || !visible()) return;
-      if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener);
+      if (!current()) return;
+      if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener, control);
       else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
         if (peek.open) closePeek(true);
         if (!navigate(result)) { caption("workbench.home.navigation-failed", "refresh"); return; }
@@ -850,7 +859,7 @@ export function mountHome(host: HomeHost) {
         else { caption(receipt ? "workbench.home.open-failed" : "workbench.home.created", receipt ? "open-result" : undefined); await sync(); }
       }
     } catch (error) {
-      if (!request.signal.aborted && clicking === request && visible()) {
+      if (current()) {
         if (unsafeError(error)) { drop(); closePeek(); }
         caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
       }

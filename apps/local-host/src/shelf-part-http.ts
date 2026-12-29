@@ -4,7 +4,7 @@ import { renderHomePluginPage, type WorkbenchAppearancePorts } from "@molis-ai/m
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, renderFontScope, renderMonoScope, renderSkinScope } from "@molis-ai/molis-work-design-system";
+import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, renderFontScope, renderMonoScope, renderSkinScopes } from "@molis-ai/molis-work-design-system";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readText, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
 import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
@@ -247,11 +247,12 @@ export function appearanceSheet(): string | null {
     emittedFonts.add(key);
   }
 
-  for (const skin of skins) {
-    if (appearanceRefKey(skin.ref) === baseSkin) continue;
+  const additional = skins.flatMap(skin => {
+    if (appearanceRefKey(skin.ref) === baseSkin) return [];
     const resolved = installedAppearance({ skin: skin.ref, font: { policy: "follow-skin" }, mono: null });
-    if (resolved) parts.push(renderSkinScope(resolved.skin));
-  }
+    return resolved ? [resolved.skin] : [];
+  });
+  parts.push(renderSkinScopes(additional));
 
   const css = parts.filter(Boolean).join("\n");
   return css || null;

@@ -54,8 +54,8 @@ async function letterWords(sessions: MessageSessions, envelope: Envelope, projec
 }
 
 /**
- * Who a conversation's AI may write to (request, notice, reply) outside its own session tree: another main conversation
- * of the same project, plugin, installation and person (the user's 12-02 decision; C-11). The runtime asks this for every
+ * Who a conversation's AI may write to (request, notice, reply) outside its own session tree: another conversation of the person's
+ * in the same project, plugin, installation and person (the user's 12-02 decision; C-11). The runtime asks this for every
  * letter a model sends (`createRuntime({ sessionsReach })`); it is the Host's one criterion, and an error or anything
  * but `true` is unreachable. Synchronous: it reads indexes already in this process (`session-send` loads its recipients
  * first); one not loaded is unreachable. A subtask writes only within its tree, and is written to only from there.

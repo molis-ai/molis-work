@@ -1,3 +1,4 @@
+import { pluginTitleOf } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
@@ -14,7 +15,7 @@ import type { PluginRoleSource } from "@molis-ai/molis-work-module-characters";
 import { createPluginConnectionsClient, createPluginLocalToolsClient, createPluginMaterialsClient, createPluginProjectsClient, type PluginLocalToolsPort, type PluginProjectsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HOST_SEARCH_PATH_ENV, hostSearchPathNow } from "@molis-ai/molis-work-service-runtime-host";
-import type { OfferedRoleView } from "./agent-definitions/agent-definitions.js";
+import type { OfferedRoleView, ScopedRole } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { createPluginConnectionsPort } from "@molis-ai/molis-work-service-connectors";
 import { effectivePluginManifests, installedPluginDeclarations } from "./effective-plugin-manifests.js";
@@ -224,12 +225,6 @@ export function pluginProjectsPort(home: string): PluginProjectsPort {
   };
 }
 
-/**
- * An offered role in one scope: its installation is one of the project's or the Home's running install rows. `assertCurrent` holds
- * while that row still runs the same Plugin.
- */
-export interface ScopedRole { role: OfferedRoleView; project_id: string | null; assertCurrent(): void }
-
 /** The roles among `roles` whose installations run in this scope, with one read of each record source whatever the count. */
 export function scopedRoles(projectId: string | null, projectRows: PluginRuntimeRepository | undefined, homeRows: () => readonly PluginInstanceRecord[],
   roles: readonly OfferedRoleView[], gone: () => Error): ScopedRole[] {
@@ -246,22 +241,6 @@ export function scopedRoles(projectId: string | null, projectRows: PluginRuntime
     return [{ role, project_id: inProject ? projectId : null, assertCurrent }];
   });
 }
-
-/**
- * The one offered role a Plugin id (its `plugin_uuid`) and role id name in this scope. The same role offered twice, as when the Plugin
- * runs both in the project and in the Home, is one identity found twice and refused; a role of the same id from another Plugin is
- * another role, listed beside it for the person or the Assistant to choose.
- */
-export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, refusals: { gone(): Error; twice(): Error }): T {
-  const found = scoped.filter(item => item.role.owner_id === pluginId && item.role.role_id === roleId);
-  if (found.length > 1) throw refusals.twice();
-  const [only] = found;
-  if (!only) throw refusals.gone();
-  return only;
-}
-
-/** The title a role's Plugin shows with it. */
-export const pluginTitleOf = (role: OfferedRoleView): string => role.source.kind === "plugin" ? role.source.title : role.owner_id;
 
 /**
  * The roles the plugins of one project bring, for Characters (`PluginRoleSource`): one entry per plugin id and role id, read from the

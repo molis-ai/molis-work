@@ -50,9 +50,10 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(withPlugins, /mw-stage-list \.mw-collection-fold > summary/);
   assert.match(withPlugins, /plugin-stage-list \.mw-collection-fold \.mw-stage-entry \{ padding-left: 24px; \}/);
   assert.match(workbench, /plugin-stage-list \.mw-collection-fold > :is\(\.mw-dir-row, a\.mw-dir-row\) \{ padding-left: 24px; \}/);
-  assert.match(withPlugins, /\[data-shelf\] \.mw-collection-fold \.shelf-row \{ padding-left: 24px; \}/);
+  // Shelf uses tabs. Only files inside a folder are indented (also exercised in shelf-client-boundaries).
+  assert.match(withPlugins, /\.shelf-row\.is-child \{ padding-left: 24px; \}/);
   assert.doesNotMatch(withPlugins, /plugin-stage-shell\[data-expanded="true"\] \.shelf-stage-chrome \{ display: none; \}/);
-  // An open file takes the whole stage: the directory is not kept beside it at any width.
+  // The preview shares the list's column. It never reserves a second column beside the directory.
   assert.doesNotMatch(withPlugins, /\[data-shelf-stage-shell\]\[data-expanded="true"\] > \[data-shelf="directory"\] \{[^}]*width: 213px/);
   assert.match(workbench, /plugin-stage-list \.artifact-empty \{ max-width: 32ch;/);
   // Spacing snapped to the 4/8/12/16 scale in the visual refinement (spec → 第三轮 · 间距与形状); the indent stays 24px.

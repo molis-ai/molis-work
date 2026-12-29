@@ -251,9 +251,11 @@ export async function resolveConflict(writer: PluginVcsWriteClient, workspaceId:
   try { await writer.writeReviewedFiles({ directory: dir, files: [{ path: reviewed.name, before_fingerprint: reviewed.fingerprint, after_text: content, after_mode: reviewed.mode }] }); }
   catch (error) { throw uncertainResolve(error); }
   try {
+    // A new edit of the same file may be staged while the copy is being refreshed.
+    const { checksum } = await writer.indexState({ directory: dir });
     const refreshed = await (await writer.scratch()).index({ directory: dir, from: "live", name: "index" });
     await runGit(writer, dir, ["update-index", "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh"], { scratch_index: refreshed, presets: ["no-hooks", "no-content-filters"] });
-    await writer.publishIndex({ directory: dir, scratch_index: refreshed, expected: (await writer.indexState({ directory: dir })).checksum });
+    await writer.publishIndex({ directory: dir, scratch_index: refreshed, expected: checksum });
   } catch (error) {
     if (wasUncertainRun(error)) throw uncertainResolve(error);
   }

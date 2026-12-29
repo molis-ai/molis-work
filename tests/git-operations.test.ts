@@ -683,6 +683,41 @@ test("S-53 reading the repository and preparing a review run no filter, fsmonito
   assert.ok((await fs.readdir(ran)).includes("pre-commit"), "the approved commit runs the repository's hooks, as at a terminal");
 });
 
+test("resolution refresh keeps a newer staged edit and the next draft of the same file", async t => {
+  const f = await conflictedRepository(t), writer = f.prepared.writer();
+  let written = false, staged = false;
+  await f.prepared.execute({
+    ...writer,
+    async writeReviewedFiles(input) {
+      const result = await writer.writeReviewedFiles(input);
+      written = true;
+      return result;
+    },
+    async run(input) {
+      const result = await writer.run(input);
+      if (written && !staged && input.args[0] === "update-index") {
+        assert.equal(await readFile(f.file, "utf8"), "reviewed resolution\n");
+        await writeFile(f.file, "second edit\n");
+        await f.git("add", "nested/a.txt");
+        await writeFile(f.file, "third edit\n");
+        staged = true;
+      }
+      return result;
+    },
+  });
+  assert.ok(staged);
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "second edit\n");
+  assert.equal(await readFile(f.file, "utf8"), "third edit\n");
+  assert.deepEqual((await readGitSummary(f.workspace)).conflicted, []);
+
+  const context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  const next = await prepareGitIndex(context, { workspace_id, action: "stage", files: [{ path: ["nested", "a.txt"] }] });
+  await next.execute(context.vcs.writer({ workspace_id, document: { shape: "file-changes", action_text: { owner: GIT_PLUGIN_ID, key: "git.review.stage.action" }, files: next.files } }));
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "third edit\n");
+  assert.equal(await readFile(f.file, "utf8"), "third edit\n");
+});
+
 test("QEA-40: a reviewed resolution can be followed immediately by a reviewed merge abort without an index-refresh detour", async t => {
   const f = await conflictedRepository(t);
   const head = (await f.git("rev-parse", "HEAD")).stdout.trim();

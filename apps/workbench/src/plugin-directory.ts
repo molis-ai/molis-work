@@ -258,7 +258,6 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, search_row }): ClientDirectoryEntry => ({
       id, platform: true, icon: glyph, keep_alive_views: [], accepts_objects,
       ...(search_row ? { search_row: { selector: search_row.selector, id_dataset: search_row.attribute } } : {}),
-      ...place(id),
     })),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;

@@ -1061,7 +1061,7 @@ test("a local settings form keeps typed changes across the directory and reports
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(failure)).toString("base64") });
       const link = "document.querySelector('[data-plugin-setting-editor] output a[data-molis-failure-step=reconnect]')";
       await frame.waitFor(`${link}?.checkVisibility()`);
-      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connectors");
+      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connections");
       assert.equal(await frame.evaluate(link + ".innerText"), await page.evaluate("globalThis.t.text('common.recovery.reconnect')"));
       assert.equal(await frame.evaluate(value), draft);
     } finally {

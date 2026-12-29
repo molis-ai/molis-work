@@ -89,6 +89,20 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.equal(items[0]?.title, "Saved from capture");
   assert.equal(items[0]?.type, "feature");
   assert.equal((await capture.read(items[0]!.id)).description, raw);
+
+  await browser.setViewport(390, 680);
+  await main.waitFor("innerWidth <= 390 && document.querySelector('[data-issue-id]')?.checkVisibility()");
+  await main.click("[data-issue-id]");
+  await main.click("[data-issue-edit]");
+  await main.waitFor("document.querySelector('[data-issue-editor] textarea')?.checkVisibility()");
+  assert.equal(await main.evaluate(`(() => {
+    const text = document.querySelector('[data-issue-editor] textarea');
+    const bar = document.querySelector('[data-issue-editor] .issues-bar');
+    return bar.getBoundingClientRect().top >= text.getBoundingClientRect().bottom;
+  })()`), true, "the save controls leave the full description clear");
+  await main.click("[data-issue-cancel]");
+  await main.waitFor("document.querySelector('[data-issue-text]')?.checkVisibility()");
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), raw);
 });
 
 test("Issues keeps the edited record and returns to its filtered directory after selecting it again", { timeout: 90_000 }, async t => {

@@ -21,6 +21,7 @@ test("a plugin's section on the home draws as many rows as the person set, fills
   const arrange = (layout: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: { layout: { change: "save", layout: ${JSON.stringify(layout)} } } }).then(() => true)`);
 
   await open(5);
+  assert.equal(await b.evaluate("document.querySelectorAll('[data-home-group=next], [data-home-next]').length"), 0, "one matter is listed once: no separate next-steps section (decision 132)");
   assert.deepEqual(await b.evaluate(links), ["另有 25 件"]);
   await b.click(`${section} [data-home-control="more:plugin:${todo}"]`);
   await b.waitFor(`${rows} === 20`);

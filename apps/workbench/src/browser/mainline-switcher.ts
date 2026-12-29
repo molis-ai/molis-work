@@ -5,13 +5,13 @@ import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
 import {
-  buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount,
+  buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount, subjectsBehind, subjectsIn, turnedSince,
   t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
 } from "./mainline-ui.js";
 import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
 
 const EMPTY_VIEW: MainlineViewResponse = {
-  mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null },
+  mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null, orders: [] },
   resolved: {},
   counts: { items: {}, groups: {} },
   sources: [],
@@ -37,9 +37,9 @@ export interface MainlineSwitcherHost {
   openHome(): void;
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
-  openObject(subject: { kind: string; id: string }): Promise<boolean>;
+  openObject(subject: { kind: string; id: string }, beside?: boolean): Promise<boolean>;
   /** What the page of all matters needs of the workbench; without it (a page with no bar) there is none. */
-  readonly matters?: Pick<MattersHost, "line" | "openPlace" | "pluginTitle" | "front" | "ask" | "putIn" | "column">;
+  readonly matters?: Pick<MattersHost, "line" | "openPlace" | "pluginTitle" | "front" | "ask" | "putIn" | "heard" | "column">;
 }
 
 interface CraftGlobals {
@@ -165,14 +165,14 @@ function paintSwitcherCircle(current: MainlineViewResponse): void {
   circle.toggleAttribute("data-matter", Boolean(id));
 }
 
-function announceWorkItemChange(current: MainlineViewResponse, previousId: string | null, firstEntry: boolean): void {
+function announceWorkItemChange(current: MainlineViewResponse, previousId: string | null, firstEntry: boolean, turned: readonly string[] = []): void {
   const id = current.mainline.current;
   const item = id ? current.mainline.items.find((entry) => entry.item_id === id) : undefined;
   const res = id ? current.resolved[id] : undefined;
   const detail: WorkItemChangedDetail = {
     item_id: id, item_name: id ? itemDisplayTitle(res, item?.name) : null, previous_id: previousId, first_entry: firstEntry,
     source: item?.source ?? null, other_waiting: otherItemsWaitingCount(current, id),
-    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items,
+    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items, behind: subjectsBehind(current), turned: subjectsIn(current, new Set(turned)),
   };
   document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail }));
 }
@@ -328,6 +328,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     paintSwitcherCircle(view);
   };
 
+  const nameIn = (id: string) => itemDisplayTitle(view.resolved[id], view.mainline.items.find(item => item.item_id === id)?.name);
   const take = (next: MainlineViewResponse) => { read = next; view = countedForPerson(next, host.matters?.line.quiet() ?? [], host.matters?.line.stopped() ?? []); };
   // Which matter something belongs to comes with the read of the matters, so something new on the line (a conversation just opened in one) asks for it once.
   const asked = new Set<string>(), unknown = () => { const { events, tasks } = host.matters?.line.read() ?? { events: [], tasks: [] };
@@ -344,8 +345,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   let readGeneration = 0, switchGeneration = 0, restoringLayout = false;
   let reading: Promise<MainlineViewResponse | null> | undefined;
   const refresh = (emit = true): Promise<MainlineViewResponse | null> => {
-    const mine = reading = readView(emit).finally(() => { if (reading === mine) reading = undefined; });
-    return mine;
+    // Another read may begin meanwhile and be shown in its place: whoever asked is answered once that one is there, never with what stood before.
+    const mine: Promise<MainlineViewResponse | null> = readView(emit).then(read => reading && reading !== mine ? reading : read).finally(() => { if (reading === mine) reading = undefined; });
+    return reading = mine;
   };
   /** This window stays with the matter in hand, so nothing moves away from under the person. */
   const readView = async (emit: boolean): Promise<MainlineViewResponse | null> => {
@@ -356,16 +358,19 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
       if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
-      const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current;
-      take(next); hydrated = true; loadState = "ready"; loadError = null;
+      const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current, stood = view;
+      take(next);
+      const turned = firstRead ? [] : turnedSince(stood, view); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
       if (emit || changed) {
         // Restoring the saved panes can synchronously change the active tab after the menu opened.
         restoringLayout = firstRead;
-        try { announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current))); }
+        try { announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then)); }
         finally { restoringLayout = false; }
       }
+      // Their page says it where they stand; anywhere else in the window the person is told.
+      if (!matters?.showing()) for (const { first, then } of turned) host.showToast(uiText.text("workbench.matters.turned", { first: nameIn(first), then: nameIn(then) }));
       return next;
     } catch (error) {
       if (generation !== readGeneration) return null;

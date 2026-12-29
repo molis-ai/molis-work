@@ -227,5 +227,5 @@ export function createMatterContents(host: MattersHost) {
       event.preventDefault(); close(pinned);
     }, { signal });
   }
-  return { mount, draw, load, read, get itemId() { return id; } };
+  return { mount, draw, load, read, close: () => close(), get itemId() { return id; } };
 }

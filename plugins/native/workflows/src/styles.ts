@@ -22,6 +22,9 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-page { box-sizing: border-box; padding-block: 40px 120px; padding-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
   ${W} .wf-head { display: flex; align-items: flex-start; gap: 16px; }
   ${W} .wf-title { flex: 1 1 auto; min-width: 0; margin: 0; outline: none; color: var(--ink); font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.35; overflow-wrap: anywhere; }
+  ${W} .wf-title[contenteditable] { border-bottom: 1px solid var(--line); }
+  ${W} .wf-title[contenteditable]:focus { border-color: var(--ink); }
+  ${W} .wf-providers { display: none; }
   ${W} .wf-title:empty::before { content: attr(data-placeholder); color: var(--faint); }
   ${W} .wf-head__go { flex: none; padding-top: 3px; }
   ${W} .wf-lead { margin: 6px 0 0; font-size: 15px; line-height: 1.7; }
@@ -198,6 +201,7 @@ export const WORKFLOWS_STYLES = `
   @container (max-width: 640px) {
     ${W} .wf-page { padding: 24px 16px 96px; }
     ${W} .wf-title { font-size: 20px; }
+    ${W} .wf-picker[data-inline] .wf-providers { display: inline-flex; min-height: 44px; margin-top: 4px; }
     ${W} .wf-step { column-gap: 11px; }
     ${W} .wf-card { padding: 16px 16px 14px; }
     ${W} .wf-paths { margin-left: -23px; padding-left: 11px; }

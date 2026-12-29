@@ -46,10 +46,13 @@ test("following a live round: answers at once when behind, gathers quick deltas,
   // A round waiting on a question comes back resolved, so the question stays answerable in the page.
   const raw = { pending_id: "q", pending_revision: 1, kind: "questionnaire", prompt: "选哪种？", options: [], allows_free_text: false, answerable: false, unavailable_code: "loading" as const };
   const resolved = { ...raw, answerable: true, unavailable_code: undefined, questions: [{ prompt: "选哪种？", options: ["a", "b"] }] };
-  adapter.read = async () => ({ ...view, phase: "awaiting-input", awaiting_input: [resolved] }) as never;
+  // The plan's board is hydrated on read only. It must not wake every subsequent wait.
+  adapter.read = async () => ({ ...view, phase: "awaiting-input", awaiting_input: [resolved],
+    step_board: { taskboard_id: "board", plan: 1, version: 7, terminal: false, nodes: [] } }) as never;
   const asking = wait(next.version, 5_000);
   setTimeout(() => { view = { ...view, phase: "awaiting-input", awaiting_input: [raw] } as never; for (const listener of listeners) listener(view); }, 20);
   const asked = await asking;
+  assert.equal(asked.view.step_board.version, 7);
   assert.equal(asked.view.awaiting_input[0].answerable, true);
   assert.equal(asked.view.awaiting_input[0].questions.length, 1);
 

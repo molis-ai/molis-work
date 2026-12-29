@@ -1567,6 +1567,54 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
 
+async function openWithSharedRowAndColumnId(t: test.TestContext) {
+  const f = await mountDatasetClient(t);
+  const elsewhere = <T,>(write: (store: ReturnType<typeof openDatasetStore>) => T) => {
+    const store = openDatasetStore(f.testHome.home, f.project.project_id);
+    try { return write(store); } finally { store.close(); }
+  };
+  const table = elsewhere(store => store.update(f.a.id, {
+    columns: [{ id: "same", name: "Name", type: "text" }, { id: "other", name: "Notes", type: "text" }],
+    rows: Array.from({ length: 51 }, (_, i) => ({ id: i ? "r" + i : "same", cells: { same: "Name " + i, other: "Notes " + i } })),
+  }));
+  f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelectorAll("[data-dataset-row]").length === 50, "first page");
+  const saved = () => f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved";
+  const changeRow = () => elsewhere(store => store.edit(table.id, { read_version: table.version, rows: [{ id: "same", cells: { other: "Concurrent" } }] }));
+  return { ...f, saved, changeRow, read: () => f.readStored(table.id) };
+}
+
+test("a column rename keeps a concurrent edit in the row with the same id", async t => {
+  const f = await openWithSharedRowAndColumnId(t);
+  f.changeRow();
+  const name = f.bench.querySelector("[data-column-name]")!;
+  name.value = "Updated";
+  name.dispatchEvent({ type: "input" });
+  await f.wait(() => f.saved() && f.read().columns[0]?.name === "Updated", "column rename");
+  assert.equal(f.read().rows[0]!.cells.other, "Concurrent");
+  assert.equal(f.bench.querySelector('[data-cell][data-column-id="other"]')!.value, "Concurrent");
+});
+
+test("Undo restores even the off-page cells of a column with the same id as a row", async t => {
+  const f = await openWithSharedRowAndColumnId(t);
+  f.bench.querySelector("[data-column-remove]")!.click();
+  await f.wait(() => f.saved() && f.read().columns.length === 1, "column removed");
+  f.toasts.at(-1)!.undo!();
+  await f.wait(() => f.bench.querySelectorAll("[data-column-name]").length === 2 && f.read().columns.length === 2, "column restored");
+  assert.equal(f.read().rows[50]!.cells.same, "Name 50");
+});
+
+test("Undo restores the actual row removed even when a column has the same id", async t => {
+  const f = await openWithSharedRowAndColumnId(t);
+  f.changeRow();
+  f.bench.querySelector("[data-row-remove]")!.click();
+  await f.wait(() => f.saved() && f.read().rows.length === 50, "row removed");
+  f.toasts.at(-1)!.undo!();
+  await f.wait(() => Boolean(f.bench.querySelector('[data-row-id="same"]')) && f.read().rows.length === 51, "row restored");
+  assert.equal(f.read().rows[0]!.id, "same");
+  assert.equal(f.read().rows[0]!.cells.other, "Concurrent");
+});
+
 test("123-2: a save that finds another writer's change takes away only the row the person removed, never one that moved up onto the page", { timeout: 45_000 }, async t => {
   const answers: Array<{ entered: () => void; release: Promise<void> }> = [];
   const saves: Array<{ removed_rows?: string[] }> = [];

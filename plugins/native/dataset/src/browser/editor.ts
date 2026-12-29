@@ -16,13 +16,15 @@ const sameRow = (a: Row, b: Row) => Object.keys({ ...a.cells, ...b.cells }).ever
 /** Whether the Host may have stored a save that failed: no answer came back, or one that says nothing either way. */
 const unanswered = (error: unknown) => (error as { recovery?: unknown } | null)?.recovery === "check_result";
 
-/** The columns on the page that differ from the ones in `before`, and the rows new since then: the person's edits (by id). */
-const editedIds = (before: Table, after: Table) => {
-  const columns = new Map(before.columns.map(column => [column.id, column])), rows = new Set(before.rows.map(row => row.id));
-  return [
-    ...after.columns.filter(column => !columns.has(column.id) || !sameColumn(columns.get(column.id)!, column)).map(column => column.id),
-    ...after.rows.filter(row => !rows.has(row.id)).map(row => row.id),
-  ];
+// A row and a column may share an id. Changing one must never mark the other as edited.
+const editedColumns = (before: readonly Column[], after: readonly Column[]) => {
+  const columns = new Map(before.map(column => [column.id, column]));
+  return after.filter(column => !columns.has(column.id) || !sameColumn(columns.get(column.id)!, column)).map(column => column.id);
+};
+
+const addedRows = (before: readonly Row[], after: readonly Row[]) => {
+  const rows = new Set(before.map(row => row.id));
+  return after.filter(row => !rows.has(row.id)).map(row => row.id);
 };
 
 /** The cells of rows already in `before` whose value the person changed since then. */
@@ -41,7 +43,7 @@ export const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetE
 const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Dataset => {
   const columns = itemsAfterSave(sent.columns, {
     server: saved.columns, body: now.columns, readVersion: read.version,
-    edited: new Set(editedIds({ columns: sent.columns, rows: [] }, { columns: now.columns, rows: [] })), same: sameColumn, bothChanged: "mine",
+    edited: new Set(editedColumns(sent.columns, now.columns)), same: sameColumn, bothChanged: "mine",
   }).map((column, index) => ({ ...column, order: index + 1 }));
   // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
   const sentRows = new Map(sent.rows.map(row => [row.id, row]));
@@ -50,7 +52,7 @@ const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Datas
   const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
   const rows = itemsAfterSave(sent.rows, {
     server, body: now.rows, readVersion: read.version,
-    edited: new Set([...editedIds({ columns: [], rows: sent.rows }, now), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
+    edited: new Set([...addedRows(sent.rows, now.rows), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
     bothChanged: (theirs, mine) => ({ ...mine, cells: { ...theirs.cells, ...typed(mine) } }),
   });
   return {
@@ -119,13 +121,13 @@ function createSaver(page: DatasetPage) {
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
         // The space kept in the title while the next word is on its way is no change.
         const changed = { ...(draft.title.trim() !== read.title ? { title: draft.title } : {}), ...(draft.description !== read.description ? { description: draft.description } : {}) };
-        const edited = editedIds(read, draft), cells = editedCells(read, draft);
-        const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
+        const edited = editedColumns(read.columns, draft.columns), cells = editedCells(read, draft);
+        const touched = new Set([...addedRows(read.rows, draft.rows), ...cells.map(cell => cell.row_id)]);
         const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
-        const { removal } = s, taking = removal !== null && removal.table === savingId && !removal.kept && !draft.columns.some(column => column.id === removal.id) && !draft.rows.some(row => row.id === removal.id);
+        const { removal } = s, taking = removal !== null && removal.table === savingId && !removal.kept && !(removal.column ? draft.columns : draft.rows).some(item => item.id === removal.id);
         const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
-          columns: itemsForSave(read.columns, draft.columns, touched),
+          columns: itemsForSave(read.columns, draft.columns, new Set(edited)),
           rows: draft.rows.filter(row => touched.has(row.id)),
           removed_rows: removed,
           ...(taking ? { keep_removed: true } : {}),
@@ -134,7 +136,7 @@ function createSaver(page: DatasetPage) {
           throw error;
         });
         scope.assertCurrent();
-        if (taking && payload.removed && [...payload.removed.columns, ...payload.removed.rows].some(({ id }) => id === removal.id)) removal.kept = { taken: payload.removed, version: payload.dataset.version };
+        if (taking && payload.removed && (removal.column ? payload.removed.columns : payload.removed.rows).some(({ id }) => id === removal.id)) removal.kept = { taken: payload.removed, version: payload.dataset.version };
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
         s.unconfirmed = false;

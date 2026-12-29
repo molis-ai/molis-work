@@ -19,14 +19,16 @@ export async function catchUp(page: DatasetPage, written: Pick<DatasetTable, "id
 }
 
 /** Says a column or row was removed, with one press to have the same one back. Called while it is still on the page. */
-export function offerPutBack(page: DatasetPage, open: Dataset, id: string): void {
+export function offerPutBack(page: DatasetPage, open: Dataset, kind: "column" | "row", id: string): void {
   const { s } = page, draft = page.readDraft();
-  const column = draft.columns.find(item => item.id === id), row = draft.rows.find(item => item.id === id);
+  const column = kind === "column" ? draft.columns.find(item => item.id === id) : undefined;
+  const row = kind === "row" ? draft.rows.find(item => item.id === id) : undefined;
+  if (!row && !column) return;
   const list = column ? draft.columns : draft.rows, at = list.findIndex(item => item.id === id);
   const removal: Removal = s.removal = {
     table: open.id, id, before: list.slice(0, at).map(item => item.id), column, row,
     cells: column ? Object.fromEntries(draft.rows.map(item => [item.id, item.cells?.[id] ?? ""])) : {},
-    typed: s.read ? editedCells(s.read, draft).filter(cell => cell.row_id === id || cell.column_id === id) : [],
+    typed: s.read ? editedCells(s.read, draft).filter(cell => column ? cell.column_id === id : cell.row_id === id) : [],
   };
   page.host.showToast(column ? uiText.text("dataset.column.removed", { name: column.name }) : uiText.text("dataset.row.removed", { row: numberArg(open.at.start + at + 1, "decimal") }), {
     undo: () => void putBack(page, removal).catch((error: unknown) => page.showFailure(error)),
@@ -50,7 +52,7 @@ async function putBack(page: DatasetPage, removal: Removal): Promise<void> {
   const { dataset } = await page.request<{ dataset: DatasetTable }>("POST", datasetUrl(page, table), { read_version: removal.kept.version, restore: whole(removal.kept, removal) });
   page.scope.assertCurrent();
   await catchUp(page, dataset);
-  page.land(page.el.tableEl.querySelector(`[data-column-id="${CSS.escape(removal.id)}"], [data-row-id="${CSS.escape(removal.id)}"]`));
+  page.land(page.el.tableEl.querySelector(removal.column ? `[data-column-id="${CSS.escape(removal.id)}"]` : `[data-row-id="${CSS.escape(removal.id)}"]`));
   void page.loadTotals();
   await page.loadList();
 }
@@ -60,7 +62,7 @@ function inDraft(page: DatasetPage, { table, id, before, column, row, cells }: R
   const { s } = page;
   if (s.selected?.id !== table) return;
   const draft = page.readDraft();
-  s.removedRows.delete(id);
+  if (row) s.removedRows.delete(id);
   s.selected = { ...s.selected, ...draft,
     columns: column ? withItemBack(draft.columns, column, before).map((item, index) => ({ ...item, order: index + 1 })) : draft.columns,
     rows: row ? withItemBack(draft.rows, row, before) : column ? draft.rows.map(item => ({ ...item, cells: { ...item.cells, [id]: cells[item.id] ?? "" } })) : draft.rows };

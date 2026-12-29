@@ -297,7 +297,7 @@ export function openPaste(page: DatasetPage): void {
 export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {
   const cell = button.closest<HTMLElement>("[data-dataset-column]"), id = cell?.dataset.columnId;
   if (!cell || !id) return;
-  offerPutBack(page, open, id);
+  offerPutBack(page, open, "column", id);
   cell.remove();
   const draft = page.readDraft();
   page.s.selected = { ...open, ...draft };
@@ -310,7 +310,7 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
   const row = button.closest<HTMLElement>("[data-dataset-row]");
   if (!row) return;
   if (row.dataset.rowId) {
-    offerPutBack(page, open, row.dataset.rowId);
+    offerPutBack(page, open, "row", row.dataset.rowId);
     s.removedRows.add(row.dataset.rowId);
   }
   row.remove();

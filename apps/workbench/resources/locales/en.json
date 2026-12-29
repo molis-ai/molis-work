@@ -1002,7 +1002,7 @@
     "workbench.capability-library.system-memory--memory-history.title": "View memory revisions",
     "workbench.capability-library.system-memory--memory-history.description": "Show the versions of a memory before and after each change.",
     "workbench.capability-library.system-memory--memory-import.title": "Import memories",
-    "workbench.capability-library.system-memory--memory-import.description": "Choose where imported memories apply. If the package is corrupted or uses an unsupported format, nothing is imported. Duplicates are skipped and each new memory passes write checks before saving.",
+    "workbench.capability-library.system-memory--memory-import.description": "Choose where to use the memories. Invalid or unsupported file formats are rejected. Each new memory is checked before saving. A duplicate can update the source, add a memory to a card or finish pausing it after an interrupted import.",
     "workbench.capability-library.system-memory--memory-operations-list.title": "List pending memory operations",
     "workbench.capability-library.system-memory--memory-operations-list.description": "Show only memory requests you started, without memory text. An accepted forget request may still be finishing erasure.",
     "workbench.capability-library.system-memory--memory-page.title": "Browse memories in batches",
@@ -1688,7 +1688,7 @@
     "workbench.memory.error.import-entries": "The memory package is missing its list of entries. Nothing was imported.",
     "workbench.memory.error.import-entry": "Entry {position} is damaged. No memories were imported.",
     "workbench.memory.error.import-expiry": "The expiry time for entry {position} is invalid. No memories were imported.",
-    "workbench.memory.error.import-incomplete": "Import stopped partway through. Memories already imported are saved. Check the results or resume the import with the same file.",
+    "workbench.memory.error.import-incomplete": "Import stopped partway through. Memories already saved are still there. Check the results, then retry with the same file and the same spaces.",
     "workbench.memory.error.import-kind": "The memory type in entry {position} isn’t recognized. No memories were imported.",
     "workbench.memory.error.import-origin": "Entry {position} has no source. No memories were imported.",
     "workbench.memory.error.import-session": "The session link in entry {position} is invalid. No memories were imported.",
@@ -10615,8 +10615,8 @@
     "workbench.settings-memory.imported-skipped": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} already existed (skipped)",
-        "other": "{count} already existed (skipped)"
+        "one": "{count} existing memory wasn’t added again",
+        "other": "{count} existing memories weren’t added again"
       }
     },
     "workbench.settings-memory.imported-refused": {
@@ -16875,9 +16875,9 @@
     "workbench.settings-memory.open-it": "View memories",
     "workbench.settings-memory.export-hint": "Save memories and their categories and cards in one file. Detected credentials and absolute paths are masked. Check the file before sharing.",
     "workbench.settings-memory.import": "Import",
-    "workbench.settings-memory.import-hint": "Choose a previously exported memory file. Existing entries are skipped.",
+    "workbench.settings-memory.import-hint": "Choose an exported memory file. Duplicates aren’t added again, but importing can update their source or finish pausing them after an interrupted import.",
     "workbench.settings-memory.import-choose": "Choose file",
-    "workbench.settings-memory.import-where": "Where should the memories in “{file}” be used?",
+    "workbench.settings-memory.import-where": "Where should “{file}” go? Selecting All spaces or Personal Space starts the import immediately. Unfiled duplicates may be added to cards listed in the file. This can affect which AI tools can read them.",
     "workbench.settings-memory.import-here": "Import into these projects",
     "workbench.settings-memory.import-not": "Cancel",
     "workbench.settings-memory.not-a-package": "This isn’t an exported memory file. Nothing was imported.",

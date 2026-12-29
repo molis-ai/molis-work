@@ -35,7 +35,7 @@ class Control {
   closest() { return this; }
   focus() {}
 }
-async function settings(request: Request, dataset: Record<string, string> = {}) {
+async function settings(request: Request, dataset: Record<string, string> = {}, locale: "zh" | "en" | "ja" = "zh") {
   const document = Object.assign(new EventTarget(), { createElement: () => new Control() });
   const nodes = new Map<string, Control>();
   const at = (key: string) => {
@@ -51,7 +51,7 @@ async function settings(request: Request, dataset: Record<string, string> = {}) 
     querySelectorAll: (selector: string) => selector === "[data-memory-pref]" ? [auto] : [],
   };
   const { mount } = browserModule("settings/memory/entry", {
-    t, document, crypto, AbortController, CustomEvent, Intl, URL, CSS: { escape: (value: string) => value }, window: { molisToast: (message: string) => notices.push(message) },
+    t: { text: pageText(locale) }, document, crypto, AbortController, CustomEvent, Intl, URL, CSS: { escape: (value: string) => value }, window: { molisToast: (message: string) => notices.push(message) },
     format: { list: { text: (values: string[]) => values.join(", ") } },
     molisWorkRequest: Object.assign(request, { show(node: Control, error: Error) { node.textContent = error.message; } }),
   }) as typeof import("../apps/workbench/src/browser/settings/memory/entry.js");
@@ -177,4 +177,25 @@ test("project settings offer only the current project, and a later file survives
   f.choose();
   await setImmediate();
   assert.notEqual(writes[0]!.operation_id, writes[1]!.operation_id);
+});
+
+for (const locale of ["zh", "en", "ja"] as const) test("the memory import receipt distinguishes new entries from existing ones: " + locale, async () => {
+  const writes: Record<string, unknown>[] = [], say = pageText(locale);
+  const f = await settings(async (_path, init) => {
+    if (!init) return snapshot(true);
+    writes.push(init.body);
+    return { written: 1, skipped: 2, refused: 0 };
+  }, {}, locale);
+  const file = "Riverside  週報 🍵.json";
+  f.file(file, Promise.resolve('{"entries":[{"text":"one"},{"text":"two"},{"text":"three"}]}'));
+  await setImmediate();
+  assert.equal(f.at("import-to").children[0]!.textContent, say("workbench.settings-memory.import-where", { file }));
+  assert.equal(writes.length, 0);
+  f.choose("everywhere"); await setImmediate();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(Array.from(writes[0]!.spaces as string[]), ["*"]);
+  assert.equal(f.at("import-to").hidden, true);
+  assert.equal(f.notices.length, 1);
+  assert.ok(f.notices[0]!.includes(say("workbench.settings-memory.imported-n", { count: 1 })));
+  assert.ok(f.notices[0]!.includes(say("workbench.settings-memory.imported-skipped", { count: 2 })));
 });

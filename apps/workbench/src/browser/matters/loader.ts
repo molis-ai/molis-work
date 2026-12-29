@@ -26,8 +26,8 @@ export interface MatterLinks {
     next(): { readonly id: string; readonly title: string; readonly from: string } | undefined;
     read(): void;
     changed(run: () => void): () => void;
-    /** Draws one, with what the person can do about it. `goOn`: they let the conversation that stopped for it go on, in these words. */
-    mount(slot: HTMLElement, id: string, place: "circle" | "reply", goOn?: (words: string) => void): { update(): void; destroy(): void };
+    /** Draws one, with what the person can do about it. */
+    mount(slot: HTMLElement, id: string, place: "circle" | "reply"): { update(): void; destroy(): void };
   };
 }
 declare global { var molisWorkMatters: MatterLinks | undefined; }
@@ -58,11 +58,11 @@ export function installMatters(host: MattersHost) {
   globalThis.molisWorkMatters = {
     relations: {
       next: () => ready?.relations.next(),
-      read() { void (host.view.state() === "idle" ? host.view.refresh() : Promise.resolve()).then(() => several() ? relating().then(relations => relations.read()) : undefined).catch(failed); },
+      read() { void (host.view.state() === "ready" ? Promise.resolve() : host.view.refresh()).then(() => several() ? relating().then(relations => relations.read()) : undefined).catch(failed); },
       changed(run) { relationListeners.add(run); return () => { relationListeners.delete(run); }; },
-      mount(slot, id, place, goOn) {
+      mount(slot, id, place) {
         let card: { update(): void; destroy(): void } | undefined, over = false;
-        void relating().then(relations => { if (over) return; card = relations.mount(slot, id, place, goOn); void relations.read(); }).catch(failed);
+        void relating().then(relations => { if (over) return; card = relations.mount(slot, id, place); void relations.read(); }).catch(failed);
         return { update: () => card?.update(), destroy: () => { over = true; card?.destroy(); } };
       },
     },

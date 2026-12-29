@@ -862,8 +862,8 @@ export interface AgentActionClient {
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
   /** This round names Skills by the handles its own list gives them, so a refused Skill read is explained by the handle and not by the contract. */
   readonly skillHandles?: true;
-  /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */
-  prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible"): Promise<AgentActionReviewAuthority>;
+  /** Pin the selected original registration and grant while forming a review, before waiting for a decision. `call`: the one it is for, and whether its round still goes on. */
+  prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible", call?: { readonly step: AgentActionStep; assertCurrent(): void }): Promise<AgentActionReviewAuthority>;
   /**
    * Whether this change may run without the person's confirmation. For the Assistant: it declares how it is undone, its undo is offered
    * now, and the person has not set it to confirm each time. For a platform Agent's own workspace: it reaches nothing outside that. Absent:

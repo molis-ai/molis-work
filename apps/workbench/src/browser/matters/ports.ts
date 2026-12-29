@@ -40,6 +40,8 @@ export interface MattersHost {
   openPage(): boolean;
   /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
   ask(words: string, itemId: string): Promise<boolean>;
+  /** Lets a conversation of the Assistant's that stopped for the person go on, in these words, whichever one is on the page. */
+  goOn(workId: string, words: string): Promise<void>;
   putIn(itemId: string, entries?: readonly MainlineContentEntryView[]): void;
   /** Runs when anything in the project changed, whichever plugin's it is. */
   heard(run: () => void): void;

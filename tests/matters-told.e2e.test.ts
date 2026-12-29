@@ -133,3 +133,56 @@ test("122-3 a conversation stops before it changes what another one is changing;
   assert.deepEqual((await f.relations()).filter(({ kind }) => kind === "contention"), [], "they let it: the two are not told as changing one thing again");
   assert.equal(await evaluate(`!!document.querySelector('${FACE}')`), true);
 });
+
+test("122-3 the question a conversation stopped for is there after a reload and under the circle, is the person's to answer, and wherever they do that conversation goes on and no other", { timeout: 240_000 }, async t => {
+  const f = await talking(t);
+  if (!f) return;
+  const { evaluate, waitFor, click, navigate, command, sessionId, behavior } = f;
+  const entry = await f.matter("更新入场指引"), notice = await f.matter("补充排队须知"), guide = await f.todo("周六入场指引"), poster = await f.todo("现场海报");
+  await f.talk(entry, "把入口改到东门", guide, "从东门入场。", "引路牌放哪边？");
+  const first = await f.relations(); assert.deepEqual(first, []);
+  const change = (thing: MatterThing) => ({ name: "change-capability", input: { capability_id: "todo.items.update", provider_id: TODO_PLUGIN_ID, input: { id: thing.id, notes: "排队请靠右。" } } });
+  const settle = (relation_id: string) => ({ name: "change-reversible", input: { capability_id: "relations.decide", provider_id: MAINLINE_PROVIDER_ID, input: { relation_id, choice: "dismiss" } } });
+  const heard: string[] = [], listens = <T,>(step: T) => (body: { messages: unknown[] }) => { heard.push(JSON.stringify(body.messages.at(-1))); return step; };
+  let asked = "";
+  const work = await f.say("在入场指引里加上排队须知", notice, [change(guide), body => { asked = /relation_id ([0-9a-f]{40})/u.exec(JSON.stringify(body.messages.at(-1)))![1]!; return settle(asked); }, listens({ text: "「周六入场指引」正由另一段对话修改。" })]);
+  assert.match(heard[0]!, /mainline\.not_answered.*the answer is theirs/u, "it cannot let itself go on");
+  assert.deepEqual((await f.relations()).map(({ relation_id, state }) => [relation_id, state]), [[asked, "open"]]);
+
+  await t.test("the page is loaded again with the conversation on it", async () => {
+    await waitFor("!!molisWorkAttention.read()?.line && document.readyState === 'complete'");
+    await f.show(work);
+    await waitFor(`${card(TOLD)}?.acts.length === 2`);
+    await navigate(() => command("Page.reload", {}, sessionId));
+    await waitFor(`${card(TOLD)}?.acts.length === 2`);
+    assert.deepEqual((await evaluate<{ names: string[] }>(card(TOLD))).names, ["更新入场指引", "补充排队须知"]);
+  });
+
+  await t.test("let go on under the circle, with another conversation on the page", async () => {
+    const other = await f.say("海报的尺寸是多少？", undefined, [{ text: "A1。" }]);
+    await f.show(other);
+    await waitFor(`document.querySelector('[data-assistant-panel]')?.textContent.includes('海报的尺寸')`);
+    await click("[data-work-state]");
+    await waitFor(`!!document.querySelector('${POP} [data-work-relation] .work-stack-head')`);
+    await click(`${POP} [data-work-relation] .work-stack-head`);
+    await waitFor(`${card(`${POP} [data-work-relation]`)}?.acts.length === 2`);
+    behavior.script!.push(change(guide), { text: "加好了。" });
+    await click(`${POP} [data-work-relation] [data-mt-scene=pass]`);
+    const { reviews: [review] } = await waitWork(f, work, view => view.reviews.length > 0);
+    assert.match((await readWork(f, work)).rounds.at(-1)!.turns.map(turn => turn.text).join(""), /现在修改，不等另一段对话。/u);
+    assert.equal((await readWork(f, other)).rounds.length, 1, "the one on the page was told nothing");
+    await waitFor(`${card(`${POP} [data-work-relation]`)}?.over[0] === '已让这段对话继续修改。'`);
+    await f.post(`assistant/works/${work}/reviews/${review!.review_id}`, { decision: "approve", version: review!.version });
+    await waitWork(f, work, view => view.work.state === "completed");
+  });
+
+  await t.test("said in their own words, the conversation settles it and goes on", async () => {
+    await f.talk(entry, "再定海报", poster, "海报写东门。", "海报贴哪里？");
+    let id = "";
+    await f.say("海报也加上排队须知", undefined, [change(poster), body => { id = /relation_id ([0-9a-f]{40})/u.exec(JSON.stringify(body.messages.at(-1)))![1]!; return { text: "海报正由另一段对话修改。" }; }], work);
+    behavior.script!.push(() => settle(id), change(poster), { text: "海报也加好了。" });
+    await f.post("assistant/send", { text: "不用等，现在就改", request_id: randomUUID(), scope: f.projectId, work_id: work });
+    const { reviews } = await waitWork(f, work, view => view.reviews.length > 0);
+    assert.equal(reviews.length, 1, "it goes on to the change itself");
+  });
+});

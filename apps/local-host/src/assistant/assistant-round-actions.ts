@@ -198,9 +198,9 @@ export function assistantRoundActions(
         },
         discover: () => catalog.discover(validate, sessionId),
         discoverOne: action => catalog.discoverOne(action, validate, sessionId),
-        prepareReview: (view, input, automaticPolicy) => prepareRoundActionReview({
+        prepareReview: (view, input, automaticPolicy, call) => prepareRoundActionReview({
           localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented, mayChange,
-        }, view, input, automaticPolicy),
+        }, view, input, automaticPolicy, call),
         ...(offer ? { offer: async (proposal: AgentActionOffer, signal?: AbortSignal) => {
           const view = await catalog.discoverOne(proposal.reference, validate, sessionId);
           signal?.throwIfAborted();
@@ -228,7 +228,8 @@ export function assistantRoundActions(
   };
 }
 
-type MayChange = (caller: ActionCallContext, view: ActionView, input: unknown, step?: AgentActionStep) => Promise<void>;
+/** `beforeEffect`: whether the round still goes on and may act, asked right before anything is kept. */
+type MayChange = (caller: ActionCallContext, view: ActionView, input: unknown, step: AgentActionStep | undefined, beforeEffect: () => Promise<void>) => Promise<void>;
 type RoundActionHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
   & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check" | "holdsService"> } | undefined }
   & Partial<Pick<HostActionDirectory & HostHomeParts, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>;
@@ -373,11 +374,11 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void;
   confirmAlways?: () => ReadonlySet<string>;
   mayChange?: MayChange | undefined;
-}, view: ActionView, input: unknown, automaticPolicy?: "reversible" | "delegated") {
+}, view: ActionView, input: unknown, automaticPolicy?: "reversible" | "delegated", call?: Parameters<NonNullable<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>>["prepareReview"]>>[3]) {
   const { localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented, mayChange } = deps;
   const { accepted, knownViews, lookupOne, discover } = catalog;
   await validate?.();
-  await mayChange?.(await currentContext(), view, input);
+  await mayChange?.(await currentContext(), view, input, call?.step, async () => { await validate?.(); call?.assertCurrent(); });
   const caller = base(sessionId), action = actionReferenceOf(view);
   const undo = automaticPolicy && view.action.undo;
   const undoRef = undo ? { capability_id: undo.capability_id, provider_id: action.provider_id } : undefined;
@@ -456,8 +457,8 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     return await stoppedBeforeDispatch(view);
   }
   review?.assertCurrent();
-  // One the person approved on its card was asked about before the card was.
-  if (view && !review) await mayChange?.(caller, view, input, step);
+  // Also what the person approved on its card: another conversation may have changed the thing since the card was put to them.
+  if (view) await mayChange?.(caller, view, input, step, async () => { signal?.throwIfAborted(); review?.assertCurrent(); await deps.validate?.(); });
   if (view && view.operation === "command") dispatched?.(view);
   const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
     memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);

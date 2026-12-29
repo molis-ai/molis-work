@@ -17,7 +17,7 @@ const button = (label: string, attrs: Record<string, string>, variant: "primary"
  * `words`: what is said, with the name in it apart. `order`: that is which of the two goes first. `suggested`: an assistant says so, from what it read.
  * `undo`: it was just put away.
  */
-export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly suggested?: true; readonly undo?: true }
+export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly suggested?: true; readonly undo?: true; readonly settled?: true }
 /** `matter_id`: the matter a row is of, on the first row of each. `pair`: it is one of the two that are drawn together. `link`: the words, on both: the later one says them, and where there is no room at its end the first one does, under it. */
 export interface Linkable { readonly pair?: "first" | "later"; readonly matter_id?: string; readonly link?: MatterLinkView }
 const pairOf = ({ pair, matter_id }: Linkable) => (pair ? ` data-mt-pair="${pair}"` : "") + (matter_id === undefined ? "" : ` data-mt-matter="${e(matter_id)}"`);
@@ -26,7 +26,7 @@ const THREADS = `<svg viewBox="0 0 40 20" aria-hidden="true">${[0, 1, 2, 3].map(
 export function renderMatterLink({ pair, link }: Linkable): string {
   if (!pair || !link) return "";
   const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}${link.suggested ? icon("sparkles") : ""}<span>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
-  return link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false"${link.suggested ? ` aria-label="${e(t.text("workbench.matters.link-suggested", { words: link.words.join("") }))}"` : ""}>${words}</button>`;
+  return link.settled ? `<span ${at} role="status">${words}</span>` : link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false"${link.suggested ? ` aria-label="${e(t.text("workbench.matters.link-suggested", { words: link.words.join("") }))}"` : ""}>${words}</button>`;
 }
 
 /**

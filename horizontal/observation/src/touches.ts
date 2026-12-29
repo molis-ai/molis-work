@@ -19,9 +19,10 @@ const SESSION = "agent_session";
  * materials it was given; a round that began says that its conversation went on. Only what came back with a new version was changed: a command
  * that names none may have put the object somewhere or marked it. A read, a failure, a refusal and a simulated run are none; neither is a call
  * nobody can be named for (a plugin's own, a workflow's). It is read under the same rules as any other read of the records, always for the `assistant` use, which the person can turn
- * off: then `missing` says so and nothing is read. A call with a plugin behind it is refused.
+ * off: then `missing` says so and nothing is read. A call with a plugin behind it is refused. `about`: only what was done to this object, for whoever
+ * asks before each change.
  */
-export async function readObjectTouches({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string): Promise<ObjectTouches> {
+export async function readObjectTouches({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches> {
   if (readingPlugins(caller).length) throw observationErrors.forbidden("What happened to the project's objects is not given to plugins", { key: "common.error.forbidden" });
   const off: ObjectTouches = { touches: [], missing: [{ code: "off" }] };
   const allowed = (db: DatabaseSync): boolean => {
@@ -33,16 +34,18 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
   return writer.withDatabaseForAction((db): ObjectTouches => {
     if (!allowed(db)) return off;
     const records = recordsScopeFilter(scope), gaps = coverageScopeFilter(scope), simulated = sqlPlaceholders(SIMULATED_SOURCE_CLASSES.length);
+    // Its id is looked for in the text first: most records do not name it, and need not be taken apart.
+    const named = about ? ["AND instr(subjects, ?) > 0", JSON.stringify(about.id).slice(1, -1)] as const : undefined;
     const rows = (fact: string, more: string) => db.prepare(`SELECT seq, fact, subjects, occurred_at, audience, runtime_session_id FROM records
-      WHERE ${records.sql} AND fact = ? AND occurred_at >= ? AND outcome = 'succeeded' AND source_class NOT IN (${simulated}) ${more}`)
-      .all(...records.params, fact, since, ...SIMULATED_SOURCE_CLASSES) as { seq: number; fact: string; subjects: string; occurred_at: string; audience: string; runtime_session_id: string | null }[];
+      WHERE ${records.sql} AND fact = ? AND occurred_at >= ? AND outcome = 'succeeded' AND source_class NOT IN (${simulated}) ${named?.[0] ?? ""} ${more}`)
+      .all(...records.params, fact, since, ...SIMULATED_SOURCE_CLASSES, ...(named ? [named[1]] : [])) as { seq: number; fact: string; subjects: string; occurred_at: string; audience: string; runtime_session_id: string | null }[];
     const found = [...rows("action.call", "AND json_extract(detail, '$.operation') = 'command' AND json_array_length(subjects) > 1"), ...rows("agent.changes", ""), ...rows("agent.materials", ""), ...rows("agent.run", "AND stage = 'started'")];
     const touches = found.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1 : a.seq - b.seq).flatMap((row): ObjectTouch[] => {
       const subjects = JSON.parse(row.subjects) as (ActionSubject & { version?: string | number })[];
       const session = row.runtime_session_id ?? (row.fact === "action.call" ? undefined : subjects.find(({ kind }) => kind === SESSION)?.id);
       if (session === undefined && row.audience !== "user") return [];
-      const about = subjects.filter(({ kind }) => !ABOUT_THE_RECORD.has(kind) && (kind !== SESSION || row.fact === "agent.run"));
-      return about.map(({ kind, id, version }) => ({ at: row.occurred_at, ...(session === undefined ? {} : { session }), did: row.fact === "agent.materials" ? "used" : version === undefined ? "other" : "changed",
+      const its = subjects.filter(({ kind, id }) => !ABOUT_THE_RECORD.has(kind) && (kind !== SESSION || row.fact === "agent.run") && (!about || kind === about.kind && id === about.id));
+      return its.map(({ kind, id, version }) => ({ at: row.occurred_at, ...(session === undefined ? {} : { session }), did: row.fact === "agent.materials" ? "used" : version === undefined ? "other" : "changed",
         subject: { kind, id }, ...(version === undefined ? {} : { version: String(version) }) }));
     });
     const stored = readStoredSettings(db);

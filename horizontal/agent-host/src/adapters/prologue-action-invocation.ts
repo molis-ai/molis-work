@@ -265,7 +265,7 @@ export class UnknownSkillHandle extends ActionError {
 }
 
 /** Refusals of the platform's own capabilities whose code alone leaves the model retrying: what it reads after the code. Never for a plugin's error. */
-const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEEDBACK>> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "searchQuota", "mainline.quote_missing": "relationQuote" };
+const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEEDBACK>> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "searchQuota", "mainline.quote_missing": "relationQuote", "mainline.not_answered": "relationUnanswered" };
 
 /** The Host stopped a change before anything was done, since another conversation of the person's is changing the same thing: what the model reads, and the code. */
 export function subjectInUse(refused: ActionError, found: { readonly thing?: string; readonly other?: string; readonly relation?: string; readonly behind?: boolean } | undefined): ActionError {

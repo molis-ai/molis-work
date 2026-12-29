@@ -10,7 +10,7 @@ import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
 import { memoryAck } from "./memory-ack.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
-import { answeredSince, goOnRequest } from "./work-objects.js";
+import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
@@ -584,8 +584,7 @@ export function createConversation(options: Options) {
   const { pageCard: ofPage, placeCard, renderCards, renderCard } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
   const workCards = createWorkCards({ session, api, host, readText, renderCard, render: options.render, fold: options.fold, showWorkError, inPartition: options.inPartition, objects: options.objects });
   const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
-  // It stopped for the person to say so: their press is what it goes on with.
-  const relations = createRoundRelations(words => { const id = session.curId; void api("/send", "POST", goOnRequest(session, words)).then(() => { if (session.curId === id) return options.reload(); }, error => { if (session.curId === id) host.showToast?.(error, true); }); });
+  const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);

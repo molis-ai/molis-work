@@ -66,7 +66,7 @@ test("122-3 what an assistant read in two matters is told with both sentences, u
 test("122-3 what does not stand in the two things is not kept", { timeout: 90_000 }, async t => {
   const f = await twoMatters(t), loose = f.note("loose", OPENS), { a, b } = f.differ();
   const refused: [string, Partial<RelationSuggestRequest>, string][] = [
-    ["a sentence it does not say", { a: { ...a, quote: "东门 19:00 开放" } }, "actions.input_invalid"], ["words that are not in the sentence", { a: { ...a, mark: "19:00" } }, "actions.input_invalid"],
+    ["a sentence it does not say", { a: { ...a, quote: "东门 19:00 开放" } }, "mainline.quote_missing"], ["words that are not in the sentence", { a: { ...a, mark: "19:00" } }, "mainline.quote_missing"],
     ["the same matter twice", { b: { ...a } }, "actions.input_invalid"], ["a thing that is not in the matter", { a: { ...a, subject: loose } }, "mainline.subject_unreadable"],
     ["a thing of the other matter", { a: { ...a, subject: b.subject, quote: b.quote, mark: b.mark } }, "actions.input_invalid"], ["a matter that is not there", { a: { ...a, item_id: "nowhere" } }, "mainline.item_missing"]];
   for (const [why, more, code] of refused) await assert.rejects(f.suggest(f.differ(more)), { code }, why);

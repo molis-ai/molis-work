@@ -36,12 +36,14 @@ export async function relationsRig(t: TestContext) {
     edit: (caller: ActionCallContext, id: string, title: string) => client.invoke(caller, { capability_id: "notes.edit", provider_id: NOTES_PLUGIN_ID } as never, { id, title } as never),
     /** What a round was given, as the Agent host keeps it. */
     gave: (session: string, subject: ActionSubject, version: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.materials", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }, { ...subject, version }] }),
+    /** Another round of it began. */
+    goesOn: (session: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.run", stage: "started", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }] }),
     find: (request: RelationsFindRequest = {}, caller = person) => findRelations(running(caller), client, items, relations, request),
     decide: (input: Parameters<typeof decideRelation>[4]) => decideRelation(running(person), client, items, relations, input),
     undo: (relation_id: string) => undoRelation(running(person), items, { relation_id }),
     suggest: (request: RelationSuggestRequest, caller = agent("s-1")) => suggestRelation(running(caller), client, items, request),
     /** What stands in the way of this conversation changing the thing. */
-    asks: (session: string, subject: ActionSubject) => inTheWay(running(agent(session)), client, items, relations, subject),
+    asks: (session: string, subject: ActionSubject, beforeEffect?: () => Promise<void>) => inTheWay({ ...running(agent(session)), ...(beforeEffect ? { beforeEffect } : {}) }, client, items, relations, subject),
     withdraw: (relation_id: string, caller = agent("s-1")) => withdrawRelation(running(caller), items, { relation_id }),
     /** `answer`: what the model says when it is given the matters. `generation`: another model than that. */
     check: (answer: (prompt: string) => unknown, { keptFromAi = () => false, generation, ...call }: Partial<Pick<RelationCheckPorts, "keptFromAi">> & { generation?: Parameters<typeof relationCheck>[1] } & Partial<ActionCallContext> = {}) => relationCheck({ home: rig.home, items, relations, keptFromAi },

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { nobodyAsked } from "../apps/local-host/dist/assistant/assistant-hosted.js";
+import type { StoredRound } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*
@@ -50,4 +52,91 @@ test("122-3 it does not stop for one that is over, for its own matter, for a plu
   f.underWay.delete(one);
   assert.equal(await f.asks(two, guide), undefined);
   assert.equal(await f.asks("s-loose", guide), undefined);
+});
+
+/** Two matters, each with a conversation, and two things the first of them changed. */
+async function twoTalks(t: import("node:test").TestContext) {
+  const f = await relationsRig(t), entry = await f.matter("更新入场指引"), notice = await f.matter("补充排队须知"), guide = f.note("guide", "入场指引"), page = f.note("page", "报名页");
+  const one = f.talk("把入口改到东门", entry), two = f.talk("补充排队须知", notice);
+  await f.edit(f.agent(one), "guide", "入场指引二"); await f.edit(f.agent(one), "page", "报名页二");
+  const asked = async (session: string, subject: typeof guide) => { const found = await f.asks(session, subject); assert.ok(found && "relation_id" in found, JSON.stringify(found)); return found; };
+  return { ...f, entry, notice, guide, page, one, two, asked };
+}
+
+test("122-3 what the person says in the conversation itself is an answer too: the question stands until it is answered or the change is made", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), { relation_id } = await f.asked(f.two, f.guide);
+  f.goesOn(f.two);
+  assert.deepEqual((await f.find()).relations.filter(({ kind }) => kind === "contention"), [], "it went on to something: the page asks no more");
+  assert.deepEqual((await f.find({ also: [relation_id] })).also!.map(one => [one.relation_id, one.state]), [[relation_id, "open"]], "whoever was told of it still finds it");
+  await f.decide({ relation_id, choice: "dismiss" });
+  assert.equal(await f.asks(f.two, f.guide), undefined);
+  assert.equal((await f.asked(f.two, f.page)).first, false, "the other thing was not spoken of");
+});
+
+test("122-3 every question can be answered by its id, whatever else is told between the same two", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t);
+  f.waits.push({ session_id: f.two, waits_for: [f.one] });
+  const ids = [(await f.asked(f.two, f.guide)).relation_id, (await f.asked(f.two, f.page)).relation_id], { relations, also, free } = await f.find({ also: ids });
+  assert.deepEqual([relations.map(({ reason }) => reason.code), also!.map(({ relation_id }) => relation_id).sort(), free], [["waits"], [...ids].sort(), []]);
+  for (const relation_id of ids) await f.decide({ relation_id, choice: "dismiss" });
+  assert.deepEqual([await f.asks(f.two, f.guide), await f.asks(f.two, f.page)], [undefined, undefined]);
+});
+
+test("122-3 who the person put first goes first with everything the two change, until it is done", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), { relation_id } = await f.asked(f.two, f.guide);
+  await f.decide({ relation_id, choice: "first", first: f.notice });
+  assert.deepEqual([await f.asks(f.two, f.guide), await f.asks(f.two, f.page)], [undefined, undefined], "its turn, with the other thing as well");
+  await f.undo(relation_id); await f.decide({ relation_id, choice: "first", first: f.entry });
+  for (const thing of [f.guide, f.page]) { const { first, relation_id: by, other } = await f.asked(f.two, thing); assert.deepEqual([first, by, other], [true, relation_id, "更新入场指引"]); }
+  assert.deepEqual((await f.find({ also: [relation_id] })).also!.map(({ state }) => state), ["linked"]);
+  f.underWay.delete(f.one);
+  assert.equal((await f.asked(f.two, f.guide)).first, true, "its conversation rests, and the matter is not done");
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: f.entry, completed: true });
+  assert.equal(await f.asks(f.two, f.guide), undefined);
+});
+
+test("122-3 with several in the way, an answer about one says nothing of the next, and the order given to one holds", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), third = await f.matter("更新志愿者排班"), three = f.talk("排班", third);
+  await f.edit(f.agent(three), "guide", "入场指引三");
+  const first = await f.asked(f.two, f.guide);
+  await f.decide({ relation_id: first.relation_id, choice: "dismiss" });
+  const second = await f.asked(f.two, f.guide);
+  assert.notEqual(second.relation_id, first.relation_id);
+  assert.deepEqual([first.other, second.other].sort(), ["更新入场指引", "更新志愿者排班"].sort());
+  await f.decide({ relation_id: second.relation_id, choice: "first", first: second.other === "更新志愿者排班" ? third : f.entry });
+  assert.deepEqual([(await f.asked(f.two, f.guide)).first, (await f.asked(f.two, f.guide)).relation_id], [true, second.relation_id]);
+});
+
+test("122-3 once the other one has ended, the question is over and nothing stands in the way of going on", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), { relation_id } = await f.asked(f.two, f.guide);
+  f.underWay.delete(f.one);
+  const { also, free } = await f.find({ also: [relation_id] });
+  assert.deepEqual([also, free!.map(({ by, ...one }) => [one.relation_id, by.kind])], [[], [[relation_id, "assistant_work"]]]);
+  await f.edit(f.agent(f.two), "guide", "入场指引三");
+  assert.deepEqual((await f.find({ also: [relation_id] })).free, [], "it went on");
+});
+
+test("122-3 a conversation whose own matter is done still stops, and needs an open one first", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t);
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: f.notice, completed: true });
+  assert.deepEqual(await f.asks(f.two, f.guide), { unplaced: true });
+});
+
+test("C-09 stopped while it is looked at, nothing is asked and nothing is kept", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), stopped = new Error("stopped");
+  await assert.rejects(f.asks(f.two, f.guide, async () => { throw stopped; }), stopped);
+  assert.deepEqual((await f.find()).relations.filter(({ kind }) => kind === "contention"), []);
+});
+
+test("122-3 who is asked: the person whose words a round goes on with, and nobody for one that began by itself", () => {
+  const round = (run_id: string, more: object = {}) => ({ run_id, text: "", materials: [], context: null, started_at: "", ...more }) as unknown as StoredRound, host = (run_id: string, kind: string | undefined, from?: string) => round(run_id, { written_by: "host", ...(kind ? { opening: { kind } } : {}), ...(from ? { goes_on_from: { rounds: [from] } } : {}) });
+  const typed = round("1"), cases: [string, StoredRound[], boolean][] = [
+    ["typed", [typed], false], ["pressed on a page", [typed, round("2", { written_by: "page" })], false], ["goes on once a folder was chosen", [typed, host("2", "folder-answer", "1")], false],
+    ["goes on with a part handed back", [typed, host("2", "handback", "1")], false], ["its time came", [typed, host("2", "scheduled")], true], ["goes on with what began by itself", [host("1", "scheduled"), host("2", "subtask-update", "1")], true],
+    ["reports a task", [host("1", "report")], true], ["handed over by another conversation", [host("1", "delegation")], true]];
+  for (const [what, rounds, alone] of cases) assert.equal(nobodyAsked(rounds, rounds.at(-1)!.run_id), alone, what);
+  // It acts a moment before it is on record.
+  assert.equal(nobodyAsked([typed], "2", { source: "host", goes_on_from: ["1"] }), false);
+  assert.equal(nobodyAsked([typed], "2", { source: "host" }), true);
+  assert.equal(nobodyAsked([typed], "2"), false);
 });

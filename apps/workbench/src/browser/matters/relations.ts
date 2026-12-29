@@ -43,13 +43,16 @@ const around = (words: string, name: string): MatterLinkView["words"] => { const
 /** What the page says of it at the end of the later one's row. */
 export function linkView({ relation, a, passed }: Linked, nameOf: NameOf): MatterLinkView {
   const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
+  // The conversation that stopped for it is on its way again: there is nothing to take back.
+  if (passed && wanted(relation)) return { id, words: around(t.text("workbench.matters.link-goes-on", { name: SLOT }), nameOf(wantsOf(relation)!.item_id)), settled: true };
   if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };
   if (relation.read) return { id, suggested: true, words: ["", "", reason.words ?? ""] };
   if (kind === "order") return { id, order: true, words: around(t.text("workbench.matters.link-first", { name: SLOT }), nameOf(a)) };
   return { id, words: around(t.text(kind === "affected" ? "workbench.matters.link-basis" : wanted(relation) ? "workbench.matters.link-wants" : "workbench.matters.link-both", { thing: SLOT }), thing) };
 }
 /** One of the two has not changed it yet: it stopped, for the person to say which goes first. */
-const wanted = ({ evidence }: Relation): boolean => evidence.some(({ did }) => did === "wants");
+export const wantsOf = ({ evidence }: Relation): RelationEvidence | undefined => evidence.find(({ did }) => did === "wants");
+const wanted = (relation: Relation): boolean => wantsOf(relation) !== undefined;
 /** What it is called in a list, and who says so. */
 export const linkWords = (relation: Relation, nameOf: NameOf): { title: string; from: string } => ({ title: linkView({ relation, a: relation.a.item_id, b: relation.b.item_id }, nameOf).words.join(""),
   from: t.text(relation.read ? "workbench.matters.rel-suggested" : KIND[relation.kind]) });
@@ -131,17 +134,23 @@ export const matterKin = (found: RelationsFindResult | undefined, failed: boolea
 /** The matter one waits for by the task board, where nobody put it there from here. */
 export const boardWait = (found: RelationsFindResult | undefined, id: string): string | undefined => found?.relations.find(({ kind, state, b }) => kind === "order" && state === "fact" && b.item_id === id)?.a.title;
 
+/** A conversation of the Assistant's, the one kind that stops before a change. */
+const WORK = "assistant_work";
+/** The conversation that stopped for it, to be let go on. */
+export const stoppedFor = (relation: Relation): string | undefined => { const by = wantsOf(relation)?.by; return by?.kind === WORK ? by.id : undefined; };
 /** Lets a burst of changes end first; what is in the way of the person is said soon enough. */
 const SETTLES_MS = 700;
 /** Reads them for a page in view, again after anything changed, one read at a time. */
-export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void) {
+/** `also`: those drawn by their id, wherever they are: they are read whatever else is told between the same two. */
+export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => []) {
   let found: RelationsFindResult | undefined, failed = false, timer = 0, reading: Promise<void> | undefined, next: Promise<void> | undefined;
   /** One matter has nothing to do with another, but for the order it still stands in. */
   const several = () => { const { groups, orders } = host.view.read().mainline; return orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
   const once = async () => {
     let read: RelationsFindResult | undefined, broke = false;
-    if (several()) try { read = await host.call<RelationsFindResult>("/api/mainline/relations/find", {}); } catch { broke = true; }
-    const same = broke ? failed : !failed && JSON.stringify([read?.relations, read?.missing]) === JSON.stringify([found?.relations, found?.missing]);
+    const ids = also(), what = (one: RelationsFindResult | undefined) => JSON.stringify([one?.relations, one?.missing, one?.also, one?.free]);
+    if (ids.length || several()) try { read = await host.call<RelationsFindResult>("/api/mainline/relations/find", ids.length ? { also: ids } : {}); } catch { broke = true; }
+    const same = broke ? failed : !failed && what(read) === what(found);
     // What was read before stands until it is known better: a read that failed takes nothing off the page that a press may be on its way to.
     if (!broke) found = read;
     failed = broke;
@@ -156,6 +165,8 @@ export function createRelationReader(host: Pick<MattersHost, "call" | "view">, i
   return {
     read: () => ({ found, failed }), now,
     later() { if (inView() && !document.hidden) timer ||= window.setTimeout(() => { timer = 0; if (inView()) void now(); }, SETTLES_MS); },
-    of: (id: string): Relation | undefined => found?.relations.find(relation => relation.relation_id === id),
+    of: (id: string): Relation | undefined => [...found?.relations ?? [], ...found?.also ?? []].find(relation => relation.relation_id === id),
+    /** It was asked before a change, and nothing is in its way any more: the conversation that may go on. */
+    free: (id: string): string | undefined => found?.free?.find(one => one.relation_id === id && one.by.kind === WORK)?.by.id,
   };
 }

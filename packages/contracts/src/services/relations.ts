@@ -64,9 +64,13 @@ export interface ObjectTouch { readonly at: string; readonly session?: string; r
 /** What the work records hold of it (`horizontal/observation`), and what of them was not there. */
 export interface ObjectTouches { readonly touches: readonly ObjectTouch[]; readonly missing: readonly RelationsMissing[] }
 
-export interface RelationsFindRequest { item_id?: string; subject?: ActionSubject }
-/** `since`: from when on the records were looked at. */
-export interface RelationsFindResult { relations: Relation[]; since: string; missing: RelationsMissing[] }
+/** `also`: these as well, by their id, whatever else is told between the same two. */
+export interface RelationsFindRequest { item_id?: string; subject?: ActionSubject; also?: string[] }
+/**
+ * `since`: from when on the records were looked at. `also`: those asked for by id that stand, an answered order too. `free`: those of them a
+ * conversation stopped for before a change, where nothing is in its way any more and it has not gone on: `by` is that conversation.
+ */
+export interface RelationsFindResult { relations: Relation[]; since: string; missing: RelationsMissing[]; also?: Relation[]; free?: { relation_id: string; by: ActionSubject }[] }
 export interface RelationDecideRequest {
   relation_id: string;
   /**
@@ -122,8 +126,8 @@ export const relationActions = {
     title: "Find how work items are related", description: "Find which open work items wait for each other, change the same thing, rest on something that changed since, or use the same thing, with the evidence, and what an assistant suggested from reading them (reason read). Give item_id or subject to ask about one. missing names records that could not be looked at: then no result does not mean unrelated.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     result_items: { list: "relations", id: "relation_id" },
-    input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA } } as const),
-    output_schema: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, since: at,
+    input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA, also: { type: "array", maxItems: 100, items: id, description: "Relations to tell by their id besides, also when another one is told between the same two." } } } as const),
+    output_schema: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, since: at, also: { type: "array", items: RELATION_SCHEMA }, free: { type: "array", items: { type: "object", properties: { relation_id: id, by: ACTION_SUBJECT_SCHEMA }, required: ["relation_id", "by"] } },
       missing: { type: "array", items: { type: "object", properties: { code: { enum: ["off", "paused", "lost", "expired", "unread"] }, from: at, to: at }, required: ["code"] } } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
   decide: { capability_id: "relations.decide", operation: "command", action: { ...settles,
     title: "Settle how two work items are related", description: "Record the person's answer to one relation from relations.find: put one work item before the other (choice first, with its item_id in first; an order they set can be turned round the same way), or put the relation away (dismiss). Use only when the person says so. Refused once what it rests on has changed.",

@@ -103,16 +103,9 @@ export function isSafePackagedSvgPath(svgPath: unknown): svgPath is string {
 function decodeXmlEntities(raw: string): string | null {
   let valid = true;
   const decoded = raw.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|([A-Za-z]+));/gu, (match, dec?: string, hex?: string, named?: string) => {
-    if (dec !== undefined) {
-      const code = Number.parseInt(dec, 10);
-      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-        valid = false;
-        return "";
-      }
-      return String.fromCodePoint(code);
-    }
-    if (hex !== undefined) {
-      const code = Number.parseInt(hex, 16);
+    const digits = dec ?? hex;
+    if (digits !== undefined) {
+      const code = Number.parseInt(digits, dec !== undefined ? 10 : 16);
       if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
         valid = false;
         return "";

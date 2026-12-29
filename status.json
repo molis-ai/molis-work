@@ -1,6 +1,6 @@
 {
-  "revision": "0112cd66887ba2af5b898d6a311e6f4ebdc5b3ab",
-  "generatedAt": "2026-12-29T02:26:54Z",
+  "revision": "e95ccedd1eeb64b07fc6f85174bc0ca2186aac50",
+  "generatedAt": "2026-12-29T02:37:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8980,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0112cd66887ba2af5b898d6a311e6f4ebdc5b3ab/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e95ccedd1eeb64b07fc6f85174bc0ca2186aac50/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10120,10 +10120,6 @@
       "title": "汇总本轮审查修复，在同一分支继续验证和交接"
     },
     {
-      "number": 4521,
-      "title": "收起演示稿配色，支持放弃未编辑的新稿"
-    },
-    {
       "number": 4530,
       "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
     },
@@ -10186,6 +10182,10 @@
     {
       "number": 4565,
       "title": "在设置正文内新建和编辑角色，保留工作台导航和输入栏"
+    },
+    {
+      "number": 4566,
+      "title": "修复右栏同一份文件重复展开和窄栏操作被裁切"
     }
   ]
 }

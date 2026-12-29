@@ -89,7 +89,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   const runScenario = async (responses: {
     auth: () => Promise<unknown>;
     dir: () => Promise<unknown>;
-    rules: () => Promise<unknown>;
+    rules: (project: string, save: boolean) => Promise<unknown>;
     tier?: () => Promise<unknown>;
     context?: () => Promise<unknown>;
   }) => {
@@ -158,9 +158,9 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
         return match ? parts[match[1]!] ?? null : null;
       },
     };
-    const molisWorkRequest = Object.assign(async (url: string) => {
+    const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string }) => {
       if (url === "/api/host/directory-grants") return responses.dir();
-      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
+      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules(new URL(url, "http://localhost").searchParams.get("project")!, init?.method === "POST");
       if (url.startsWith("/api/settings/authorizations/command-tier")) {
         return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null, offered: false } };
       }
@@ -177,7 +177,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       },
       window: { addEventListener() {}, dispatchEvent() {} },
       Option: class { constructor(readonly textContent: string, readonly value: string) {} },
-      URLSearchParams,
+      URLSearchParams, AbortController,
       CustomEvent: class {},
       molisWorkRequest,
       t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
@@ -187,10 +187,11 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     };
     ctx.globalThis = ctx;
     runInNewContext(AUTHORIZATION_SETTINGS_CLIENT, ctx);
-    for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
+    await settle();
     return parts;
   };
 
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const calm = { auth: async () => ({ entries: [], owners: [], clients: [] }), dir: async () => ({ grants: [] }), rules: async () => ({ project_default_requires_person: false, rules: [] }) };
   const selected = await runScenario(calm);
   const toggle = (scope: string) => selected["scope-bar"]!.children.find(btn => btn.dataset.authorizationScope === scope)!.click();
@@ -204,6 +205,30 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   assert.equal(selected.project!.value, "home");
   toggle("space");
   assert.equal(selected.project!.value, "personal", "return to the project selected from the dropdown");
+
+  const late = Promise.withResolvers<void>(), saves: string[] = [];
+  const page = await runScenario({ ...calm, async rules(project, save) {
+    if (save) { saves.push(project); await late.promise; }
+    return { project_default_requires_person: project === "proj-alpha" && saves.length > 0, rules: [] };
+  } });
+  const switchTo = (project: string) => {
+    page.project!.value = project;
+    for (const change of page.project!.listeners.get("change")!) change();
+  };
+  const toggleRule = page["default-switch"]!;
+  toggleRule.checked = true;
+  for (const change of toggleRule.listeners.get("change")!) change();
+  switchTo("personal");
+  const hiddenWhileLoading = page["rules-section"]!.hidden;
+  await settle();
+  late.resolve();
+  await settle();
+  assert.deepEqual(saves, ["proj-alpha"]);
+  assert.deepEqual([hiddenWhileLoading, toggleRule.checked, toggleRule.disabled, page["rule-status"]!.hidden],
+    [true, false, false, true], "a late save in Alpha must not change the personal project's switch or status");
+  switchTo("proj-alpha");
+  await settle();
+  assert.equal(toggleRule.checked, true);
 
   // 0. What plugins can see of the person's work: the switch as stored, and a failed read said in its own place, never as "on".
   const contextOff = await runScenario({ ...calm, context: async () => ({ enabled: false, plugins: [] }) });

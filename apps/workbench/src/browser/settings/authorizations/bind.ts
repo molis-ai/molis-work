@@ -486,6 +486,7 @@ function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(attr(name))!;
   const ui = globalThis.t.text;
   const project = part<HTMLSelectElement>("project");
+  let scope = project.value;
   const ctx: AuthCtx = {
     root, list: part("list"), detail: part("detail"), banner: part("error"), summaryEl: part("summary"), emptyEl: part("empty"),
     project, owner: part<HTMLSelectElement>("owner"), client: part<HTMLSelectElement>("client"), search: part<HTMLInputElement>("search"),
@@ -507,29 +508,29 @@ function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
       else if (isProjectValue(project.value)) params.set("project", project.value);
       return params;
     },
-    async revokeRow(item, trigger) {
-      if (ctx.saving) return;
-      ctx.saving = true; trigger.disabled = true; ctx.banner.hidden = true;
-      try {
+    revokeRow(item, trigger) {
+      return save(async current => {
+        trigger.disabled = true; ctx.banner.hidden = true;
         if (item.kind === "directory-grant") {
           await molisWorkRequest("/api/host/directory-grants/grant/" + encodeURIComponent(item.id), {
             method: "DELETE",
           });
-          ctx.dirGrants = ctx.dirGrants.filter((g) => g.grant_id !== item.id);
+          if (current()) ctx.dirGrants = ctx.dirGrants.filter((g) => g.grant_id !== item.id);
         } else {
           const saved = await authRequest(ctx.query(), "", {
             method: "POST",
             body: { owner: item.owner, id: item.id, expected: item.expected, kind: "revoke" },
           });
-          ctx.grants = ctx.grants.map((g) => (authIdentity(g) === authIdentity(saved) ? saved : g));
+          if (current()) ctx.grants = ctx.grants.map((g) => (authIdentity(g) === authIdentity(saved) ? saved : g));
         }
         window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+        if (!current()) return;
         // Work that already went to that plugin is its own and goes on (S-agent-handover); everything else of a permission taken back stops.
         window.molisToast?.(groupKindOf(item) === "deny" ? ui("workbench.authorization.restriction-removed", { title: item.title })
           : item.kind !== "directory-grant" && item.owner === "plugin-handover" ? ui("workbench.authorization.revoked-toast-handover", { title: item.title })
           : ui("workbench.authorization.revoked-toast", { title: item.title }));
         paintAuthList(ctx);
-      } catch (failure) { problem(ctx.banner, failure); trigger.disabled = false; } finally { ctx.saving = false; }
+      }, failure => { problem(ctx.banner, failure); trigger.disabled = false; });
     },
     async openNarrow(selected) {
       const next = ++ctx.detailGeneration, params = ctx.query();
@@ -546,27 +547,53 @@ function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
     },
     async submitRule(body) {
       const pid = ctx.activeProjectId();
-      if (!pid || ctx.saving || !ctx.policy) return;
+      if (!pid || !ctx.policy) return;
       const previousChecked = Boolean(ctx.policy.project_default_requires_person);
-      ctx.saving = true; ctx.ruleSwitch.disabled = true; ctx.ruleError.hidden = true; ctx.ruleStatus.hidden = true;
-      try {
-        ctx.policy = await authRequest<Policy>(new URLSearchParams({ project: pid }), "/project-rules", { method: "POST", body });
+      await save(async current => {
+        ctx.ruleError.hidden = true; ctx.ruleStatus.hidden = true;
+        const policy = await authRequest<Policy>(new URLSearchParams({ project: pid }), "/project-rules", { method: "POST", body });
+        if (!current()) return;
+        ctx.policy = policy;
         ctx.ruleStatus.textContent = ui("workbench.authorization.updated"); ctx.ruleStatus.hidden = false; paintProjectRules(ctx);
-      } catch (failure) { problem(ctx.ruleError, failure); if (body.kind === "set") ctx.ruleSwitch.checked = previousChecked; }
-      finally { ctx.saving = false; ctx.ruleSwitch.disabled = false; }
+      }, failure => { problem(ctx.ruleError, failure); if (body.kind === "set") ctx.ruleSwitch.checked = previousChecked; });
     },
     loadReviews: (take) => loadReviewHistory(ctx, take),
-    load: () => loadAuthData(ctx),
+    load() {
+      if (scope !== project.value) {
+        scope = project.value;
+        ctx.policy = null; ctx.grants = []; ctx.dirGrants = [];
+        ctx.rulesSection.hidden = ctx.ruleStatus.hidden = ctx.emptyEl.hidden = ctx.detail.hidden = true;
+        ctx.list.replaceChildren(); ctx.summaryEl.replaceChildren(); ctx.detail.replaceChildren();
+        ++ctx.detailGeneration;
+      }
+      return loadAuthData(ctx);
+    },
   };
-  const narrow = narrowView(ctx.detail, async (current, keep) => {
+  async function save(run: (current: () => boolean) => Promise<void>, failed: (error: unknown) => void) {
     if (ctx.saving) return;
-    ctx.saving = true;
-    try {
+    const { generation } = ctx, started = scope;
+    const current = () => ctx.current() && ctx.generation === generation;
+    ctx.saving = ctx.ruleSwitch.disabled = true;
+    try { await run(current); }
+    catch (error) { if (current()) failed(error); }
+    finally {
+      ctx.saving = false;
+      ctx.ruleSwitch.disabled = !ctx.policy;
+      // A read started during the write could have returned the old state, even after switching away and back.
+      if (ctx.current() && started === scope && generation !== ctx.generation) void ctx.load();
+    }
+  }
+  const narrow = narrowView(ctx.detail, (current, keep) => {
+    const { detailGeneration } = ctx;
+    const sameDetail = () => ctx.detailGeneration === detailGeneration && !ctx.detail.hidden;
+    return save(async visible => {
       const saved = await authRequest(ctx.query(), "", { method: "POST", body: { owner: current.owner, id: current.id, expected: current.expected, kind: "narrow", keep } });
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+      if (!visible()) return;
       ctx.grants = ctx.grants.map((g) => (authIdentity(g) === authIdentity(saved) ? saved : g));
-      paintAuthList(ctx); ctx.narrow.paintNarrowDetail(saved, ui("workbench.authorization.updated"));
-    } catch (failure) { ctx.narrow.report(failure); } finally { ctx.saving = false; }
+      paintAuthList(ctx);
+      if (sameDetail()) ctx.narrow.paintNarrowDetail(saved, ui("workbench.authorization.updated"));
+    }, failure => { if (sameDetail()) ctx.narrow.report(failure); });
   });
   const submitDefault = () => { if (ctx.policy) void ctx.submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ctx.ruleSwitch.checked }); };
   ctx.ruleSwitch?.addEventListener("change", submitDefault);

@@ -754,7 +754,7 @@
     "coding.mcp-config.saved": "MCP 設定を保存しました。まだ接続していません。サーバーを有効にし、展開して「接続」を選んでください。",
     "coding.mcp-config.saved-newer": "「{name}」を保存しました。その後の変更はまだ保存していません。",
     "coding.mcp-config.saved-other": "先ほど送信した「{name}」の設定を保存しました。",
-    "coding.mcp-config.unreadable": "MCP の状態を読み込めませんでした。",
+    "coding.mcp-config.unreadable": "MCP サーバーの一覧を更新できませんでした。",
     "coding.mcp.configure": "MCP サーバーを設定",
     "coding.mcp.none": "MCP 資料の提供元がありません。Coding の設定で、資料を提供するサーバーに接続しているか確認してください。",
     "coding.mcp.note": "次のターンから、選択したサーバーの資料をモデルが読み取れます。切断や設定変更後は提供元を選び直してください。接続済みのツールは個別に選ぶ必要がなく、承認が必要な操作の前に確認します。",

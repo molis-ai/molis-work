@@ -808,7 +808,7 @@
     "coding.mcp-config.saved": "MCP configuration saved. To connect, make sure the server is enabled, expand it and choose Connect.",
     "coding.mcp-config.saved-newer": "Saved “{name}”. Your latest edits are still unsaved.",
     "coding.mcp-config.saved-other": "Saved the earlier changes to “{name}”.",
-    "coding.mcp-config.unreadable": "MCP state can’t be read right now.",
+    "coding.mcp-config.unreadable": "The MCP server list couldn’t be refreshed.",
     "coding.mcp.configure": "Set up MCP servers",
     "coding.mcp.none": "No MCP resource sources are available. In Coding settings, check that a connected server provides resources.",
     "coding.mcp.note": "Starting next turn, the model can read resources from the selected servers. Select them again after a disconnect or configuration change. Connected tools don’t need separate selection. You’ll be asked before actions requiring approval.",

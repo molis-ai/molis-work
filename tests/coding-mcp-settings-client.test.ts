@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { pageRequest as pageRequestWithView } from "./fixtures/page-request.js";
 import { workbench as codingWorkbench } from "@molis-ai/molis-work-plugin-coding/registration";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
@@ -31,7 +32,7 @@ class FakeElement {
     return this.#parts.get(key)!;
   }
   matches(selector: string) { return selector === "[data-coding-settings]"; }
-  closest() { return null; }
+  closest(selector: string) { return selector === "[data-molis-failure-step]" && this.attrs["data-molis-failure-step"] ? this : null; }
   querySelector(selector: string) { return selector === "[data-coding-workbench]" ? null : this.part(selector); }
   querySelectorAll(_selector: string): FakeElement[] { return []; }
   append(...nodes: (FakeElement | string)[]) { this.children.push(...nodes.filter((node): node is FakeElement => typeof node !== "string")); }
@@ -39,7 +40,10 @@ class FakeElement {
   remove() { this.isConnected = false; }
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.#listeners.set(type, [...(this.#listeners.get(type) ?? []), listener]); }
   removeEventListener() {}
-  fire(type: string) { return Promise.all((this.#listeners.get(type) ?? []).map(listener => listener({ preventDefault() {} }))); }
+  fire(type: string, target: FakeElement = this) {
+    const event = { target, preventDefault() {} };
+    return Promise.all((this.#listeners.get(type) ?? []).map(listener => listener(event)));
+  }
   readonly attrs: Record<string, string> = {};
   setAttribute(name: string, value: string) { this.attrs[name] = value; }
   prepend(...strings: string[]) { this.#text = strings.join("") + this.#text; }
@@ -124,7 +128,7 @@ function codingSrcdocFixture(
   const mcpRoot = settingsRoot.part("[data-coding-settings]").part("[data-coding-mcp-settings]");
   const document = Object.assign(new FakeElement(), {
     createElement: () => new FakeElement(),
-    documentElement: { lang: locale },
+    documentElement: { lang: locale, dataset: {} },
     hidden: false,
   });
   const requests: RequestLog[] = [];
@@ -145,15 +149,13 @@ function codingSrcdocFixture(
     document,
     HTMLElement: FakeElement,
     URL,
-    molisWorkRequest: pageRequestWithView({
-      fetch: rawFetch,
-      origin: "http://127.0.0.1:1", token: () => "token", newKey: () => "key", readText: pageText(locale, "coding"),
-    }, () => new FakeElement()),
+    // Use the page's actual failure-step handler so a retry click exercises the registered action.
+    fetch: rawFetch, location: { origin: "http://127.0.0.1:1" }, crypto: { randomUUID: () => "key" },
     setInterval: () => { intervalStarts++; return intervalStarts; },
     clearInterval: () => {},
   };
   ctx.globalThis = ctx;
-  const mount = vm.runInNewContext(`${pageTextScript(locale, "coding")}\n(${factory})`, ctx) as (host: unknown) => void;
+  const mount = vm.runInNewContext(`${pageTextScript(locale, "coding")}\n${UI_REQUEST_CLIENT_SCRIPT}\n(${factory})`, ctx) as (host: unknown) => void;
   mount({
     root: settingsRoot, mount: { target_slot_id: "workbench.settings" },
     view: { initial: { settings: { project: { name: "Project", project_id: "project-1", href: "/projects/project-1/" }, projects: [], runtimes: [] } } },
@@ -176,7 +178,7 @@ function codingSrcdocFixture(
   const serverList = mcpRoot.part("[data-mcp-servers]");
   const settled = () => new Promise<void>(resolve => setImmediate(resolve));
   const form = mcpRoot.part("[data-mcp-config]");
-  return { form, field: form.elements.namedItem, reset: mcpRoot.part("[data-mcp-reset]"), formTitle: mcpRoot.part("[data-mcp-form-title]"),
+  return { document, form, field: form.elements.namedItem, reset: mcpRoot.part("[data-mcp-reset]"), formTitle: mcpRoot.part("[data-mcp-form-title]"),
     status, serverList, confirmCalls, requests, settled, intervalStarts: () => intervalStarts, triggerRefresh: () => refreshHandler?.(), invalidations: () => invalidations };
 }
 
@@ -376,4 +378,66 @@ for (const next of ["reset", "edit", "revert", "failed"] as const) test("MCP set
   await page.settled();
   const target = next === "reset" ? {} : next === "edit" ? { id: "two", expected_version: 8 } : { id: "one", expected_version: next === "failed" ? 1 : 2 };
   assert.deepEqual(saves(page), [{ ...posted("First change"), id: "one", expected_version: 1 }, { ...posted(latest), ...target }]);
+});
+
+const listing = (...mcp: (typeof savedServer)[]) => answer(200, { mcp, workspaces: [] });
+const unreachable = answer(503, { error: "Offline", code: "actions.unavailable", recovery: "retry" });
+
+for (const late of ["empty", "failed"] as const) test("MCP settings read the list after Save even when a previous read returns late — " + late, async () => {
+  const earlier = Promise.withResolvers<Answer>(), latest = Promise.withResolvers<Answer>();
+  let reads = 0;
+  const page = codingSrcdocFixture((_url, method) => {
+    if (method === "POST") return answer(200, { server: savedServer });
+    reads++;
+    return reads === 1 ? listing({ ...savedServer, label: "Before" }) : reads === 2 ? earlier.promise : latest.promise;
+  });
+  await page.settled();
+  const prior = page.triggerRefresh();
+  await fill(page, "Notes");
+  await page.form.fire("submit");
+  await page.settled();
+  const again = page.triggerRefresh();
+  assert.equal(reads, 2);
+  earlier.resolve(late === "empty" ? listing() : unreachable);
+  await page.settled();
+  assert.equal(reads, 3);
+  assert.equal(page.status.textContent, pageText("zh", "coding")("coding.mcp-config.saved"), "show the confirmed save while the list is loading");
+  assert.ok(page.serverList.children[0]!.children[0]!.textContent.includes("Before"), "no stale empty list");
+  latest.resolve(listing(savedServer));
+  await Promise.all([prior, again]);
+  await page.settled();
+  assert.deepEqual(page.serverList.children.map(row => row.dataset.server), ["one"]);
+  assert.ok(page.serverList.children[0]!.children[0]!.textContent.includes("Notes"));
+  assert.equal(page.status.textContent, pageText("zh", "coding")("coding.mcp-config.saved"));
+  assert.deepEqual(saves(page), [posted("Notes")]);
+});
+
+test("MCP settings distinguish a successful save from a failed list refresh, and retry only the read", async () => {
+  const first = Promise.withResolvers<Answer>(), text = pageText("zh", "coding");
+  let reads = 0;
+  const page = codingSrcdocFixture((_url, method) => {
+    if (method === "POST") return first.promise;
+    reads++;
+    return reads === 1 ? listing() : reads <= 3 ? unreachable : listing(savedServer);
+  });
+  await page.settled();
+  await fill(page, "Notes");
+  await page.form.fire("submit");
+  await fill(page, "Still typing");
+  first.resolve(answer(200, { server: savedServer }));
+  await page.settled();
+  for (const expected of [2, 3]) {
+    assert.equal(reads, expected);
+    assert.ok(page.status.textContent.includes(text("coding.mcp-config.saved-newer", { name: "Notes" })));
+    assert.ok(page.status.textContent.includes(text("coding.mcp-config.unreadable")));
+    const retry = page.status.children[0]!.children[0]!;
+    assert.equal(retry.attrs["data-molis-failure-step"], "retry");
+    await page.document.fire("click", retry);
+    await page.settled();
+  }
+  assert.deepEqual(page.requests.map(row => row.method), ["GET", "POST", "GET", "GET", "GET"]);
+  assert.deepEqual(page.serverList.children.map(row => row.dataset.server), ["one"]);
+  assert.equal(page.field("label").value, "Still typing");
+  assert.equal(page.status.textContent, text("coding.mcp-config.saved-newer", { name: "Notes" }));
+  assert.equal(page.status.children.length, 0);
 });

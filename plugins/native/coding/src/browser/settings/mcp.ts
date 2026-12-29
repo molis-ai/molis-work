@@ -24,19 +24,24 @@ interface Mcp {
   workspaces: Workspace[];
   draft: { editing: { id: string; version: number } | null; revision: number };
   readonly pending: Map<string, Control>;
-  inFlight: boolean;
+  inFlight?: Promise<void>;
+  again?: boolean;
+  saved?: string;
+  announceRead: boolean;
 }
 
 const currentLocale = () => document.documentElement.lang || "";
 const isHidden = (state: Mcp) => document.hidden || Boolean(state.root.closest("[hidden]"));
 
 const unreadable = (state: Mcp, error: unknown) => {
-  showFailure(state.q("[data-mcp-status]"), error, uiText.text("coding.mcp-config.unreadable"), {
-    retry: () => void refresh(state).then(() => status(state, uiText.text("coding.mcp-config.read")), next => unreadable(state, next)),
-  });
+  state.announceRead = true;
+  const context = [state.saved, uiText.text("coding.mcp-config.unreadable")].filter(Boolean).join(" ");
+  showFailure(state.q("[data-mcp-status]"), error, context, { retry: () => void refresh(state) });
 };
 
 const status = (state: Mcp, text: string) => {
+  state.announceRead = false;
+  delete state.saved;
   state.q("[data-mcp-status]").textContent = text;
 };
 const api = <Answer>(state: Mcp, path: string, body?: unknown) =>
@@ -147,29 +152,51 @@ function render(state: Mcp) {
   if (!state.servers.length) list.textContent = uiText.text("coding.mcp-config.none");
 }
 
-/** Reads the servers and the project's directories through Coding's own route and draws them. */
-async function refresh(state: Mcp) {
-  if (state.inFlight) return;
-  state.inFlight = true;
-  try {
-    const result = await api<{ mcp?: McpServer[]; workspaces: Workspace[] }>(state, "/state");
-    if (!state.host.scope.alive) return;
-    state.servers = result.mcp || [];
-    state.workspaces = result.workspaces;
-    const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
-    if (select.dataset.options !== key) {
-      select.replaceChildren(...state.workspaces.map(item => {
-        const option = el("option", item.canonical_path);
-        option.value = item.workspace_id;
-        return option;
-      }));
-      select.dataset.options = key;
-      if (state.workspaces.some(item => item.workspace_id === previous)) select.value = previous;
-    }
-    render(state);
-  } finally {
-    state.inFlight = false;
+type Listing = { mcp?: McpServer[]; workspaces: Workspace[] };
+
+function showList(state: Mcp, result: Listing) {
+  state.servers = result.mcp || [];
+  state.workspaces = result.workspaces;
+  const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
+  if (select.dataset.options !== key) {
+    select.replaceChildren(...state.workspaces.map(item => {
+      const option = el("option", item.canonical_path);
+      option.value = item.workspace_id;
+      return option;
+    }));
+    select.dataset.options = key;
+    if (state.workspaces.some(item => item.workspace_id === previous)) select.value = previous;
   }
+  render(state);
+}
+
+/** A refresh requested during a read needs a newer answer, in particular just after a save. */
+function refresh(state: Mcp): Promise<void> {
+  if (state.inFlight) {
+    state.again = true;
+    return state.inFlight;
+  }
+  const read = async () => {
+    try {
+      do {
+        state.again = false;
+        try {
+          const result = await api<Listing>(state, "/state");
+          if (!state.host.scope.alive) return;
+          if (state.again) continue;
+          showList(state, result);
+          if (state.announceRead) status(state, state.saved ?? uiText.text("coding.mcp-config.read"));
+          delete state.saved;
+        } catch (error) {
+          if (!state.again && state.host.scope.alive) unreadable(state, error);
+        }
+      } while (state.again && state.host.scope.alive);
+    } finally {
+      delete state.inFlight;
+    }
+  };
+  state.inFlight = read();
+  return state.inFlight;
 }
 
 /** Asks the Host to connect, disconnect, cancel or remove a server. */
@@ -201,7 +228,7 @@ async function control(state: Mcp, server: McpServer, action: Control) {
   } finally {
     if (action !== "cancel") state.pending.delete(server.id);
     if (state.host.scope.alive) {
-      await refresh(state).catch(error => { if (state.host.scope.alive) showFailure(state.q("[data-mcp-status]"), error); });
+      await refresh(state);
       if (state.host.scope.alive) render(state);
     }
   }
@@ -229,6 +256,7 @@ async function submit(state: Mcp, event: Event) {
   const button = state.form.querySelector<HTMLButtonElement>("[type=submit]");
   if (!button || button.disabled) return;
   button.disabled = true;
+  delete state.saved;
   const { draft } = state, revision = draft.revision;
   try {
     const { server } = await api<{ server: McpServer }>(state, "/mcp", formBody(state));
@@ -240,8 +268,10 @@ async function submit(state: Mcp, event: Event) {
       if (newer) targetForm(state, server);
       else reset(state);
     }
-    status(state, moved ? uiText.text("coding.mcp-config.saved-other", { name: server.label })
-      : newer ? uiText.text("coding.mcp-config.saved-newer", { name: server.label }) : uiText.text("coding.mcp-config.saved"));
+    const saved = moved ? uiText.text("coding.mcp-config.saved-other", { name: server.label })
+      : newer ? uiText.text("coding.mcp-config.saved-newer", { name: server.label }) : uiText.text("coding.mcp-config.saved");
+    status(state, saved);
+    state.saved = saved;
     await refresh(state);
   } catch (error) {
     if (!state.host.scope.alive) return;
@@ -262,7 +292,7 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     if (!found) throw new Error("mcp settings: " + name);
     return found as Kind;
   };
-  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], draft: { editing: null, revision: 0 }, pending: new Map(), inFlight: false };
+  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], draft: { editing: null, revision: 0 }, pending: new Map(), announceRead: true };
   const listenOptions = { signal: host.scope.signal };
   for (const event of ["input", "change"]) form.addEventListener(event, () => { state.draft.revision++; }, listenOptions);
   form.addEventListener("submit", event => void submit(state, event), listenOptions);
@@ -277,26 +307,20 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
   }, listenOptions);
   field("transport").addEventListener("change", () => transport(state), listenOptions);
   q("[data-mcp-reset]").addEventListener("click", () => reset(state), listenOptions);
-  const read = () => refresh(state)
-    .then(() => { if (host.scope.alive) status(state, uiText.text("coding.mcp-config.read")); })
-    .catch(error => { if (host.scope.alive) unreadable(state, error); });
-  const offRefresh = host.onRefresh(async () => {
-    if (!host.scope.alive) return;
-    await refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
-  });
+  const offRefresh = host.onRefresh(() => { if (host.scope.alive) return refresh(state); });
   if (typeof offRefresh === "function") host.scope.own(offRefresh);
   const onVisibilityChanged = () => {
     if (!state.root.isConnected || !host.scope.alive || host.scope.signal.aborted) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);
       return;
     }
-    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
+    if (!isHidden(state) && !state.inFlight) void refresh(state);
   };
   document.addEventListener("visibilitychange", onVisibilityChanged, listenOptions);
   host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));
   transport(state);
   // The first read fills both the server list above the form and its workspace selector.
-  void read().finally(() => { if (host.scope.alive) form.hidden = false; });
+  void refresh(state).finally(() => { if (host.scope.alive) form.hidden = false; });
 }
 
 // Merged from browser/settings/page.ts

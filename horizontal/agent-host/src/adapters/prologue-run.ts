@@ -11,7 +11,7 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
-import type { ToldOpening } from "../rounds/going-on.js";
+import { HOST_MATERIALS, type ToldOpening } from "../rounds/going-on.js";
 import { modelIdleMsOf, protocolSupportsKnob, roundTextReader, runModelParams } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import { memoryTokens, observationRetention } from "./prologue-frozen.js";
@@ -206,7 +206,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         ...readerFacts(input.memory),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: false,
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
-        budgetTokens: memoryTokens(input.provenance.frozen.model_context?.window_tokens) } } : {}),
+        budgetTokens: memoryTokens(input.provenance.frozen.model_context?.window_tokens, input.text_materials?.find(one => one.material_id === HOST_MATERIALS.memory)?.text ?? "") } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
       ...(parts.repeatNotice === false ? { repeatNotice: { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } } : {}),

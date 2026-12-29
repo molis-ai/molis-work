@@ -1,31 +1,26 @@
-import type { CapabilityStepReader } from "../action-words.js";
+import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
-import type { ExecutorHanded } from "./assistant-action-policy.js";
+import type { MemoryServicePorts, MemoryService, AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import type { AssistantFollowUpPorts } from "./assistant-followups.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assistantRoundOpen, type AssistantWork, type AssistantWorkObject, type AssistantWorkState, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantSendInput, type AssistantWorkView, type AssistantCharacter, type AssistantCharacterRef } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { WebLocale } from "../web-locale.js";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantRoundFactPorts } from "./assistant-round-materials.js";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
-import type { ScopedRole } from "../plugin-local-tools-service.js";
-import type { SkillUse } from "../agent-definitions/skill-settings.js";
+import type { SkillSelection, RoleMaterial, ScopedRole } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillBodyReadResult, SkillCatalogEntry, SkillUse } from "@molis-ai/molis-work-contracts/services/skills";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantTerminals, TerminalReading } from "./assistant-terminal.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
-import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
-import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
+import type { AssistantPersonDecision, PersonActions, ExecutorHanded } from "./assistant-executor.js";
 import type { AssistantLandingPorts, ReadMaterial } from "./assistant-external-sessions.js";
 import type { SentWithTurn } from "./assistant-turn-context.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -40,6 +35,16 @@ export function pendingAssistantControl(work: StoredWork, state: AssistantWorkSt
   if (work.executor.kind !== "assistant" || !assistantRoundOpen(state)) return;
   if (work.continuation_hold === "stopped") return "stopping";
   if (work.continuation_hold === "paused" && state !== "paused") return "pausing";
+}
+
+/** What the Host brings to the Assistant whatever Home it serves; `AssistantServicePorts` are one Home's. */
+export interface AssistantHostParts {
+  /** The language a round answers in, with the name its instructions call it by. */
+  replyLanguage(locale: UiLanguageTag): NonNullable<AgentStartAuthority["reply_language"]>;
+  /** Serves the start of one owner's continuations on this Agent Host; the function given back withdraws it. */
+  serveStarts(host: AgentHost, owner: AgentContinuationStartRequest["owner"], start: (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>): () => void;
+  /** Which of a round's materials its replies cite, by position, read the way the page draws those replies. */
+  citedMaterials(replies: readonly string[], sources: readonly (AssistantMaterial["citation"] | null)[]): ReadonlySet<number>;
 }
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
@@ -63,13 +68,13 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
   hostForDraftPermissions?(): Promise<AgentHost | undefined>;
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
-  lastLocale?(): WebLocale;
+  lastLocale?(): UiLanguageTag;
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
   workTitle?: import("./assistant-service.js").AssistantWorkTitler;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `sent`: what the person sent with the turn this is for, and the files of it a tool may send on. Absent for anything that is no turn (a job looked up, a report read): nothing of the person's work is read then. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
-  authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
+  authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: UiLanguageTag, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** A plugin's name now, in the reader's language; nothing for one that is not there any more. */
@@ -138,7 +143,7 @@ export interface AssistantCaller {
   original_input?: Omit<HostOfferedOriginalInput, "action">;
   project_ref: LocalHostProjectReference;
   /** The language of the page that sends, read at the Host's entry and never from the input. Absent: the round follows the language last used. */
-  reply_locale?: WebLocale;
+  reply_locale?: UiLanguageTag;
   /** Set by the discussion controller, never read from HTTP input. */
   thread_request?: string;
   /** The arrangement a new work belongs to (118-2). Set by the arranging entry, never read from HTTP input. */
@@ -194,7 +199,7 @@ export interface RoundMaterials {
   /** Reads what this round lists of the text attached earlier. */
   earlierText?: import("./assistant-earlier-attachments.js").EarlierTextReader;
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
-  knowledgeDispatch?: import("../knowledge-actions.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+  knowledgeDispatch?: import("@molis-ai/molis-work-contracts/services/knowledge").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
 /** Whether an object is refused because the person keeps it from AI. */
 export const keptFromAi = (error: unknown): boolean => error instanceof ActionError && error.code === "knowledge.excluded";

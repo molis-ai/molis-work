@@ -10,8 +10,10 @@ import { type AgentHost, type AgentReviewQueue, waitingPlace } from "@molis-ai/m
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { assistantWords } from "../assistant/assistant-errors.js";
-import { ASSISTANT_HOME_TABLES, assistantWorkForSession } from "../assistant/assistant-store.js";
-import { OWN_KINDS, withPersonNotices, type NewNotice, type OwnKind } from "./person-notices.js";
+import { assistantWorkForSession } from "../assistant/assistant-store.js";
+import { ASSISTANT_HOME_TABLES } from "../assistant/assistant-tables.js";
+import { withPersonNotices } from "./person-notices.js";
+import { OWN_KINDS, type NewNotice, type OwnKind } from "@molis-ai/molis-work-service-notifications";
 
 /**
  * A connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs them and when that is

@@ -7,6 +7,7 @@ import type { FeedStageData, FeedReaderData } from "../query-actions.js";
 import type { FeedHost, FeedPage } from "./factory.js";
 import { buildFeedStageUiModel, buildFeedReaderUiModel } from "./stage-ui.js";
 import { renderFeedWorkbench, renderPersistedFeedItemDetail, renderSourceWorkbench } from "./workbench.js";
+import { mountReaderNavigation } from "./reader-navigation.js";
 import { createStageActions, ENTRY, shownFeedRow, type FeedScrollState, type FeedStageState } from "./stage-actions.js";
 
 const uiText = globalThis.t;
@@ -16,6 +17,12 @@ const CONTROL_KEYS = ["data-feed-view", "data-feed-filter-trigger", "data-feed-f
 
 /** Find the same reading control after a refresh or a language change. */
 export function feedFocusReplacement(focused: Element, next: ParentNode): HTMLElement | null {
+  if (focused.hasAttribute("data-feed-collapse") && next instanceof HTMLElement && next.hasAttribute("data-feed-detail")) return next.querySelector("[data-feed-collapse]");
+  const file = focused.closest<HTMLElement>("[data-feed-attachment]")?.dataset.feedAttachment;
+  if (file) return next.querySelector(`[data-feed-attachment="${CSS.escape(file)}"] [data-feed-attachment-action="${focused.getAttribute("data-feed-attachment-action")}"]`);
+  if (focused.matches("[data-feed-more] summary")) return next.querySelector("[data-feed-more] summary");
+  const receipt = focused.parentElement?.dataset.feedReceipt;
+  if (receipt) return next.querySelector(`[data-feed-receipt="${CSS.escape(receipt)}"] summary`);
   if (focused.hasAttribute("data-feed-collapse")) {
     const id = focused.closest<HTMLElement>("[data-feed-entry-detail]")?.dataset.feedEntryDetail;
     return id ? next.querySelector<HTMLElement>('[data-feed-entry-detail="' + CSS.escape(id) + '"] [data-feed-collapse]') : null;
@@ -81,9 +88,14 @@ function replaceDetail(slot: HTMLElement, detail: HTMLElement, kept: ReadingPosi
   const live = slot.querySelector<HTMLElement>("[data-feed-detail]");
   const top = kept && (live ? slot.scrollTop : kept.top);
   const focused = slot.ownerDocument.hasFocus() ? slot.ownerDocument.activeElement : null;
-  const replacement = focused && live?.contains(focused) ? feedFocusReplacement(focused, detail) : null;
+  const replacement = focused && slot.contains(focused) ? feedFocusReplacement(focused, detail) : null;
   if (kept) {
     const previous = live ?? kept.detail;
+    for (const opened of previous?.querySelectorAll<HTMLDetailsElement>("[data-feed-more][open], [data-feed-receipt][open]") ?? []) {
+      const selector = opened.dataset.feedReceipt ? `[data-feed-receipt="${CSS.escape(opened.dataset.feedReceipt)}"]` : "[data-feed-more]";
+      const disclosure = detail.querySelector<HTMLDetailsElement>(selector);
+      if (disclosure) disclosure.open = true;
+    }
     restoreMaterialDisclosure(detail, previous, previous?.querySelector<HTMLDetailsElement>(".feed-materials")?.open ?? kept.materialsOpen);
   }
   slot.replaceChildren(detail);
@@ -282,9 +294,13 @@ export function feedStage(page: FeedPage) {
   const value = (name: string, fallback: string) => q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]")?.value || fallback;
   const expanded = (open: boolean) => { host.root.dataset.expanded = String(open); const area = q("[data-feed-stage-workspace]"); if (area) area.hidden = !open; };
   // Hidden lists report zero scrollTop. A refresh while reading must keep the last visible position.
+  let unmountReader: (() => void) | undefined;
+  host.scope.own(() => unmountReader?.());
   let listTop: number | undefined;
   const rememberList = () => { listTop ??= q("[data-feed-list]")?.scrollTop; };
   const collapse = () => {
+    unmountReader?.();
+    unmountReader = undefined;
     const focused = Boolean(state.focusedItem);
     state.focusedItem = ""; state.selected = ""; state.detailRequest?.abort();
     expanded(false);
@@ -317,6 +333,8 @@ export function feedStage(page: FeedPage) {
     all(ENTRY).forEach(node => { const active = node === row; node.classList.toggle("is-selected", active); node.classList.toggle("is-open", active); node.setAttribute("aria-selected", String(active)); node.setAttribute("aria-expanded", String(active)); node.tabIndex = active ? 0 : -1; });
     all("[data-feed-entry-detail]").forEach(node => node.hidden = node.dataset.feedEntryDetail !== id);
     const fromRow = read && row === row.ownerDocument?.activeElement;
+    const cached = q(detailOf(id));
+    if (cached) cached.hidden = false;
     expanded(true);
     if (fromRow) q("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]")?.focus({ preventScroll: true });
     const itemId = row.dataset.feedItemId || id, persisted = row.dataset.feedEntryPersisted === "true";
@@ -325,17 +343,20 @@ export function feedStage(page: FeedPage) {
       host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", surface_title: "Feed", ...(persisted ? { object: { kind: "feed_item", id: itemId, title: row.dataset.feedEntryTitle || "", ...(revision > 0 ? { version: revision } : {}) } } : {}) }));
     };
     // A refresh draws the page again: the item being read keeps its text and the reader's place while it is read again, and does not arrive a second time.
-    const slot = slotOf(id), carried = kept?.id === id && slot && !slot.firstElementChild && kept.detail, settle = (node: Element) => { if (carried) node.getAnimations().forEach(motion => motion.finish()); };
+    const slot = slotOf(id), carried = kept?.id === id && slot && !cached && kept.detail, settle = (node: Element) => { if (carried) node.getAnimations().forEach(motion => motion.finish()); };
     if (carried) { slot.replaceChildren(carried); settle(carried); }
     if (kept?.id === id && slot) slot.scrollTop = kept.top;
     publish();
-    let detail = q(detailOf(id));
+    let detail = cached || carried || null;
     if ((!detail || reloadDetail && kept) && persisted && slot) {
       detail = await loadPersistedDetail(page, state, id, itemId, slot, Boolean(detail), kept, signal, more, check, settle, publish);
       if (!detail) return;
     }
     check();
+    unmountReader?.();
     if (detail) detail.hidden = false;
+    unmountReader = detail && slot ? mountReaderNavigation(slot, detail) : undefined;
+    if (slot) slot.toggleAttribute("data-scrolled", slot.scrollTop > 4);
     const empty = q("[data-feed-detail-empty]");
     if (empty) empty.hidden = Boolean(detail);
     await markOwedRead(page, state, id, itemId, persisted, row, detail, check);

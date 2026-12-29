@@ -7,10 +7,9 @@ import { activeLocale, hostLog, readWorkbenchRef } from "@molis-ai/molis-work-ho
 import { GATEWAY_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { titleIn } from "./assistant/assistant-present.js";
-import { capabilityStepReader, type CapabilityStepReader } from "./action-words.js";
-import {
-  actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoesHere, undoOf, undosTold, undosToTell, undoView, writeUndo,
-} from "./change-undos.js";
+import { capabilityStepReader } from "./action-words.js";
+import { type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoesHere, undoOf, undosTold, undosToTell, undoView, writeUndo } from "./assistant/change-undos.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**

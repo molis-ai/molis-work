@@ -1,3 +1,4 @@
+import { workAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
@@ -67,7 +68,7 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     try {
       const store = new AssistantStore(db);
       const work = store.create({ actor_id: person.actor_id, title: "Only a reference", scope: h.reference.project_id, project_ref: h.reference, origin: null });
-      const act = assistantWorkConnections(h.home, store, work, undefined);
+      const act = assistantWorkConnections(workAccounts(h.home), store, work, undefined);
       const resource = { provider_id: SKILLS_PROVIDER_ID, ...action(skillCatalogActions.readResource) };
       const readFile = (path: string) => {
         const input = { ref: skill.ref, path };

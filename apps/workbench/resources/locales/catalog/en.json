@@ -1158,7 +1158,7 @@
     "workbench.catalog-board.wb.fn-cap-overflow-end": "Overflows · more on the right",
     "workbench.catalog-board.wb.fn-cap-overflow-mid": "Scrolled to middle · both sides fade",
     "workbench.catalog-board.wb.fn-cap-rtl": "Right to left",
-    "workbench.catalog-board.wb.fn-cap-stream-2": "Streaming text · 2px (selected)",
+    "workbench.catalog-board.wb.fn-cap-stream-2": "Flowing text · 320 ms",
     "workbench.catalog-board.wb.fn-cap-stream-6": "Streaming text · 6px (upper reference)",
     "workbench.catalog-board.wb.fn-copy-fail": "Copy (will fail)",
     "workbench.catalog-board.wb.fn-copy-ok": "Copy",

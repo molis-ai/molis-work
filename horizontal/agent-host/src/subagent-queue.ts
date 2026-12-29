@@ -1,5 +1,5 @@
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
+import type { DispatchSlots } from "./dispatch/slots.js";
 
 type Subagents = NonNullable<AgentRuntimeAdapter["subagents"]>;
 type Candidate = ReturnType<NonNullable<Subagents["queueCandidates"]>>[number];

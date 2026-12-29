@@ -43,7 +43,7 @@ import { mayWork } from "./may-run-agents.js";
 import { tellReviews } from "./notifications/platform-notices.js";
 import { keepPluginUp } from "./partition-plugin-hosts.js";
 import { actionPermission, homePermissionServiceFor } from "./permission-host.js";
-import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
+import { AGENT_RUN_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { asPresser, takeBack } from "./plugin-changes.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { bindPluginDispatches, conversationsChanged, recoverPluginSubagents } from "./plugin-subagent-recovery.js";

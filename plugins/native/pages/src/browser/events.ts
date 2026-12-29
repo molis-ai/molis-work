@@ -11,7 +11,7 @@ import { statusOf, stop } from "./dom.js";
 import type { DocumentAnswer, PagesRecord } from "./dom.js";
 import type { PagesRemovedFolder } from "../contract.js";
 import type { ContextActionChosen } from "@molis-ai/molis-work-contracts/services/contextual";
-import { bindListKeyboard, listFailed, pickTo, renderList, toggleFolder } from "./list.js";
+import { bindListKeyboard, filterFavorites, listFailed, pickTo, renderList, toggleFolder } from "./list.js";
 import { readTeamPage } from "./shared.js";
 
 const uiText = globalThis.t;
@@ -221,6 +221,20 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     clearPicked(page);
     return;
   }
+  const view = hit("[data-pages-view]");
+  if (view) {
+    filterFavorites(page, view.dataset.pagesView === "favorites");
+    return;
+  }
+  if (hit("[data-pages-prev]") || hit("[data-pages-next]")) {
+    const order = page.readingOrder;
+    if (page.sel && order) {
+      const at = order.indexOf(page.sel.id);
+      const id = order[at + (hit("[data-pages-prev]") ? -1 : 1)];
+      if (at >= 0) await openDocument(page, page.records.find(record => record.id === id));
+    }
+    return;
+  }
   const row = hit("button[data-page-id]");
   if (row && event.shiftKey) {
     pickTo(page, row.closest<HTMLElement>('[role="row"]')!);
@@ -236,7 +250,8 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     if (record) await openDocument(page, record);
     return;
   }
-  if (hit("[data-pages-star-editor]") && page.sel) {
+  if ((hit("[data-pages-star-editor]") || hit("[data-pages-star-menu]")) && page.sel) {
+    closeMore(page);
     await toggleStar(page, page.sel.id);
     return;
   }
@@ -270,7 +285,8 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     await publishPage(page, page.sel.id);
     return;
   }
-  if (hit("[data-pages-compare-versions]")) {
+  if (hit("[data-pages-compare-versions]") || hit("[data-pages-compare-menu]")) {
+    closeMore(page);
     openVersionDiff(page);
     return;
   }
@@ -344,6 +360,13 @@ export function bindClick(page: PagesPage) {
 
 function bindFields(page: PagesPage) {
   const { titleInput, titleEl, searchInput, goalSelect } = page;
+  const jump = page.el<HTMLSelectElement>("[data-pages-switch]");
+  jump?.addEventListener("change", () => {
+    const next = page.records.find(record => record.id === jump.value);
+    // Keep the old selection until leaving it has actually succeeded.
+    jump.value = page.sel?.id ?? "";
+    void openDocument(page, next).catch(error => noteFailure(page, error, uiText.text("pages.error.save")));
+  });
   let beforeTitle: { value: string; start: number } | undefined;
   titleInput.addEventListener("beforeinput", event => {
     beforeTitle = event.isTrusted ? { value: titleInput.value, start: titleInput.selectionStart ?? titleInput.value.length } : undefined;
@@ -357,7 +380,7 @@ function bindFields(page: PagesPage) {
     queueSave(page);
   });
   titleInput.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || composing(event)) return;
+    if (event.key !== "Enter" || composing(event)) return;
     if (!page.editor) return;
     event.preventDefault();
     page.Editor.focusStart(page.editor);

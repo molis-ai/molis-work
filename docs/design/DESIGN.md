@@ -66,7 +66,8 @@ When a plugin opens a modal, its own backdrop covers the page inside its frame. 
 | Intention | Shared behavior and choice of control |
 | --- | --- |
 | Act | At most one `primary` per visual plane. [`renderButton`](../../packages/plugin-sdk/src/ui/state-ring.ts) defaults to it, so choose variants explicitly. Use `ghost` for quiet tools, `secondary` for a clearly separate action, a real link for navigation, and a named danger action for destruction |
-| Switch or select | A short set of mutually exclusive views can use a segmented control. Use a switch for an independent on/off value. Show selection with text, a check or position. Let people clear filters and leave multi-select without losing focus |
+| Switch views | For a short row of labels changing what appears in one area, use text tabs or a toggle group with `data-view-switch`. Give the current label `--accent-strong` and the title weight, the others `--muted` and the body weight. Keep the hit area and keyboard focus. Leave out the track, moving chip, rule and shadow. This applies to local views and list scopes. The workbench tab strip and closable records keep their own navigation |
+| Select a value | Use a segmented control for one value among a few, such as the interface language. Use a switch for an independent on/off value. Show selection with text, a check or position. Let people clear filters and leave multi-select without losing focus |
 | Inspect or edit | Start from readable content. A single property can open in place. Longer edits can use a detail area. Keep the save scope clear and pair actions within that scope. A placeholder cannot replace a field label |
 | Identify state | Use the owner's [state](../../packages/contracts/src/platform/ui-core-types.ts) with `renderStateRing` or `renderStatusMark` and an accessible name. Reserve tags for distinctions that affect scanning or action. Leave dates and sources as text. Never invent progress |
 | Open a temporary layer | Anchor a menu to its trigger. Keep the source visible for a contextual edit. Use a modal when the person must decide before returning. Keep a way out and restore focus |
@@ -97,7 +98,7 @@ Remove a line and look again. If the groups still read clearly and the action is
 | Level | What to draw |
 | --- | --- |
 | Sheet | The window is one ground and the work stands on it without an edge, in both themes ([decision 110](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-110)): no line, corner, shadow or second tone around the text or a split. Only a card on the right adds `--sheet-shadow`, a 1px hairline with a faint drop, and stands a tone up in the dark. Where dense rows or settings need a divider, start a `--line` hairline on the text axis |
-| Piece | Give a small thing on a sheet `--lift-1`: the current tab, a turn key, the chosen segment |
+| Piece | Give a small thing on a sheet `--lift-1`: the current workspace tab, a turn key, the chosen value in a segmented control |
 | In hand | Give what is being written or decided `--lift-2`: the input, a decision with its own actions |
 | Well | Set a related group back with `--surface-soft` or `--rail`. A `.mw-well` needs no inner frame or shadow. Finding and jotting a line are wells too: `type="search"` draws one by itself and gains its edge with the caret. A field to fill in keeps its border |
 | Group of settings | Title, space and the hairlines between its rows. No frame around it |

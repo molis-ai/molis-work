@@ -554,7 +554,7 @@ function tryPanel(w: Workshop): string {
 }
 
 function comparePanel(w: Workshop): string {
-  const pick = renderToggleGroup({ label: readText("workbench.skill-improve.compare-pick"), items: (["how", "out"] as const).map(value => (
+  const pick = renderToggleGroup({ viewSwitch: true, label: readText("workbench.skill-improve.compare-pick"), items: (["how", "out"] as const).map(value => (
     { value, label: readText(COMPARE_WORD[value]), current: w.compare === value, attrs: act("sk-compare", value) })) });
   if (w.compare === "out") {
     const tried = w.trial, chosen = w.out ?? { consumer: consumersOf(w.fields, w.scope)[0]!, side: "editing" as const };

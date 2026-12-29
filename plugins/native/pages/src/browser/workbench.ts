@@ -20,7 +20,7 @@ export function renderPagesComments(): string {
     <div class="pages-comment-context">
       <header>
         <div class="pages-comment-document">${icon("note")}<h2 data-comment-title>${uiText("pages.comments.pick-doc")}</h2></div>
-        <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("pages.directory.view-comments")}">
+        <div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("pages.directory.view-comments")}">
           <button type="button" data-comment-mode="comments" aria-pressed="true" aria-controls="pages-discussion">${uiText("pages.comments.comments")}</button>
           <button type="button" data-comment-mode="notes" aria-pressed="false" aria-controls="pages-notes">${uiText("pages.comments.notes")}</button>
         </div>
@@ -79,7 +79,12 @@ export function mountPagesWorkbench(root: HTMLElement): void {
     dataset: "pages",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-pages="directory">
-      ${renderPageHead({ title: uiText.text("pages.directory.name"), className: "pages-head", search: { label: uiText.text("pages.list.search"), attrs: { "data-pages-search": "" } },
+      ${renderPageHead({ title: uiText.text("pages.directory.name"), className: "pages-head", countAttrs: { "data-pages-count": "" },
+        views: `<nav class="mw-toggle-group" data-slot="toggle-group" data-view-switch aria-label="${uiText("pages.doc.list")}">
+          <button type="button" class="mw-toggle is-current" data-pages-view="all" aria-pressed="true">${uiText("pages.list.all")}</button>
+          <button type="button" class="mw-toggle" data-pages-view="favorites" aria-pressed="false">${uiText("pages.list.favorites")}</button>
+        </nav>`,
+        search: { label: uiText.text("pages.list.search"), attrs: { "data-pages-search": "" } },
         actions: `<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-context-new="document" data-craft-tip aria-haspopup="dialog" aria-label="${uiText("pages.action.new-from-sentence")}">${icon("sparkles")}</button>
         <div class="pages-create">
           <button class="mw-btn mw-btn--primary" type="button" data-pages-new data-craft-tip aria-label="${uiText("pages.action.new-doc")}">${icon("plus")}<span>${uiText("pages.action.new-doc")}</span></button>
@@ -115,18 +120,17 @@ export function mountPagesWorkbench(root: HTMLElement): void {
     </div>
     <div class="plugin-stage-workspace" data-pages-stage-workspace data-floating-stage hidden>
       <div class="plugin-stage-detail-bar">
-        <button class="plugin-stage-back" type="button" data-pages-back data-craft-tip aria-label="${uiText("pages.doc.back")}">${icon("chevron-right")}</button>
-        <div class="plugin-stage-about">
-          <h1 data-pages-editor-title>${uiText("pages.doc.name")}</h1>
-          <span data-pages-editor-status role="status" aria-live="polite"></span>
-          <span data-pages-is-template hidden>${renderBadge({ label: uiText.text("pages.template.badge") })}</span>
-          <span data-placement-slot data-placement-saved="off"></span>
+        <button class="mw-btn mw-btn--ghost" type="button" data-pages-back data-craft-tip aria-label="${uiText("pages.doc.back")}">${icon("chevron-left")}<span>${uiText("pages.doc.list")}</span></button>
+        <div class="pages-pager" hidden>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-prev data-craft-tip aria-label="${uiText("pages.doc.previous")}">${icon("chevron-up")}</button>
+          <label><span class="mw-num" data-pages-position></span><select data-pages-switch aria-label="${uiText("pages.doc.switch")}"></select></label>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-next data-craft-tip aria-label="${uiText("pages.doc.next")}">${icon("chevron-down")}</button>
         </div>
         <div class="pages-editor-tools">
-          <button class="mw-btn mw-btn--ghost" type="button" data-pages-promote data-pages-artifact-bar data-craft-tip="${uiText("pages.version.save-hint")}">${uiText("pages.version.save")}</button>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-compare-versions hidden data-craft-tip aria-label="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-comments-open data-craft-tip aria-label="${uiText("pages.comments.label")}">${icon(PAGES_COMMENT_ICON)}</button>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-star-editor data-craft-tip aria-label="${uiText("pages.star.add")}">${icon("star")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-pages-comments-open data-craft-tip aria-label="${uiText("pages.comments.label")}">${icon(PAGES_COMMENT_ICON)}<span>${uiText("pages.comments.comments")}</span><span class="mw-num" data-pages-comment-marks hidden></span></button>
+          <button class="mw-btn mw-btn--secondary" type="button" data-pages-promote data-pages-artifact-bar data-craft-tip="${uiText("pages.version.save-hint")}">${icon("pin")}<span>${uiText("pages.version.save")}</span></button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-compare-versions hidden data-craft-tip aria-label="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-more data-craft-tip aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more")}">${icon("more")}</button>
           <div class="mw-menu pages-more-menu" data-pages-more-menu hidden>
             <label class="pages-more-field" data-pages-team-control hidden>${uiText("pages.realtime.id")}
@@ -137,7 +141,9 @@ export function mountPagesWorkbench(root: HTMLElement): void {
             </label>
             <hr>
             <button class="mw-menu__item" type="button" data-pages-extract>${icon("sparkles")}${uiText("pages.action.extract")}</button>
-            <button class="mw-menu__item" type="button" data-pages-promote>${icon("upload")}${uiText("pages.version.save")}</button>
+            <button class="mw-menu__item" type="button" data-pages-star-menu>${icon("star")}<span>${uiText("pages.star.add")}</span></button>
+            <button class="mw-menu__item" type="button" data-pages-promote>${icon("pin")}<span>${uiText("pages.version.save")}</span></button>
+            <button class="mw-menu__item" type="button" data-pages-compare-menu hidden>${icon("git-compare")}${uiText("pages.version.compare")}</button>
             <button class="mw-menu__item" type="button" data-pages-save-template>${icon("library")}${uiText("pages.template.save")}</button>
             <hr>
             <button class="mw-menu__item" type="button" data-pages-word>${icon("download")}${uiText("pages.export.word")}</button>
@@ -148,10 +154,20 @@ export function mountPagesWorkbench(root: HTMLElement): void {
             <button class="mw-menu__item mw-menu__item--danger" type="button" data-pages-delete data-stage-danger>${icon("trash")}${uiText("pages.action.delete")}</button>
           </div>
         </div>
-        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-stage-discard-new>${uiText("pages.action.discard-new")}</button>
       </div>
       <div class="pages-workspace" data-pages-pane="editor" data-draft-kept>
-        <input class="pages-title" data-pages-title data-plain-field data-draft-kept autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">
+        <div class="pages-name">
+          <h1 data-pages-editor-title></h1>
+          <textarea class="pages-title" data-pages-title data-plain-field data-draft-kept rows="1" autocomplete="off" aria-label="${uiText("pages.doc.name")}" placeholder="${uiText("pages.doc.untitled")}"></textarea>
+        </div>
+        <div class="pages-meta">
+          <span data-pages-folder-name hidden>${icon("folder")}<span></span></span>
+          <span data-pages-is-template hidden>${renderBadge({ label: uiText.text("pages.template.badge") })}</span>
+          <time data-pages-updated></time>
+          <span data-pages-editor-status role="status" aria-live="polite"></span>
+          <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-stage-discard-new>${uiText("pages.action.discard-new")}</button>
+          <span data-placement-slot data-placement-saved="off"></span>
+        </div>
         <div class="pages-editor-host" data-pages-editor data-draft-kept></div>
       </div>
       <p class="pages-note" data-pages-note role="status" hidden></p>

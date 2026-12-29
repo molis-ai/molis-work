@@ -1,5 +1,6 @@
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { documentMarkdown } from "../markdown.js";
+import { syncReading } from "./reading.js";
 import { make } from "./dom.js";
 import type { SurfaceDetail } from "./dom.js";
 import type { PagesPage } from "./page.js";
@@ -273,8 +274,8 @@ export function syncEditorChrome(page: PagesPage) {
   const { sel, starEditor } = page;
   publishContext(page);
   reportFocus(page);
-  const compareVersions = page.el("[data-pages-compare-versions]");
-  if (compareVersions) compareVersions.hidden = (sel?.fixed_ordinal ?? 0) < 2;
+  syncReading(page);
+  for (const compare of page.els("[data-pages-compare-versions], [data-pages-compare-menu]")) compare.hidden = (sel?.fixed_ordinal ?? 0) < 2;
   const template = Boolean(sel?.template_key), badge = page.el("[data-pages-is-template]"), keep = page.el("[data-pages-save-template]");
   if (badge) badge.hidden = !template;
   if (keep) keep.hidden = template;
@@ -284,13 +285,14 @@ export function syncEditorChrome(page: PagesPage) {
   const tabTitle = sel.title || uiText.text("pages.doc.untitled");
   page.host.recordSelected?.(sel.id, tabTitle.length <= UI_ITEM_TITLE_LIMIT ? tabTitle : uiText.text("pages.doc.name"));
   if (starEditor) {
+    const starMenu = page.el("[data-pages-star-menu] span");
+    if (starMenu) starMenu.textContent = sel.starred ? uiText.text("pages.star.remove") : uiText.text("pages.star.add");
     starEditor.classList.toggle("is-on", Boolean(sel.starred));
     starEditor.setAttribute("aria-label", sel.starred ? uiText.text("pages.star.remove") : uiText.text("pages.star.add"));
     starEditor.setAttribute("aria-pressed", String(Boolean(sel.starred)));
   }
   fillGoalSelect(page);
-  const artifactBar = page.el("[data-pages-artifact-bar]");
-  if (artifactBar) artifactBar.textContent = sel.fixed_ordinal > 0 ? uiText.text("pages.version.again") : uiText.text("pages.version.save");
+  for (const label of page.els("[data-pages-promote] span")) label.textContent = sel.fixed_ordinal > 0 ? uiText.text("pages.version.again") : uiText.text("pages.version.save");
 }
 
 export function markSelected(page: PagesPage, id: string) {

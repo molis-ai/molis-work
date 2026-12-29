@@ -7,10 +7,11 @@ import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/plat
 import { readAllPages, statusOf } from "./dom.js";
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DocumentAnswer, Draft, PagesFolder, PagesRecord, PlacedDetail } from "./dom.js";
-import { renderList } from "./list.js";
+import { filterFavorites, renderList } from "./list.js";
 import { noteFailure, showNote } from "./notes.js";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { closeCreate, closeMore, closeMove, markSelected, publishContext, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
+import { beginReading, restoreList } from "./reading.js";
 import { leaveDocument, retrySave } from "./leaving.js";
 import { materializeShared, readTeamPage } from "./shared.js";
 import type { CreatedPagesDocument } from "../action-schema.js";
@@ -63,6 +64,7 @@ export function unwatchSave(page: PagesPage) {
 }
 
 type Folder = Pick<PagesFolder, "id" | "title">;
+
 // SQLite's lower(title) folds ASCII. Its UTF-8 BINARY order compares Unicode code points.
 const lower = (s: string) => s.replace(/[A-Z]/g, c => c.toLowerCase());
 function binary(a: string, b: string): number {
@@ -76,7 +78,7 @@ function binary(a: string, b: string): number {
 }
 const byName = (a: Folder, b: Folder) => binary(lower(a.title), lower(b.title)) || binary(a.id, b.id);
 const seconds = (date: string) => Math.floor(Date.parse(date) / 1000);
-const byDocument = (a: PagesRecord, b: PagesRecord) => Number(b.starred) - Number(a.starred) || seconds(b.updated_at) - seconds(a.updated_at) || byName(a, b);
+const byDocument = (a: PagesRecord, b: PagesRecord) => seconds(b.updated_at) - seconds(a.updated_at) || byName(a, b);
 
 async function readChanged<T>(ids: readonly string[], read: (id: string) => Promise<T>, signal?: AbortSignal): Promise<T[]> {
   const items: T[] = [];
@@ -345,6 +347,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   clearTimeout(page.saveTimer);
   page.saveTimer = 0;
   page.filling = true;
+  beginReading(page, record.id);
   page.sel = record;
   page.pendingGoalId = undefined;
   bench.setAttribute("data-expanded", "true");
@@ -418,6 +421,7 @@ export function closeEditor(page: PagesPage) {
   setCreationToken(page);
   bench.setAttribute("data-expanded", "false");
   workspace.hidden = true; delete workspace.dataset.missing;
+  restoreList(page);
   closeMore(page);
   closeCreate(page);
   closeMove(page);
@@ -656,7 +660,7 @@ export function bindDocument(page: PagesPage) {
         closeEditor(page);
         page.query = directory.search ?? "";
         if (page.searchInput) page.searchInput.value = page.query;
-        renderList(page);
+        filterFavorites(page, false);
       }).catch(error => noteFailure(page, error, uiText.text("pages.error.save")));
       return;
     }

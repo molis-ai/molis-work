@@ -191,10 +191,39 @@ test("Pages: a meeting template opens in the editor, pins a version and shares i
   await comments.waitFor("document.querySelector('[data-comment-draft]')?.disabled === false");
   assert.equal(await comments.evaluate("document.querySelector('[data-comment-notes]').hidden"), false,
     "a late response cannot take focus back from Notes");
+  const modeStyle = (mode: "comments" | "notes") => `(() => {
+    const current = document.querySelector('[data-comment-mode="${mode}"]');
+    const other = document.querySelector('[data-comment-mode][aria-pressed=false]');
+    const group = current.parentElement;
+    const flat = element => {
+      const style = getComputedStyle(element);
+      return style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none"
+        && style.boxShadow === "none" && style.borderBottomWidth === "0px";
+    };
+    return current.getAttribute("aria-pressed") === "true" && [current, other, group].every(flat)
+      && getComputedStyle(group, "::before").content === "none"
+      && getComputedStyle(current).color !== getComputedStyle(other).color
+      && Number(getComputedStyle(current).fontWeight) > Number(getComputedStyle(other).fontWeight);
+  })()`;
+  await comments.waitFor(modeStyle("notes"));
   await comments.click("[data-comment-mode=comments]");
   await comments.waitFor("document.querySelector('[data-comment-discussion]:not([hidden]) [data-comment-new]')?.checkVisibility()");
+  await comments.waitFor(modeStyle("comments"));
   await comments.click("[data-comment-new]");
   await comments.waitFor("document.activeElement === document.querySelector('[data-comment-draft]')");
+  assert.ok(await comments.evaluate(`(() => {
+    const field = document.activeElement, box = field.closest(".pages-comment-composer");
+    const probe = document.createElement("span");
+    probe.style.border = "1px solid var(--control-ring)";
+    box.append(probe);
+    const expected = getComputedStyle(probe).borderColor;
+    probe.remove();
+    const edge = getComputedStyle(box);
+    return edge.borderWidth === "1px" && edge.borderColor === expected && [field, box].every(element => {
+      const style = getComputedStyle(element);
+      return style.outlineStyle === "none" && style.boxShadow === "none";
+    });
+  })()`), "the draft has one neutral edge around the composer with no inner or outer ring");
 });
 
 test("Pages comments: new drafts stay with the document, replies keep their target and block notes save in place", { timeout: 120_000 }, async t => {
@@ -813,7 +842,13 @@ test("91B-3 Pages: several documents are picked and handled together, a failed s
   await clear();
   await refuse(false);
   await click("[data-pages-star-picked]");
-  await waitFor(`document.querySelectorAll('[data-folder-id="starred"] [data-page-id] strong').length === 2 && !${seen("[data-pages-list-note]")}`);
+  await waitFor(`document.querySelectorAll('[data-pages-star][aria-pressed="true"]').length === 2 && !${seen("[data-pages-list-note]")}`);
+  assert.equal(await evaluate("document.querySelectorAll('button[data-page-id]').length"), 4, "favorites are not repeated outside their folder");
+  await click('[data-pages-view="favorites"]');
+  await waitFor("document.querySelectorAll('button[data-page-id]').length === 2");
+  assert.deepEqual(await picks(), ["Alpha", "Beta"]);
+  await click('[data-pages-view="all"]');
+  await waitFor("document.querySelectorAll('button[data-page-id]').length === 4");
   await click("[data-pages-move-picked]");
   await waitFor(seen("[data-pages-move-menu]"));
   await click("[data-pages-move-picked]");

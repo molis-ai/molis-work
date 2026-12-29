@@ -212,7 +212,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 .cognia-same { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--surface-soft); font-size: 13px; color: var(--ink-soft); }
 .cognia-counts {
   display: flex; flex-wrap: wrap; gap: 4px; margin-inline: -8px;
-  > button { display: flex; gap: 6px; padding: 4px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; &:hover { background: var(--nav-hover); } &[aria-pressed="true"] { background: var(--nav-active); color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); } }
+  > button { display: flex; gap: 6px; padding: 4px 10px; font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; }
   span { color: var(--muted); font-variant-numeric: tabular-nums; }
 }
 .cognia-files {

@@ -9,6 +9,19 @@
 
 ---
 
+## 文档插件阅读与编辑（2026-12-29 一骏确认样稿）
+
+- 目标是从收件箱、待办切到文档后，仍能在同一位置返回、切换和处理内容。按已确认的「样品运输核对单」宽窗、窄窗、列表与展开评论样稿，修改 `plugins/native/pages`。保留全局目录、侧栏、编辑模型和数据合同。跨页面调整仅限下述视图切换。
+- 列表按文件夹和更新时间排列，一篇只出现一次，支持全部、已收藏和搜索。按当前可见顺序前后切换，保留筛选和返回位置。切换仍走离开文档的保存与失败恢复流程。
+- 详情顶部放紧凑操作栏。标题只出现一次，可直接编辑。文件夹、更新时间和真实保存状态低于标题层级，自动保存与手动保存固定版本分开。正文、表格和清单对齐同一阅读栏，宽窗保留右侧章节索引，窄窗优先返回、切换、章节和评论，次要动作收到更多。保留模板、版本比较、评论定位和选区编辑。
+- 验收使用 `pnpm run build`、`pnpm page-assets:check` 和 `pnpm test:run tests/pages-*.test.ts` 中的非浏览器用例，检查筛选、保存、切换与评论。用隔离样例核对列表、宽窄详情、深色和评论侧栏截图。浏览器端到端回归由专用测试环境执行。
+
+### 同页视图切换和评论输入焦点（2026-12-29 一骏确认）
+
+- 「评论 / 备注」样稿确认后，按[设计规范](../../docs/design/DESIGN.md#components)统一检查插件、全局目录、工作台和设置中切换同一块内容的短标签组。由各调用方明确用途，设计系统按现有选中状态绘制，保留点击范围、键盘操作、滚动和草稿。只改这类切换，语言、权限、类型等写入选项仍用分段选择器。保留工作台标签、可关闭的记录及导航卡片各自的行为。
+- 并排检查收件箱、待办和文档列表。窄窗使用鼠标时，切换行跟随同样紧凑的搜索工具，首个标签对齐标题。待办六个常用视图排为两行，较长译文可换行。触屏目标至少 44px。
+- 评论输入区已有边线，原先聚焦又叠加了控件外框。写评论或回复时在原位显示一条灰线，失焦恢复，发送等独立按钮保留自己的键盘焦点。保留正文批注和选区语义。
+- 检查 `pnpm build`、`pnpm page-assets:check`、共享控件和插件样式用例。用 `tests/pages-actions.e2e.test.ts` 验证切换和焦点，隔离样例核对窄栏、浅深主题、切换前后和表单选值的区别。
 
 > [!IMPORTANT]
 > **2026-11-22 / 11-25 架构与排期终校（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)；[决定 68](../post-anticorruption-roadmap/reference/decisions.md#decision-68)：[`112`](../post-anticorruption-roadmap/reference/batches/112.md) Jelly 瘦身）**：① **执行顺序**：`91-0a`（`#2221`）与 `91-0b`（`#2222`/`#2230`）已合入，`#2258` 已提前完成 `BL-b44-shared-styles-plugin-names`（UXP-19）共享样式去插件名及 `findSharedStylePluginSelectors` 永久门禁，`#2259` 的统一布局要求已由 [§2.3](#workbench-directory) 调整。后续按真实接口逐项排期。② **纯平台部件归 `91B-1`**：Shelf 已收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`）、创作台已归 `horizontal/plugin-studio`，连同 `111` 交付的个人空间置顶切换器与按类市场一并在 `91B-1` 收口；③ **内置插件校准为 20 个平等分区插件 + 3 统一连接器驱动**：移除已于 `#2243` 删除的 `text-stats`、已于 `44B` 彻底删除的旧 `alchemist`（第 82 批重写）、并入 `rss` 的 `youtube` 及不存在的 `goal-canvas.ts`，且 `Jelly` 按 `112-2` 瘦身后「日历日程＋极简随手记」终态在 `91B-3` 打磨（不再保留原进展页、块级格式条与自造模型台）；④ 全量界面文案、词包与走查统一遵循 `#2307` **中 / 英 / 日（`zh`/`en`/`ja`）三语零二元语言分支**铁律（下文 §1～§6 早先基线盘点中提及的 `Alchemist`、`youtube`、`Plugin Builder` 等均以此终校与 [`91b.md`](../post-anticorruption-roadmap/reference/batches/91b.md) 为准）。

@@ -138,7 +138,7 @@ export function renderShell(): string {
 }
 
 export function renderHead(state: JellyState): string {
-  const tabs = `<div class="mw-toggle-group jelly-tabs" data-slot="toggle-group" role="tablist" aria-label="${uiText("jelly.page.label")}">${(
+  const tabs = `<div class="mw-toggle-group jelly-tabs" data-view-switch data-slot="toggle-group" role="tablist" aria-label="${uiText("jelly.page.label")}">${(
     [["calendar", "calendar"], ["notes", "note"]] as const
   ).map(([id, glyph]) =>
     `<button type="button" role="tab" class="mw-toggle${state.tab === id ? " is-current" : ""}" aria-selected="${state.tab === id}" data-jelly-tab="${id}">${icon(glyph)}<span>${uiText(TAB_KEY[id])}</span></button>`,
@@ -147,7 +147,7 @@ export function renderHead(state: JellyState): string {
     return `${tabs}<span class="jelly-grow"></span>${button(uiText.text("jelly.note.new"), { "data-jelly-act": "new-note" }, { variant: "primary", icon: "plus", className: "jelly-new" })}`;
   const { start, end } = period(state);
   const title = state.mode === "month" ? monthLabel(state.anchor) : state.mode === "week" ? `${shortDate(start)} – ${shortDate(end)}` : uiText.text("jelly.list.title");
-  const modes = `<span class="mw-toggle-group jelly-modes" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.mode.label")}">${(
+  const modes = `<span class="mw-toggle-group jelly-modes" data-view-switch data-slot="toggle-group" role="group" aria-label="${uiText("jelly.mode.label")}">${(
     ["month", "week", "list"] as const
   ).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${state.mode === mode}" data-jelly-mode="${mode}">${uiText(MODE_KEY[mode])}</button>`).join("")}</span>`;
   return `${tabs}<div class="jelly-nav">
@@ -328,7 +328,7 @@ export function renderNoteEditor(state: JellyState): string {
   return `<div class="jelly-ebar">${button(uiText.text("jelly.detail.back"), { "data-jelly-act": "note-back" }, { icon: "chevron-left", iconOnly: true })}
       <label class="jelly-note-day"><span>${uiText("jelly.note.pin-day")}</span><input class="mw-input" type="date" data-mw-date data-jelly-note-day value="${esc(state.note.day ?? "")}"></label>
       <span class="jelly-grow"></span>${NOTE_STATUS}
-      <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.note.mode")}"><button type="button" class="mw-toggle" aria-pressed="${!state.noteRead}" data-jelly-note-mode="write">${uiText("jelly.note.write")}</button><button type="button" class="mw-toggle" aria-pressed="${state.noteRead}" data-jelly-note-mode="read">${uiText("jelly.note.read")}</button></span>
+      <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.note.mode")}" data-view-switch><button type="button" class="mw-toggle" aria-pressed="${!state.noteRead}" data-jelly-note-mode="write">${uiText("jelly.note.write")}</button><button type="button" class="mw-toggle" aria-pressed="${state.noteRead}" data-jelly-note-mode="read">${uiText("jelly.note.read")}</button></span>
       ${button(uiText.text("jelly.note.delete"), { "data-jelly-act": "delete-note", hidden: true }, { icon: "trash", iconOnly: true })}
     </div><div class="jelly-writing">${noteBox(state.note, uiText("jelly.note.body"), state.noteRead)}</div>`;
 }

@@ -23,7 +23,7 @@ import { keymap } from "prosemirror-keymap";
 import { mentionPlugin, slashPlugin } from "./editor-insert-menu.js";
 import { nodesToMarkdown } from "./markdown.js";
 import { pagesFocusPlugin } from "./focus.js";
-import { activeUiIntlLocale, firstDayOfWeek, format, mountReadingIndex, type ReadingIndexItem } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, activeUiIntlLocale, firstDayOfWeek, format, mountReadingIndex, type ReadingIndexItem } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hoverHandlePlugin } from "./editor-block-handle.js";
 import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
 import { createBlockForms, createEditorAi, createEditorPopup, createTextForms } from "./editor-popup.js";
@@ -254,9 +254,10 @@ function jumpToHeading(view: EditorView, at: number, scroll?: HTMLElement): void
   }
 }
 
-function refreshToc(view: EditorView, translate?: Translate): ReadingIndexItem[] {
-  const headings: ReadingIndexItem[] = [];
+function refreshToc(view: EditorView, translate?: Translate) {
+  const headings: ReadingIndexItem[] = [], annotations = new Set<string>();
   view.state.doc.descendants((node, pos) => {
+    for (const mark of node.marks) if (mark.type === pagesSchema.marks.comment && mark.attrs.id) annotations.add(mark.attrs.id);
     if (node.type === pagesSchema.nodes.heading) {
       const target = view.nodeDOM(pos);
       if (target instanceof HTMLElement) headings.push({
@@ -292,7 +293,7 @@ function refreshToc(view: EditorView, translate?: Translate): ReadingIndexItem[]
     });
     nav.append(list);
   });
-  return headings;
+  return { headings, count: annotations.size };
 }
 
 function tocPlugin(translate: Translate | undefined) {
@@ -301,12 +302,26 @@ function tocPlugin(translate: Translate | undefined) {
       const scroll = view.dom.closest<HTMLElement>(".pages-workspace");
       const index = scroll ? mountReadingIndex(scroll, {
         mode: "headings",
-        label: t(translate, "pages.editor.table-of-contents"),
+        label: t(translate, "pages.doc.sections"),
         go: at => jumpToHeading(view, at, scroll),
       }) : null;
+      const nav = index?.popup.parentElement;
+      const comments = scroll?.parentElement?.querySelector("[data-pages-comments-open]");
+      if (nav && comments) {
+        nav.querySelector(".mw-reading-index__toggle > svg")?.remove();
+        nav.querySelector(".mw-reading-index__toggle")?.insertAdjacentHTML("beforeend", icon("list"));
+        comments.before(nav);
+      }
+      const marks = comments?.querySelector<HTMLElement>("[data-pages-comment-marks]");
       const paint = (documentChanged: boolean) => {
         if (documentChanged) {
-          const headings = refreshToc(view, translate);
+          const { headings, count } = refreshToc(view, translate);
+          // These are distinct inline annotations. Whole-document discussions are counted in the side panel.
+          if (marks && comments) {
+            marks.hidden = !count;
+            marks.textContent = count ? String(count) : "";
+            comments.setAttribute("aria-label", count ? t(translate, "pages.comments.annotated", { count }) : t(translate, "pages.comments.label"));
+          }
           index?.update(headings);
         }
         // Inline tables of contents track the caret, independently of where the person is reading.

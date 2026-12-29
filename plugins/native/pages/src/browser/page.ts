@@ -61,7 +61,7 @@ export interface PagesPage {
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly goalSelect: HTMLSelectElement | null;
   readonly starEditor: HTMLElement | null;
   readonly editorHost: HTMLElement | null;
@@ -91,6 +91,10 @@ export interface PagesPage {
   saveTimer: ReturnType<typeof setTimeout> | 0;
   filling: boolean;
   query: string;
+  favoritesOnly?: boolean;
+  /** Hold the order seen on entry across saves that change the modification date. */
+  readingOrder?: string[];
+  listTop?: number;
   templateFolderId: string;
   /** The templates as last read (`loadTemplates`). */
   templates: readonly PagesTemplateChoice[];
@@ -145,7 +149,7 @@ export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage {
     els: (selector) => bench.querySelectorAll<HTMLElement>(selector),
     list: el("[data-pages=directory]"), rowsEl: el("[data-pages-rows]")!, empty: el("[data-pages-empty]")!, searchEmpty: el("[data-pages-search-empty]")!,
     searchInput: el<HTMLInputElement>("[data-pages-search]"), workspace: el("[data-pages-stage-workspace]")!, titleEl: el("[data-pages-editor-title]")!,
-    statusEl: el("[data-pages-editor-status]")!, titleInput: el<HTMLInputElement>("[data-pages-title]")!, goalSelect: el<HTMLSelectElement>("[data-pages-goal]"),
+    statusEl: el("[data-pages-editor-status]")!, titleInput: el<HTMLTextAreaElement>("[data-pages-title]")!, goalSelect: el<HTMLSelectElement>("[data-pages-goal]"),
     starEditor: el("[data-pages-star-editor]"), editorHost: el("[data-pages-editor]"), note: el("[data-pages-note]"),
     listNote: el("[data-pages-list-note]"), selectionBar: el("[data-pages-selection]"),
     confirmDialog: el<HTMLDialogElement>("[data-pages-confirm]"), nameDialog: el<HTMLDialogElement>("[data-pages-name]"), templateDialog: el<HTMLDialogElement>("[data-pages-template-dialog]"),

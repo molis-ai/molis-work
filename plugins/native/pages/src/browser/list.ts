@@ -1,5 +1,5 @@
 import { afterPress, composing, fixedVersionCell, showListFailure } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { documentDate, syncReading } from "./reading.js";
 import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
 import type { PagesRecord } from "./dom.js";
@@ -11,7 +11,6 @@ const rowTitle = (record: PagesRecord) => record.title || uiText.text("pages.doc
 type ActiveCell = {
   readonly kind: "page" | "folder";
   readonly id: string;
-  readonly group: string | undefined;
   readonly action: string | undefined;
   readonly column: number;
 };
@@ -56,7 +55,7 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   title.textContent = rowTitle(record);
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
-  meta.textContent = formatDirectoryDate(record.updated_at, uiText);
+  meta.textContent = documentDate(record.updated_at);
   const fixed = fixedCell(record);
   row.append(leading, ...(fixed ? [fixed] : []), meta);
   primaryCell.append(row);
@@ -81,6 +80,7 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   star.className = "pages-row-act pages-star" + (record.starred ? " is-on" : "");
   star.dataset.pagesStar = record.id;
   star.setAttribute("aria-label", record.starred ? uiText.text("pages.star.remove") : uiText.text("pages.star.add"));
+  star.setAttribute("aria-pressed", String(Boolean(record.starred)));
   star.innerHTML = ICON("star");
   actions.append(actionCell(star));
   item.append(primaryCell, actions);
@@ -95,7 +95,7 @@ const renderFold = (page: PagesPage, key: string, label: string, items: readonly
   fold.setAttribute("role", "rowgroup");
   fold.dataset.folderId = key;
   fold.dataset.folderOpen = String(open);
-  if (key !== "starred" && key !== TEMPLATES) fold.dataset.pagesDrop = "folder";
+  if (key !== TEMPLATES) fold.dataset.pagesDrop = "folder";
   const header = make("div", "pages-folder-row");
   header.setAttribute("role", "row");
   header.setAttribute("aria-level", "1");
@@ -162,8 +162,6 @@ const rowButtons = (row: HTMLElement) => [...row.querySelectorAll<HTMLButtonElem
 const visibleRows = (rowsEl: HTMLElement) =>
   [...rowsEl.querySelectorAll<HTMLElement>('[role="row"]:not([hidden]):is([data-page-id], [data-pages-folder-row])')];
 
-const groupOf = (row: HTMLElement) => row.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
-
 const cellDescriptor = (button: HTMLButtonElement): ActiveCell | null => {
   const row = button.closest<HTMLElement>('[role="row"]');
   if (!row) return null;
@@ -171,7 +169,7 @@ const cellDescriptor = (button: HTMLButtonElement): ActiveCell | null => {
   const action = Object.keys(button.dataset).find((key) => key === "pageId" || key.startsWith("pages"));
   const id = row.dataset.pageId ?? row.dataset.pagesFolderRow;
   if (id === undefined) return null;
-  return { kind: row.dataset.pageId ? "page" : "folder", id, group: groupOf(row), action, column };
+  return { kind: row.dataset.pageId ? "page" : "folder", id, action, column };
 };
 
 const buttonInColumn = (row: HTMLElement | undefined, column: number, action?: string): HTMLButtonElement | undefined => {
@@ -192,11 +190,7 @@ const setTabStop = (page: PagesPage, button: HTMLButtonElement) => {
 const restoreTabStop = (page: PagesPage): HTMLButtonElement | undefined => {
   const rows = visibleRows(page.rowsEl);
   const active = activeCells.get(page);
-  const matching = active
-    ? rows.filter((row) => (active.kind === "page" ? row.dataset.pageId : row.dataset.pagesFolderRow) === active.id)
-    : [];
-  // A starred document may appear twice. The action also has to survive a Move button being inserted or removed.
-  const row = matching.find((candidate) => groupOf(candidate) === active?.group) ?? matching[0];
+  const row = active && rows.find(row => (active.kind === "page" ? row.dataset.pageId : row.dataset.pagesFolderRow) === active.id);
   const button = buttonInColumn(row, active?.column ?? 0, active?.action) ?? buttonInColumn(rows[0], 0);
   if (!button) return;
   setTabStop(page, button);
@@ -333,11 +327,22 @@ export const bindListKeyboard = (page: PagesPage) => {
   });
 };
 
-/** The records the search box lets through. */
+export function filterFavorites(page: PagesPage, only: boolean) {
+  page.favoritesOnly = only;
+  for (const button of page.els("[data-pages-view]")) {
+    const active = (button.dataset.pagesView === "favorites") === only;
+    button.setAttribute("aria-pressed", String(active));
+    button.classList.toggle("is-current", active);
+  }
+  if (page.list) page.list.scrollTop = 0;
+  renderList(page);
+}
+
+/** The records the search box and favorites filter let through. */
 export const visibleRecords = (page: PagesPage) => {
   const needle = page.query.trim().toLowerCase();
-  if (!needle) return page.records;
-  return page.records.filter((record) => rowTitle(record).toLowerCase().includes(needle));
+  if (!needle && !page.favoritesOnly) return page.records;
+  return page.records.filter(record => (!page.favoritesOnly || record.starred) && (!needle || rowTitle(record).toLowerCase().includes(needle)));
 };
 
 /** A row, or a folder in the open menu, drawn again under a press takes the click with it: the drawing waits for the press to end. */
@@ -349,15 +354,14 @@ export const renderList = (page: PagesPage) => {
 const drawList = (page: PagesPage) => {
   const top = page.list?.scrollTop || 0;
   const moving = page.movingIds, choosing = moving.length > 0;
-  const group = choosing && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
   const destination = choosing && page.moveMenu?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pagesMoveTo : undefined;
   const focus = paintList(page);
   if (page.list) page.list.scrollTop = top;
+  if (page.sel) syncReading(page);
   focus?.focus({ preventScroll: true });
   if (choosing) {
-    const triggers = [...page.els('[data-pages-move-picked][aria-expanded="true"], [data-pages-move]')]
-      .filter(node => ("pagesMovePicked" in node.dataset || node.dataset.pagesMove === moving[0]) && !node.closest("[hidden]"));
-    const trigger = triggers.find(node => node.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId === group) ?? triggers[0];
+    const trigger = [...page.els('[data-pages-move-picked][aria-expanded="true"], [data-pages-move]')]
+      .find(node => ("pagesMovePicked" in node.dataset || node.dataset.pagesMove === moving[0]) && !node.closest("[hidden]"));
     if (trigger) {
       openMove(page, trigger, moving, false);
       if (destination !== undefined) {
@@ -373,16 +377,17 @@ const paintList = (page: PagesPage) => {
   const hadFocus = rowsEl.contains(document.activeElement);
   const shown = visibleRecords(page);
   const searching = Boolean(page.query.trim());
-  empty.hidden = page.records.length > 0 || searching || page.folders.length > 0;
-  searchEmpty.hidden = !(searching && shown.length === 0);
+  const count = page.el("[data-pages-count]");
+  if (count) count.textContent = String(shown.length);
+  searchEmpty.textContent = !searching && page.favoritesOnly ? uiText.text("pages.list.no-favorites") : uiText.text("pages.list.no-match");
+  empty.hidden = page.records.length > 0 || searching || !!page.favoritesOnly || page.folders.length > 0;
+  searchEmpty.hidden = !((searching || page.favoritesOnly) && shown.length === 0);
   const closed = page.closedFolders;
   rowsEl.replaceChildren();
-  const grouped = page.folders.length > 0 || page.records.some((record) => record.starred || record.template_key);
-  if (searching || !grouped) {
+  const grouped = page.folders.length > 0 || page.records.some((record) => record.template_key);
+  if (searching || page.favoritesOnly || !grouped) {
     shown.forEach((record) => rowsEl.append(renderRow(page, record, 1)));
   } else {
-    const starred = shown.filter((record) => record.starred);
-    if (starred.length) rowsEl.append(renderFold(page, "starred", uiText.text("pages.star.add"), starred, !closed.has("starred")));
     const documents = shown.filter((record) => !record.template_key), templates = shown.filter((record) => record.template_key);
     page.folders.forEach((folder) => {
       const items = documents.filter((record) => record.folder_id === folder.id);

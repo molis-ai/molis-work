@@ -70,20 +70,34 @@ test("Pages keeps the document controls operable across splits while saving, wit
       await page.waitFor(located);
       const geometry = await page.evaluate(`(() => {
         const controls = ${JSON.stringify(buttons)}.map(s => document.querySelector(s));
-        const boxes = controls.map(el => el.getBoundingClientRect());
+        const compact = innerWidth <= 640;
+        const visible = controls.filter(el => el.checkVisibility());
+        const expected = controls.filter(el => !compact || !el.matches('[data-pages-compare-versions], [data-pages-star-editor]'));
+        const boxes = visible.map(el => el.getBoundingClientRect());
         const status = document.querySelector('[data-pages-editor-status]');
         const place = document.querySelector('.placement-bar-where');
         const bar = document.querySelector('.plugin-stage-detail-bar');
         const readable = el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1;
         const rects = [...boxes, status.getBoundingClientRect(), document.querySelector('[data-placement-slot]').getBoundingClientRect()];
         return {
-          square: boxes.every(r => r.width >= 26 && r.width === r.height && r.y === boxes[0].y),
+          aligned: visible.length === expected.length && expected.every(el => visible.includes(el)) &&
+            boxes.every(r => r.width >= 28 && r.height === 28 && r.y === boxes[0].y),
           fits: bar.scrollWidth <= bar.clientWidth + 1 && readable(status) && readable(place),
           separate: rects.every((a, i) => rects.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)),
-          reachable: boxes.every((r, i) => controls[i].contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+          reachable: boxes.every((r, i) => visible[i].contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
         };
       })()`);
-      assert.deepEqual(geometry, { square: true, fits: true, separate: true, reachable: true }, `workbench width ${width}`);
+      assert.deepEqual(geometry, { aligned: true, fits: true, separate: true, reachable: true }, `workbench width ${width}`);
+      if (await page.evaluate("innerWidth <= 640")) {
+        await page.click("[data-pages-more]");
+        await page.waitFor(`["[data-pages-star-menu]", "[data-pages-compare-menu]"].every(s => {
+          const el = document.querySelector(s);
+          if (!el?.checkVisibility()) return false;
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })`);
+        await page.click("[data-pages-more]");
+      }
     }
   } finally {
     await browser.evaluate("window.releaseSave?.()");
@@ -93,7 +107,8 @@ test("Pages keeps the document controls operable across splits while saving, wit
   assert.ok(saved.document.title.includes("终稿"));
   await browser.setViewport(1160, 410);
   await page.waitFor("innerWidth < 430 && innerHeight < 310");
-  await page.click("[data-pages-star-editor]");
+  await page.click("[data-pages-more]");
+  await page.click("[data-pages-star-menu]");
   await page.waitFor("document.querySelector('[data-pages-star-editor]').ariaPressed === 'true'");
   await page.click("[data-pages-more]");
   await page.waitFor("document.querySelector('[data-pages-more-menu] [data-pages-delete]')?.checkVisibility()");
@@ -117,6 +132,38 @@ test("Pages keeps the document controls operable across splits while saving, wit
   })()`);
   assert.ok(landing.visible && landing.reachable, JSON.stringify(landing));
   await page.point("[data-pages-more-menu] [data-pages-delete]");
+});
+
+test("Pages turns through the filtered list in order, saves the document left behind and restores the filter", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  if (!browser) return;
+  const { command, sessionId, projectId, origin, web } = browser;
+  const page = await pluginFrameBrowser(t, browser, id);
+  const path = `/projects/${projectId}/api/plugins/${id}/pages`;
+  for (const title of ["收货清单", "运输报价", "收货流程", "收货单据"]) await web.post(path, { title, markdown: title });
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}` }, sessionId));
+  const rows = "document.querySelectorAll('button[data-page-id]')";
+  await page.waitFor(`${rows}.length === 4`);
+  await page.click("[data-pages-search]");
+  await command("Input.insertText", { text: "收货" }, sessionId);
+  await page.waitFor(`${rows}.length === 3`);
+  const ordered = await page.evaluate<string[]>(`[...${rows}].map(row => row.dataset.pageId)`);
+  const selected = "document.querySelector('[data-pages-switch]').value";
+  await page.click(`button[data-page-id="${ordered[1]}"]`);
+  await page.waitFor(`${selected} === "${ordered[1]}"`);
+  await page.click("[data-pages-title]");
+  await page.evaluate("document.querySelector('[data-pages-title]').select()");
+  await command("Input.insertText", { text: "收货确认稿" }, sessionId);
+  await page.click("[data-pages-next]");
+  await page.waitFor(`${selected} === "${ordered[2]}" && document.querySelector('[data-pages-next]').disabled`);
+  assert.equal((await web.get<{ document: { title: string } }>(path + "/" + ordered[1])).document.title, "收货确认稿");
+  await page.click("[data-pages-prev]");
+  await page.waitFor("document.querySelector('[data-pages-title]').value === '收货确认稿'");
+  await page.evaluate(`{ const jump = document.querySelector('[data-pages-switch]'); jump.value = "${ordered[0]}"; jump.dispatchEvent(new Event('change', { bubbles: true })); }`);
+  await page.waitFor(`${selected} === "${ordered[0]}" && document.querySelector('[data-pages-prev]').disabled`);
+  await page.click("[data-pages-back]");
+  await page.waitFor(`${rows}[0]?.checkVisibility() && ${rows}.length === 3`);
+  assert.equal(await page.evaluate("document.querySelector('[data-pages-search]').value"), "收货");
 });
 
 test("Pages touch targets include version actions, save retry and list controls on wide and narrow screens", { timeout: 90_000 }, async t => {

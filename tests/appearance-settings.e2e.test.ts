@@ -5,6 +5,9 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
+import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-system";
+import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -19,6 +22,59 @@ const shown = "JSON.parse(document.getElementById('ui-environment')?.dataset.sel
 const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
 const folio = "folio@1";
 const standard = "garden-pottery@1";
+
+test("the shared stylesheet applies each skin's own colors to the page, previews and a separately pinned terminal", async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  const skins = installedAppearanceChoices().skins.filter(skin => skin.ref.id !== BASELINE_SKIN.ref.id);
+  assert.ok(skins.length > 1);
+  for (const { ref } of skins) {
+    const resolved = installedAppearance({ skin: ref, font: { policy: "follow-skin" }, mono: null });
+    assert.ok(resolved);
+    const separate = await tightenServedCss(renderSkinScope(resolved.skin));
+    const id = `${ref.id}@${ref.revision}`;
+    const mismatches = await b.evaluate<string[]>(`(async () => {
+      const response = await fetch("/assets/ui-skin/folio-1.css");
+      if (!response.ok) throw Error("Could not load optional skins");
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      try {
+        const doc = frame.contentDocument, root = doc.documentElement, preview = doc.body;
+        const style = doc.head.appendChild(doc.createElement("style"));
+        const terminal = preview.appendChild(doc.createElement("div"));
+        terminal.dataset.terminalSurface = "";
+        const read = css => {
+          style.textContent = css;
+          const values = {};
+          for (const theme of ["light", "dark"]) {
+            const opposite = theme === "dark" ? "light" : "dark";
+            root.dataset.uiSkin = ${JSON.stringify(id)};
+            root.dataset.resolvedTheme = theme;
+            root.dataset.terminalTheme = opposite;
+            delete preview.dataset.resolvedTheme;
+            delete preview.dataset.uiSkin;
+            function record(label, element) {
+              const computed = frame.contentWindow.getComputedStyle(element);
+              for (const name of computed) if (name.startsWith("--") || name === "color-scheme")
+                values[theme + " " + label + " " + name] = computed.getPropertyValue(name).trim();
+            }
+            record("page", root);
+            record("terminal", terminal);
+            delete root.dataset.uiSkin;
+            preview.dataset.uiSkin = ${JSON.stringify(id)};
+            record("inherited", preview);
+            preview.dataset.resolvedTheme = opposite;
+            record("explicit", preview);
+          }
+          return values;
+        };
+        const expected = read(${JSON.stringify(separate)}), actual = read(await response.text());
+        if (!expected["light page --paper"] || !expected["dark terminal --terminal"]) throw Error("Missing reference skin");
+        return Object.keys({ ...expected, ...actual }).filter(key => expected[key] !== actual[key]);
+      } finally { frame.remove(); }
+    })()`);
+    assert.deepEqual(mismatches, [], id);
+  }
+});
 
 /** The Home's stored appearance row, read beside the running Host (113 ⑩: one row in home.db, last write wins). */
 function storedAppearance(home: string): { selection_json: string; updated_at: string } | undefined {

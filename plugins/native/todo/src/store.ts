@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { canonicalJsonText, liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, liveMarks, mergeLine, mergeLines, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, isTodoDate, localDate, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
 import { REMINDER_LATE_MINUTES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { noteFollowUp, type FollowUpChanges } from "./reminders.js";
@@ -255,7 +254,7 @@ function followingTodo(w: StoreWriter, item: TodoItem, now: Date): TodoItem | nu
   const dates = nextRepeat(item, now, localDate(now)), at = now.toISOString();
   if (!dates) return null;
   // Named after what it follows and its date, so completing the same one on two devices apart makes one next to-do, not two.
-  const named = uuidFromDigest(createHash("sha256").update(JSON.stringify(["todo.next", item.id, dates.repeat!.on])).digest("hex"));
+  const named = uuidFromDigest(sha256Json(["todo.next", item.id, dates.repeat!.on]));
   return { ...item, ...dates, id: w.known(named) ? crypto.randomUUID() : named, status: "open", waiting: null, reminder_acknowledged_at: null,
     sources: item.sources.map(source => ({ ...source, source_id: crypto.randomUUID() })),
     links: item.links.filter(link => link.kind === "goal" || link.kind === "material").map(link => ({ ...link, link_id: crypto.randomUUID() })),

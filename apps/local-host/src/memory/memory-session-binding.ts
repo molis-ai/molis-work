@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostActionClients, HostActionDirectory, HostProjects } from "../project-host-ports.js";
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,7 +105,7 @@ export async function bindMemorySession(input: {
         localHost: input.localHost, projectRef: input.projectRef, caller, kind, pluginId: input.pluginId!,
         ...(input.providerId !== undefined ? { providerId: input.providerId } : {}),
       });
-      const value = await client.invoke(caller, { capability_id: pinned.capability_id, provider_id: pinned.provider.provider_id }, { session_id: input.id }) as {
+      const value = await client.invoke(caller, actionReferenceOf(pinned), { session_id: input.id }) as {
         session_id: string; project_id: string; runtime: { runtime_id: string; session_id: string } | null; archived: boolean;
       };
       assertCurrent();

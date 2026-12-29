@@ -52,7 +52,7 @@ export const style = `
 /* Notice & state */
 .sub-body .sub-notice { margin:0 0 16px; padding:10px 14px; border-radius:var(--r-row,10px); background:var(--accent-soft,color-mix(in srgb,var(--accent,#6d94ff) 12%,transparent)); color:var(--ink); font-size:13px; }
 .sub-body .sub-empty { padding:28px 16px; text-align:center; font-size:13px; color:var(--muted); }
-.sub-body .sub-state-box { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; margin:12px 16px; border-radius:var(--r-row,10px); border:1px solid var(--line); background:var(--surface-soft,transparent); }
+.sub-body .sub-state-box { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; margin:12px 16px; border-radius:var(--r-row,10px); border:1px solid var(--line); background:var(--surface-soft,transparent); }
 .sub-body [role="alert"] { color:var(--red,#e05d5d); font-size:13px; }
 
 /* Unified Data Table Shell (.mw-table-wrap family) */

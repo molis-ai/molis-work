@@ -1,7 +1,7 @@
 import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -268,7 +268,7 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
   const describe = (await actions.discover().catch(() => [] as ActionView[])).find(view => view.capability_id === "placement.describe" && view.availability.available);
   if (!describe) return null;
   try {
-    const found = await actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
+    const found = await actions.invoke(actionReferenceOf(describe),
       { object: { kind: subject.kind, id: subject.id, project_id: workPartition(work) } }) as
       { state: string; title: string; location: { title: string; kind: "personal" | "project"; project_id: string | null } | null };
     if (found.state !== "ok" || !found.location) return null;

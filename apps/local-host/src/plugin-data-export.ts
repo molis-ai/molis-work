@@ -14,6 +14,7 @@ import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { openPluginOwnerFiles, ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginSyncBusinessTables } from "./plugin-sync-database.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",
@@ -66,7 +67,7 @@ function readTableItems(
 ): TableItems {
   const items: TableItems = [];
   for (const table of tables) {
-    const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+    const exists = sqliteTableExists(db, table);
     if (!exists) continue;
     const cols = db.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as TableColumnInfo[];
     const hasProjectCol = projectId !== undefined && cols.some(col => col.name === "project_id");

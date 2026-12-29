@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -144,15 +145,14 @@ async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject
       return undefined;
     }
     if (!owner.source) return "unknown";
-    const ref = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-    for (const view of [owner.source, owner.reader]) await caller.validate_authority?.(ref(view));
+    for (const view of [owner.source, owner.reader]) await caller.validate_authority?.(actionReferenceOf(view));
     const capture = (access as KnowledgeCatalogAccess).captureSubjectState;
     let captured = false;
     const control = capture && source ? capture(subject, source, owner.reader, owner.state, owner.source) : undefined;
     const result = await access.client.invoke(control ? { ...caller, subject_state_capture: { ...control, accept: held => { control.accept(held); captured = true; } } } : caller,
-      ref(owner.state), { subject_id: subject.id }) as ActionSubjectState;
+      actionReferenceOf(owner.state), { subject_id: subject.id }) as ActionSubjectState;
     if (capture && !captured) return "unknown";
-    for (const view of [owner.source, owner.reader, owner.state]) caller.assert_authority_current?.(ref(view), view.action.permissions);
+    for (const view of [owner.source, owner.reader, owner.state]) caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions);
     if (!result || result.subject?.kind !== subject.kind || result.subject.id !== subject.id || !["active", "archived", "deleted"].includes(result.state)) return "unknown";
     return result.state;
   } catch { return "unknown"; }

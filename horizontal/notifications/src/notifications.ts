@@ -4,7 +4,7 @@ import {
   NOTIFICATION_LATER_CHANGED, type NotificationChoice, type NotificationKindRef, type NotificationLater, type NotificationOccurrence, type NotificationPage, type NotificationPutOff,
   type NotificationQuietInput, type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
 } from "@molis-ai/molis-work-contracts/services/notifications";
-import { pageCursor, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { checkedQuiet, quietNow, refuseQuiet, type QuietChoices } from "./quiet.js";
 
@@ -311,7 +311,7 @@ function condition(target: NotificationTarget): [where: string, values: string[]
   if ("notification_id" in target) return ["notification_id = ?", [target.notification_id]];
   if ("work_id" in target) {
     const channels = target.channels;
-    return channels === undefined ? ["work_id = ?", [target.work_id]] : [`work_id = ? AND channel_id IN (${channels.map(() => "?").join(", ")})`, [target.work_id, ...channels]];
+    return channels === undefined ? ["work_id = ?", [target.work_id]] : [`work_id = ? AND channel_id IN (${sqlPlaceholders(channels.length)})`, [target.work_id, ...channels]];
   }
   const space = target.partition_id === undefined ? "" : " AND partition_id = ?", owner = [target.owner_id, ...(target.partition_id === undefined ? [] : [target.partition_id ?? NOWHERE])];
   if ("object_id" in target) return [`owner_id = ?${space} AND object_id = ? AND substr(key, 1, length(?)) = ? AND notification_id NOT IN (SELECT value FROM json_each(?))`,

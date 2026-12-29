@@ -3875,6 +3875,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
       if (path === base + "/api/kit/list") {
         reads++;
         if (fail) { fail = false; throw new Error("offline"); }
+        if (issue === "loading") await save.promise;
         if (issue === "undo" && reads > 1) shared.skill.state = "off";
         return structuredClone({ entries, packs, issues: [] });
       }
@@ -3960,11 +3961,14 @@ test("Project kit links preserve an unsaved prompt, its pending save and later t
   edit("Original");
   await ui.open();
   assert.equal(ui.pages.length, 1);
+  await ui.directory.loadProjectSection("general");
+  assert.equal(area.isConnected, false);
   await respond(ui.save, { prompt: { key: "builtin/instructions", title: "Instructions", body: "Mine", effective: "user" } });
   await ui.open();
   assert.equal(ui.pages.length, 1);
   assert.equal(ui.receipts.at(-1), "kit");
   assert.equal(ui.root().querySelector(".kit-prompt-form textarea")!.value, "Original");
+  assert.ok(ui.root().querySelector("[data-kit-prompt-undo]"));
   edit("Mine");
   await ui.open();
   assert.equal(ui.pages.length, 2);
@@ -4006,13 +4010,40 @@ for (const issue of ["missing", "repeated", "ambiguous", "mixed", "source", "sco
   assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
 });
 
-test("Kit links still open the requested Skill after the first catalog read fails", async t => {
-  const ui = await linkedSkillDirectory(t);
-  ui.fail();
+for (const action of ["retry", "search", "switch"]) test("Kit follows a delayed link only until I choose something else: " + action, async t => {
+  const ui = await linkedSkillDirectory(t, "p", "loading");
+  if (action !== "search") ui.fail();
   await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
   assert.deepEqual(ui.selected, []);
-  await clickAndWait(ui.root().querySelector("[data-kit-act=retry]")!);
-  assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
+  const { click, get } = settingsControls(ui.root());
+  if (action !== "search") await click("[data-kit-act=retry]");
+  if (action === "switch") await chooseKitPrompts(ui.root());
+  if (action === "search") setField(get("[data-kit-search]"), "Review ");
+  await respond(ui.save, null);
+  if (action === "retry") return assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
+  assert.deepEqual(ui.selected, []);
+  assert.equal(ui.root().querySelector(".kit-detail"), null);
+  const byKind = action === "switch";
+  assert.equal(get(byKind ? "[data-kit-kind]" : "[data-kit-search]").value, byKind ? "prompt" : "Review ");
+  get(byKind ? "[data-kit-v=instructions]" : "[data-kit-v=review]");
+});
+
+test("Kit restores a prompt save error when returning to the same settings page", async t => {
+  const ui = await linkedSkillDirectory(t);
+  const text = await ui.openInstructions();
+  setField(text, "Keep my draft");
+  const { click, get } = settingsControls(ui.root());
+  await click(".kit-prompt-form .mw-btn--primary");
+  await ui.directory.loadProjectSection("general");
+  ui.save.reject(new Error("offline"));
+  await flush();
+  await ui.directory.loadProjectSection("kit");
+  assert.equal(ui.root().querySelector("textarea"), text);
+  assert.equal(text.value, "Keep my draft");
+  const error = get(".kit-prompt-form [role=alert]");
+  assert.equal(error.hidden, false);
+  assert.equal(error.textContent, "offline");
+  assert.equal(get(".kit-prompt-form .mw-btn--primary").disabled, false);
 });
 
 for (const changed of [false, true]) test("Kit verifies an uncertain undo without overwriting a later choice, changed " + changed, async t => {

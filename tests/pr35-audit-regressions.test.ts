@@ -714,18 +714,12 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   // Ensure globalThis.t is installed before evaluating kit/common.ts (top-level `globalThis.t.text`).
   const [
     { mountKitPromptEditor: mountPrompt },
-    { skillWriting },
+    { skillWriting, skillActions, writingContext, editorTyping },
     { blank },
-    { skillActions },
-    { writingContext },
-    { editorTyping },
   ] = await Promise.all([
     import("../apps/workbench/src/browser/kit/page.js"),
     import("../apps/workbench/src/browser/kit/writing.js"),
     import("../apps/workbench/src/browser/kit/editor.js"),
-    import("../apps/workbench/src/browser/kit/writing.js"),
-    import("../apps/workbench/src/browser/kit/writing.js"),
-    import("../apps/workbench/src/browser/kit/writing.js"),
   ]);
 
   // 1) Prompt editor undo survives remount via onSaved(next, undo) -> initialUndo.
@@ -740,10 +734,12 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   }, { show() {}, text: (e: unknown) => String(e) }));
 
   const initial: PromptRecordResponse = { prompt: { key: "sys.main", title: "Main", body: "Default text", effective: "default" } };
-  mountPrompt(container as unknown as HTMLElement, "sys.main", {
+  const hooks: Parameters<typeof mountPrompt>[2] = {
+    current: () => container.isConnected,
     onSaved: (next, undo) => { cached = { data: next, undo }; },
     say() {},
-  }, initial);
+  };
+  mountPrompt(container as unknown as HTMLElement, "sys.main", hooks, initial);
   const textarea = container.querySelector("textarea")!;
   assert.ok(textarea.hidden, "open the prompt in reading mode");
   container.querySelector("[data-markdown-toggle]")!.click();
@@ -755,10 +751,7 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   assert.deepEqual(cached?.undo, { effective: "default", body: "Default text" });
 
   // Simulate load() -> draw() remounting the editor with cached data and cached undo.
-  mountPrompt(container as unknown as HTMLElement, "sys.main", {
-    onSaved: (next, undo) => { cached = { data: next, undo }; },
-    say() {},
-  }, cached!.data, cached!.undo);
+  mountPrompt(container as unknown as HTMLElement, "sys.main", hooks, cached!.data, cached!.undo);
   const undoBtn = container.querySelector("[data-kit-prompt-undo]");
   assert.ok(undoBtn, "undo button must survive remount after save");
   undoBtn!.click();

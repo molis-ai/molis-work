@@ -45,6 +45,7 @@ interface PromptDraft {
 }
 
 interface PromptEditorHooks {
+  current: () => boolean;
   onSaved: (next: PromptRecordResponse, lastUndo?: PromptUndoState) => void;
   say: (text: string, tone?: "success" | "danger") => void;
   drafts?: Map<string, PromptDraft>;
@@ -73,7 +74,7 @@ export function mountKitPromptEditor(
   const token = String(Date.now()) + ":" + Math.random().toString(16).slice(2);
   container.dataset.kitPromptToken = token;
   const drafts = hooks.drafts ?? new Map<string, PromptDraft>();
-  const current = () => container.isConnected && container.dataset.kitPromptToken === token;
+  const current = () => hooks.current() && container.dataset.kitPromptToken === token;
 
   const request = (path: string, body?: object): Promise<PromptRecordResponse> =>
     pageHost.molisWorkRequest("/api/agent-definitions" + path, body ? { body } : {}) as Promise<PromptRecordResponse>;
@@ -326,6 +327,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
       active?.focus({ preventScroll: true });
     } else {
       mountKitPromptEditor(promptBox, promptKey, {
+        current: () => !rt.disposed && body.contains(promptBox),
         drafts: rt.drafts,
         onSaved: (next, undo) => { rt.savedPrompt = { data: next, undo }; void rt.load(promptBox); },
         say: rt.say,
@@ -433,7 +435,8 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     view.kind = root.querySelector<HTMLElement>("[data-kit-category][aria-pressed=true]")!.dataset.kitCategory as View["kind"];
     view.item = view.library.selected;
   }
-  let followLink = Boolean(link.has("skill") || link.get("owner") && link.get("role"));
+  if (kindSelect?.value) view.kind = kindSelect.value as View["kind"];
+  let followLink = !search.value && (!kindSelect || view.kind === "skill") && Boolean(link.has("skill") || link.get("owner") && link.get("role"));
   let turn = 0;
   setSkillScenes([]);
 
@@ -512,7 +515,7 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     async beforeReplace() {
       const prompts = rt.kit?.catalog.entries.filter(entry =>
         entry.kind === "prompt" && rt.drafts.has(entry.ref.owner_id + "/" + entry.ref.prompt_id)) ?? [];
-      if (!rt.writing.editing() && !prompts.length && !view.importing && $("local-import").hidden) return true;
+      if (!rt.writing.editing() && !(rt.kit ? prompts.length : rt.drafts.size) && !view.importing && $("local-import").hidden) return true;
       if (notice.hidden) notice.replaceChildren();
       notice.hidden = false;
       if (!notice.querySelector("[data-kit-kept]")) {
@@ -556,6 +559,7 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     void proceed.then(ok => { leaveInFlight = false; if (ok && !rt.disposed && root.isConnected) go(); }, cause => { leaveInFlight = false; fail(cause); });
   });
   const filter = () => {
+    followLink = false;
     view.item = view.from = view.pack = undefined;
     view.page = 0;
     rt.draw();

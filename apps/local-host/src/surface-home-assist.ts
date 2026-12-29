@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesNetwork, bindActionClient, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { HomeBlockWidth } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeActionCard, HomeArrangement, HomeArrangeAsk, HomeDrawAsk, HomeDrawing } from "@molis-ai/molis-work-design-system";
@@ -92,7 +92,7 @@ export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubje
 
 /** What a drawn block may ask for: of what an AI may propose here, the plugins' own changes on this machine. What leaves it or cannot be taken back is done on the plugin's page. */
 export const homePageActions = (views: readonly ActionView[], projectId: string): ActionView[] => views.filter(view => canBeProposed(view, projectId) && view.provider.kind !== "system" && view.operation === "command"
-  && view.action.effect === "local_write");
+  && view.action.effect === "local_write" && !actionReachesNetwork(view));
 
 const refused = (reason: string) => new ActionError(reason === "invalid" ? "actions.input_invalid" : "actions.forbidden", `Home block action refused: ${reason}`, { text_key: reason === "invalid" ? "common.error.invalid" : "common.error.forbidden" });
 
@@ -101,14 +101,14 @@ const refused = (reason: string) => new ActionError(reason === "invalid" ? "acti
  * directory and the input alone. Nothing the block says about it is shown (C-08): the words on its button may say anything. A kept card offers
  * only what the assistant may offer in a conversation: it can write one here itself, so what only the person starts stays out of its reach.
  */
-export async function draftHomeAction(home: string, client: ActionClient, caller: ActionCallContext, ask: { reference: Required<ActionReference>; input: unknown }, locale: string | null, { onCard = false, zone }: { onCard?: boolean; zone?: string } = {}): Promise<{ card: HomeActionCard; view: ActionView; input: unknown }> {
+export async function draftHomeAction(home: string, client: ActionClient, caller: ActionCallContext, ask: { reference: Required<ActionReference>; input: unknown }, locale: string | null, { onCard = false }: { onCard?: boolean } = {}): Promise<{ card: HomeActionCard; view: ActionView; input: unknown }> {
   const views = await bindActionClient(client, () => caller).discover(), view = (onCard ? views.filter(found => canBeProposed(found, caller.project_id)) : homePageActions(views, caller.project_id ?? "")).find(found => found.capability_id === ask.reference.capability_id && found.provider.provider_id === ask.reference.provider_id);
   if (!view) throw refused("revoked");
   const words = resolveActionLibraryWords([view], { homeDirectory: home, locale, fields: true }), title = words.titles.get(view) ?? view.action.title;
-  const card = await draftActionCard("home-action", { title, summary: "", reference: { ...ask.reference }, input: ask.input }, [view],
+  const card = await draftActionCard("home-action", { title, summary: view.action.execution?.cost === "metered" ? readText("workbench.home.action.metered") : "", reference: { ...ask.reference }, input: ask.input }, [view],
     { check: (found, input) => assertActionInput(found.action.input_schema, input), // The object is shown by its name; one that nobody here can read keeps its id.
       readSubject: subject => resolveActionSubject(client, caller, subject, views, undefined, "header").then(({ context }) => context, () => null), now: () => new Date(), refuse: (_reason, message) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" }) });
   const shown = actionCardView({ ...card, provider: words.providers.get(view) ?? card.provider, capability_title: title, input_schema: { ...card.input_schema, ...words.fields.get(view)?.input_schema } });
-  const drawn = assistantCardView(shown, readText, zone, false);
+  const drawn = assistantCardView(shown, readText, undefined, false);
   return { view, input: card.input, card: { html: renderInteractionOperation(drawn), reference: ask.reference, input: card.input } };
 }

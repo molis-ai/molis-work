@@ -28,6 +28,9 @@ export function landingAt(cells: readonly { id: string; box: DOMRect }[], carrie
 export const widthAt = (dragged: number, whole: number): HomeBlockWidth =>
   HOME_WIDTHS.reduce((best, width) => Math.abs(whole * width / 6 - dragged) < Math.abs(whole * best / 6 - dragged) ? width : best);
 
+/** How near to an edge of the page a carried cell moves it, past the line that stays at the top and the input at the foot; and by how much in one frame at most. */
+const EDGE = { top: 96, foot: 150, step: 14 };
+
 /** The line that says where something would stand. */
 function landingLine(groups: HTMLElement) {
   const line = groups.ownerDocument.createElement("div");
@@ -56,7 +59,7 @@ export function bindFileLanding(groups: HTMLElement, active: () => boolean, land
     event.dataTransfer!.dropEffect = "copy";
     (line ??= landingLine(groups)).show(landingIn(groups, "", event.clientX, event.clientY));
   }, { signal });
-  groups.addEventListener("dragleave", event => { if (!(event.relatedTarget instanceof Node) || !groups.contains(event.relatedTarget)) end(); }, { signal });
+  window.molisDropZone?.(groups, on => { if (!on) end(); }, types => active() && types.includes("Files"));
   groups.addEventListener("drop", event => {
     end();
     if (!carriesFiles(event)) return;
@@ -100,13 +103,25 @@ export function bindArranging(groups: HTMLElement, port: { blocks(): readonly Ho
       until.addEventListener("abort", () => { cell.dataset.homeWidth = from; }, { once: true });
       return;
     }
-    const line = landingLine(groups), start = { x: event.clientX, y: event.clientY };
-    let landing: Landing | null = null;
-    const until = carry(event, grip!, at => {
-      cell.style.translate = `${at.clientX - start.x}px ${at.clientY - start.y}px`;
-      landing = landingIn(groups, id, at.clientX, at.clientY);
+    const line = landingLine(groups), start = { x: event.clientX, y: event.clientY }, scroller = groups.closest<HTMLElement>("[data-home-scroll]"), from = scroller?.scrollTop ?? 0;
+    let landing: Landing | null = null, at = start;
+    const follow = () => {
+      cell.style.translate = `${at.x - start.x}px ${at.y - start.y + (scroller?.scrollTop ?? 0) - from}px`;
+      landing = landingIn(groups, id, at.x, at.y);
       line.show(landing);
-    }, () => { if (landing) port.edit({ kind: "place", id, before: landing.before, ...(landing.beside ? { beside: landing.beside } : {}) }, gripOf(id)); });
+    };
+    const until = carry(event, grip!, to => { at = { x: to.clientX, y: to.clientY }; follow(); }, () => { if (landing) port.edit({ kind: "place", id, before: landing.before, ...(landing.beside ? { beside: landing.beside } : {}) }, gripOf(id)); });
+    // Held near the top or the foot of the page, it brings on what is out of sight there, faster the nearer it is to the edge.
+    const roll = () => {
+      if (until.aborted || !scroller) return;
+      const page = scroller.getBoundingClientRect(), top = page.top + EDGE.top, bottom = page.bottom - EDGE.foot, others = cellsOf(groups).filter(held => held !== cell), was = scroller.scrollTop;
+      // Only as far as there is another cell to stand by.
+      const above = (others[0]?.getBoundingClientRect().top ?? top) < top, below = (others.at(-1)?.getBoundingClientRect().bottom ?? bottom) > bottom;
+      const past = below && at.y > bottom ? (at.y - bottom) / EDGE.foot : above && at.y < top ? (at.y - top) / EDGE.top : 0;
+      if (past && at !== start) { scroller.scrollTop = was + Math.sign(past) * Math.ceil(Math.min(1, Math.abs(past)) * EDGE.step); if (scroller.scrollTop !== was) follow(); }
+      requestAnimationFrame(roll);
+    };
+    requestAnimationFrame(roll);
     cell.classList.add("is-carried");
     until.addEventListener("abort", () => { cell.classList.remove("is-carried"); cell.style.translate = ""; line.remove(); }, { once: true });
   }, { signal });

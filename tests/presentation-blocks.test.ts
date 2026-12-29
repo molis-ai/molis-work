@@ -35,7 +35,7 @@ test("a block is refused at install unless it names a free read of its own that 
     [{ ...block, html: "<b>" }, /does not accept these fields: html/],
   ] as const) assert.match(problems([declared]), said);
   assert.match(problems([block, block]), /id days is repeated/);
-  for (const change of [{ execution: { cost: "metered" } }, { external: true }, { permissions: ["model:invoke"] }, { effect: "local_write" }]) {
+  for (const change of [{ execution: { cost: "metered" } }, { external: true }, { permissions: ["model:invoke"] }, { effect: "local_write" }, { scope: "home" }, { audiences: ["agent"] }]) {
     assert.match(problems([block], [{ ...days, action: { ...days.action, ...change } }]), /not call a model, send anything out or charge/);
   }
   assert.deepEqual([now.action.input_schema.required, days.action.input_schema.required], [["subject"], undefined]);
@@ -76,6 +76,8 @@ test("an answer that is not what the block gives is refused by its place, whatev
     ["value", null, /must be an object/], ["value", { as_of }, /^value is missing/], ["value", { as_of, value: "3" }, /^value/], ["value", { as_of: "soon", value: 3 }, /^as_of/], ["value", { as_of, value: 1, max: 0 }, /^max/],
     ["series", { as_of }, /^points/], ["series", { as_of, points: [null] }, /points\[0\]/], ["series", { as_of, points: [{ name: { literal: "a" } }] }, /points\[0\]/],
     ["series", { as_of, points: [{ name: "a", value: 1 }] }, /points\[0\]/], ["series", { as_of, points: [point("a", 1, "2026-02-30")] }, /points\[0\]/], ["media", { as_of, items: [{ path: "/a" }] }, /items\[0\]/],
+    ["value", { as_of: "Dec 3 2026", value: 3 }, /^as_of/], ["value", { as_of, value: 3, choice: "x", choices: [{ id: "x", label: { literal: "X" } }] }, /^choices/], ["value", { as_of, value: 3, unit: { key: "" } }, /^unit/],
+    ["value", { as_of, value: 3, previous: { value: 1, label: { literal: "a" }, better: "sideways" } }, /^previous/],
   ] as const) assert.match(ask(gives, answer), said, JSON.stringify(answer));
   for (const path of ["https://elsewhere.example/1.png", "/a\\..\\..\\api/x", "\\\\elsewhere/1.png", "a.png", "/a?token=1"]) assert.match(ask("media", { as_of, items: [{ path, alt: { literal: "a" } }] }), /items\[0\]\.path/, path);
 });
@@ -144,6 +146,10 @@ test("whatever a plugin declares is listed and read, with no plugin named by the
   const subject = { kind: "city", id: "c1" }, results = await readBlocks([want("now", { subject, choice: "high" }), want("days")], h.ports);
   assert.deepEqual(results.map(result => result.state === "ok" ? [result.gives, result.owner_prefix, result.looks] : result.state), [["value", "weather", ["figure"]], ["series", "weather", ["columns", "share", "total", "list"]]]);
   assert.deepEqual(h.asked.map(([, input]) => input), [{ subject, choice: "high" }, {}]);
+  // The look its owner declared opens it, where the answer can take it.
+  const opens = async (look: PresentationBlockDeclaration["look"]) => { const own = service({ plugin: { presentation: { objects: [], blocks: blocks.map(block => block.id === "days" ? { ...block, look } : block) } }, answer: () => series([point("Mon", 1), point("Tue", 2)]) });
+    const [read] = await readBlocks([want("days")], own.ports); return read?.state === "ok" ? read.looks : read; };
+  assert.deepEqual([await opens("list"), await opens("share")], [["list", "columns"], ["columns", "list"]]);
 });
 
 test("one block that cannot be shown says why and costs the others nothing", async () => {

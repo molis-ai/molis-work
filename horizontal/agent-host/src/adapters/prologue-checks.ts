@@ -5,7 +5,7 @@ import { createKeyedQueue, isRecord, parseJson } from "@molis-ai/molis-work-plug
 import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckLast, type AgentCheckReason, type AgentCheckRun, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { WORKSPACE_COMMAND_KIND, type BatchCheckContext, type CheckCommand, type ExactRef, type HookContext, type HookVerdict, type ResolveBatchChecks, type Runtime } from "@prologue/sdk";
+import { WORKSPACE_COMMAND_KIND, type BatchCheckContext, type CheckCommand, type ExactRef, type HookContext, type HookVerdict, type ModelEvent, type ResolveBatchChecks, type Runtime } from "@prologue/sdk";
 import { checkInput, checkProgram, runsPackageScript, scriptPathsNow } from "../checks/command-line.js";
 import { checkIsOn, checkOfRevoked, checkPermission, createFolderChecksStore, repositoryChecks, repositoryChecksNow, unseenHooks, type FolderChecksStore } from "../checks/folder-checks.js";
 import { hookToolName, looksAtStep } from "../checks/hooks-file.js";
@@ -14,7 +14,7 @@ import type { ReviewPermission } from "../review-decisions.js";
 import { CHECKS_CHANGED_FILES, hostNote } from "../run-prompts.js";
 import type { ProloguePendingRef } from "./prologue-approvals.js";
 import type { PrologueCheckPorts } from "./prologue-checkers.js";
-import type { NodeHost, RoundState } from "./prologue-node-kit.js";
+import { readResource, type NodeHost, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /**
@@ -50,6 +50,8 @@ interface Held {
   readonly loosened_by?: readonly string[];
   /** The person pressed a button for this very run: it need not be on. */
   readonly asked?: true;
+  /** Started beside the round's own steps, by nothing the round has authority for. */
+  readonly apart?: true;
   readonly at: string;
   command?: string;
   stopped?: AgentCheckReason;
@@ -62,7 +64,11 @@ interface Held {
 interface Batch { readonly place: Place; readonly held: Held[]; readonly before: Map<string, string | undefined>; closed: boolean }
 
 /** What a round keeps between its replies. */
-interface RoundMemory { state?: Promise<FolderState | undefined>; stale: boolean; batch?: Batch; readonly touched: Set<string> }
+interface RoundMemory {
+  state?: Promise<FolderState | undefined>; stale: boolean; batch?: Batch; readonly touched: Set<string>;
+  /** The steps of the reply under way as the model asked for them, by call; those a check held back; and the commands that were checks. */
+  readonly calls: Map<string, { readonly name: string; readonly input: unknown }>; readonly held: Set<string>; readonly commands: Set<string>;
+}
 
 export interface RoundCheckDeps {
   readonly runtime: () => Runtime;
@@ -110,7 +116,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   let store: FolderChecksStore | undefined;
   const kept = () => store ??= createFolderChecksStore(deps.runtime());
   const waiting = new Map<string, Held>(), rounds = new Map<string, RoundMemory>(), folders = createKeyedQueue();
-  const memory = (run: string) => { let held = rounds.get(run); if (!held) rounds.set(run, held = { stale: false, touched: new Set() }); return held; };
+  const memory = (run: string) => { let held = rounds.get(run); if (!held) rounds.set(run, held = { stale: false, touched: new Set(), calls: new Map(), held: new Set(), commands: new Set() }); return held; };
   const isOn = (place: Pick<Place, "project" | "workspace">, id: string) => checkIsOn(permissions, place.project, place.workspace, id);
 
   /** Asked again every time: a folder taken back from the project is checked by nothing any more. */
@@ -130,7 +136,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const factsOf = (held: Pick<Held, "id" | "place" | "check">, more: Readonly<Record<string, unknown>>) => ({
     session_id: held.place.session, cwd: held.place.folder, hook_event_name: EVENT[held.check.when], permission_mode: "default", ...more, molis: { [MARK]: held.id, check: held.check.display_name } });
 
-  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked">>): Held =>
+  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked" | "apart">>): Held =>
     ({ id: randomUUID(), place, check, at: new Date().toISOString(), ...more });
 
   /** Written once when it starts and once when it is over; a check nobody has started yet is not on the record. */
@@ -176,11 +182,18 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     return { state: receipt.exitCode === STOPS ? "stopped-step" : receipt.exitCode === 0 ? "passed" : "failed", ...said };
   };
 
+  /** How a command of the round ended; none when it did not end by itself, or cannot be read. */
+  const commandEnd = async (ref: ExactRef<"resource">): Promise<number | undefined> => {
+    const record = await readResource(deps.runtime(), ref).catch(() => undefined) as { readonly receipt?: Partial<CommandReceipt> } | undefined;
+    return record?.receipt?.exitCode;
+  };
+
   const digestOf = async (folder: string, file: string) => { try { return createHash("sha256").update(await readFile(join(folder, file))).digest("hex"); } catch { return undefined; } };
 
   /** The process itself: one at a time in a folder for what runs after changes, within its own limit, and stopped when it is turned off. */
   const start = async (held: Held, request: CommandRequest, onProgress: Parameters<NodeHost["runCommand"]>[1]): Promise<CommandReceipt> => {
     held.command = request.commandId;
+    if (held.place.run && request.commandId) memory(held.place.run).commands.add(request.commandId);
     const idle: CommandReceipt = { exitCode: undefined, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: true };
     const launch = async (): Promise<CommandReceipt> => {
       if (!held.stopped && !held.asked && !isOn(held.place, held.check.check_id)) held.stopped = "turned-off";
@@ -292,15 +305,17 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const runAlone = async (held: Held, root: ExactRef<"authorized-root">, facts: Readonly<Record<string, unknown>>, file?: string): Promise<AgentCheckRun> => {
     const runtime = deps.runtime(), { place } = held;
     try {
-      const live = place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
+      // One beside the round has its own end: the round may be over before it is. Only where each run is asked does it need the round, whose card asks.
+      const live = !(held.apart && deps.sandboxed()) && place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
       const mutator = runtime.createMutator({ rootRef: root, mode: "build", ...(live ? { sessionId: place.session, runId: () => place.run } : {}) });
       const plan = mutator.prepareCommand({ ...commandOf(held, facts, file), operationKey: `molis-check:${held.id}` });
-      const signal = place.run ? state.activeRuns.get(place.run)?.signal : undefined;
+      const signal = live ? state.activeRuns.get(place.run!)?.signal : undefined;
       const stop = () => { held.stopped ??= "cancelled"; void mutator.cancelCommand(plan.commandId).catch(() => undefined); };
       signal?.addEventListener("abort", stop, { once: true });
       // With no live round there is no card. The person's own press, or the allow they gave by turning it on inside a working sandbox, is the answer.
-      const allowed = () => held.asked === true || deps.sandboxed() && isOn(place, held.check.check_id);
-      const assertAllowed = () => { if (!allowed()) { held.stopped ??= deps.sandboxed() ? "turned-off" : "no-sandbox"; throw new Error("The check may not run now"); } };
+      // Beside a live round there is: only that it is still on and the round still going is asked again here.
+      const allowed = () => held.asked === true || (live ? state.activeRuns.get(place.run!)?.live() === true : deps.sandboxed()) && isOn(place, held.check.check_id);
+      const assertAllowed = () => { if (!allowed()) { held.stopped ??= live || deps.sandboxed() ? "turned-off" : "no-sandbox"; throw new Error("The check may not run now"); } };
       const go = async () => mutator.runCommand(plan, await runtime.readClock(), { awaitApproval: async effect => {
         const pending = effect.pending;
         if (!pending) throw new Error("A check's command waits for nobody");
@@ -309,7 +324,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
         return runtime.effects.waitForDecision(effect.ref, signal);
       } });
       try {
-        if (live) await go();
+        if (live && !held.apart) await go();
         else { assertAllowed(); await deps.dispatch(assertAllowed, go); }
       } finally { signal?.removeEventListener("abort", stop); }
       return held.over ?? await finish(held, { state: "not-run", reason: held.stopped ?? "not-started" });
@@ -346,6 +361,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     for (const check of await activeChecks(place, "before-step")) {
       if (!looksAtStep(check, toolName!)) continue;
       const held = hold(place, check, { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }), run = await runAlone(held, root, facts, file);
+      if (origin.toolCall && (run.state === "stopped-step" || run.state === "not-run")) memo.held.add(origin.toolCall);
       if (run.state === "stopped-step") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksStopped, select), { name: check.display_name, said: run.output ?? "" }) };
       if (run.state === "not-run") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: check.display_name, reason: run.reason ?? "not-started" }) };
       if (held.asks !== undefined) asks ??= held.asks || check.display_name;
@@ -361,7 +377,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const checks = (await activeChecks(place, when)).filter(fits);
     if (!checks.length) return;
     const at = root ?? (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
-    for (const check of checks) await runAlone(hold(place, check, { files: [] }), at, facts);
+    for (const check of checks) await runAlone(hold(place, check, { files: [], apart: true }), at, facts);
   };
   /** The folders of live rounds, and the person's own checks of each as they are kept now: what may not change is asked for in one tick. */
   const guards = new Map<string, Place>(), ownNow = new Map<string, readonly AgentCheck[]>();
@@ -382,17 +398,28 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     get store() { return kept(); },
     register(runtime: Runtime) {
       runtime.hooks.register({ id: "molis-checks-before", event: "tool-before", blocking: true, timeoutMs: Infinity, handler: beforeStep });
-      runtime.hooks.register({ id: "molis-checks-failed", event: "tool-failed", handler: ({ origin, toolName, input }) => {
-        const name = hookToolName(toolName), code = isRecord(input) ? input.code : undefined;
-        if (origin?.session && origin.run && name) aside(placeOf(origin.session, origin.run).then(place => place && onlyRun(place, state.runRoots.get(origin.run!), "step-failed",
-          { tool_name: name, tool_input: {}, error: typeof code === "string" ? code : "" }, check => looksAtStep(check, toolName!))));
-        return { kind: "allow" };
-      } });
       runtime.hooks.register({ id: "molis-checks-stopped", event: "session-stop-failed", handler: ({ origin, input }) => {
         const code = isRecord(input) ? input.code : undefined;
         if (origin?.session && origin.run) aside(placeOf(origin.session, origin.run).then(place => place && onlyRun({ ...place }, undefined, "stopped", { error: typeof code === "string" ? code : "" })));
         return { kind: "allow" };
       } });
+    },
+    /** The round's own stream, for the steps that did not come off: one that came back as a failure, or a command that ended with anything but 0. */
+    observe(session: string, run: string, event: ModelEvent) {
+      const memo = rounds.get(run);
+      if (!memo) return;
+      if (event.type === "tool-call") { if (hookToolName(event.call.name)) memo.calls.set(event.call.id, { name: event.call.name, input: event.call.input }); return; }
+      const callId = event.type === "tool-result" && event.outcome === "failed" && !event.deniedBy || event.type === "command-receipt" && !memo.commands.has(event.commandId) ? event.callId : undefined;
+      const step = callId === undefined ? undefined : memo.calls.get(callId);
+      if (!step || memo.held.has(callId!)) return;
+      memo.calls.delete(callId!);
+      aside((async () => {
+        const ended = event.type === "command-receipt" ? await commandEnd(event.receiptRef) : undefined;
+        if (ended === 0 || event.type === "command-receipt" && ended === undefined) return;
+        const place = await placeOf(session, run);
+        if (!place) return;
+        await onlyRun(place, state.runRoots.get(run), "step-failed", { ...stepFacts(place, step.name, step.input).facts, tool_use_id: callId, error: event.type === "tool-result" ? event.errorCode ?? "" : `exit ${ended}` }, check => looksAtStep(check, step.name));
+      })());
     },
     /** The runtime's commands with the person's checks among them known again by what they read. */
     host: {
@@ -441,6 +468,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     },
     /** A round begins: from here on its folder's hooks are kept from it, and the first of a conversation runs what the person has for that. */
     async roundStarted(session: string, run: string) {
+      // Known before anything is waited for, so nothing of its stream goes unheard.
+      memory(run);
       const saved = await index.read(session), first = saved?.attempts.length === 1 && !saved.parent_run && !saved.continues && !saved.forked_from;
       const place = await placeOf(session, run);
       if (!place) return;
@@ -485,7 +514,11 @@ export function createRoundChecks(deps: RoundCheckDeps) {
         }
       }
     },
-    async close() { unwatch(); await Promise.all(alone); },
+    async close() {
+      unwatch();
+      for (const held of waiting.values()) if (!held.over) { held.stopped ??= "cancelled"; if (held.command) void deps.node.cancelCommand(held.command).catch(() => undefined); }
+      await Promise.all(alone);
+    },
   };
 }
 

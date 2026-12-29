@@ -218,6 +218,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     let bridgeDone = false;
     let unsubBridge: (() => void) | undefined;
     unsubBridge = observed.run.subscribe(event => {
+      deps.folderChecks?.observe(childRun.session_id, childRun.run_id, event);
       if (event.type === "command-receipt") {
         const events = state.commandEvents.get(childRun.run_id) ?? [];
         pushUniqueReceipt(events, event, sameRef);

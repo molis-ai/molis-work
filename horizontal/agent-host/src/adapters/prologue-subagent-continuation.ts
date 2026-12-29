@@ -325,7 +325,10 @@ async function continueSubagentAttempt(
     watchReplyIds(state, continued.run);
     watchSourceLinks(state, child.session.id, continued.run);
   }
-  if (rootRef) state.runRoots.set(newRunId, rootRef);
+  if (rootRef) {
+    state.runRoots.set(newRunId, rootRef);
+    void deps.folderChecks?.roundStarted(child.session.id, newRunId).catch(() => undefined);
+  }
   const bridgeFailed = async () => {
     const failReason = "Host review or ownership record of the subtask failed; it was stopped";
     const errors = state.subagentBridgeErrors.get(parentRun.run_id) ?? {};
@@ -346,6 +349,7 @@ async function continueSubagentAttempt(
   const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
+    deps.folderChecks?.observe(child.session.id, newRunId, event);
     for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
@@ -358,6 +362,7 @@ async function continueSubagentAttempt(
       deps.options.reviewQueue?.releaseRun(newRunId);
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
+      void deps.folderChecks?.roundEnded(newRunId).catch(() => undefined);
       childController?.abort(subtaskOver(event.type === "completed" || event.type === "failed", assertCurrent, state.actionControllers.get(parentRun.run_id)?.signal)); state.actionControllers.delete(newRunId);
       childCleanup.abort();
     }

@@ -298,6 +298,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     }
     observeSupplement(event);
     at.reminders?.observe(event);
+    deps.folderChecks?.observe(input.session_id, started.run.ref.id, event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
     if (event.type === "command-receipt") {
       const events = deps.state.commandEvents.get(started.run.ref.id) ?? [];

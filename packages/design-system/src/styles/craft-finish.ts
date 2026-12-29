@@ -557,6 +557,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
   ${ASSIST} .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ${ASSIST} .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
+  ${ASSIST} .assistant-start-title:first-child + .assistant-start-state { max-width: 60%; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
     animation: craft-rise var(--dur-move) var(--ease-quint) both;
     &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }

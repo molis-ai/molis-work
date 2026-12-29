@@ -165,6 +165,8 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-offers .assistant-glyph-icon { display:grid; flex:none }
   & .talk-offers svg { width:15px; height:15px }
   & .talk-offers > .mw-btn > span:last-child { line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  & .talk-offers > .mw-btn:has(small) { height:auto }
+  & .talk-offers small { display:block; line-height:1.3; white-space:normal; overflow-wrap:anywhere }
   & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional)) > .talk-offers, &[data-assistant-start] .assistant-panel[data-posting] ~ :is(.talk-hello,.talk-offers) { display:none }
   & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
   &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }

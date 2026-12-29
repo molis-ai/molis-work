@@ -101,7 +101,9 @@ export function createTalk({ island, panel, workspace, session, signal, starters
     shownOffers = signature;
     offers.replaceChildren(...rows.map(row => {
       const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm"); button.type = "button";
-      button.append(glyph("sparkles"), el("span", "", row.label));
+      const label = el("span", "", row.label);
+      if (row.kind) label.append(el("small", "", row.kind));
+      button.append(glyph("sparkles"), label);
       if (row.hint) button.title = row.hint;
       button.onclick = () => { if (starters.useStarter(row)) input.focus(); };
       return button;

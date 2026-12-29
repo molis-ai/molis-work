@@ -46,18 +46,20 @@ function basisOf({ plan, judgment, receipt: { fallback } }: ContextualJudgeRespo
   };
 }
 
+/** A selection and an Assistant starter can run the same action with one press. */
+export function actionNote(item: ContextualCandidate, mine: string, text: Text) {
+  const provider = item.source.provider_id !== mine ? item.provider_title : "";
+  if (!item.metered) return provider;
+  const cost = text("common.presentation.cost");
+  return provider ? text("common.punctuation.label-value", { label: provider, value: cost }) : cost;
+}
+
 /** Plain data travels to a side view unchanged. The receiving document supplies its own anchor. */
 export function viewOf(out: ContextualJudgeResponse, stage: RankStage, mine: string, text: Text) {
   const plan = out.plan, byKey = new Map(plan.candidates.map(item => [item.key, item]));
-  const badge = (item: ContextualCandidate) => {
-    const provider = item.source.provider_id !== mine ? item.provider_title : "";
-    if (!item.metered) return provider;
-    const cost = text("common.presentation.cost");
-    return provider ? text("common.punctuation.label-value", { label: provider, value: cost }) : cost;
-  };
   const entry = (item: ContextualCandidate) => ({
     key: item.key, label: item.title, disabled: !item.available,
-    note: item.available ? badge(item) : item.reason || text("workbench.context-bar.unavailable"),
+    note: item.available ? actionNote(item, mine, text) : item.reason || text("workbench.context-bar.unavailable"),
   });
   // A creation entry or an append is only ever recommended (context-program §3.3). One the row before held is in the plan for a press on that row, not to be listed.
   const listed = plan.candidates.filter(item => item.origin !== "intake" && item.origin !== "attach" || item.always_card || plan.primary.includes(item.key));
@@ -67,7 +69,7 @@ export function viewOf(out: ContextualJudgeResponse, stage: RankStage, mine: str
     context_id: plan.context_id, assistant: true, basis: basisOf(out, stage, text),
     actions: plan.primary.map(key => {
       const item = byKey.get(key)!;
-      return { key, label: item.title, hint: item.hint, emphasis: plan.emphasis === key, badge: badge(item) };
+      return { key, label: item.title, hint: item.hint, emphasis: plan.emphasis === key, badge: actionNote(item, mine, text) };
     }),
     more: [
       ...plan.more.map(group => ({ title: groupTitle(group), items: group.keys.map(key => entry(byKey.get(key)!)) })),

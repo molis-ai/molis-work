@@ -490,6 +490,38 @@ test("the selection bar and More show the target action’s cost before use and 
   }
 });
 
+test("the Assistant can show the same charge before a starter runs, including for an open document without a selection", async () => {
+  const source = offers(pages, "pages.fragment.offers", [choice("summarize", "organize", "pages.ai", { granularities: ["object", "range"] })]);
+  for (const language of ["zh", "en", "ja"] as const) {
+    const text = pageText(language), document = new EventTarget(), replies: Array<{ key: string; kind?: string }[]> = [];
+    const planFor = (here: SurfaceFocus) => {
+      const candidates = fragmentCandidates([source, view(pages, "pages.ai", { execution: { cost: "metered" } })], here);
+      return planContextualLayout({ focus: here, candidates });
+    };
+    const { listenToStarters } = browserModule("contextual/choices", { t: { text }, document, CustomEvent });
+    document.addEventListener("molis:assistant-starters", event => replies.push((event as CustomEvent).detail.items));
+    const active = focus({ plugin_id: pages.provider_id });
+    let selected = true;
+    const calls: string[] = [];
+    listenToStarters(null, { candidates: async ({ focus }: { focus: SurfaceFocus }) => ({ plan: planFor(focus) }) },
+      { current: () => selected ? { focus: active } : null }, { plan: planFor(active) },
+      { chooseObject: (_: SurfaceFocus, candidate: ContextualCandidate) => calls.push(candidate.offer_id) }, assert.fail);
+    const context = { plugin_id: goals.provider_id, object: active.object };
+    const request = () => document.dispatchEvent(new CustomEvent("molis:assistant-starters-request", { detail: { context, request_id: "request" } }));
+    request();
+    assert.equal(replies[0]?.[0]?.kind, text("common.presentation.cost"));
+    selected = false;
+    const received = new Promise<CustomEvent>(resolve => document.addEventListener("molis:assistant-starters", e => resolve(e as CustomEvent), { once: true }));
+    request();
+    const { detail } = await received;
+    assert.ok(replies[1]?.[0]?.kind?.includes(text("common.presentation.cost")));
+    assert.ok(replies[1]?.[0]?.kind?.includes(pages.title));
+    assert.deepEqual(calls, []);
+    document.dispatchEvent(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: detail.object_key, key: replies[1]![0]!.key } }));
+    assert.deepEqual(calls, ["summarize"]);
+  }
+});
+
 test("candidates come only from the directory and fit granularity, role and availability", () => {
   const range = fragmentCandidates(directory(), focus());
   assert.deepEqual(range.map(item => item.offer_id).sort(), ["concise", "counter", "explain", "relate"]);

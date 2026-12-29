@@ -16,6 +16,7 @@ import {
   type Source,
 } from "./api.js";
 import { tell, type Bar, type Bus, type Landing } from "./bus.js";
+import { actionNote } from "./view.js";
 import { readCreated, type IntakeReceipt } from "../plugin-frame/intake-receipts.js";
 import { cardTarget } from "./card-target.js";
 import { loadMake, type MadeReport, type MakeRect } from "./make-loader.js";
@@ -227,8 +228,7 @@ function starterItems(plan: ContextualLayoutPlan, pluginId: string) {
   const byKey = new Map(plan.candidates.map(item => [item.key, item]));
   return [...plan.primary, ...plan.more.flatMap(group => group.keys)]
     .map(key => byKey.get(key)).filter((item): item is ContextualCandidate => !!item?.available).slice(0, 4)
-    .map(item => ({ key: item.key, label: item.title, hint: item.hint,
-      ...(item.source.provider_id !== pluginId ? { kind: item.provider_title } : {}) }));
+    .map(item => ({ key: item.key, label: item.title, hint: item.hint, kind: actionNote(item, pluginId, globalThis.t.text) || undefined }));
 }
 
 /** An Assistant starter reuses the passage plan, or asks only for rules for the open object. */

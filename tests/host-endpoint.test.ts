@@ -6,7 +6,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { hostInstaller, homeHostUrl, runtimeContextHostFromEnvironment, selectAvailableHostPort } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CANDIDATE_PORTS, hostInstaller, homeHostUrl, runtimeContextHostFromEnvironment, selectAvailableHostPort } from "@molis-ai/molis-work-app-local-host";
 import { readHostEndpoint, removeHostEndpoint, residentHostAddress, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 
@@ -117,4 +117,12 @@ test("102-2: port negotiation skips occupied loopback ports and LaunchAgent heal
   assert.ok(freeAddr && typeof freeAddr === "object");
   await new Promise<void>(resolve => freeServer.close(() => resolve()));
   assert.equal(await selectAvailableHostPort([wildcardAddr.port, freeAddr.port]), freeAddr.port, "0.0.0.0 wildcard listener must be skipped");
+});
+
+test("102-2 the desktop shell looks for a Host on the same ports the Host tries", () => {
+  const shell = readFileSync(new URL("../apps/desktop/adapters/tauri/src/host_port.rs", import.meta.url), "utf8");
+  const first = /const DEFAULT_PORT: u16 = (\d+);/u.exec(shell), spare = /const SPARE_PORTS: [^=]+= (\d+)\.\.=(\d+);/u.exec(shell);
+  assert.ok(first && spare, "host_port.rs states both");
+  const spares = Array.from({ length: Number(spare[2]) - Number(spare[1]) + 1 }, (_, index) => Number(spare[1]) + index);
+  assert.deepEqual([Number(first[1]), ...spares], [...HOST_CANDIDATE_PORTS]);
 });

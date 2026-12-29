@@ -765,5 +765,16 @@ test("only the person's own copies count as earlier attachments, and a failed re
     assert.equal(await list.read("earlier-3", signal), undefined);
     failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
     await assert.rejects(list.read("earlier-3", signal), { code: "ERR_SQLITE_ERROR" });
+
+    store.addRound(work.work_id, { run_id: "two", text: "More", context: null, started_at: "2026-12-02T00:00:00.000Z", materials: [
+      text("file", { text: "new copy" }), text("page", { text: "another page" }),
+    ] });
+    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, "UTC")!;
+    assert.deepEqual(kept.material.listed_texts, [
+      { id: "earlier-1", title: "pasted" }, { id: "earlier-2", title: "page", nth: 1 },
+      { id: "earlier-4", title: "file", nth: 2 }, { id: "earlier-5", title: "page", nth: 2 },
+    ]);
+    assert.equal(await kept.read("earlier-3", signal), undefined);
+    assert.deepEqual(await kept.read("earlier-4", signal), { text: "new copy" });
   } finally { store.close(); }
 });

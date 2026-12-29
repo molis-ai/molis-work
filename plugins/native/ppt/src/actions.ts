@@ -123,7 +123,7 @@ export function createPptContentHandlers(stores: PptStores): ActionHandlerBindin
 }
 
 const subjectReader = defineSubjectContextAction("ppt.subject.read", PPT_SUBJECT_KIND, "presentation", read);
-const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note", watchable: true }], "presentations", read);
+const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "Presentation", title_text: { key: "ppt.create.kind-title" }, surface: PPT_PLUGIN_ID, glyph: "note", watchable: true }], "presentations", read);
 
 /** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
 const pptSearchActions = {

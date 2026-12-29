@@ -29,7 +29,7 @@ export const sparkPublication = definePublishedKind<Pick<LingguangSpark, "title"
 });
 
 const read = ["lingguang:read"], write = ["lingguang:write"];
-const searchKinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PLUGIN_ID, glyph: "idea", watchable: true } as const];
+const searchKinds = [{ kind: "lingguang_spark", title: "Idea", title_text: { key: "lingguang.spark.artifact" }, surface: LINGGUANG_PLUGIN_ID, glyph: "idea", watchable: true } as const];
 const subjectReader = defineSubjectContextAction("lingguang.subject.read", "lingguang_spark", "Lingguang idea", read);
 const searchEntriesDef = defineSearchEntriesAction("lingguang.search.entries", searchKinds, "Lingguang ideas", read);
 /** 灵光's part in the system search: sparks that are still kept. A discarded spark is no longer searchable or readable here. */

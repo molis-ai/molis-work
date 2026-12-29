@@ -18,7 +18,7 @@ registerHomeTables(APPEARANCE_HOME_TABLES);
 const person: ActionCallContext = { actor_id: "appearance-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
   permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] };
 const font = { id: "system-sans", revision: 1 };
-const baseline: UiAppearanceSelection = { skin: { id: "pure-studio", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
+const baseline: UiAppearanceSelection = { skin: { id: "garden-pottery", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
 const pinned: UiAppearanceSelection = { skin: baseline.skin, font: { policy: "pinned", scheme: font }, mono: font };
 const select = (selection = pinned): UiAppearanceApplyInput => ({ choice: { kind: "selection", selection } });
 const restore: UiAppearanceApplyInput = { choice: { kind: "restore" } };
@@ -57,6 +57,21 @@ function overwriteSelection(path: string, text: string | null): void {
   const db = new DatabaseSync(path);
   try { db.prepare("UPDATE appearance_selection SET selection_json = ? WHERE id = 1").run(text); } finally { db.close(); }
 }
+
+test("a stored Pure Studio choice survives reopening until the person restores Garden & Pottery", async t => {
+  const setup = await isolatedHome(t);
+  const previous = { ...baseline, skin: { id: "pure-studio", revision: 1 } };
+  await setup.client().invoke(actions.apply, select(previous));
+  setup.close();
+  const reopened = open(setup.home);
+  t.after(reopened.close);
+  const client = reopened.client();
+  const saved = await client.invoke(actions.get, {});
+  assert.deepEqual(saved.selection, previous);
+  assert.deepEqual(saved.effective_selection, previous);
+  await client.invoke(actions.apply, restore);
+  assert.deepEqual((await client.invoke(actions.get, {})).effective_selection, baseline);
+});
 
 test("FSS-01 FSS-14 FSS-19 FSS-32 set a precise choice idempotently, reopen it, and restore the built-in look", async t => {
   const setup = await isolatedHome(t);

@@ -10,7 +10,7 @@ import {
   type ModelRecord,
 } from "@molis-ai/molis-work-contracts/services/models";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, personalStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
@@ -220,12 +220,15 @@ function parsePreferences(track: string | null, model: string | null): ManagedPr
   return { ...(active_track === undefined ? {} : { active_track }), model_id };
 }
 
-export function managedPreferences(store: Pick<ModelProviderStore, "getPreference"> | undefined | null): ManagedPreferences {
-  if (!store) return { model_id: DEFAULT_MANAGED_MODEL_ID };
-  return parsePreferences(
-    store.getPreference(MANAGED_PREFERENCE_KEYS.activeTrack),
-    store.getPreference(MANAGED_PREFERENCE_KEYS.modelId),
-  );
+type PreferenceKeys = { activeTrack: string; modelId: string };
+
+// Only local Homes are shared across logins. An unbound preference can never authorize a signed-in local payer.
+function preferenceKeys(home: string): PreferenceKeys {
+  return existingHomeTable(home, managedOwners)?.localKeys ?? MANAGED_PREFERENCE_KEYS;
+}
+
+function readPreferences(keys: PreferenceKeys, read: (key: string) => string | null): ManagedPreferences {
+  return parsePreferences(read(keys.activeTrack), read(keys.modelId));
 }
 
 export function effectiveManagedTrack(preferences: Pick<ManagedPreferences, "active_track">): ManagedTrack {
@@ -258,12 +261,10 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
 }
 
 export function readManagedPreferences(home: string, store?: Pick<ModelProviderStore, "getPreference"> | null): ManagedPreferences {
-  if (store) return managedPreferences(store);
+  const keys = preferenceKeys(home);
+  if (store) return readPreferences(keys, key => store.getPreference(key));
   try {
-    return withPreferenceDatabase(home, false, read => parsePreferences(
-      read(MANAGED_PREFERENCE_KEYS.activeTrack),
-      read(MANAGED_PREFERENCE_KEYS.modelId),
-    ));
+    return withPreferenceDatabase(home, false, read => readPreferences(keys, read));
   } catch {
     return { model_id: DEFAULT_MANAGED_MODEL_ID };
   }
@@ -274,16 +275,16 @@ export function saveManagedPreferences(
   patch: { active_track?: ManagedTrack; model_id?: ManagedModelId },
   store?: Pick<ModelProviderStore, "getPreference" | "setPreference"> | null,
 ): ManagedPreferences {
-  if (store) {
-    if (patch.active_track !== undefined) store.setPreference(MANAGED_PREFERENCE_KEYS.activeTrack, patch.active_track);
-    if (patch.model_id !== undefined) store.setPreference(MANAGED_PREFERENCE_KEYS.modelId, patch.model_id);
-    return managedPreferences(store);
+  const keys = preferenceKeys(home);
+  if (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home)) {
+    throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
-  return withPreferenceDatabase(home, true, (read, write) => {
-    if (patch.active_track !== undefined) write(MANAGED_PREFERENCE_KEYS.activeTrack, patch.active_track);
-    if (patch.model_id !== undefined) write(MANAGED_PREFERENCE_KEYS.modelId, patch.model_id);
-    return parsePreferences(read(MANAGED_PREFERENCE_KEYS.activeTrack), read(MANAGED_PREFERENCE_KEYS.modelId));
-  });
+  const save = (read: (key: string) => string | null, write: (key: string, value: string) => void) => {
+    if (patch.active_track !== undefined) write(keys.activeTrack, patch.active_track);
+    if (patch.model_id !== undefined) write(keys.modelId, patch.model_id);
+    return readPreferences(keys, read);
+  };
+  return store ? save(key => store.getPreference(key), (key, value) => store.setPreference(key, value)) : withPreferenceDatabase(home, true, save);
 }
 
 export function managedSpaceOf(home: string): { space: StorageSpace | null; spaceKind: ManagedSpaceKind; teamId: string | null; ownerKind: "USER" | "TENANT" } {
@@ -314,8 +315,9 @@ interface ManagedOwnerEntry {
   release(): void;
 }
 
-// Account bindings follow the caller's lease/abort signal (often created before or without a Host), so they leave via release()/abort.
-const managedOwners = homeSlot<{ current?: ManagedOwnerEntry }>("managed-model-owners", () => ({}), {
+// Revocation removes the authority immediately. Until the surface releases, keep only the opaque preference
+// keys so a lost platform session cannot silently redirect a default call to a shared API key.
+const managedOwners = homeSlot<{ current?: ManagedOwnerEntry; localKeys?: PreferenceKeys }>("managed-model-owners", () => ({}), {
   lifetime: "process",
   release: holder => {
     holder.current?.release();
@@ -330,6 +332,8 @@ export function clearManagedStatusCache(home?: string): void {
 
 export function bindManagedAccount(home: string, authority: ManagedAccountAuthority): () => void {
   const lease = authority.lease;
+  const payer = managedSpaceOf(home).spaceKind === "local"
+    ? personalStorageSpace(lease.authOrigin, lease.applicationId, lease.userId).spaceId : undefined;
   const wrappedAuthority: ManagedAccountAuthority = {
     lease,
     assertCurrent() {
@@ -337,11 +341,16 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
       lease.assertCurrent();
     },
   };
+  dropHomeTable(home, managedOwners);
   const holder = homeTable(home, managedOwners);
+  if (payer) holder.localKeys = {
+    activeTrack: `${MANAGED_PREFERENCE_KEYS.activeTrack}.${payer}`,
+    modelId: `${MANAGED_PREFERENCE_KEYS.modelId}.${payer}`,
+  };
   const onAbort = () => {
     if (holder.current === entry) {
       holder.current = undefined;
-      dropHomeTable(home, managedOwners, holder);
+      if (!holder.localKeys) dropHomeTable(home, managedOwners, holder);
       clearManagedStatusCache(home);
     }
   };
@@ -349,17 +358,14 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
     authority: wrappedAuthority,
     release: () => { lease.signal.removeEventListener("abort", onAbort); },
   };
-  holder.current?.release();
   clearManagedStatusCache(home);
   holder.current = entry;
-  lease.signal.addEventListener("abort", onAbort, { once: true });
+  if (lease.signal.aborted) onAbort();
+  else lease.signal.addEventListener("abort", onAbort, { once: true });
   return () => {
-    if (holder.current === entry) {
-      holder.current = undefined;
-      dropHomeTable(home, managedOwners, holder);
-      clearManagedStatusCache(home);
-    }
-    entry.release();
+    if (existingHomeTable(home, managedOwners) !== holder) return;
+    dropHomeTable(home, managedOwners, holder);
+    clearManagedStatusCache(home);
   };
 }
 
@@ -379,7 +385,7 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
   } catch {
     if (holder.current === entry) {
       holder.current = undefined;
-      dropHomeTable(home, managedOwners, holder);
+      if (!holder.localKeys) dropHomeTable(home, managedOwners, holder);
       entry.release();
       clearManagedStatusCache(home);
     }
@@ -396,6 +402,15 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
       return lease.accessToken(rejectedToken);
     },
   };
+}
+
+/** A conversation may name a platform model saved under another local login. Only this payer's switch authorizes spending. */
+export function allowsManagedInference(home: string, preferences: ManagedPreferences): boolean {
+  return !existingHomeTable(home, managedOwners)?.localKeys || preferences.active_track === "managed";
+}
+
+export function managedInferenceLease(home: string, store: Pick<ModelProviderStore, "getPreference">): ManagedAccountLease | undefined {
+  return allowsManagedInference(home, readManagedPreferences(home, store)) ? managedAccountLease(home) : undefined;
 }
 
 export function managedModelRecord(home: string, modelId: ManagedModelId = DEFAULT_MANAGED_MODEL_ID): { provider: ModelProviderRecord; model: ModelRecord } | undefined {

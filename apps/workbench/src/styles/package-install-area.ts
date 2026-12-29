@@ -63,7 +63,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-tile__mark{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);color:var(--ink-soft);box-shadow:inset 0 0 0 1px var(--line)}
 .install-tile__mark svg{width:16px;height:16px}
 .install-tile__mark:not([data-tint=plain]){box-shadow:none}
-.install-tile__mark[data-tint=blue]{background:var(--blue-soft);color:var(--blue)}.install-tile__mark[data-tint=green]{background:var(--green-soft);color:var(--green)}
+.install-tile__mark[data-tint=blue]{background:var(--blue-soft);color:var(--accent-strong)}.install-tile__mark[data-tint=green]{background:var(--green-soft);color:var(--green)}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=amber]{background:var(--amber-soft);color:var(--amber)}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=accent]{background:var(--accent-soft);color:var(--accent-strong)}
 .install-tile[data-addresses]{height:auto;grid-template-rows:36px auto;padding-top:8px;padding-bottom:8px}

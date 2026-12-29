@@ -97,7 +97,7 @@ export {
   type MwHueId,
 } from "./palette.js";
 export { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile, baselineToken } from "./baseline.js";
-export { renderSkinScope, renderFontScope, renderMonoScope, jaFontOverrides } from "./appearance-tokens.js";
+export { TERMINAL_SURFACE_STYLES, renderSkinScope, renderFontScope, renderMonoScope, jaFontOverrides } from "./appearance-tokens.js";
 export * from "./primitives/index.js";
 export {
   renderBarCircles,
@@ -111,3 +111,5 @@ export {
 export * from "./interaction-client.js";
 export * from "./input-receipts-client.js";
 export { CONTEXT_TOOLBAR_CLIENT_SCRIPT, CONTEXT_TOOLBAR_STYLES, sanitizeContextTools } from "./context-toolbar.js";
+
+export { CATEGORY_LABEL_KEYS } from "./styles/category-colors.js";

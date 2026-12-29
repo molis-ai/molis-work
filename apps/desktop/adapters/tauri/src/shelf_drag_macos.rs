@@ -11,7 +11,7 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::runtime::{NSObject, NSObjectProtocol};
 use objc2::{msg_send, AllocAnyThread, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSApplication, NSBezierPath, NSColor, NSCompositingOperation, NSDragOperation, NSDraggingItem,
+    NSApplication, NSBezierPath, NSCompositingOperation, NSDragOperation, NSDraggingItem,
     NSDraggingSession, NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSFont,
     NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSPasteboard, NSStringDrawing,
     NSView, NSWindow, NSWorkspace,
@@ -318,13 +318,15 @@ fn write_file_urls(board: &NSPasteboard, urls: &[Retained<NSURL>]) -> Result<(),
 // the legacy pair draws it correctly on every supported macOS, so it stays until the drag image is redrawn on purpose.
 #[allow(deprecated)]
 fn chip_image(icon: &NSImage, name: &str) -> Retained<NSImage> {
+    use crate::drop_wheel_drawing_macos::color;
+    let tones = crate::drop_wheel_macos::shelf_tones();
     let label = NSString::from_str(name);
     let font = NSFont::systemFontOfSize(12.0);
     let attributes = NSDictionary::from_slices(
         &[unsafe { NSFontAttributeName }, unsafe {
             NSForegroundColorAttributeName
         }],
-        &[&*font as &AnyObject, &*text_colour() as &AnyObject],
+        &[&*font as &AnyObject, &*color(tones.ink) as &AnyObject],
     );
     let text_size = unsafe { label.sizeWithAttributes(Some(&attributes)) };
     let width: f64 = (34.0 + text_size.width + 12.0).min(260.0);
@@ -337,9 +339,9 @@ fn chip_image(icon: &NSImage, name: &str) -> Retained<NSImage> {
             NSSize::new(width - 1.0, height - 1.0),
         );
         let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(body, 7.0, 7.0);
-        paper_colour().setFill();
+        color(tones.paper).setFill();
         path.fill();
-        line_colour().setStroke();
+        color(tones.line).setStroke();
         path.setLineWidth(1.0);
         path.stroke();
         icon.drawInRect_fromRect_operation_fraction(
@@ -352,29 +354,6 @@ fn chip_image(icon: &NSImage, name: &str) -> Retained<NSImage> {
         image.unlockFocus();
     }
     image
-}
-
-fn paper_colour() -> Retained<NSColor> {
-    dynamic_colour(0.988, 0.988, 0.984, 0.098, 0.098, 0.106)
-}
-
-fn line_colour() -> Retained<NSColor> {
-    dynamic_colour(0.909, 0.909, 0.902, 0.169, 0.169, 0.184)
-}
-
-fn text_colour() -> Retained<NSColor> {
-    dynamic_colour(0.161, 0.165, 0.180, 0.914, 0.914, 0.929)
-}
-
-/// The chip follows the shelf's own light/dark surface, not the system accent.
-fn dynamic_colour(lr: f64, lg: f64, lb: f64, dr: f64, dg: f64, db: f64) -> Retained<NSColor> {
-    let dark = NSApplication::sharedApplication(MainThreadMarker::new().unwrap())
-        .effectiveAppearance()
-        .name()
-        .to_string()
-        .contains("Dark");
-    let (r, g, b) = if dark { (dr, dg, db) } else { (lr, lg, lb) };
-    NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)
 }
 
 fn begin_on_main(app: &AppHandle, paths: &[String]) -> Result<(), String> {

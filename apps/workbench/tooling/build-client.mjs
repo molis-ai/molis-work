@@ -41,8 +41,7 @@ const DEFAULT_BROWSER = {
 
 /**
  * All Workbench browser IIFE bundles consolidated into one esbuild worker process (102-1).
- * The four special-flag entries preserve exact historical flags (personal-account without minifySyntax,
- * write-checkers banner/footer, and es2022/no-legal-comments targets).
+ * Some entries also need a banner/footer or an ES2022 target without legal comments.
  */
 // The enclosing page supplies server data and shared UI factories. The exported
 // function stays local to the expression and does not install a window namespace.
@@ -113,16 +112,10 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/open.ts"], outfile: "dist/automation-open.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/loader.ts"], outfile: "dist/capabilities-loader.js" },
   {
+    ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/personal-account.ts"],
     outfile: "dist/scripts/personal-account-client.js",
-    bundle: true,
-    format: "iife",
-    platform: "browser",
     target: "es2022",
-    charset: "utf8",
-    minifyWhitespace: true,
-    minifyIdentifiers: true,
-    minifySyntax: false,
     legalComments: "none",
   },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/loader.ts"], outfile: "dist/settings-memory-loader.js" },
@@ -326,7 +319,7 @@ writeFileSync(chooser, compactClientScript(`(() => {
 // Each deferred entry stays an independent program. Pool within its own functions, never across loads.
 for (const asset of [
   "kit-client", "work-records-client", "evaluation-client", "sessions-client", "memory-client", "settings-memory-client",
-  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival",
+  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival", "chooser-search",
 ]) {
   compactFile(fileURLToPath(new URL(`../dist/${asset}.js`, import.meta.url)));
 }

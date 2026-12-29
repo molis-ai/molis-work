@@ -1,9 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AssistantReviewDisplay } from "@molis-ai/molis-work-ui-host";
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import type { AssistantPendingReview, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPendingReview, AssistantWorkView, AssistantReviewDisplay } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pageText } from "./fixtures/page-text.js";
 
 const say = pageText("zh");

@@ -195,6 +195,7 @@ const HOST_SOURCE_DIRECTORIES = [
   "horizontal/sessions/src",
   "apps/local-host/src", "packages/host-base/src", "horizontal/browser/src", "horizontal/computer/src", "horizontal/materials/src",
   "horizontal/installer/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/voice/src", "horizontal/attention/src",
+  "horizontal/assistant/src",
 ];
 /** Where the files of one package may not load each other in a circle. Not split out of the Host, but its files were in one: agent-host (user decision 2026-12-24). */
 const CIRCLE_FREE_DIRECTORIES = [...HOST_SOURCE_DIRECTORIES, "horizontal/agent-host/src"];

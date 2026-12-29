@@ -19,7 +19,7 @@ import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assist
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { addProjectFolder, changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
-import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../horizontal/assistant/dist/assistant-attachments.js";
 
 installHostUiText();
 

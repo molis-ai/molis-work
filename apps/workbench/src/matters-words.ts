@@ -4,10 +4,10 @@ import { format, localDate, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 /** How the line of matters is put in words, for its page and for the project list, so both say the same of one thing. */
 
 /** A day as the person says it: today and tomorrow by name, this week by its weekday, then the date; with the hour when it has one. */
-export function dayWords(at: string, now = new Date()): string {
+export function dayWords(at: string, now = new Date(), compact = false): string {
   const day = localDate(new Date(at)), today = localDate(now), apart = Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000), when = new Date(at);
   const name = apart === 0 ? t.text("workbench.matters.today") : apart === 1 ? t.text("workbench.matters.tomorrow")
-    : apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, "date");
+    : apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, compact && when.getFullYear() === now.getFullYear() ? "month-day" : "date");
   return when.getHours() || when.getMinutes() ? `${name} ${format.date(at, "time")}` : name;
 }
 

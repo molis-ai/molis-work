@@ -4,15 +4,28 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("work records keep exact space reminders and the results of the last selected filter", async t => {
+test("work records keep the first tab choice, exact space reminders and results of the last selected filter", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   t.after(() => browser.close());
   const page = await browser.page();
-  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
-  await page.wait("document.querySelector('[data-wr-use]')");
-  await page.click('[data-wr-tab="space"]');
+  const held = Promise.withResolvers<string>();
+  const off = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session === page.sessionId) held.resolve(String(event.requestId));
+  });
+  await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/assets/molis-work-work-records.js*" }] });
+  try {
+    await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+    await page.wait("document.querySelector('script[data-work-records-client]')");
+    await page.click('[data-wr-tab="clean"]');
+    await page.click('[data-wr-tab="space"]');
+    await page.command("Fetch.continueRequest", { requestId: await held.promise });
+  } finally {
+    off();
+    await page.command("Fetch.disable");
+  }
   const input = "[data-wr-rem-input]";
+  await page.wait("document.querySelector('[data-wr-tab=space]')?.ariaSelected === 'true'");
   await page.wait("document.querySelector('[data-wr-act=remToggle]')");
   await page.click('[data-wr-act="remToggle"]');
   for (const gb of [0.125, 0]) {
@@ -23,6 +36,13 @@ test("work records keep exact space reminders and the results of the last select
     assert.equal(await page.evaluate("document.querySelector('[data-wr-rem-input]').valueAsNumber"), gb);
     const stored = await home.web.post<{ space_reminder_bytes: number }>("/api/observation/settings", {});
     assert.equal(stored.space_reminder_bytes, gb * 1e9);
+    if (gb === 0) {
+      const space = await home.web.post<{ total_bytes: number }>("/api/observation/space", {});
+      assert.ok(space.total_bytes > 0);
+      const usage = await page.evaluate<string>("document.querySelector('.mw-stat strong').innerText.replace(/\\s/g, '')");
+      const warning = await page.evaluate<string>("document.querySelector('.mw-alert--warning strong').innerText.replace(/\\s/g, '')");
+      assert.ok(warning.includes(usage), `${warning} should show ${usage}`);
+    }
   }
 
   await page.click('[data-wr-tab="gaps"]');
@@ -84,4 +104,44 @@ test("cleanup waits for a preview matching the current selection and retries a f
   await page.click("[data-wr-act=applyDlg]");
   await page.wait("!document.querySelector('[data-wr-dialog]').open");
   assert.equal(await page.evaluate("applied.length === 1 && JSON.stringify(applied[0]) === JSON.stringify(lastScope)"), true);
+});
+
+test("shortening retention below the required history waits for an explicit choice", async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  const saved = async () => (await home.web.post<{ retention: { mode: string } }>("/api/observation/settings", {})).retention.mode;
+  const select = (days: string) => page.evaluate(`{
+    const period = document.querySelector("[data-wr-period]");
+    period.value = ${JSON.stringify(days)};
+    period.dispatchEvent(new Event("change", { bubbles: true }));
+  }`);
+  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+  await page.wait("document.querySelector('[data-wr-use]')");
+  await page.click('[data-wr-tab="clean"]');
+  const ready = "document.querySelector('[data-wr-period]:enabled')";
+  const apply = "[data-wr-act=applyPeriod]";
+  const initial = await saved();
+  await select("30");
+  await page.wait(ready);
+  assert.equal(await saved(), initial);
+  assert.equal(await page.evaluate("document.querySelectorAll('.mw-items .mw-status--attention').length"), 2);
+  await page.click("[data-wr-act=cancelPeriod]");
+  assert.equal(await page.evaluate(ready + ".value"), initial);
+  await select("30");
+  await page.click('[data-wr-tab="space"]');
+  await page.click('[data-wr-tab="clean"]');
+  assert.equal(await page.evaluate(ready + ".value"), initial);
+  await select("30");
+  await page.click(apply);
+  await page.wait(ready);
+  assert.equal(await saved(), "30");
+  await select("keep");
+  await page.wait(ready);
+  assert.equal(await saved(), "keep");
+  await select("90");
+  assert.equal(await page.evaluate("document.querySelectorAll('.mw-items .mw-status--attention').length"), 1);
+  await page.click("[data-wr-act=cancelPeriod]");
+  assert.equal(await saved(), "keep");
 });

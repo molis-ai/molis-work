@@ -19,7 +19,11 @@ export interface MaterialSource { readonly file_name: string; readonly blob: Blo
 /** A file whose bytes are already in memory, as a decoded upload is. */
 export interface MaterialBytes { file_name: string; bytes: Uint8Array }
 export interface MaterialLine { text: string; confidence: number | null }
-export interface MaterialPage { number: number; text: string; method: string; confidence: number | null; lines?: MaterialLine[] }
+export interface MaterialPage {
+  number: number; text: string; method: string; confidence: number | null; lines?: MaterialLine[];
+  /** Embedded raster preview from a presentation, only on an explicit slide read. */
+  preview?: { mime: "image/png" | "image/jpeg"; base64: string };
+}
 export interface MaterialExtraction {
   text: string;
   title?: string;
@@ -47,7 +51,9 @@ export interface MaterialLimits {
 export interface MaterialExtractionOptions {
   signal?: AbortSignal;
   limits?: Partial<MaterialLimits>;
-  /** 1-based first page of this PDF text-layer window (default 1). Does not apply to native OCR. */
+  /** Return the requested PPTX slide alone, preserving the numbering of slides without text. */
+  slidePreview?: boolean;
+  /** 1-based first page of this PDF text-layer window or slide preview (default 1). Does not apply to native OCR. */
   startPage?: number;
   timeoutMs?: number;
   textFormat?: "text" | "markdown";

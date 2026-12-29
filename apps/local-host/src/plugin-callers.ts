@@ -1,8 +1,9 @@
+import { handedOver } from "@molis-ai/molis-work-service-permissions";
 import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { capability, type EffectClass, type PermissionRevokedEvent, permissionScopeForProject, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput, AGENT_RUN_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
@@ -445,7 +446,6 @@ function storedAllowsOrRefuse(allows: StoredServiceAllowsOf, permission: string)
   return current;
 }
 
-export const AGENT_RUN_PERMISSION = "agent:run";
 export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
 export const PLUGINS_READ_PERMISSION = "plugins:read";
 export const TERMINAL_RUN_PERMISSION = "terminal:run";
@@ -521,11 +521,7 @@ export const serviceEffectClass = (effect: HostServiceEffect): "read" | "local_w
  * shows (user decisions, 2026-12-05 Q1 and 2026-12-27); what the plugins of a space keep stays open to each other by default (decision 70), an
  * action of another plugin that works with a model included.
  */
-export const WORKSPACE_READ_PERMISSION = "workspace:read";
 export const DECLARED_SERVICES: ReadonlySet<string> = new Set([WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, "materials:original", "model:invoke", AGENT_RUN_PERMISSION]);
-/** What an action that names it hands to whoever calls it: the text of the person's own files and conversations. */
-const HANDED_OVER: ReadonlySet<string> = new Set([WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION]);
-export const handedOver = (permissions: readonly string[]): readonly string[] => permissions.filter(permission => HANDED_OVER.has(permission));
 /**
  * What a plugin declares to call this action: what it hands over and, of the Host's own actions, their AI's work. Another plugin's action that
  * has that plugin's AI work is that plugin's to declare (decision 127 ④).

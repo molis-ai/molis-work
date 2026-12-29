@@ -61,25 +61,29 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("todo")}'`);
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
-  assert.ok(await evaluate(`(() => {
+  await child.clientReady();
+  const searchMetrics = () => evaluate<{ focus: boolean; height: number; input: number; icon: number; fine: boolean; coarse: boolean }>(`(() => {
     const field = document.querySelector("[data-todo-search]");
     const group = field.closest(".mw-page-head__search");
-    const icon = group.querySelector("svg");
-    const aligned = () => {
-      const box = group.getBoundingClientRect();
-      const centered = element => {
-        const rect = element.getBoundingClientRect();
-        return Math.abs(rect.top + rect.height / 2 - box.top - box.height / 2) < 1;
-      };
-      return centered(field) && centered(icon)
-        && (!matchMedia("(pointer: fine)").matches || Math.abs(box.height - 28) < 1)
-        && (!matchMedia("(pointer: coarse)").matches || box.height >= 44);
+    const box = group.getBoundingClientRect();
+    const offset = element => {
+      const rect = element.getBoundingClientRect();
+      return rect.top + rect.height / 2 - box.top - box.height / 2;
     };
-    const height = group.getBoundingClientRect().height;
-    if (!aligned()) return false;
-    field.focus();
-    return document.activeElement === field && aligned() && group.getBoundingClientRect().height === height;
-  })()`), "Todo search keeps its desktop or touch height and stays centered when focused");
+    return { focus: document.activeElement === field, height: box.height, input: offset(field), icon: offset(group.querySelector("svg")),
+      fine: matchMedia("(pointer: fine)").matches, coarse: matchMedia("(pointer: coarse)").matches };
+  })()`);
+  const before = await searchMetrics();
+  await click("[data-todo-search]");
+  const after = await searchMetrics();
+  assert.ok(after.focus, "Clicking the search input gives it focus");
+  for (const metrics of [before, after]) {
+    const measured = JSON.stringify(metrics);
+    assert.ok(Math.abs(metrics.input) < 1 && Math.abs(metrics.icon) < 1, "Search field and icon stay centered " + measured);
+    if (metrics.fine) assert.ok(Math.abs(metrics.height - 28) < 1, "Desktop search height " + measured);
+    if (metrics.coarse) assert.ok(metrics.height >= 44, "Touch search height " + measured);
+  }
+  assert.equal(after.height, before.height);
   assert.equal(await evaluate("document.querySelector('[data-todo-view=\"all\"]').getAttribute('aria-pressed')"), "true");
   await click('[data-todo-view="today"]');
   await waitFor("document.querySelector('[data-todo-empty-title]').textContent === '今天没有需要处理的待办'");

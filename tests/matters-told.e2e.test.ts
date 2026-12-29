@@ -53,13 +53,14 @@ test("122-3 what the Assistant read in two matters stands under its reply and un
   assert.deepEqual([relation?.kind, relation?.found_by], ["affected", "assistant"], JSON.stringify((await readWork(f, work)).rounds.at(-1)?.activity));
 
   await t.test("under the circle it is a group of its own: nothing waits for the person because of it", async () => {
-    const before = await evaluate("document.querySelector('[data-work-state]').dataset.state");
+    // The round that told of it is over, and the circle shows so a moment later.
+    await waitFor("document.querySelector('[data-work-state]')?.dataset.state === 'idle'");
     // The list closes when the page goes to another place: the window has to have come to rest.
     await waitFor("!!molisWorkAttention.read()?.line && document.readyState === 'complete'");
     await click("[data-work-state]");
     await waitFor(`document.querySelector('${POP} [data-work-relation] .work-stack-head')?.textContent.replace(/\\s+/gu, ' ').trim() === '开放时间不一致助理提出'`);
     assert.equal(await evaluate(`document.querySelector('${POP} [data-work-relation] h3').textContent`), "事项关联");
-    assert.equal(await evaluate("document.querySelector('[data-work-state]').dataset.state"), before);
+    assert.equal(await evaluate("document.querySelector('[data-work-state]').dataset.state"), "idle");
     await click(`${POP} [data-work-relation] .work-stack-head`);
     await waitFor(`${card(`${POP} [data-work-relation]`)} !== null`);
     assert.deepEqual(await evaluate(card(`${POP} [data-work-relation]`)), { names: ["更新入场指引", "报名页加场次"], says: ["18:30 开放「周六入场指引」", "18:00「报名页」"], acts: ["在事项页查看", "标为已核对"], over: [] });

@@ -157,7 +157,8 @@ export function applyList(state: EditorState, id: "bullet_list" | "ordered_list"
 
 /**
  * Backspace in a column whose only block is empty removes that column.
- * With two columns left, the frame goes away and the other column's blocks stay.
+ * A block with a note stays in reading order, even when its last word is gone.
+ * With two columns left, the frame goes away as well.
  */
 export const collapseEmptyColumn: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
@@ -170,23 +171,31 @@ export const collapseEmptyColumn: Command = (state, dispatch) => {
   if (list.childCount < 2) return false;
   const columnIndex = $from.index(frame.listDepth);
   if (!dispatch) return true;
+  const noted = $from.parent.attrs.note ? $from.parent : null;
+  const bias = columnIndex === 0 ? 1 : -1;
   if (list.childCount === 2) {
-    const blocks = unwrappedColumns(list, columnIndex);
+    const blocks = unwrappedColumns(list, noted ? undefined : columnIndex);
     if (!blocks) return false;
     const listFrom = $from.before(frame.listDepth);
     const $list = state.doc.resolve(listFrom);
     if (!$list.parent.canReplace($list.index(), $list.index() + 1, Fragment.from(blocks))) return false;
     const tr = state.tr.replaceWith(listFrom, $from.after(frame.listDepth), blocks);
     const size = blocks.reduce((total, block) => total + block.nodeSize, 0);
-    const pos = columnIndex === 0 ? listFrom + 1 : Math.min(listFrom + size, tr.doc.content.size);
-    const bias = columnIndex === 0 ? 1 : -1;
+    const kept = noted?.nodeSize ?? 0;
+    const pos = columnIndex === 0 ? listFrom + kept + 1 : listFrom + size - kept;
     dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(pos), bias)).scrollIntoView());
     return true;
   }
   const from = $from.before(frame.columnDepth);
   const tr = state.tr.delete(from, $from.after(frame.columnDepth));
-  const bias = columnIndex === 0 ? 1 : -1;
-  dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size)), bias)).scrollIntoView());
+  let pos = from;
+  if (noted) {
+    // At the start of the next column, or at the end of the previous one. Leave the caret by the surviving text.
+    const edge = from + bias;
+    tr.insert(edge, noted);
+    pos = columnIndex === 0 ? edge + noted.nodeSize : edge;
+  }
+  dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(pos), bias)).scrollIntoView());
   return true;
 };
 

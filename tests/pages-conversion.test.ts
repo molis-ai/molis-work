@@ -6,7 +6,7 @@ import { Command, EditorState, NodeSelection, TextSelection, Transaction } from 
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { convertedBlocks, convertedNodes } from "@molis-ai/molis-work-plugin-pages";
 import {
-  applyHeading, applyListSelection, deleteRow, deleteSpan, duplicateRow, duplicateSpan, linkAt, outdentListItem,
+  applyHeading, applyListSelection, deleteRow, deleteSpan, dragRows, duplicateRow, duplicateSpan, linkAt, outdentListItem, previewDrop,
   nudgeColumnShare, outdentFromContainer, replaceAllFindHits, replaceFindHit, setLink,
   turnBlockInto, turnRowInto, turnSpanInto, unwrapAtStart, unwrapColumns, collapseEmptyColumn,
 } from "@molis-ai/molis-work-plugin-pages";
@@ -98,6 +98,46 @@ test("removing columns keeps both the layout note and the first remaining block'
   const result = run(start, collapseEmptyColumn);
   assert.deepEqual(result.doc.toJSON(), docOf(p("甲", [], "分栏\n  说明\n内层")).toJSON());
   roundTrip(start, result);
+});
+
+test("Backspace after clearing a dragged column keeps the notes just as removing columns from the menu does", () => {
+  const doc = docOf(p("甲", [], "甲的备注"), p("乙", [], "乙的备注"));
+  const drop = previewDrop(doc, dragRows(doc)[1]!.pos, 1, 1);
+  assert.ok(drop);
+  for (const clear of ["甲", "乙"]) {
+    const start = stateAt(drop.doc, clear);
+    const tr = start.tr.setNodeMarkup(0, undefined, { note: "分栏备注" }).delete(start.selection.from, start.selection.from + 1);
+    const before = EditorState.create({ doc: tr.doc, selection: tr.selection, plugins: [history()] });
+    const after = run(before, collapseEmptyColumn);
+    const kept = clear === "甲" ? "乙" : "甲";
+    assert.deepEqual(after.doc.toJSON(), docOf(p(clear === "甲" ? "" : "甲", [], "分栏备注\n甲的备注"),
+      p(clear === "乙" ? "" : "乙", [], "乙的备注")).toJSON());
+    assert.ok(after.doc.eq(unwrapColumns(before, 0)!.doc));
+    assert.equal(after.selection.$from.parent.textContent, kept);
+    assert.equal(after.selection.$from.parentOffset, clear === "甲" ? 0 : kept.length);
+    roundTrip(before, after);
+  }
+});
+
+test("Backspace in a three-column layout retains an empty block's note in reading order and lands on the adjacent text", () => {
+  const column = (...blocks: Node[]) => s.node("column", null, blocks);
+  const layout = (...columns: Node[]) => docOf(s.node("column_list", { note: "分栏" }, columns));
+  const noted = p("", [], "原文\n  保留");
+  const left = p("甲", [], "左"), right = p("乙", [], "右");
+  for (const at of [0, 1, 2]) {
+    const columns = [column(left), column(right)];
+    columns.splice(at, 0, column(noted));
+    const doc = layout(...columns);
+    const pos = 3 + columns.slice(0, at).reduce((size, node) => size + node.nodeSize, 0);
+    const before = EditorState.create({ doc, selection: TextSelection.create(doc, pos), plugins: [history()] });
+    const after = run(before, collapseEmptyColumn);
+    const expected = at === 0 ? layout(column(noted, left), column(right))
+      : at === 1 ? layout(column(left, noted), column(right)) : layout(column(left), column(right, noted));
+    assert.deepEqual(after.doc.toJSON(), expected.toJSON());
+    assert.equal(after.selection.$from.parent.textContent, at === 2 ? "乙" : "甲");
+    assert.equal(after.selection.$from.parentOffset, at === 0 ? 0 : 1);
+    roundTrip(before, after);
+  }
 });
 
 test("column resizing respects both column bounds while keeping the total", () => {

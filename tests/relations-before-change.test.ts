@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { nobodyAsked } from "../horizontal/assistant/dist/assistant-hosted.js";
 import type { StoredRound } from "../horizontal/assistant/dist/assistant-store.js";
+import { ASSISTANT_HOME_TABLES } from "../horizontal/assistant/dist/assistant-tables.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*
@@ -161,4 +167,15 @@ test("122-3 who is asked: the person whose words a round goes on with, and nobod
   assert.equal(nobodyAsked([typed], "2", { source: "host", goes_on_from: ["1"] }), false);
   assert.equal(nobodyAsked([typed], "2", { source: "host" }), true);
   assert.equal(nobodyAsked([typed], "2"), false);
+});
+
+test("122-3 what the person says settles a question once: taken back, or asked again, it is theirs to answer again", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-told-")), store = new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES)), pause = () => new Promise(done => setTimeout(done, 3));
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const { work_id } = store.create({ actor_id: "me", scope: "p", project_ref: { project_id: "p" }, origin: null, title: "补充排队须知" } as never), round = (run_id: string, more: object = {}) => store.addRound(work_id, { run_id, text: "", materials: [], context: null, started_at: "", ...more } as unknown as StoredRound);
+  const steps: [string, () => void, boolean][] = [["never told", () => round("1"), true], ["told", () => store.relateInRound(work_id, "1", "r"), false], ["they answer in the round", () => store.personSaid(work_id, "1"), true],
+    ["stopped again before it was settled", () => store.relateInRound(work_id, "1", "r"), true], ["settled on their word, and taken back", () => store.relateInRound(work_id, "1", "r", true), false], ["told again", () => store.relateInRound(work_id, "1", "r"), false],
+    ["they say so again", () => store.personSaid(work_id, "1"), true], ["settled again", () => store.relateInRound(work_id, "1", "r", true), false], ["the next thing they say", () => round("2"), true], ["settled there", () => store.relateInRound(work_id, "2", "r", true), false],
+    ["a round that began by itself", () => round("3", { written_by: "host" }), false]];
+  for (const [what, step, said] of steps) { await pause(); step(); assert.equal(store.saidSince(work_id, "r"), said, what); }
 });

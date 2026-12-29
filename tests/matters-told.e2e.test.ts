@@ -181,10 +181,12 @@ test("122-3 the question a conversation stopped for is there after a reload and 
     await f.talk(entry, "再定海报", poster, "海报写东门。", "海报贴哪里？");
     let id = "";
     await f.say("海报也加上排队须知", undefined, [change(poster), body => { id = /relation_id ([0-9a-f]{40})/u.exec(JSON.stringify(body.messages.at(-1)))![1]!; return { text: "海报正由另一段对话修改。" }; }], work);
-    behavior.script!.push(() => settle(id), change(poster), { text: "海报也加好了。" });
+    heard.length = 0;
+    behavior.script!.push(() => settle(id), body => { heard.push(JSON.stringify(body.messages.at(-1))); return settle(id); }, listens(change(poster)), { text: "海报也加好了。" });
     await f.post("assistant/send", { text: "不用等，现在就改", request_id: randomUUID(), scope: f.projectId, work_id: work });
     const { reviews } = await waitWork(f, work, view => view.reviews.length > 0);
     assert.equal(reviews.length, 1, "it goes on to the change itself");
+    assert.match(heard[0]!, /dismissed/u); assert.match(heard[1]!, /mainline\.not_answered/u, "their word settles it once: had they taken it back, it would be theirs to answer again");
     await f.post(`assistant/works/${work}/reviews/${reviews[0]!.review_id}`, { decision: "approve", version: reviews[0]!.version });
     await waitWork(f, work, view => view.work.state === "completed");
   });

@@ -1,6 +1,6 @@
 {
-  "revision": "95dc71c5646939288134c11502ad383e7a31164b",
-  "generatedAt": "2026-12-29T20:44:37Z",
+  "revision": "4dda63fca90dce5a73817389050ed7a8a509b7e7",
+  "generatedAt": "2026-12-29T20:51:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -9076,7 +9076,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/95dc71c5646939288134c11502ad383e7a31164b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4dda63fca90dce5a73817389050ed7a8a509b7e7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10153,10 +10153,6 @@
     {
       "number": 4657,
       "title": "122-3 ⑦：常一起打开的两样东西，可以放进同一件事项"
-    },
-    {
-      "number": 4658,
-      "title": "Cognia 在正文旁核对出处，返回后保留原段落、选区与草稿"
     },
     {
       "number": 4662,

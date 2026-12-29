@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AnnounceOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
 /**
@@ -36,7 +37,7 @@ function queued(node: HTMLElement): string[] | null {
   if (held === null) return null;
   try {
     const lines: unknown = JSON.parse(held);
-    return Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
+    return stringItems(lines);
   } catch {
     return [];
   }

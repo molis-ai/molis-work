@@ -337,22 +337,32 @@ function documentLanguage(initial: LanguageAsset) {
     } finally { busy = false; }
   }
 
+  let reading = false, changedWhileReading = false;
   /** Another window saved a preference. A visible page follows now; a hidden page with typed text waits until the person is back. */
   async function follow() {
+    // Coalesce notices received during a read before asking about drafts. Never repeat an open confirmation.
+    if (reading) { changedWhileReading = true; return; }
     if (busy) return;
-    // Taken before the read, so two notices in a row ask at most once.
     busy = true;
     let later = false;
     try {
-      const value = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true, headers: systemLanguages() }).catch(() => null);
+      let value: EntryLanguage | null;
+      reading = true;
+      do {
+        changedWhileReading = false;
+        value = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true, headers: systemLanguages() }).catch(() => null);
+      } while (changedWhileReading);
+      reading = false;
       if (!value || !knownLanguage(initial.catalog, value.tag)) return;
       if (value.tag === tag) { paintLanguageControls(value.preference); return; }
       const hidden = document.visibilityState === "hidden";
       if (await leave(!hidden)) { reloadInPlace(); return; }
       later = hidden;
     } catch { resumeReload(); }
-    finally { busy = false; }
-    if (later) addEventListener("visibilitychange", () => void follow(), { once: true });
+    finally { reading = false; busy = false; }
+    if (!later) return;
+    if (document.visibilityState === "hidden") addEventListener("visibilitychange", () => void follow(), { once: true });
+    else void follow(); // The page became visible while its drafts were being checked.
   }
 
   broadcast?.addEventListener("message", () => void follow());

@@ -184,7 +184,9 @@ export function createRelationReader(host: Pick<MattersHost, "call" | "view">, i
     if (ids.length || several()) try {
       read = await host.call<RelationsFindResult>("/api/mainline/relations/find", { ...(ids.length ? { also: ids } : {}), ...(across ? { across } : {}) });
       if (across) { beyond = read.across; missed = false; }
-      if (here && beyond) read = { ...read, relations: [...read.relations, ...beyond.relations], missing: [...read.missing, ...beyond.missing] };
+      // As they were last read, but for a project that was taken out since.
+      const still = new Set(theirs.split(" ")), told = beyond?.relations.filter(({ a, b }) => [a, b].every(one => !one.project || still.has(one.project.project_id))) ?? [];
+      if (here && beyond) read = { ...read, relations: [...read.relations, ...told], missing: [...read.missing, ...beyond.missing] };
     } catch { broke = true; missed ||= across; }
     const fails = broke || here && missed, same = fails === failed && (broke || what(read) === what(found));
     // What was read before stands until it is known better: a read that failed takes nothing off the page that a press may be on its way to.

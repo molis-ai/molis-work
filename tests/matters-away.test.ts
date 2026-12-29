@@ -121,6 +121,8 @@ test("S-mainline-own-line what was found with another project is read again once
   assert.deepEqual([await goes(reader.now), reader.read().failed], [[true], true]);
   at.fails = false;
   assert.deepEqual([await goes(changes), reader.read().failed, told()], [[false], true, 1], "what could not be read stays said, though this space's own can be");
-  await goes(() => t.mock.timers.tick(60_000));
+  at.fails = true; at.joined = "q"; await goes(changes); at.fails = false;
+  assert.deepEqual([await goes(changes), told()], [[false], 0], "of a project that was taken out nothing is left, also while the others cannot be read");
+  at.joined = "p q";
   assert.deepEqual([await goes(reader.now), reader.read().failed, told()], [[true], false, 1], "read at last");
 });

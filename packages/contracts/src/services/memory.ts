@@ -57,8 +57,8 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
 /** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
-export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "conflicts_with">, here: string | null) =>
-  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(conflicts_with ? { conflicts_with } : {}) });
+export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "conflicts_with" | "other_work">, here: string | null) =>
+  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
 
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
@@ -155,6 +155,8 @@ export interface MemoryItem {
   check_first?: true;
   /** Those an AI may read here that say otherwise, until the person settles which holds. Only an AI's listing names them. */
   conflicts_with?: string[];
+  /** Kept for another plugin's scene or applies-when outside this reader's runtime expansion; answered inline after standing verification. */
+  other_work?: true;
   approved_by: MemoryApproval | null;
   /** A plugin's own memory: only that plugin writes it. Null for the person's and the project's shared memories. */
   plugin_id: string | null;
@@ -545,7 +547,7 @@ const approvalSchema = { anyOf: [
 const itemSchema = { type: "object", properties: {
   memory_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, cards: { type: "array", items: text }, character_id: nullableText, character_title: nullableText, kind: formalKindSchema, text, source: sourceSchema,
   basis: { enum: ["explicit", "repeated", "inferred", null] }, origin: text, evidence: { type: "array", items: evidenceSchema }, applies: appliesSchema, state: stateSchema,
-  state_reason: { enum: [...MEMORY_DISABLED_REASONS, null] }, expires_at: nullableText, approved_by: { anyOf: [{ type: "null" }, approvalSchema] }, plugin_id: nullableText, created_at: nullableText, updated_at: nullableText,
+  state_reason: { enum: [...MEMORY_DISABLED_REASONS, null] }, expires_at: nullableText, other_work: { const: true }, approved_by: { anyOf: [{ type: "null" }, approvalSchema] }, plugin_id: nullableText, created_at: nullableText, updated_at: nullableText,
   last_used: { anyOf: [{ type: "null" }, useSchema] } },
   required: ["memory_id", "version", "spaces", "character_id", "character_title", "kind", "text", "source", "basis", "origin", "evidence", "applies", "state", "state_reason", "expires_at", "approved_by", "plugin_id", "created_at", "updated_at", "last_used"],
   };

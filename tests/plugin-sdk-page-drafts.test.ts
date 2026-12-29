@@ -628,3 +628,51 @@ test("formDraft keeps same-name text controls separately and follows stable ids 
   assert.deepEqual(again.fields.map(field => field.value), ["B", "赵一", "A", "周二"]);
   back.stop();
 });
+
+test("P1-15 DraftStore: two rapid edits after failed read preserve cross-window draft and allow post-submit clear({ force: true })", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts();
+  await storage.write("k", JSON.stringify("from-B"));
+
+  let failFirstRead = true;
+  let releaseBring!: () => void;
+  const bringHold = new Promise<void>(resolve => { releaseBring = resolve; });
+  const baseRead = storage.read.bind(storage);
+  let reads = 0;
+  storage.read = async key => {
+    reads += 1;
+    if (failFirstRead) {
+      failFirstRead = false;
+      throw new Error("initial read offline");
+    }
+    if (reads === 2) await bringHold;
+    return baseRead(key);
+  };
+
+  const store = new DraftStore(storage);
+  await assert.rejects(store.read("k"), /initial read offline/);
+
+  // Two rapid edits while #bring is still in flight: both must refuse to overwrite "from-B".
+  store.edit("k", "a");
+  const first = store.entry<string>("k").saved!;
+  store.edit("k", "ab");
+  const second = store.entry<string>("k").saved!;
+  releaseBring();
+  await assert.rejects(first, (err: unknown) => isDraftChanged(err));
+  await assert.rejects(second, (err: unknown) => isDraftChanged(err));
+  assert.equal(storage.saved.get("k"), JSON.stringify("from-B"), "remote draft preserved across rapid edits");
+
+  // Post-submit clear({ force: true }) must still read the current remote value and clear it.
+  await store.clear("k", { force: true });
+  assert.equal(storage.saved.has("k"), false, "force clear removed remote draft after rapid edits");
+
+  // Also verify clear({ force: true }) clears after an ordinary DraftChanged conflict.
+  const winA = new DraftStore(storage), winB = new DraftStore(storage);
+  await winA.write("k2", "v1");
+  await winB.read("k2");
+  await winB.write("k2", "v2-from-B");
+  await assert.rejects(winA.write("k2", "v2-from-A"), (err: unknown) => isDraftChanged(err));
+  assert.equal(storage.saved.get("k2"), JSON.stringify("v2-from-B"));
+  await winA.clear("k2", { force: true });
+  assert.equal(storage.saved.has("k2"), false, "force clear removed remote draft after ordinary DraftChanged");
+});

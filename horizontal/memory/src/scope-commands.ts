@@ -356,13 +356,26 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
   };
 
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
-    const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id);
-    const expired = meta.state === "active" && isExpired(meta, ports.now());
+    const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), now = ports.now();
+    const expired = meta.state === "active" && isExpired(meta, now);
+    const otherWork = !caller.person && (() => {
+      const scene = memorySceneOfCaller(caller), scenes = one.entry.meta.classification?.scenes;
+      if (scenes?.length && !scenes.includes(scene) && !scenes.includes("common")) return true;
+      const plugins = caller.facts?.plugins ?? (caller.plugin_id ? [caller.plugin_id] : []);
+      if (meta.applies.plugin_ids?.length && !meta.applies.plugin_ids.some(id => plugins.includes(id))) return true;
+      if (meta.applies.object_kinds?.length && !meta.applies.object_kinds.some(kind => caller.facts?.object_kinds?.includes(kind))) return true;
+      if (meta.applies.objects?.length && !meta.applies.objects.some(obj => caller.facts?.objects?.some(have => have.plugin_id === obj.plugin_id && have.kind === obj.kind && have.id === obj.id))) return true;
+      const nowMs = now.getTime();
+      if (meta.applies.from && Date.parse(meta.applies.from) > nowMs) return true;
+      if (meta.applies.until && Date.parse(meta.applies.until) < nowMs) return true;
+      return false;
+    })();
     return {
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
       state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}),
+      ...(otherWork ? { other_work: true as const } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: use ? { at: use.at, consumer: use.consumer, title: use.title, ...(use.work_id ? { work_id: use.work_id } : {}) } : null,
     };

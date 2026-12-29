@@ -71,12 +71,20 @@ test("every registered judgment use has its words in each language, the judgment
     assert.equal(kind?.title, workbenchPlatformText.pack(locale)!.messages["workbench.object-kind.agent"], `mcp_invoke kind in ${locale}`);
     assert.notEqual(dest?.title, "Agent", `person never sees raw "Agent" destination title in ${locale}`);
     assert.notEqual(kind?.title, "Agent", `person never sees raw "Agent" object kind in ${locale}`);
-    // P2-11: explicit locale parameter overrides ambient locale and localizes agent action & provider titles.
-    const explicit = runWithLocale("en", () => liveHostJudgmentRuleAuthoringCatalog(views, registered, home.home, true, locale));
-    assert.equal(explicit.destinations.find(item => item.destination_id === "agent.mcp")?.title, dest?.title, `explicit locale ${locale} destination title`);
-    for (const row of explicit.destinations) {
-      if (row.provider_id === "system.home") {
-        assert.equal(row.plugin_title, workbenchPlatformText.pack(locale)!.messages["workbench.provider.home"], `home provider title in ${locale}`);
+    // P2-11: explicit locale parameter overrides ambient locale and localizes agent action & provider titles,
+    // both directly and through the live functionContextActions.catalog action handler.
+    const ambient = locale === "en" ? "zh" : "en";
+    const explicit = runWithLocale(ambient, () => liveHostJudgmentRuleAuthoringCatalog(views, registered, home.home, true, locale));
+    const viaAction = (await runWithLocale(ambient, () =>
+      client.invoke({ ...person, locale }, { capability_id: functionContextActions.catalog.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {}),
+    ) as { catalog: JudgmentRuleAuthoringCatalog }).catalog;
+    for (const resolved of [explicit, viaAction]) {
+      assert.equal(resolved.destinations.find(item => item.destination_id === "agent.mcp")?.title, dest?.title, `explicit locale ${locale} destination title`);
+      assert.equal(resolved.subjects.find(item => item.subject_kind === "mcp_invoke")?.title, kind?.title, `explicit locale ${locale} mcp_invoke kind`);
+      for (const row of resolved.destinations) {
+        if (row.provider_id === "system.home") {
+          assert.equal(row.plugin_title, workbenchPlatformText.pack(locale)!.messages["workbench.provider.home"], `home provider title in ${locale}`);
+        }
       }
     }
   }

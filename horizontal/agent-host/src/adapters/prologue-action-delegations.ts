@@ -11,7 +11,7 @@ import { toolFeedback, type ActionToolExecution } from "./prologue-action-invoca
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RoundTool } from "./prologue-action-tools.js";
 import { repeatableRead } from "./prologue-common.js";
-import { assertRoundMemories } from "../rounds/going-on.js";
+import { assertRoundMemories, runMemoryHandOver } from "../rounds/going-on.js";
 
 const MAX_DELEGATE_WAIT_SECONDS = 50;
 
@@ -151,7 +151,8 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
     [MEMORY_TOOLS.list]: memoryTool(async (args, { signal, callId }, operation_id) => {
       const request = lookupPage(args);
       const card_id = args.card_id === undefined ? undefined : text(args.card_id, "card_id"), query = args.query === undefined ? undefined : text(args.query, "query");
-      const { directory, items } = await available().list({ signal, operation_id }, { ...(card_id ? { card_id } : {}), ...(query ? { query } : {}), ...(args.asked_for === true ? { asked_for: true } : {}) });
+      const listArgs = { ...(card_id ? { card_id } : {}), ...(query ? { query } : {}), ...(args.asked_for === true ? { asked_for: true } : {}) };
+      const { directory, items } = await available().list({ signal, operation_id }, listArgs);
       // The directory first; a card, or words to look for, brings the memories.
       if (!card_id && !query) {
         const { cards = [], unfiled = 0, places = [] } = directory ?? {}, page = pageInOrder(cards, request, DIRECTORY_CARDS, reader, ["memory-cards"]);
@@ -159,8 +160,29 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
       const page = pageByKey(items, request, 40, inOrder, reader, ["memories", card_id ?? "", query ?? "", args.asked_for === true]);
-      const ids = page.items.map(memory => memory.memory_id), tools = available(), { hand_over, shown } = tools;
-      const { given, above } = hand_over && ids.length ? await hand_over(ids, signal) : { given: [], above: [] };
+      const tools = available(), { hand_over, shown } = tools;
+      const expandIds = page.items.filter(memory => !memory.other_work).map(memory => memory.memory_id);
+      const outsideIds = page.items.filter(memory => memory.other_work).map(memory => memory.memory_id);
+      const expected = new Map(page.items.map(memory => [memory.memory_id, memory]));
+      const verifyLive = async (checkIds: readonly string[]) => {
+        const live = await available().list({ signal, operation_id: `${operation_id}:recheck` }, listArgs);
+        signal.throwIfAborted();
+        const byId = new Map(live.items.map(item => [item.memory_id, item]));
+        for (const id of checkIds) {
+          const want = expected.get(id), now = byId.get(id);
+          if (!want || !now || now.version !== want.version || now.text !== want.text)
+            throw new ActionError("actions.unavailable", "Memory changed during lookup", { text_key: "common.error.unavailable" });
+        }
+      };
+      const { given, above } = hand_over && expandIds.length ? await runMemoryHandOver(tools, expandIds, signal, verifyLive) : { given: [], above: [] };
+      if (hand_over && outsideIds.length) {
+        signal.throwIfAborted();
+        assertRoundMemories(tools, outsideIds);
+        await verifyLive(outsideIds);
+        signal.throwIfAborted();
+        assertRoundMemories(tools, outsideIds);
+        tools.opened?.(outsideIds);
+      }
       const rest = page.items.filter(({ memory_id }) => !given.includes(memory_id) && !above.includes(memory_id));
       const restIds = rest.map(one => one.memory_id);
       if (restIds.length) {
@@ -173,7 +195,7 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
         signal.throwIfAborted();
         assertRoundMemories(tools, restIds);
       }
-      return JSON.stringify({ ...page, ...(page.next_cursor ? { items_in_all: items.length } : {}), items: page.items.map(({ version: _version, text, ...line }) =>
+      return JSON.stringify({ ...page, ...(page.next_cursor ? { items_in_all: items.length } : {}), items: page.items.map(({ version: _version, other_work: _otherWork, text, ...line }) =>
         ({ ...line, ...(given.includes(line.memory_id) ? { words: "given after this result" } : above.includes(line.memory_id) ? { words: "given above" } : { text }) })) });
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {

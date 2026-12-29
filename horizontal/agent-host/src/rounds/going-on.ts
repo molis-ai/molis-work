@@ -341,6 +341,8 @@ export interface RoundLookups {
  * a sub-task may outlive its round, and the next round answers only for what it looks up itself.
  */
 const memoryCheckers = new WeakMap<AgentMemoryTools, (memoryIds: readonly string[]) => void>();
+type StrictMemoryHandOver = (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<void>) => Promise<{ given: readonly string[]; above: readonly string[] }>;
+const strictMemoryHandOvers = new WeakMap<AgentMemoryTools, StrictMemoryHandOver>();
 
 /** Synchronously verifies that `memoryIds` still stand for the round that owns `tools` before any text is returned (C-09). */
 export function assertRoundMemories(tools: AgentMemoryTools, memoryIds: readonly string[]): void {
@@ -352,6 +354,23 @@ export function inheritRoundMemories<T extends AgentMemoryTools>(derived: T, bas
   const check = memoryCheckers.get(base);
   if (check) memoryCheckers.set(derived, check);
   return derived;
+}
+
+/** Registers the binding's strict hand_over so tool dispatch can supply a live-list recheck on prior-memory storage conflicts. */
+export function registerStrictHandOver(tools: AgentMemoryTools, handler: StrictMemoryHandOver): void {
+  strictMemoryHandOvers.set(tools, handler);
+}
+
+/** Invokes the binding's strict hand_over (with optional live-list recheck for mid-round prior-memory storage conflicts). */
+export function runMemoryHandOver(
+  tools: AgentMemoryTools,
+  memoryIds: readonly string[],
+  signal: AbortSignal,
+  verifyLive?: (ids: readonly string[]) => Promise<void>,
+): Promise<{ given: readonly string[]; above: readonly string[] }> {
+  const strict = strictMemoryHandOvers.get(tools);
+  if (strict) return strict(memoryIds, signal, verifyLive);
+  return tools.hand_over ? tools.hand_over(memoryIds, signal) : Promise.resolve({ given: [], above: [] });
 }
 
 export function roundLookups(assertCurrent: ((memoryIds: readonly string[]) => void) | undefined, opened?: (memoryIds: readonly string[]) => void): RoundLookups {

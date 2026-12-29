@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { keepHomePicture, releaseHomePictures } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeLayoutSave, type HomePiece, type HomePictureKept } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -57,7 +58,8 @@ test("a home picture is kept by its bytes, read by its own person and project on
 });
 
 test("a picture goes with the change that takes it off, made by the assistant too", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("By the assistant"), person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id };
+  const pluginUuid = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const f = await serveHomeRuntime(t), project = await f.project("By the assistant", [pluginUuid]), person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id };
   await f.host.withProject(project.reference, () => undefined);
   const kept = await keepHomePicture(f.home, person, PNG, { signal: new AbortController().signal, beforeEffect: async () => {} });
   // Kept two hours ago: one just put here is left alone, for it may still be on its way into an arrangement.
@@ -70,15 +72,24 @@ test("a picture goes with the change that takes it off, made by the assistant to
   assert.ok(openAssetBlobStore(f.home).record(kept.asset), "one step back would bring it back");
   await save({ layout: { blocks: [{ id: "b", kind: "text", body: "" }] } });
   assert.equal(openAssetBlobStore(f.home).record(kept.asset), null);
-  // Agent callers may not inject card or page pieces directly into the person's home layout.
-  await assert.rejects(
-    save({ layout: { blocks: [{ id: "c", kind: "piece", piece_id: "p-card" }] }, pieces: [{ piece_id: "p-card", content: { kind: "card", items: [{ kind: "object", subject: { kind: "todo_item", id: "1" } }] } }] }),
-    { code: "actions.forbidden" },
+  // Agent and plugin callers (even audience: "user" with a plugin principal and explicit action grant) may not inject card or page pieces into the person's home layout.
+  const humanCaller = await f.host.localPersonContext(project.reference);
+  await f.host.permissions!.service.recordGrant(
+    { principal: humanCaller.principal, project_id: project.project_id },
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${pluginUuid}`, capability: capability.action(homeLayoutActions.save.capability_id), origin: "explicit_grant", effect: "allow" },
   );
-  await assert.rejects(
-    save({ layout: { blocks: [{ id: "p", kind: "piece", piece_id: "p-page" }] }, pieces: [{ piece_id: "p-page", content: { kind: "page", html: "<p>x</p>", css: "", js: "", asked: "x" } }] }),
-    { code: "actions.forbidden" },
-  );
+  const pluginCaller = { ...humanCaller, audience: "user" as const, principal: { kind: "plugin" as const, plugin_uuid: pluginUuid } };
+  const pluginSave = (input: HomeLayoutSave) => client.invoke(pluginCaller, { ...homeLayoutActions.save, provider_id: SURFACES_PROVIDER_ID }, input);
+  for (const runSave of [save, pluginSave]) {
+    await assert.rejects(
+      runSave({ layout: { blocks: [{ id: "c", kind: "piece", piece_id: "p-card" }] }, pieces: [{ piece_id: "p-card", content: { kind: "card", items: [{ kind: "object", subject: { kind: "todo_item", id: "1" } }] } }] }),
+      { code: "actions.forbidden" },
+    );
+    await assert.rejects(
+      runSave({ layout: { blocks: [{ id: "p", kind: "piece", piece_id: "p-page" }] }, pieces: [{ piece_id: "p-page", content: { kind: "page", html: "<p>x</p>", css: "", js: "", asked: "x" } }] }),
+      { code: "actions.forbidden" },
+    );
+  }
 });
 
 test("work-card keep and find target the work's own partition, refuse cross-project URLs, and preserve kept when the project is closed", async t => {

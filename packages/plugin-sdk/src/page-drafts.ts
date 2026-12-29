@@ -166,15 +166,17 @@ export class DraftStore {
     const known = bases.has(key), earlier = this.#latest.get(key);
     const readFailed = !known && this.#readFailed.has(key);
     let expected: Base = known ? bases.get(key)! : null;
-    // After a read that failed, or an explicit post-submit force clear with an unknown/stale base, read the current stored value first.
-    const needRead = !known && (readFailed || forceClear) || (forceClear && expected === STALE);
-    const gate = this.#bringing.get(key) ?? (needRead ? (earlier ? earlier.outcome.then(() => this.#bring(key)) : this.#bring(key)) : undefined);
+    // After a read that failed, or an explicit post-submit force clear, read the current stored value first.
+    const needRead = forceClear || (!known && readFailed);
+    const gate = forceClear
+      ? (earlier ? earlier.outcome.then(() => this.#bring(key)) : this.#bring(key))
+      : this.#bringing.get(key) ?? (needRead ? (earlier ? earlier.outcome.then(() => this.#bring(key)) : this.#bring(key)) : undefined);
     slot.value = value; bases.set(key, raw);
     const settle = async (): Promise<Outcome> => {
       if (gate) {
         try {
           const found = await gate;
-          if (!known || (forceClear && expected === STALE)) {
+          if (!known || forceClear) {
             // This window never saw remote content after a failed read: do not silently overwrite another window's non-empty draft.
             if (readFailed && !forceClear && found !== null) return ELSEWHERE;
             expected = found;
@@ -208,7 +210,7 @@ export class DraftStore {
       }
       // Taking a draft away leaves another view's text where it is: nothing of this view's is lost, and nothing is known to build on.
       if (value === null) { if (latest) bases.set(key, STALE); return; }
-      if (latest && readFailed) bases.set(key, STALE);
+      if (latest && (readFailed || this.#readFailed.has(key))) bases.set(key, STALE);
       throw new DraftChanged();
     });
   }

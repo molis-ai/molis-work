@@ -284,22 +284,89 @@ test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget fai
     assert.equal(openedCalled, false, `outcome=${receipt.outcome} must not record opened`);
   }
 
-  // When expand omits/withholds a memory (restIds > 0) or fails with CONTEXT_BUDGET_EXCEEDED,
-  // mid-lookup revocation (assertStands failing) must fail closed before returning inline text or recording opened.
+  // Unaccounted none/queued IDs and STORAGE_CONFLICT without prior admitted memory must fail closed
+  // with zero plaintext/opened/shown EVEN WHEN assertRoundMemories does not throw.
   for (const receipt of [
     { receiptId: "r5", outcome: "none" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
     { receiptId: "r5b", outcome: "queued" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
-    { receiptId: "r6", outcome: "failed" as const, errorCode: "CONTEXT_BUDGET_EXCEEDED", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
     { receiptId: "r7", outcome: "failed" as const, errorCode: "STORAGE_CONFLICT", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
   ]) {
-    let revoked = false, openedCalled = false, shownCalled = false;
-    const lookups = roundLookups(ids => {
-      if (revoked && ids.includes("m1")) throw Object.assign(new Error("revoked"), { code: "memory.forbidden" });
-    });
+    let openedCalled = false, checkedAfter: string[] = [];
+    const lookups = roundLookups(ids => { checkedAfter = [...ids]; }, () => { openedCalled = true; });
     const baseTools = lookups.through({
       list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
-      opened: () => { openedCalled = true; },
-      shown: () => { shownCalled = true; },
+    });
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(dummyRun, { expand: async () => receipt } as never);
+    const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-unaccounted"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c-unaccounted" } as never),
+      (error: unknown) => (error as { code?: string }).code === "actions.unavailable" && !String((error as Error).message).includes(BODY),
+      `unaccounted/conflict receipt=${receipt.receiptId} must fail closed even when assertRoundMemories passes`,
+    );
+    assert.equal(openedCalled, false, `receipt=${receipt.receiptId} must not record opened`);
+    checkedAfter = [];
+    lookups.assertCurrent();
+    assert.deepEqual(checkedAfter, [], `receipt=${receipt.receiptId} must not record shown`);
+  }
+
+  // STORAGE_CONFLICT with a prior admitted memory must still fail closed if the requested memory changed concurrently (e.g. memory.erase).
+  {
+    let listCalls = 0, openedCalled = false, checkedAfter: string[] = [];
+    const runWithPrior = { view: { phase: "running" }, control: { state: "running" }, state: { memory_recalled: { contexts: [{ call_id: "c0", references: [{ memory_id: "m0" }] }] } } } as never;
+    const lookups = roundLookups(ids => { checkedAfter = [...ids]; }, () => { openedCalled = true; });
+    const baseTools = lookups.through({
+      list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: ++listCalls === 1 ? BODY : "REDACTED", version: listCalls }] }),
+    });
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(runWithPrior, { expand: async () => ({ receiptId: "r-erased", outcome: "failed" as const, errorCode: "STORAGE_CONFLICT", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 }) } as never);
+    const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-erased"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c-erased" } as never),
+      (error: unknown) => (error as { code?: string }).code === "actions.unavailable" && !String((error as Error).message).includes(BODY),
+      "concurrent erase/change under STORAGE_CONFLICT must fail closed without leaking stale plaintext",
+    );
+    assert.equal(openedCalled, false);
+    checkedAfter = [];
+    lookups.assertCurrent();
+    assert.deepEqual(checkedAfter, []);
+  }
+
+  // Legitimate budget-omitted (accounted in receipt.omitted) and CONTEXT_BUDGET_EXCEEDED receipts:
+  // inline when standing, and fail closed with memory.forbidden when revoked mid-lookup.
+  for (const receipt of [
+    { receiptId: "r5-omitted", outcome: "none" as const, queued: [], omitted: [{ ref: { kind: "memory" as const, id: "m1", revision: 1 as const }, version: 1 }], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r6", outcome: "failed" as const, errorCode: "CONTEXT_BUDGET_EXCEEDED", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+  ]) {
+    // Standing: allowed to inline.
+    {
+      let openedCalled = false, checkedAfter: string[] = [];
+      const lookups = roundLookups(ids => { checkedAfter = [...ids]; }, () => { openedCalled = true; });
+      const baseTools = lookups.through({
+        list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+      });
+      const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+      binding.bind(dummyRun, { expand: async () => receipt } as never);
+      const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+      const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-ok"), () => "feedback");
+      const out = await executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c-ok" } as never) as string;
+      assert.ok(out.includes(BODY), `standing ${receipt.receiptId} should inline text`);
+      assert.equal(openedCalled, true);
+      checkedAfter = [];
+      lookups.assertCurrent();
+      assert.deepEqual(checkedAfter, ["m1"], `standing ${receipt.receiptId} records shown/opened for roundLookups`);
+    }
+
+    // Revoked mid-lookup: fail closed with memory.forbidden.
+    let revoked = false, openedCalled = false, checkedAfter: string[] = [];
+    const lookups = roundLookups(ids => {
+      checkedAfter = [...ids];
+      if (revoked && ids.includes("m1")) throw Object.assign(new Error("revoked"), { code: "memory.forbidden" });
+    }, () => { openedCalled = true; });
+    const baseTools = lookups.through({
+      list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
     });
     const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
     binding.bind(dummyRun, {
@@ -315,6 +382,9 @@ test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget fai
       (error: unknown) => (error as { code?: string }).code === "memory.forbidden" && !String((error as Error).message).includes(BODY),
     );
     assert.equal(openedCalled, false, "revoked memory must not be recorded in opened");
-    assert.equal(shownCalled, false, "revoked memory must not be recorded in shown");
+    revoked = false;
+    checkedAfter = [];
+    lookups.assertCurrent();
+    assert.deepEqual(checkedAfter, [], "revoked memory must not be recorded in shown");
   }
 });

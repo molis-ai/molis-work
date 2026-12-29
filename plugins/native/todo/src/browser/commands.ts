@@ -18,15 +18,20 @@ async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDeci
   for (const choice of choices) choice.submitting = true;
   page.renderReview();
   const path = `/organize/${encodeURIComponent(batch.batch_id)}`;
-  let payload: ApplyPayload | { batch: TodoBatch } | undefined;
+  const unlock = () => {
+    if (!decisions) closingBatches.delete(batch.batch_id);
+    for (const choice of choices) choice.submitting = false;
+  };
+  let payload: ApplyPayload | { batch: TodoBatch };
   try {
     payload = decisions ? await page.request<ApplyPayload>("POST", path + "/apply", { decisions })
       : await page.request<{ batch: TodoBatch }>("POST", path + "/close", {});
-  } finally {
-    if (!decisions) closingBatches.delete(batch.batch_id);
-    for (const choice of choices) choice.submitting = false;
-    if (!payload && page.host.scope.alive) page.renderReview();
+  } catch (error) {
+    unlock();
+    if (page.host.scope.alive) page.renderReview();
+    throw error;
   }
+  unlock();
   if (!page.host.scope.alive) return;
   // Keep the person's draft for Undo, never an earlier acceptance of a protected change.
   for (const choice of choices) choice.accept.clear();

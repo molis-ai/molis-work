@@ -5,6 +5,7 @@ import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/su
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import { saveImageService } from "./fixtures/image-services.js";
@@ -95,8 +96,12 @@ test("a plugin's pictures are shown on the home from its own routes, and a press
   await saveImageService(b.homeDirectory, { name: "生图", base_url: `${provider.origin}/v1`, key: "fixture-only-image-key" });
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
-  await b.evaluate(`molisWorkRequest(${JSON.stringify(jobs)}, { method: "POST", body: { request_id: crypto.randomUUID(), prompt: "雨后树叶上的水珠" } })`);
-  await b.waitFor(`(async () => (await molisWorkRequest(${JSON.stringify(jobs)})).items[0]?.status === "succeeded")()`, 30_000);
+  const { job } = await b.evaluate<{ job: { id: string } }>(`molisWorkRequest(${JSON.stringify(jobs)}, { method: "POST", body: { request_id: crypto.randomUUID(), prompt: "雨后树叶上的水珠" } })`);
+  const result = await untilSetup(async () => {
+    const { job: current } = await b.web.get<{ job: { status: string } }>(jobs + "/" + encodeURIComponent(job.id));
+    return current.status === "running" ? undefined : current;
+  }, "the picture to finish");
+  assert.equal(result.status, "succeeded");
   await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "save", layout: { blocks: [{ id: "wall", kind: "figure", plugin_id: "${images}", block_id: "recent", look: "wall" }] } } } })`);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
   await b.waitFor(`document.querySelector('[data-home-cell="wall"] button[data-presentation-open] img')?.naturalWidth > 0`, 25_000);

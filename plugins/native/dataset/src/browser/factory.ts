@@ -20,9 +20,8 @@ function mountDatasetWorkbench(root: HTMLElement): void {
         <strong>${uiText("dataset.empty.title")}</strong>
         <p>${uiText("dataset.empty.hint")}</p>
         <p data-placement-target></p>
-        <button class="mw-btn mw-btn--primary" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
       </div>
-      <p class="dataset-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <p class="dataset-note" data-dataset-open-error role="alert" hidden></p>
       <div data-dataset-rows></div>
     </div>
@@ -44,6 +43,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-dataset-delete data-stage-danger>${uiText("dataset.action.delete")}</button>
           </div>
         </details>
+        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-dataset-delete data-stage-discard-new>${uiText("dataset.action.discard-new")}</button>
       </div>
       <p class="dataset-note dataset-status-note" data-dataset-note role="status" aria-live="polite" hidden></p>
       <div class="dataset-workspace">

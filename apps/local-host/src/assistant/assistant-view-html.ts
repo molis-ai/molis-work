@@ -96,7 +96,9 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
   const waitingQuestions = [...view.rounds.flatMap(round => round.awaiting_input), ...view.delegated_questions ?? []]
     .filter(question => question.answerable !== false)
     .map(question => Object.hasOwn(drafts, question.pending_id) ? { ...question, answerable: false } : question);
-  const steps = interactionNextSteps(waitingQuestions, view.cards,
+  const steps = interactionNextSteps(waitingQuestions,
+    // What stands on a card of several things is offered there, beside what it is about.
+    view.cards.filter(card => !card.on_card),
     [...view.reviews, ...view.delegated_reviews ?? []].map(review => {
       const summary = assistantReviewDisplay(review)?.summary ?? [review.summary];
       return { review_id: review.review_id, title: drawReviewWords([summary], () => readReviewWords(summary, uiSay.text)) };

@@ -1960,7 +1960,6 @@
   "tests/skill-catalog-runtime.test.ts": 40,
   "tests/skill-connector-categories.test.ts": 91,
   "tests/skill-pack-declarations.test.ts": 1,
-  "tests/skill-picks-consumers.test.ts": 1,
   "tests/skill-save-lifecycle.test.ts": 19,
   "tests/skill-settings-layers.test.ts": 11,
   "tests/skill-workshop.test.ts": 26,

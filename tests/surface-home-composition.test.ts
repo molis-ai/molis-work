@@ -151,8 +151,8 @@ test("SCS-08: a dual owner's identical provider and action refs cannot mix Home 
 
 test("the home reads of a plugin what the person has a place for: the rows they set and one more for each they took off, and says how many it left", async () => {
   const notes = installation("notes", 0), asks: number[] = [];
-  const layouts: Array<[HomeLayout | null, number]> = [[null, 20], [{ blocks: [{ kind: "plugin", plugin_id: notes.plugin_id, count: 3 }] }, 20],
-    [{ blocks: [{ kind: "plugin", plugin_id: notes.plugin_id, count: 40 }], row_overrides: [{ subject: subject("note", "a"), hidden: true }, { subject: subject("note", "b"), form: "card" }] }, 41]];
+  const layouts: Array<[HomeLayout | null, number]> = [[null, 20], [{ blocks: [{ id: "few", kind: "plugin", plugin_id: notes.plugin_id, count: 3 }] }, 20],
+    [{ blocks: [{ id: "few", kind: "plugin", plugin_id: notes.plugin_id, count: 3 }, { id: "many", kind: "plugin", plugin_id: notes.plugin_id, count: 40 }], row_overrides: [{ subject: subject("note", "a"), hidden: true }, { subject: subject("note", "b"), form: "card" }] }, 41]];
   for (const [layout, wanted] of layouts) {
     const h = harness([notes], [overview("notes", notes, [object("note")]), ...readers(notes, "note")], { homeLayout: () => layout }, { overview: async (_view, _signal, _current, many) => {
       asks.push(many);

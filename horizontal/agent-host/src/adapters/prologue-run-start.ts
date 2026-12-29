@@ -3,7 +3,6 @@ import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentRoundOver, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { promptIncludesCache } from "../inference.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -226,7 +225,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
 
   if (started.instructions) frozen.instructions = structuredClone(started.instructions);
   if (started.code_intelligence) frozen.code_intelligence = structuredClone(started.code_intelligence);
-  const state = runStreamState(promptIncludesCache(model.protocol), started, frozen);
+  const state = runStreamState(started, frozen);
   const ref: AgentRunRef = {
     run_id: started.run.ref.id,
     session_id: request.session.session_id,

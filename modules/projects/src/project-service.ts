@@ -1,14 +1,13 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { projectCatalogErrors as errors } from "@molis-ai/molis-work-contracts/modules/projects";
 import type {
-  AddProjectPluginInput,
+  ProjectPluginInput,
   ProjectDeletionReceipt,
   ProjectPluginId,
   ProjectPluginMembership,
   ProjectPluginRegistry,
   ProjectRecord,
   ProjectSelection,
-  RemoveProjectPluginInput,
   SetPartitionPluginsInput,
   VersionedPartitionPluginMembership,
   VersionedProjectPluginMembership,
@@ -294,7 +293,7 @@ export class ProjectService {
     return { membership: { plugins: facts.plugins }, switched_off: facts.switched_off, latest_event_id: facts.latest_event_id };
   }
 
-  addPlugin(input: AddProjectPluginInput): ProjectPluginId[] {
+  addPlugin(input: ProjectPluginInput): ProjectPluginId[] {
     const project = this.get(input.project_id);
     const actor = requiredActorId(input.actor_id);
     assertRegisteredPlugin(this.plugins, input.plugin_id, "Project plugin not found", "workbench.projects.error.plugin-not-found");
@@ -309,7 +308,7 @@ export class ProjectService {
     });
   }
 
-  removePlugin(input: RemoveProjectPluginInput): ProjectPluginMembership {
+  removePlugin(input: ProjectPluginInput): ProjectPluginMembership {
     const project = this.get(input.project_id);
     const actor = requiredActorId(input.actor_id);
     assertRegisteredPlugin(this.plugins, input.plugin_id, "Project plugin not found", "workbench.projects.error.plugin-not-found");

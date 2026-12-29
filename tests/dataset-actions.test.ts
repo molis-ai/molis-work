@@ -62,6 +62,17 @@ test("untitled tables keep their identity across pages and take their display na
   }
 });
 
+test("a project with no table yet has a home: the overview says there is none and still has a revision", async t => {
+  const { invoke } = await fixture(t);
+  const empty = await invoke("overview");
+  assert.deepEqual([empty.items, empty.summary.key], [[], "dataset.presentation.summary-none"]);
+  assert.notEqual(empty.revision, "");
+  await invoke("create", { title: "报名" });
+  const one = await invoke("overview");
+  assert.equal(one.items.length, 1);
+  assert.notEqual(one.revision, empty.revision);
+});
+
 test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored", async t => {
   const home = await mkdtemp(join(tmpdir(), "dataset-pages-"));
   const store = openDatasetStore(home, "a");
@@ -106,9 +117,11 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   // A project named in the input is dropped before the handler: the dataset is made in the caller's own project.
   const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).dataset;
   assert.equal((await invoke("get", { id: claimed.id })).dataset.id, claimed.id);
-  await invoke("delete", { id: claimed.id });
+  await f.bound.invoke(actions.delete, { id: claimed.id, discard_version: claimed.version });
+  await assert.rejects(f.bound.invoke(actions.get, { id: claimed.id }), { code: "dataset.not_found" });
   await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, columns: ["bad"] } as never), { code: "actions.input_invalid" });
   await invoke("update", { id: dataset.id, title: "Edited", read_version: dataset.version });
+  await assert.rejects(f.bound.invoke(actions.delete, { id: dataset.id, discard_version: dataset.version }), { code: "dataset.conflict" });
   assert.equal((await invoke("get", { id: dataset.id })).dataset.title, "Edited");
   await invoke("generate", { id: dataset.id, prompt: "Local column" });
   const csv = '姓名,说明,日期\r\n一骏,"a,b\nline ""quoted""",2026-09-25\r\n小陈,"",2026-09-26';
@@ -126,6 +139,8 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   ] as const) await assert.rejects(f.bound.invoke(actions.import, { id: dataset.id, csv }), { code: "dataset.invalid", text_key });
   assert.deepEqual((await invoke("get", { id: dataset.id })).dataset, imported);
   const snapshot = (await invoke("snapshot", { id: dataset.id, note: "Original snapshot" })).version;
+  const atSnapshot = (await f.bound.invoke(actions.get, { id: dataset.id })).dataset;
+  await assert.rejects(f.bound.invoke(actions.delete, { id: dataset.id, discard_version: atSnapshot.version }), { code: "dataset.conflict" });
   assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
   // A write that takes rows away keeps the table as it was, and says which version that is: emptied here, then put back.
   const emptied = await invoke("update", { id: dataset.id, rows: [] });

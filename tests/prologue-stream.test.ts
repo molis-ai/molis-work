@@ -852,9 +852,8 @@ test("terminal phases refuse late resurrecting events, and mixed pendings preser
   assert.equal(mixed.phase, "running");
 });
 
-test("PRL-14: mergeUsage preserves promptIncludesCache across partial usage snapshots and prefers receipt flag over state default", () => {
+test("PRL-14: mergeUsage preserves promptIncludesCache across partial usage snapshots and uses the receipt for context", () => {
   const state = emptyPrologueStreamState();
-  state.prompt_includes_cache = false;
   const first: PrologueUsageReceipt = {
     input: { source: "reported", tokens: 1200 },
     output: { source: "unknown", tokens: undefined },
@@ -872,16 +871,15 @@ test("PRL-14: mergeUsage preserves promptIncludesCache across partial usage snap
   };
   apply(state, { type: "usage", receipt: first }, { type: "usage", receipt: delta });
   assert.equal(state.usage_preview?.promptIncludesCache, true);
-  assert.equal(state.usage.context?.tokens, 1200, "receipt promptIncludesCache=true prevents double-counting cacheRead/cacheWrite even when state default is false");
+  assert.equal(state.usage.context?.tokens, 1200, "receipt promptIncludesCache=true prevents double-counting cacheRead/cacheWrite");
 
-  const overrideFalse = emptyPrologueStreamState();
-  overrideFalse.prompt_includes_cache = true;
-  apply(overrideFalse, {
+  const separate = emptyPrologueStreamState();
+  apply(separate, {
     type: "usage-recorded",
     callId: "anthropic-style",
     receipt: { ...first, promptIncludesCache: false },
   });
-  assert.equal(overrideFalse.usage.context?.tokens, 2100, "receipt promptIncludesCache=false includes cacheRead and cacheWrite even when state default is true");
+  assert.equal(separate.usage.context?.tokens, 2100, "receipt promptIncludesCache=false includes cacheRead and cacheWrite");
 });
 
 test("reused tool ids settle only the still-open activity of each round", () => {

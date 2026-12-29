@@ -138,6 +138,27 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.deepEqual(bytes, Buffer.from(PNG, "base64"));
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await screenshot("result");
+  // The last model disappears with the result open. Nothing is submitted or reused to get back to settings.
+  const visibleSettings = () => evaluate<number>(`[...document.querySelectorAll('a[href="/settings/models"]')].filter(link => link.checkVisibility()).length`);
+  await removeImageService(homeDirectory, backup.model.provider_id);
+  await click("[data-images-workspace] [data-images-refresh]");
+  await waitFor("!document.querySelector('[data-images-model-empty]').hidden && document.querySelector('[data-images-result] img')?.checkVisibility()");
+  assert.equal(await visibleSettings(), 1, "settings stay reachable from the result after refreshing the model list");
+  await click("[data-images-back]");
+  await click("[data-images-new]");
+  await waitFor("document.querySelector('[data-images-model-empty] a')?.checkVisibility()");
+  assert.equal(await visibleSettings(), 1, "the empty composer has a single settings link");
+  await input("[data-images-prompt]", "New draft");
+  await click("[data-images-back]");
+  await click("[data-images-job]");
+  await waitFor("document.querySelector('[data-images-result] img')?.checkVisibility()");
+  assert.equal(await visibleSettings(), 1, "the history result has its own settings link");
+  await click("[data-images-back]");
+  await click("[data-images-new]");
+  await waitFor("document.querySelector('[data-images-prompt]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "New draft");
+  assert.equal(await visibleSettings(), 1);
+  assert.equal(calls, 1);
 });
 
 test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without regenerating", { timeout: 180_000 }, async t => {

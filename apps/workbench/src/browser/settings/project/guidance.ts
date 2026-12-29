@@ -7,7 +7,7 @@ import type {
   DecideProjectGuidanceProposalResult as Result,
   UpdateProjectGuidanceResult,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { ownPage, type SettingsContainer, type SettingsPage } from "../elements.js";
+import { ownPage, type SettingsContainer, type RetainedSettingsPage } from "../elements.js";
 
 function copyGuidanceReceipt(mode: string | null) {
   if (mode === "edit") return globalThis.t.text("workbench.settings.new-project-guidance-revision-active");
@@ -105,11 +105,14 @@ function bindGuidanceSubmit(ctx: GuidanceCtx) {
   });
 }
 
-function loadGuidanceDraft(ctx: GuidanceCtx, search: string, page: SettingsPage = ownPage) {
+function loadGuidanceDraft(ctx: GuidanceCtx, search: string, cached?: RetainedSettingsPage) {
   // D0225: only an opaque, actor/project/purpose-bound one-time reference crosses the URL.
   const reference = new URLSearchParams(search).get("draft_ref");
   if (!reference) return;
-  const canPrefill = () => ctx.editor.isConnected && !ctx.editorUsed && !ctx.saving;
+  const page = cached ?? ownPage;
+  let disposed = false;
+  cached?.retain({ dispose() { disposed = true; } });
+  const canPrefill = () => !ctx.editorUsed && !ctx.saving && (cached ? !disposed : ctx.editor.isConnected);
   // Keep the editor in the settings cache once this one-time address has been used.
   const address = page.address();
   if (address.searchParams.get("draft_ref") === reference) {
@@ -148,7 +151,7 @@ function loadGuidanceDraft(ctx: GuidanceCtx, search: string, page: SettingsPage 
       ctx.reasonInput.value = globalThis.t.text("workbench.settings.promoted-project-memory");
     })
     .catch((failure) => {
-      if (canPrefill() && ctx.receipt?.isConnected) {
+      if (canPrefill() && ctx.receipt) {
         ctx.receipt.hidden = false;
         ctx.receipt.setAttribute("role", "alert");
         molisWorkRequest.show(ctx.receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!, failure);
@@ -243,7 +246,7 @@ function bindGuidanceControls(ctx: GuidanceCtx, closeEditor: () => void) {
   form.addEventListener("input", () => { ctx.errorBox.hidden = true; });
 }
 
-export function mount(scope: SettingsContainer, options: { search?: string; page?: SettingsPage } = {}) {
+export function mount(scope: SettingsContainer, options: { search?: string; page?: RetainedSettingsPage } = {}) {
   const editor = scope.querySelector<HTMLElement>("[data-guidance-editor]")!;
   const form = scope.querySelector<HTMLFormElement>("[data-guidance-form]")!;
   const dataNode = scope.querySelector("[data-project-guidance-json], #project-guidance-data");
@@ -313,7 +316,7 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
       returnFocus =
         trigger?.nodeType === 1
           ? trigger
-          : document.activeElement?.nodeType === 1
+          : editor.isConnected && document.activeElement?.nodeType === 1
             ? (document.activeElement as HTMLElement)
             : null;
       form.reset();
@@ -329,6 +332,7 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
       ctx.reasonInput.value = "";
       editor.hidden = false;
       editor.closest(".guidance-document")?.setAttribute("data-editing", "");
+      if (!editor.isConnected) return;
       const reduceMotion = isCraftStill();
       editor.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
       focusTimer = setTimeout(() => { if (!editor.hidden) ctx.contentInput.focus(); }, reduceMotion ? 0 : 220);
@@ -346,7 +350,7 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
           fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
         });
         await done(result);
-        if (button.isConnected && !ctx.saving) button.disabled = false;
+        if (!ctx.saving) button.disabled = false;
       } catch (error) {
         const notice = undo && undoNotice((error as Partial<UiRequestFailure>)?.code);
         if (notice) button.hidden = true;

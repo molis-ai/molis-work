@@ -1711,6 +1711,7 @@ async function guidanceDirectory(fromMemory = false) {
   const writes: string[] = [];
   const reads: PromiseWithResolvers<string>[] = [];
   const takes: unknown[] = [];
+  const memory = Promise.withResolvers<void>();
   let attempts = 0;
   const save = Promise.withResolvers<void>();
   const realm = {
@@ -1742,6 +1743,7 @@ async function guidanceDirectory(fromMemory = false) {
         return { text: JSON.stringify(["memory", 5]) };
       }
       if (url.startsWith("/projects/p1/api/memory/page?")) {
+        await memory.promise;
         return { items: [{ memory_id: "memory", version: 5, spaces: ["p1"], text: "Earlier  memory" }], exhausted: true };
       }
       if (url === "/projects/p1/settings/guidance?embed=1") {
@@ -1771,7 +1773,7 @@ async function guidanceDirectory(fromMemory = false) {
   const form = root.querySelector("form")!;
   const content = form.querySelector("textarea")!;
   if (!fromMemory) content.value = "My  draft";
-  return { open, form, content, root, save, writes, reads, takes, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
+  return { open, form, content, root, save, writes, reads, takes, memory, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
 }
 
 async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
@@ -1866,7 +1868,13 @@ for (const [locale, expected] of [
 }
 
 test("project guidance keeps edits to a draft brought from memory after retrying and changing sections", async () => {
-  const { open, form, content, root, writes, takes, save, submit } = await guidanceDirectory(true);
+  const { open, form, content, root, writes, takes, memory, save, submit } = await guidanceDirectory(true);
+  await open("general");
+  const other = root.querySelector("input")!;
+  other.focus();
+  await respond(memory, undefined);
+  assert.equal(other.ownerDocument.activeElement, other);
+  await open("guidance");
   assert.equal(content.value, "Earlier  memory");
   content.value = "Personally revised  追記";
   form.querySelector("[name=reason]")!.value = "New reason";

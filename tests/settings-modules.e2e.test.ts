@@ -156,24 +156,25 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     // Revisit after a status change. Only local and expired sessions have an account action.
     await page.evaluate("document.querySelector('[data-sync-dialog][open]')?.close()");
     const status = "document.querySelector('[data-sync-status]')";
+    const account = "document.querySelector('[data-sync-account]')";
     const unavailable = async (reason: string, state: { localAction?: "sign-in" | "switch-space"; expired?: true }) => {
       await page.evaluate(`(() => {
         globalThis.syncUnavailable = ${JSON.stringify({ available: false, reason, ...state })};
         const root = document.querySelector("[data-sync-settings]");
         document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root } }));
       })()`);
-      await page.wait(`${status}.textContent.startsWith(${JSON.stringify(reason)})`);
+      await page.wait(`${status}.textContent === ${JSON.stringify(reason)}`);
     };
     await unavailable("Local space", { localAction: "sign-in" });
-    await page.click("[data-sync-status] [data-unified-account-link]");
+    await page.click("[data-sync-account] [data-unified-account-link]");
     await page.wait("document.querySelector('.mw-dialog.account-dialog')?.checkVisibility()");
     await page.evaluate("document.querySelector('.mw-dialog.account-dialog').close()");
     await unavailable("Signed in on this device", { localAction: "switch-space" });
-    assert.equal(await page.evaluate(`${status}.querySelector('[data-personal-action=spaces]')?.checkVisibility()`), true);
+    assert.equal(await page.evaluate(`${account}.querySelector('[data-personal-action=spaces]')?.checkVisibility()`), true);
     await unavailable("Session expired", { expired: true });
-    assert.equal(await page.evaluate(`${status}.querySelector('[data-personal-action=login]')?.checkVisibility()`), true);
+    assert.equal(await page.evaluate(`${account}.querySelector('[data-personal-action=login]')?.checkVisibility()`), true);
     await unavailable("Service offline", {});
-    assert.equal(await page.evaluate(`${status}.querySelector('button')`), null);
+    assert.equal(await page.evaluate(`${account}.querySelector('button')`), null);
 
     await go("/settings/authorizations");
     await page.wait(

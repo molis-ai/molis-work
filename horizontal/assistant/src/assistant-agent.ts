@@ -3,7 +3,7 @@ import { type PromptDefinition, internalPrompt } from "@molis-ai/molis-work-cont
 import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 
-const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
+const promptBody = (id: string) => readFileSync(new URL(`../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
 
 export const ASSISTANT_ROLE_ID = "assistant";
 

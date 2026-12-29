@@ -19,7 +19,7 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 test("PSD-04 the shell reads only installed declarations, with no shipped plugin list", async () => {
-  for (const dir of ["apps/workbench/src", "apps/local-host/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/sessions/src", "apps/desktop/src", "packages/ui-host/src"]) {
+  for (const dir of ["apps/workbench/src", "apps/local-host/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/sessions/src", "horizontal/assistant/src", "apps/desktop/src", "packages/ui-host/src"]) {
     for (const entry of await readdir(join(repoRoot, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
       const path = join(entry.parentPath, entry.name);
@@ -127,7 +127,8 @@ const hostSourceFiles = async (): Promise<string[]> => {
       else if (entry.name.endsWith(".ts")) out.push(`${dir}/${entry.name}`);
     }
   };
-  await walk("apps/local-host/src");
+  // The Assistant was the Host's own until it got a package; it is held to the same rules.
+  for (const dir of ["apps/local-host/src", "horizontal/assistant/src"]) await walk(dir);
   return out.sort();
 };
 

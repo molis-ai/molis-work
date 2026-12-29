@@ -4,9 +4,7 @@ import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-wor
 import { connectorManagementActions, listConnectorSettingsCards } from "@molis-ai/molis-work-service-connectors";
 import { localWebActionContext, LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
-import { assistantErrors } from "./assistant-errors.js";
-import { workReference } from "./assistant-service-shared.js";
-import type { StoredWork } from "./assistant-store.js";
+import { assistantErrors, workReference, type StoredWork } from "@molis-ai/molis-work-service-assistant";
 
 type Say = (text: string, values?: Record<string, string | number>) => string;
 

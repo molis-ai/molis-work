@@ -7,7 +7,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WebSocket } from "ws";
-import { AssistantTerminals } from "../apps/local-host/dist/assistant/assistant-terminal.js";
+import { AssistantTerminals } from "../horizontal/assistant/dist/assistant-terminal.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { plainShell } from "./fixtures/plain-shell.js";

@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { HostAssistantStore as AssistantStore } from "../apps/local-host/dist/assistant/assistant-host-store.js";
-import { ASSISTANT_HOME_TABLES } from "../apps/local-host/dist/assistant/assistant-tables.js";
+import { ASSISTANT_HOME_TABLES } from "../horizontal/assistant/dist/assistant-tables.js";
 import { personNotifications, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { tellDirectoryRead } from "../apps/local-host/dist/plugin-directory-service.js";
 import { tellDiscussions, tellReviews } from "../apps/local-host/dist/notifications/platform-notices.js";

@@ -6,7 +6,7 @@ import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { onPlatformChange } from "./platform-sync-catalog.js";
 import { pluginManifestRevision } from "./partition-plugin-scope.js";
 
-import { blockedRole, executorProviders, executorRefusal, WorkExecutor, type ExecutorProvider } from "./assistant/work-executor.js";
+import { blockedRole, executorProviders, executorRefusal, WorkExecutor, type ExecutorProvider } from "@molis-ai/molis-work-service-assistant";
 
 /** The Home and partition what an executor said is kept for, so that it need not be started to be asked again (BL-1034). */
 export interface ExecutorOfferScope {

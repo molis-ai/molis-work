@@ -2,7 +2,7 @@ import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-po
 import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, answersModel, isSearchEntriesSource, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { excludedKnowledgeCards, type ExcludedKnowledgeCard } from "@molis-ai/molis-work-service-knowledge";
+import { excludedKnowledgeCards, isOrPart, type ExcludedKnowledgeCard } from "@molis-ai/molis-work-service-knowledge";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -95,7 +95,6 @@ export async function homeOverviewRows(source: HomeOverviewSource, partitions: r
   return overviewRowsFor(source, overviewPerson, partitions, () => [], { kinds });
 }
 
-const isOrPart = (id: string, whole: string): boolean => id.startsWith(whole) && (id.length === whole.length || "@#:/".includes(id[whole.length]!));
 
 function manifestSubjectKinds(manifest: PluginManifest | undefined): readonly string[] {
   if (!manifest?.actions?.length) return [];

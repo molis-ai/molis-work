@@ -88,7 +88,7 @@ export function isMaterialExcerpt(material: ReadMaterial): boolean {
 /** The same provenance goes to new turns, live supplements and plugin executors. */
 export function sentMaterial(material: ReadMaterial) {
   const { kind, explicit, draft, object, source, title, text, reading } = material;
-  return { source: isExternalSessionMaterial(material) ? "external-session" : material.terminal ? "terminal" : explicit ? "person" : "page",
+  return { source: isExternalSessionMaterial(material) ? "external-session" : material.terminal ? "terminal" : source?.surface === "assistant" ? "assistant" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
     ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}),
     reading: reading?.source === "picked" ? pickedReading(reading.read, reading.excerpt)

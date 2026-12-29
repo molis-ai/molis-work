@@ -221,6 +221,12 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     const read = async () => ({ status: 200, body: { catalog: await service.characters(work, ports.projectRef), role_tools } });
     return work ? inWork(work, ports.projectRef?.project_id, read) : read();
   }
+  // Whom @ can name here: the roles and plugins the Assistant can hand a part to.
+  if (method === "GET" && parts.length === 1 && parts[0] === "names") {
+    const work = url.searchParams.get("work") ?? undefined;
+    const read = async () => ({ status: 200, body: await service.nameable(work, ports.projectRef) });
+    return work ? inWork(work, ports.projectRef?.project_id, read) : read();
+  }
   // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
   if (method === "GET" && parts.length === 1 && parts[0] === "executors") {
     return { status: 200, body: { executors: await service.dispatcher.executors(await pagePartition()) } };

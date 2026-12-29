@@ -25,6 +25,7 @@ import {
   type InferActionInput,
   type IntakeNeed,
   type JudgmentUseDefaultRule,
+  type SearchSourceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentCapabilityWords, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -127,13 +128,15 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   readonly nouns: ReadonlyMap<T, string>;
   /** What a content station declares it is called. */
   readonly stations: ReadonlyMap<T, string>;
+  /** A search source with the names of its object kinds. */
+  readonly sources: ReadonlyMap<T, SearchSourceDeclaration>;
 } {
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
   const providers = new Map<T, string>();
   const fragments = new Map<string, { title: string; hint: string }>();
   const verbs = new Map<T, DestinationWords>();
-  const nouns = new Map<T, string>(), stations = new Map<T, string>();
+  const nouns = new Map<T, string>(), stations = new Map<T, string>(), sources = new Map<T, SearchSourceDeclaration>();
   const fields = new Map<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
@@ -188,6 +191,8 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     }
     const target = view.action.placement_relation?.target;
     const station = view.action.workflow_content;
+    const source = view.action.search_source;
+    if (source?.kinds.some(kind => kind.title_text)) sources.set(view, { ...source, kinds: source.kinds.map(kind => ({ ...kind, title: resolveManifestText(owner, kind.title, kind.title_text, resolve) })) });
     if (station?.title_text) stations.set(view, resolveManifestText(owner, station.title, station.title_text, resolve));
     if (target?.noun_text) nouns.set(view, resolveManifestText(owner, target.noun, target.noun_text, resolve));
     const { intake, attach } = view.action;
@@ -199,7 +204,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
     if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
-  return { titles, descriptions, providers, verbs, nouns, stations, fragments, fields };
+  return { titles, descriptions, providers, verbs, nouns, stations, sources, fragments, fields };
 }
 
 /** What a station that takes content is called in the reader's language: the words it declares, its plugin's own name where it goes by that, or the title as written. */

@@ -72,7 +72,7 @@ export type DatasetEdit = DeepReadonly<InferActionInput<typeof editInput>>;
 const appendInput = object({ id, rows: { ...array(object({ cells, key: { ...id, maxLength: 200 } }, ["cells"])), minItems: 1 } });
 export type DatasetAppend = DeepReadonly<InferActionInput<typeof appendInput>>;
 
-const searchKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID, glyph: "database", watchable: true } as const];
+const searchKinds = [{ kind: "dataset", title: "Data table", title_text: { key: "dataset.create.kind-title" }, surface: DATASET_PLUGIN_ID, glyph: "database", watchable: true } as const];
 const fileKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID }];
 const searchEntriesAction = defineSearchEntriesAction("dataset.search.entries", searchKinds, "tables", ["dataset:read"]);
 const subjectReaderAction = defineSubjectContextAction("dataset.subject.read", "dataset", "table", ["dataset:read"]);

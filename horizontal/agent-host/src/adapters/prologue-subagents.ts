@@ -8,7 +8,7 @@ import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
-import { agentUsageFieldCoverage, type AgentRunPhase, type AgentRunRef, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentFrozenSubagentRole, type AgentSubagentAttemptSummary, type AgentSubagentRetrySource, type AgentSubagentView, type AgentStartExecution, type AgentUsageCoverage, type AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, isTerminalAgentPhase, type AgentRunPhase, type AgentRunRef, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentFrozenSubagentRole, type AgentSubagentAttemptSummary, type AgentSubagentRetrySource, type AgentSubagentView, type AgentStartExecution, type AgentUsageCoverage, type AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -116,11 +116,11 @@ function commandResult(result: StoredCommandResult): AgentSubagentRequestResult 
 const requestKey = (run: AgentRunRef, id: string, request: string, actor: string) => `molis-child-${sha256Json([run.session_id, run.run_id, id, actor, request])}`;
 
 /**
- * A child's events say that it stopped for the person, never that the person decided: only the original pendings do. A child that is not
- * under way (ended, parked, its outcome still to be checked) keeps the phase its events left it in.
+ * Only the original pendings tell us whether the person answered. Preserve a parked question or review.
+ * A terminal receipt alone cannot say whether a write still needs to be checked.
  */
 function childPhase(view: AgentSubagentView, replayed: AgentRunPhase, open: ChildPendings): AgentRunPhase {
-  if (view.queue_unconfirmed) return "reconcile-required";
+  if (view.queue_unconfirmed || view.state === "reconcile-required" && isTerminalAgentPhase(replayed)) return "reconcile-required";
   if (view.state !== "running" || replayed !== "awaiting-review" && replayed !== "awaiting-input") return replayed;
   return open.some(one => one.kind === "effect-approval") ? "awaiting-review" : open.length ? "awaiting-input" : "running";
 }
@@ -403,8 +403,9 @@ function childView(
     ? latest.usage.tokens.input + latest.usage.tokens.output
     : undefined;
   const blocked = !!child.queued && hooks.unconfirmedQueues?.has(child);
+  // A failed receipt remains in the history even while the current handle requires a decision.
   const queued = !blocked && child.state !== "reconcile-required" && (!!child.queued || (child.state === "running" && hooks.waitingForSlot?.(child.session.id)));
-  const effectiveState = blocked ? "reconcile-required" : queued ? "running" : child.unstartedRun === child.run.id ? child.state : attemptSummaries.at(-1)?.state ?? child.state;
+  const effectiveState = blocked ? "reconcile-required" : queued ? "running" : child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
   const rawNode = provenance.nodes?.[child.session.id];
   const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
@@ -469,38 +470,43 @@ export function createPrologueSubagents(
     if (facts.attempts.every(attempt => attempt.sealed)) settled.set(child, facts);
     return facts;
   };
+  // Reading the parent and the ledger can span either side of reconciliation. Refresh the same attempt only.
+  const currentAttempt = (child: SubagentHandle, current: SubagentHandle | undefined) =>
+    current?.run.id === child.run.id && current.session.id === child.session.id ? current : child;
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
     const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
-    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
+    const current = currentAttempt(child, childOf(run, child.ref.id));
+    const view = childView(run, current, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
-  const projectChildren = async (run: AgentRunRef, children: readonly SubagentHandle[]) => {
-    // A round that had none asks nothing of itself: one that only reads may have no folder to have had one in.
-    if (!children.length) return [];
-    const provenance = await provenanceOf(run), roles = new Map(provenance.roles);
-    const result: AgentSubagentView[] = [];
-    for (const child of children) {
-      const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
-      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts, hooks));
+  const projectChildren = async (groups: Iterable<{ parent: AgentRunRef; children: readonly SubagentHandle[] }>) => {
+    const rows = [];
+    for (const { parent, children } of groups) {
+      // A read-only round with no children may not even have a folder.
+      if (!children.length) continue;
+      const provenance = await provenanceOf(parent), roles = new Map(provenance.roles);
+      for (const child of children) {
+        const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
+        rows.push({ parent, child, provenance, roles, facts });
+      }
     }
-    return result;
+    if (!rows.length) return [];
+    // The SDK computes holds across the whole tree. Refresh once for all parents after the final ledger read.
+    const current = new Map(runtime.subagents.list().map(child => [child.ref.id, child]));
+    return rows.map(({ parent, child, provenance, roles, facts }) =>
+      childView(parent, currentAttempt(child, current.get(child.ref.id)), provenance, roles, defaultMaxTurns, facts, hooks));
   };
 
   return {
-    list: run => projectChildren(run, owned(run)),
+    list: run => projectChildren([{ parent: run, children: owned(run) }]),
     async listForRuns(parents, readParent) {
       const key = (sessionId: string, runId: string) => JSON.stringify([sessionId, runId]);
       const groups = new Map(parents.map(parent => [key(parent.session_id, parent.run_id), { parent, children: [] as SubagentHandle[] }]));
       for (const child of runtime.subagents.list()) {
         groups.get(key(child.parentSession.id, child.parentRun.id))?.children.push(child);
       }
-      const views: AgentSubagentView[] = [];
-      for (const { parent, children } of groups.values()) {
-        if (!children.length) continue;
-        await readParent(parent);
-        views.push(...await projectChildren(parent, children));
-      }
-      return views;
+      for (const { parent, children } of groups.values()) if (children.length) await readParent(parent);
+      return projectChildren(groups.values());
     },
     sessionOf: (run, id) => childOf(run, id).session.id,
     parentSession: child => runtime.subagents.list().find(one => one.session.id === child)?.parentSession.id,

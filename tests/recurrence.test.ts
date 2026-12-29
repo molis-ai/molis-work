@@ -139,7 +139,7 @@ test("quarter month and both end limits describe the dates the scheduler actuall
   }
 });
 
-function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string } {
+function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string; value: RecurrenceDraft } {
   const parts = new Map<string, { innerHTML: string; textContent: string }>();
   const part = (name: string) => {
     let slot = parts.get(name);
@@ -162,8 +162,8 @@ function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string
   Object.defineProperty(globalThis, "window", { value: {}, configurable: true, writable: true });
   const controller = new AbortController();
   try {
-    mountRecurrenceEditor(root as unknown as HTMLElement, { value: draft, signal: controller.signal });
-    return { rows: part("rows").innerHTML, next: part("next").innerHTML };
+    const editor = mountRecurrenceEditor(root as unknown as HTMLElement, { value: draft, signal: controller.signal });
+    return { rows: part("rows").innerHTML, next: part("next").innerHTML, value: editor.value() };
   } finally {
     controller.abort();
     if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
@@ -172,6 +172,19 @@ function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string
     else Reflect.deleteProperty(globalThis, "window");
   }
 }
+
+test("opening a recurrence with two limits keeps whichever limit stops the series first", () => {
+  const draft: RecurrenceDraft = {
+    rule: { unit: "day", every: 1, count: 2, until: "2028-03-04" },
+    start: "2028-03-01", time: "09:00", time_zone: "UTC",
+  };
+  const open = (value: RecurrenceDraft) => withPagePacks("en-US", [shippedPagePack("workbench", "en")], () => mountEditorMarkup(value).value);
+  const bounded = open(draft);
+  assert.deepEqual(next(bounded.rule, bounded.start), ["2028-03-01", "2028-03-02"]);
+  assert.deepEqual(bounded, draft);
+  const earlier = open({ ...draft, rule: { ...draft.rule, until: draft.start } });
+  assert.deepEqual(next(earlier.rule, earlier.start), [draft.start]);
+});
 
 test("recurrence editor orders weekday buttons and nth-weekday options by the active locale's first day of week", () => {
   const weekdayButtons = (html: string) => [...html.matchAll(/data-rec="weekdays" data-value="(\d)"/gu)].map(match => Number(match[1]));

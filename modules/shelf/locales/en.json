@@ -480,6 +480,7 @@
     "shelf.action.preferences-write.title": "Update Shelf device preferences",
     "shelf.action.preferences-write.description": "Apply or reset a Shelf setting on this device.",
     "shelf.action.search-entries.title": "Search Shelf materials",
+    "shelf.search.item-kind": "Shelf material",
     "shelf.action.search-entries.description": "Provide Shelf materials and results for search.",
     "shelf.action.clipboard-search-entries.title": "Search clipboard history",
     "shelf.action.clipboard-search-entries.description": "Provide local clipboard history for your own search only.",

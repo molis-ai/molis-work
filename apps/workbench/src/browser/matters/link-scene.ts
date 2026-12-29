@@ -1,6 +1,6 @@
 import { type MatterSceneView, renderMatterScene, renderSceneSays } from "../../matters-parts.js";
 import { setLetters } from "../letters.js";
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { still } from "./fly.js";
 import { asOrdered, type Linked, otherOf } from "./relations.js";
 
 /**
@@ -79,7 +79,7 @@ function endOf(words: Element, box: (node: Range | Element) => DOMRect): Point {
   return { x: Math.min(last.right, whole.right) - whole.left + origin.left, y: last.top + last.height / 2 - whole.top + origin.top };
 }
 /** Where a name is written in a row, whatever says it there. */
-function written(root: Element, name: string): Range | undefined {
+export function written(root: Element, name: string): Range | undefined {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const at = node.textContent!.indexOf(name);
@@ -144,7 +144,7 @@ export function createLinkScene(ports: LinkScenePorts) {
     frame = page && (part < 1 || time < until || page.getAnimations({ subtree: true }).some(one => one.playState === "running" && one.effect?.getTiming().iterations !== Infinity)) ? requestAnimationFrame(step) : 0;
   }
   function draw(target: Partial<typeof to> = {}, ms = TRAVEL_MS): void {
-    from = { ...now }; to = { ...to, ...weights(), ...target }; began = performance.now(); lasts = isCraftStill() ? 1 : ms; until = began + lasts + 80;
+    from = { ...now }; to = { ...to, ...weights(), ...target }; began = performance.now(); lasts = still() ? 1 : ms; until = began + lasts + 80;
     frame ||= requestAnimationFrame(step);
   }
   function weights(): Partial<typeof to> {
@@ -219,7 +219,7 @@ export function createLinkScene(ports: LinkScenePorts) {
   }
   /** One name goes from where it is written to where it stands; what is written nowhere comes up in its place. */
   function travel(places: Map<string, Source>, back = false): void {
-    if (isCraftStill()) return;
+    if (still()) return;
     for (const [key, node, size] of [...names().map(one => [one.dataset.mtSceneOf!, one.querySelector<HTMLElement>(".mt-scene-word")!, NAME_SIZE] as const), ["", scene.querySelector<HTMLElement>(".mt-scene-thing"), THING_SIZE] as const]) {
       if (!node) continue;
       const its = box(node), place = places.get(key), scale = (place?.size ?? size) / size, half = (key ? NAME_SIZE * 1.35 : THING_SIZE * 1.4) / 2;
@@ -256,18 +256,18 @@ export function createLinkScene(ports: LinkScenePorts) {
     const places = atOnce(() => { front(false); restore(held); const found = sources(); front(true); recede(held, at, box); return found; });
     phase = "leaving"; scene.toggleAttribute("data-leave", true); front(false); restore(held); for (const one of pair) one.style.opacity = "0";
     travel(places, true); draw({ open: 0 });
-    leaving = window.setTimeout(() => { leave(); back(); }, isCraftStill() ? 0 : TRAVEL_MS - 180);
+    leaving = window.setTimeout(() => { leave(); back(); }, still() ? 0 : TRAVEL_MS - 180);
   }
   function look(id: string): void {
     if (phase !== "open" || on === id || seen()?.relation.kind === "order") return;
     on = id; fill(); draw({}, LOOK_MS);
-    if (!isCraftStill()) wordOf(id)?.animate([{ filter: "blur(2.5px)" }, { filter: "blur(0)" }], { duration: LOOK_MS, easing: EASE });
+    if (!still()) wordOf(id)?.animate([{ filter: "blur(2.5px)" }, { filter: "blur(0)" }], { duration: LOOK_MS, easing: EASE });
   }
   /** Draws them as they stand after an answer, each going to its place from where it was. */
   function rearrange(change: () => void): void {
     const was = new Map(names().map(one => [one.dataset.mtSceneOf!, box(one).top]));
     change(); fill(); atOnce(() => { layout(); recede(page!, at, box); });
-    if (!isCraftStill()) for (const one of names()) { const apart = (was.get(one.dataset.mtSceneOf!) ?? box(one).top) - box(one).top; if (Math.abs(apart) > 1) one.animate([{ transform: `translateY(${apart}px)` }, {}], { duration: TRAVEL_MS, easing: EASE }); }
+    if (!still()) for (const one of names()) { const apart = (was.get(one.dataset.mtSceneOf!) ?? box(one).top) - box(one).top; if (Math.abs(apart) > 1) one.animate([{ transform: `translateY(${apart}px)` }, {}], { duration: TRAVEL_MS, easing: EASE }); }
     draw();
   }
   async function answer(run: () => Promise<boolean>, then: (taken: boolean) => void): Promise<void> {

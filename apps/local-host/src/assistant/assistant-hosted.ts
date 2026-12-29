@@ -89,6 +89,21 @@ const originsOf = (rounds: readonly StoredRound[]) => rounds.map((round, at) => 
   const from = round.goes_on_from ?? (at > 0 && goesOnWithIt(round) ? { rounds: [rounds[at - 1]!.run_id] } : undefined);
   return { run_id: round.run_id, ...(from ? { goes_on_from: from } : {}) };
 });
+/** What opens a round that is for nothing the person said before it: a time that came, a page's own message, a task no conversation began. */
+const FOR_ITSELF: readonly (NonNullable<StoredRound["opening"]>["kind"] | undefined)[] = ["scheduled", "page", "report", "delegation"];
+/** The rounds the latest one belongs with, oldest first: itself and, where the Host only goes on with something, what it goes on from, back to the words that asked for it. */
+export function roundsBehind(rounds: readonly StoredRound[]): StoredRound[] {
+  const origins = new Map(originsOf(rounds).map(({ run_id, goes_on_from }) => [run_id, goes_on_from?.rounds ?? []])), found = new Set<string>();
+  const walk = (run: string) => {
+    const round = rounds.find(one => one.run_id === run);
+    if (!round || found.has(run)) return;
+    found.add(run);
+    if (round.written_by === "host" && !FOR_ITSELF.includes(round.opening?.kind)) for (const from of origins.get(run)!) walk(from);
+  };
+  const last = rounds.at(-1);
+  if (last) walk(last.run_id);
+  return rounds.filter(round => found.has(round.run_id));
+}
 /** Whether the conversation is at what it was opened for, now or as of its round `run`, and not at what somebody went on to say there. */
 export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: string, run?: string): boolean => {
   const rounds = store.rounds(workId);

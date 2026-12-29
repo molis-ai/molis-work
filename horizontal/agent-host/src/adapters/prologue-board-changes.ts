@@ -8,7 +8,7 @@ import { canonicalLocalId, finished, fullId, stepChain, stepTitle, type OpenPlan
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import type { StepFact, StepMessage } from "./prologue-plan-progress.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
-import { boardOrder, holdsOthers, hostKept, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
+import { boardOrder, holdsOthers, hostKept, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
 type Node = Board["nodes"][number];

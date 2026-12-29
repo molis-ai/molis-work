@@ -240,10 +240,10 @@ export class DispatchStarts {
   }
 
   /**
-   * The person stops a part that has not started, or the conversation that handed it out does (`by: "conversation"`). One that may have started
+   * The person stops a part that has not started (`person`: who), or the conversation that handed it out does. One that may have started
    * is never refused a stop: the caller stops its run, if there is one, and that run frees its own place.
    */
-  async withdraw(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, by: "person" | "conversation" = "person") {
+  async withdraw(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string) {
     const parent = this.scene.parentOf(part);
     if (!parent?.board) return;
     const { adapter, boards } = await parentBoards(this.scene, parent), handout = handoutOf(boards, parent, part), pending = handout?.pending;
@@ -251,11 +251,11 @@ export class DispatchStarts {
     const at = { taskboard_id: parent.board, node_id: pending.node_id }, step = (await boards.read(parent.board)).find(node => node.node_id === pending.node_id);
     const untouched = step && !step.attempted && step.session_id === part.session_id && step.generation === pending.generation
       && this.scene.startOf(part, handoutRequest(pending.node_id)) === "none";
-    if (untouched) await inHandoutEffect(adapter, control, () => boards.end({ ...at, if_ready: true, note: "Cancelled before execution" }));
+    if (untouched) await inHandoutEffect(adapter, control, () => boards.end({ ...at, if_ready: true, note: "Cancelled before execution", ...(person ? { actor_id: person } : {}) }));
     control.assertCurrent();
     if (untouched) this.slots.forget(part.id);
-    if (by === "person" || pending.node_id === handout!.node_id) await this.scene.hold(part);
+    if (person || pending.node_id === handout!.node_id) await this.scene.hold(part);
     // Its input is dropped all the same, so nothing can send it a second time.
-    await this.drop(boards, parent, part, undefined, untouched && by === "conversation" ? { node_id: pending.node_id } : undefined);
+    await this.drop(boards, parent, part, undefined, untouched && !person ? { node_id: pending.node_id } : undefined);
   }
 }

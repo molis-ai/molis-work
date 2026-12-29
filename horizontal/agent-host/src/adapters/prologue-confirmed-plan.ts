@@ -14,7 +14,7 @@ import type {
   AgentStoryPoints,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { subtaskTitle } from "./prologue-board-view.js";
-import { neverStood } from "./prologue-work-graphs.js";
+import { neverStood } from "./prologue-board-nodes.js";
 import { planPrefix } from "./prologue-session-index.js";
 import { agentErrors } from "../errors.js";
 import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";

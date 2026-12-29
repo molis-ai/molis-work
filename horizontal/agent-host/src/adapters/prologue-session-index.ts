@@ -171,6 +171,13 @@ export interface SessionIndexStore {
 export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
   index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
 
+/**
+ * A session put away, or taken up again, while it was being read refuses that reading, though it can be read before and after: it is read once
+ * more, as it stands then. One that takes no reading at all refuses again.
+ */
+export const readAsItStands = <T>(read: () => Promise<T>): Promise<T> =>
+  read().catch((error: { code?: string }) => { if (error.code !== "SESSION_NOT_ACTIVE") throw error; return read(); });
+
 /** What the cells of a conversation's confirmed plan are named under on its board: `plan-<revision>.<step>`. */
 export const planPrefix = (revision: number) => `plan-${revision}`;
 

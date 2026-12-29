@@ -193,6 +193,8 @@ export interface RoundState {
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
+    /** The person's own words opened it. */
+    readonly asked?: boolean;
     /** A conversation's own round only: aborted once it is stopped, revoked or over. */
     readonly signal?: AbortSignal }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */
@@ -207,7 +209,8 @@ export interface RoundState {
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
-  readonly queueChanges: Set<(session: string) => void>;
+  /** Told whose conversation's board reads differently though nothing was written on it: a queued sub-task, its goal, a round that ended. */
+  readonly viewChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
@@ -236,7 +239,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
+    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }

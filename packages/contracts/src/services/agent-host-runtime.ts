@@ -82,11 +82,28 @@ export interface AgentBoardTask {
   readonly added_in?: { readonly run_id: string; readonly model_call_id: string };
 }
 
+/**
+ * What the person wrote down as done for this conversation (`AgentGoalInput.with_open_steps`), as the board stands now. Each of the board's own
+ * tasks is one thing, whatever stands under it. The person ending the last task themselves reaches it at once.
+ */
+export interface AgentBoardDoneWhen {
+  readonly description: string;
+  /** `stalled`: a round stopped because nothing moved any more. */
+  readonly state: "open" | "met" | "stalled";
+  readonly done: number;
+  readonly total: number;
+  /** The tasks it still wants, in the board's order. */
+  readonly open: readonly string[];
+  /** Tasks the person stopped: it is reached without them. */
+  readonly stopped: number;
+}
+
 /** A conversation's whole board at one version. Tasks are in the board's order; a parent comes before what it holds. */
 export interface AgentConversationBoardView {
   readonly session_id: string;
   readonly version: number;
   readonly tasks: readonly AgentBoardTask[];
+  readonly done_when?: AgentBoardDoneWhen;
 }
 
 /** What was done at one step, from the runtime's own receipts on it: every try at it, in order. Read when a person opens the step. */

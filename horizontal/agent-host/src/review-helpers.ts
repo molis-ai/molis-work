@@ -48,6 +48,8 @@ export interface DecisionOwner {
   delegationChoice?: () => AgentDelegationActionChoice | undefined;
   exactPermission?: () => ExactPermission | undefined;
   permission?: ReviewPermission;
+  /** Its owner can stop asking in this conversation: a yes may say so (`remember: "conversation"`). */
+  asksNoMore?: true;
 }
 
 export interface DecisionBoundary {
@@ -280,14 +282,16 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
  * command that asks for more than its sandbox, or runs in a round that keeps no rules, is answered for this once. An ordinary app's lasting
  * yes is offered on the computer's own card (`round_allow`).
  */
-export function keptAnswers({ kind, document }: AgentReviewRequest, permission: ReviewPermission | undefined): readonly AgentReviewRemember[] {
+export function keptAnswers({ kind, document }: AgentReviewRequest, { permission, asksNoMore }: Pick<DecisionOwner, "permission" | "asksNoMore"> = {}): readonly AgentReviewRemember[] {
+  if (document.kind === "step-continuation") return asksNoMore ? ["conversation"] : [];
   if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
   if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp) return [];
   return [...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
 }
 
 /** Validates standing-rule requests against proposal kind and owner permission bounds; returns the rule to persist if any. */
-export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewDecisionSource, request: AgentReviewRequest, permission: ReviewPermission | undefined): ReviewPermission | undefined {
+export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewDecisionSource, request: AgentReviewRequest, owner: Pick<DecisionOwner, "permission" | "asksNoMore">): ReviewPermission | undefined {
+  const { permission } = owner;
   if (input.lifespan === "once" && input.remember) {
     throw agentErrors.review_not_permitted("One-time approval cannot be remembered", { key: "workbench.agent-review.error.duration-conflict" });
   }
@@ -295,7 +299,7 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
   if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
   // An ordinary app, and work handed to another plugin, are kept by the card's own owner before it goes on (`keepRule`).
   const app = request.kind === "tool-operation" && permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface;
-  if (input.decision !== "approve" || !keptAnswers(request, permission).includes(input.remember) && !(app && input.remember === "permanent")) {
+  if (input.decision !== "approve" || !keptAnswers(request, owner).includes(input.remember) && !(app && input.remember === "permanent")) {
     if (input.decision === "approve" && permission?.mcp) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
     if (input.decision === "approve" && request.kind === "command") throw agentErrors.capability_unavailable("This command cannot be kept that way", { key: "workbench.agent-review.error.remember-command" });
     if (input.decision === "approve" && request.kind === "tool-operation") throw agentErrors.review_not_permitted("This review does not offer standing application permission", { key: "workbench.agent-review.error.remember-app" });
@@ -480,7 +484,7 @@ export async function projectReviewDecisions(
   if (row.receipt.status === "pending" && handler?.available) {
     try { answerable = await handler.available(); } catch { readable = false; }
   }
-  const keep = keptAnswers(row.request, handler?.permission);
+  const keep = keptAnswers(row.request, handler);
   return () => {
     if (row.receipt.status !== "pending") return ended();
     if (claims.has(reviewId)) return unavailable("agent.review_decision_pending", "workbench.agent-review.decision-saving");
@@ -546,7 +550,7 @@ export async function executeRespondOne(ctx: RespondOneContext) {
   if (input.folder !== undefined && !(request.document.kind === "tool-operation" && request.document.folders?.items.some(item => item.workspace_id === input.folder)))
     throw agentErrors.answer_invalid("The card offered no such folder", { key: "workbench.agent-host.error.handout-folder" });
   const permission = handler.permission;
-  const keptRule = resolveKeptRule(input, source, request, permission);
+  const keptRule = resolveKeptRule(input, source, request, handler);
   await boundary?.beforeEffect?.();
   const answerable = await handler.available?.();
   ctx.pending(input.review_id);

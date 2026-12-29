@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -34,7 +35,7 @@ export async function handleConnectorLocalHttp(
   try {
     if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     const body = await readLocalWebBody(request);
-    if (typeof body.setup_id !== "string" || !body.environment || typeof body.environment !== "object" || Array.isArray(body.environment) || Object.keys(body).some(key => !["setup_id", "environment", "isolated"].includes(key)) || body.isolated !== undefined && typeof body.isolated !== "boolean") {
+    if (typeof body.setup_id !== "string" || !isRecord(body.environment) || Object.keys(body).some(key => !["setup_id", "environment", "isolated"].includes(key)) || body.isolated !== undefined && typeof body.isolated !== "boolean") {
       throw connectorErrors["connector.mcp.configuration"]("Invalid local setup submission", { key: "workbench.connectors.error.submit-local" });
     }
     sendJson(response, 200, await submitLocalMcpSetup(home, body.setup_id, body.environment as Record<string, string>, remember, { beforeEffect }, body.isolated !== false));
@@ -71,7 +72,7 @@ export async function handleConnectorApiMethodsHttp(
       throw new ApiOAuthError("Invalid additional authorization scopes", { key: "workbench.connectors.error.scopes-invalid" });
     if (url.pathname === `${METHOD_API_ROOT}/oauth/start`) {
       const settings: Record<string, string> = {};
-      if (body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)) for (const [key, value] of Object.entries(body.settings)) if (typeof value === "string" && value.length < 2048) settings[key] = value;
+      if (isRecord(body.settings)) for (const [key, value] of Object.entries(body.settings)) if (typeof value === "string" && value.length < 2048) settings[key] = value;
       let returnTo: ReturnType<typeof requestedOAuthReturn>;
       try { returnTo = requestedOAuthReturn(home, body); } catch { throw new ApiOAuthError("Invalid onboarding return", { key: "workbench.connectors.error.restart-source" }); }
       sendJson(response, 200, await startApiOAuth(home, { additionalScopes, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), clientSecret: str("client_secret"), settings, origin, redirectUri: str("redirect_uri"), connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, returnTo }));
@@ -100,7 +101,7 @@ export async function handleConnectorApiMethodsHttp(
     } else if (url.pathname === `${METHOD_API_ROOT}/cli/login`) {
       const id = str("setup_id"), service = str("service_id");
       const environment: Record<string, string> = {};
-      if (body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)) for (const [name, value] of Object.entries(body.settings)) if (typeof value === "string" && value) environment[name] = value;
+      if (isRecord(body.settings)) for (const [name, value] of Object.entries(body.settings)) if (typeof value === "string" && value) environment[name] = value;
       const configure = body.configure === true;
       const started = await startCliLogin(home, service, { id: id || undefined, configure, environment,
         beforeEffect: async () => { await beforeEffect(); if (id) preparedCliRequest(home, id, service); },
@@ -272,7 +273,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
           () => connectorErrors["connector.mcp.configuration"]("No MCP resources available", { key: "workbench.connectors.error.resources-missing" }), mcpControl));
         return true;
       }
-      if (item && body.action === "call" && typeof body.name === "string" && body.arguments && typeof body.arguments === "object" && !Array.isArray(body.arguments)) {
+      if (item && body.action === "call" && typeof body.name === "string" && isRecord(body.arguments)) {
         sendJson(response, 200, await runThroughDirectory(localHost, directory, home, item[1]!, connectorMcpCapabilityId(item[1]!, body.name), body.arguments as Record<string, unknown>,
           () => connectorErrors["connector.mcp.configuration"]("Selected MCP tool unavailable", { key: "workbench.connectors.error.tool-missing" }), mcpControl));
         return true;

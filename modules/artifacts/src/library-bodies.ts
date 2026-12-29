@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactVersionRecord, type FixedVersionRecord, type ReferencedArtifactContent } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AssetOwner } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { canonicalJsonText, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, isRecord, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { ARTIFACTS_PLUGIN_ID } from "./artifact-provider.js";
 import { artifactErrors } from "./errors.js";
 
@@ -108,8 +108,8 @@ export interface KeptOriginal { readonly filename: string; readonly mime: string
  * A body naming one in any other shape (bytes as well, malformed digest, size within inline limit) is refused.
  */
 export function keptOriginalOf(body: unknown, refuse: () => Error): KeptOriginal | null {
-  const original = body && typeof body === "object" && !Array.isArray(body) ? (body as { original_file?: unknown }).original_file : undefined;
-  if (!original || typeof original !== "object" || Array.isArray(original) || !("sha256" in original)) return null;
+  const original = isRecord(body) ? (body as { original_file?: unknown }).original_file : undefined;
+  if (!isRecord(original) || !("sha256" in original)) return null;
   const { filename, mime, sha256, size_bytes } = original as Record<string, unknown>;
   if ("data_base64" in original || typeof filename !== "string" || typeof mime !== "string" || !mime || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(sha256)
     || typeof size_bytes !== "number" || !Number.isSafeInteger(size_bytes) || size_bytes <= ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) throw refuse();
@@ -138,21 +138,11 @@ export function libraryBytesBodyOf(record: Pick<ArtifactVersionRecord, "project_
 }
 
 /** The writes of each 成果库 line under way in this process, by project and line. */
-const lineWrites = new Map<string, Promise<void>>();
+const lineWrites = createKeyedQueue();
 
 /** Runs one write of a 成果库 line after earlier writes of that line in this process finish, so a failing write cannot release another's staged assets. */
-export async function withLibraryLine<T>(projectId: string, artifactId: string, run: () => Promise<T>): Promise<T> {
-  const key = `${projectId}\0${artifactId}`, before = lineWrites.get(key) ?? Promise.resolve();
-  let finish!: () => void;
-  const turn = before.then(() => new Promise<void>(resolve => { finish = resolve; }));
-  lineWrites.set(key, turn);
-  try {
-    await before;
-    return await run();
-  } finally {
-    finish();
-    if (lineWrites.get(key) === turn) lineWrites.delete(key);
-  }
+export function withLibraryLine<T>(projectId: string, artifactId: string, run: () => Promise<T>): Promise<T> {
+  return lineWrites.run(`${projectId}\0${artifactId}`, run);
 }
 
 /** Runs one write spanning several lines in deterministic order so concurrent multi-line writes cannot deadlock. */

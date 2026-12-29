@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -237,20 +238,20 @@ function frameReading(data: unknown): UiFrameReading {
 /** Only display fields of declared frame assets may leave the stage owner to another plugin page (C-10 / S-47). */
 function frameAssetsProjection(data: unknown): UiStageProjection["frame_assets"] {
   const assets = (data as { frame_assets?: unknown } | null)?.frame_assets;
-  if (!assets || typeof assets !== "object" || Array.isArray(assets)) return undefined;
+  if (!isRecord(assets)) return undefined;
   const rawItems = (assets as { items?: unknown }).items;
   if (!Array.isArray(rawItems)) return undefined;
   const text = (value: unknown) => typeof value === "string" ? value : "";
   const items: Omit<UiSerializedFrameAsset, "sourceId">[] = [];
   for (const item of rawItems) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    if (!isRecord(item)) continue;
     const row = item as Record<string, unknown>;
     const ref = row.reference;
-    if (!ref || typeof ref !== "object" || Array.isArray(ref)) continue;
+    if (!isRecord(ref)) continue;
     const refKind = (ref as Record<string, unknown>).kind;
     const refId = (ref as Record<string, unknown>).id;
     if (typeof row.kind !== "string" || typeof row.id !== "string" || typeof refKind !== "string" || typeof refId !== "string" || refId !== row.id) continue;
-    const reading = row.reading && typeof row.reading === "object" && !Array.isArray(row.reading) ? row.reading as Record<string, unknown> : {};
+    const reading = isRecord(row.reading) ? row.reading : {};
     items.push({
       kind: row.kind,
       id: row.id,
@@ -269,7 +270,7 @@ function frameAssetsProjection(data: unknown): UiStageProjection["frame_assets"]
   }
   const rawNext = (assets as { next_input?: unknown }).next_input;
   if (rawNext !== undefined) {
-    if (!rawNext || typeof rawNext !== "object" || Array.isArray(rawNext)) {
+    if (!isRecord(rawNext)) {
       throw new ActionError("actions.unavailable", "Invalid frame assets pagination cursor", { text_key: "common.error.invalid" });
     }
     const entries = Object.entries(rawNext as Record<string, unknown>);

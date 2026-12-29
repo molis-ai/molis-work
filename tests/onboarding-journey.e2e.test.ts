@@ -489,7 +489,7 @@ const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
 };
 
 /** The box is the one of the page the person lands on: the Assistant's, there until that page is up, does not count, and has no copy. */
-const inTakersBox = (words: string) => `!sessionStorage.getItem('molis-work:first-task') && !Object.entries(localStorage).some(([key, value]) => key.includes('new-drafts') && value.includes(${JSON.stringify(words)})) && document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-island] textarea').value === ${JSON.stringify(words)}`;
+const inTakersBox = (words: string) => `!sessionStorage.getItem('molis-work:first-task') && !Object.entries(localStorage).some(([key, value]) => key.includes('new-drafts') && value.includes(${JSON.stringify(words)})) && document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-composer] textarea').value === ${JSON.stringify(words)}`;
 
 test("118-3 the code of a scene goes in the default folder, or in the person's own once they choose it in the plan: any folder, read by nobody, and the work starts in it", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
@@ -589,7 +589,7 @@ test("118-3 the coding scene is all set without a folder and without an account,
     ["工作台设置完成", "首条消息会填入输入框，确认后再发送。", "打开工作台", false]);
   await everyWidth("scene-coding-ready");
   await enter(page);
-  await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-island] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
+  await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
 });
 

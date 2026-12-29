@@ -1,7 +1,7 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer as cardAnswer, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, validMaterialNotices } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isCodingWay, noticeFields } from "./words.js";
@@ -106,7 +106,7 @@ export function filled(value: unknown, label: string, keepWhitespace = false): s
 export interface CodingWorktreeChoice { readonly worktree_id: string; readonly canonical_path: string }
 
 function worktreeChoice(value: unknown): CodingWorktreeChoice {
-  const tree = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const tree = (isRecord(value) ? value : {}) as Record<string, unknown>;
   if (Object.keys(tree).some(key => key !== "worktree_id" && key !== "canonical_path")
     || typeof tree.worktree_id !== "string" || !tree.worktree_id || tree.worktree_id.length > 200
     || typeof tree.canonical_path !== "string" || !tree.canonical_path.startsWith("/") || tree.canonical_path.length > 4096) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
@@ -124,7 +124,7 @@ export function savedConfiguration(saved: string | null) {
 
 /** The next round's saved choices, an empty model being nobody's choice; an effort that is not quick, balanced or deep is dropped, not guessed. */
 export function nextConfiguration(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
   const config = value as Record<string, unknown>;
   if (!isCodingWay(config.intent)) throw codingErrors.invalid("Unknown round intent", { key: "common.error.invalid" });
   for (const key of ["provider_id", "model_id", "workspace_id"]) {

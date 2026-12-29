@@ -342,7 +342,7 @@ export class AssistantWorkReads {
 
 type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
-  dispatcher: Pick<AssistantDispatch, "settleUnsent" | "asksEachStep">;
+  dispatcher: Pick<AssistantDispatch, "settleUnsent" | "chosen">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting" | "notHanded">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
@@ -433,8 +433,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   // Archived after a stop, it still says that the person stopped it, and no longer goes on by a word of theirs.
   const closed = grant?.lifecycle === "ended" && (grant.ended_reason === "archived" || grant.ended_reason === "stopped" && !work.delegated_by && !await ending!.mayResume().catch(() => true));
   const work_cards = store.workCards(work.work_id);
-  const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work), ask_each_step = await link.dispatcher.asksEachStep(work);
-  return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
+  const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work);
+  return { ...(terminal ? { terminal } : {}), ...await link.dispatcher.chosen(work), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
     ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
     ...(assistant?.unsettled_writes || plugin?.unsettled_writes ? { unsettled_writes: [...assistant?.unsettled_writes ?? [], ...plugin?.unsettled_writes ?? []] } : {}),
     ...(work.handoff ? { handoff: work.handoff.facts,

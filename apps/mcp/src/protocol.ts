@@ -1,5 +1,5 @@
 import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorBody, actionErrorKind, responseWords } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorBody, actionErrorKind, responseWords, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Keep host-specific Error classes outside the presentation and dispatch adapters. */
@@ -69,7 +69,7 @@ export function formatMcpToolError(error: unknown, callId?: string, words?: stri
 function toolCallContextFromParams(params: Record<string, unknown>): McpToolCallContext {
   const empty = { runtimeSessionId: null, runtimeSessionIdSource: null };
   const meta = params._meta;
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return empty;
+  if (!isRecord(meta)) return empty;
   const metadata = meta as Record<string, unknown>;
   for (const key of ["molis-work/sessionId", "threadId", "sessionId"] as const) {
     const value = metadata[key];
@@ -90,7 +90,7 @@ export async function handleMcpMessage(
   const msgId = message.id;
   if (method === "initialize") {
     const params = message.params;
-    if (!params || typeof params !== "object" || Array.isArray(params)
+    if (!isRecord(params)
       || typeof (params as Record<string, unknown>).protocolVersion !== "string"
       || !/^\d{4}-\d{2}-\d{2}$/.test((params as Record<string, unknown>).protocolVersion as string)) {
       return { jsonrpc: "2.0", id: msgId, error: { code: -32602, message: "Unsupported or missing protocol version", data: { supported: ["2025-03-26"] } } };
@@ -119,8 +119,8 @@ export async function handleMcpMessage(
   }
   if (method === "tools/call") {
     const params = message.params as { name: string; arguments?: Record<string, unknown>; _meta?: Record<string, unknown> };
-    if (!params || typeof params !== "object" || Array.isArray(params) || typeof params.name !== "string" || !params.name
-      || (params.arguments !== undefined && (!params.arguments || typeof params.arguments !== "object" || Array.isArray(params.arguments)))) {
+    if (!isRecord(params) || typeof params.name !== "string" || !params.name
+      || (params.arguments !== undefined && !isRecord(params.arguments))) {
       return { jsonrpc: "2.0", id: msgId, error: { code: -32602, message: "Tool call parameters must be a named object" } };
     }
     try {

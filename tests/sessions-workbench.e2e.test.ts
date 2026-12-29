@@ -557,7 +557,7 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
   await home.host.sessions!.service.waitForDiscoveryIdle();
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 640);
-  const box = "document.querySelector('[data-assistant-island] textarea')";
+  const box = "document.querySelector('[data-assistant-composer] textarea')";
   const press = async (action: string) => {
     const node = `document.querySelector('[data-control="${action}"]:not(:disabled)')`;
     await waitFor(`${node}?.checkVisibility()`);

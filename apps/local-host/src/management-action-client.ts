@@ -10,7 +10,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { TRUSTED_REVIEW_READ_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
-import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorFromResponse, actionErrorResponse, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
@@ -169,7 +169,7 @@ export async function serveManagementAction(
       throw new ActionError("actions.home_mismatch", "Management call belongs to another Home", { text_key: "common.error.forbidden" });
     }
     const capability = body.capability;
-    if (!capability || typeof capability !== "object" || Array.isArray(capability) || Object.keys(capability).some(key => !["capability_id"].includes(key))
+    if (!isRecord(capability) || Object.keys(capability).some(key => !["capability_id"].includes(key))
       || !("capability_id" in capability) || typeof capability.capability_id !== "string") {
       throw new ActionError("actions.input_invalid", "Invalid management capability reference", { text_key: "common.error.invalid" });
     }
@@ -235,7 +235,7 @@ export async function connectResidentAccount(
   try {
     nativeSession = readPersonalNativeSession(homeDirectory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (errorCode(error) !== "ENOENT") throw error;
   }
   if (requireInstallation && !nativeSession) {
     throw new ActionError("actions.forbidden", "Missing installation credential", { text_key: "workbench.mcp-access.error.installation-credential" });

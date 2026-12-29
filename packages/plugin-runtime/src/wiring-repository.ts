@@ -1,6 +1,9 @@
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import {
+  pluginWiringErrors,
   portTypeKey,
   requiredPorts,
   type PluginInputGroupSelectionRecord,
@@ -18,30 +21,12 @@ import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import type { PluginArtifactReaderPort, PluginWiringPeers } from "./wiring.js";
+import { withSavepoint, type PluginRuntimeDatabase } from "./repository.js";
 
-export interface PluginWiringDatabase {
-  exec(sql: string): unknown;
-  prepare(sql: string): {
-    get(...parameters: unknown[]): unknown;
-    all(...parameters: unknown[]): unknown[];
-    run(...parameters: unknown[]): unknown;
-  };
-}
+export type PluginWiringDatabase = Pick<PluginRuntimeDatabase, "exec" | "prepare">;
 
 function key(...parts: string[]): string {
   return parts.join("\u0000");
-}
-
-function withSavepoint(db: PluginWiringDatabase, name: string, run: () => void): void {
-  db.exec(`SAVEPOINT ${name}`);
-  try {
-    run();
-    db.exec(`RELEASE SAVEPOINT ${name}`);
-  } catch (error) {
-    try { db.exec(`ROLLBACK TO SAVEPOINT ${name}`); } catch { /* preserve original error */ }
-    try { db.exec(`RELEASE SAVEPOINT ${name}`); } catch { /* preserve original error */ }
-    throw error;
-  }
 }
 
 /** Reference repository for tests and project-less reference runs. */
@@ -332,13 +317,11 @@ export class SqlitePluginWiringRepository implements PluginWiringRepository {
 
 // ── Wiring input resolution (formerly wiring-input.ts) ─────────────────────
 
-/** A version a port can hand on: still readable and not archived. Its content is read by its reference (`services.artifacts.content`). */
-export function usableVersion(record: FixedVersionRecord | null): boolean {
-  return Boolean(record && record.availability === "available" && record.lifecycle_state === "active");
-}
+export const portUnknown = (kind: "input" | "output", port: string, pluginId: string) =>
+  pluginWiringErrors.port_unknown(`Unknown ${kind} ${port} on ${pluginId}`, { key: "common.error.invalid" });
 
 export function acceptsLibraryVersion(manifest: PluginManifest, record: ArtifactVersionRecord): boolean {
-  return manifest.artifacts.consumes.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version);
+  return manifest.artifacts.consumes.some(type => sameArtifactType(type, record));
 }
 
 /** Resolve the selected exact version once for status, references and the wiring view. A fixed binding never falls through. */
@@ -372,8 +355,8 @@ export function resolvePortInput(input: {
   const library = artifacts.library?.(reference) ?? null;
   const record = fixed ? library : library ?? artifacts.read(reference);
   const declared = manifest.ports?.inputs.find(candidate => candidate.port === port);
-  if (!record || record.version_uuid !== reference.version_uuid || !usableVersion(record) || (library !== null && (!declared
-    || library.artifact_type_id !== declared.artifact_type_id || library.schema_version !== declared.schema_version
+  if (!record || record.version_uuid !== reference.version_uuid || !isUsableVersion(record) || (library !== null && (!declared
+    || !sameArtifactType(library, declared)
     || !acceptsLibraryVersion(manifest, library)))) {
     return unavailable("content_unavailable", `Input ${port} is no longer readable`,
       fixed ? { text_key: "workbench.plugin-runtime.error.version-unavailable" } : { text_key: "workbench.plugin-runtime.error.input-unavailable" });
@@ -381,8 +364,8 @@ export function resolvePortInput(input: {
   // A platform source's version carries its registration and, when it is someone's own, its owner (BSH-05): a record another producer
   // wrote, or of a type the port does not read, is not this source's output, whatever the output row says.
   if (system && (record.producer_plugin_id !== system.plugin_id
-    || !declared || record.artifact_type_id !== declared.artifact_type_id || record.schema_version !== declared.schema_version
-    || !system.process_items.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
+    || !declared || !sameArtifactType(record, declared)
+    || !system.process_items.some(type => sameArtifactType(type, record)))) {
     return unavailable("content_unavailable", `Input ${port} does not match its registered producer`, { text_key: "workbench.plugin-runtime.error.input-unavailable" });
   }
   return { scope, record };

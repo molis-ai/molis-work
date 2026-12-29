@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -10,7 +10,7 @@ import {
   type ExternalSessionReadScope,
   type ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, errorCode, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter } from "./adapters/index.js";
 import type {
   AdapterSourceContext,
@@ -154,10 +154,10 @@ function computeGroupInputDigest(
   titles: readonly string[],
   projects: readonly SessionSuggestProjectMaterial[],
 ): string {
-  return createHash("sha256").update(canonicalJsonText({
+  return sha256CanonicalJson({
     directory, tools: [...tools].sort(), titles, opening_sample: "first-user-messages",
     projects: projects.map(p => ({ name: p.name, directories: [...p.directories].sort() })),
-  }, "null")).digest("hex").slice(0, 32);
+  }).slice(0, 32);
 }
 
 async function readOpeningMessages(session: StoredExternalSessionRow, scopeConnectionId: string | null, ports: SessionsPorts, signal: AbortSignal): Promise<string[] | null> {
@@ -280,7 +280,7 @@ async function queryModelForGroups(
       }
     } catch (error) {
       if (signal.aborted || (error instanceof ActionError && error.code === "sessions.scope_changed")) throw error;
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      const code = errorCode(error);
       const reason = code === "RESOURCE_CAPACITY_FULL" || code === "agent.material_capacity_full" ? "material_capacity_full"
         : code === "agent.material_too_large" || code === "agent.material_batch_too_large" || code === "RESOURCE_LIMIT_EXCEEDED" ? "material_too_large"
         : null;

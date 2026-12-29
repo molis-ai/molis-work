@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { defineErrorCodes, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
 import { readContinuityAsset, renderContinuityPage } from "./continuity/page.js";
@@ -143,7 +143,7 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
         if (failure.status === 429) response.setHeader("retry-after", "60");
         return writeJson(response, failure.status, failure.body);
       }
-      const candidate = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      const candidate = errorCode(error) ?? "";
       const code = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(candidate) ? candidate : "im.server.unavailable";
       // The injected IM domain owns its error class; translate known access failures without leaking arbitrary messages.
       if (code === "im.forbidden" || code === "im.unauthenticated") {

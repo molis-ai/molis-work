@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRequest, PluginRequestReader, PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { JournalSqliteDatabase, LibraryTransactionHooks, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 
 /** The journal's records name whose they are. A request is nobody's: whoever repeats it asks for the same thing. */
@@ -11,7 +10,7 @@ type Journal = LocalSqliteJournal<JournalSqliteDatabase>;
 
 const nameOf = (owner: string, operation: string) => `${owner}:request:${operation}`;
 /** As JSON has it: two dates are two different things to ask for. */
-const hashOf = (input: unknown) => createHash("sha256").update(canonicalJsonText(JSON.parse(JSON.stringify(input ?? null)), "null")).digest("hex");
+const hashOf = (input: unknown) => sha256CanonicalJson(JSON.parse(JSON.stringify(input ?? null)));
 
 /**
  * `requests` of a plugin's database and of its write transactions, over the storage package's own table in the plugin's library

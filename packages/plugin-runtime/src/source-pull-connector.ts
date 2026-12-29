@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -29,7 +30,7 @@ import {
   holdPluginResult,
   inPluginInstance,
   pluginInvocationReadOnly,
-  type PluginInstance,
+  type PluginInstance, effectWithin, joinedSignal
 } from "./action-scope.js";
 import { slotTarget, type PluginConnectionTarget } from "./connections-service.js";
 
@@ -179,9 +180,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
         if (Object.values(limits).some(n => typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0)) throw errors.source_pull_connector_request_invalid("Source limits must be positive integers", { key: "common.error.invalid" });
         const checked = { ...configuration(value), record_key: value.record_key, operation_id: value.operation_id,
           cursor: plainCursor(value.cursor), limits: { ...manifest.limits?.source_pull, ...limits } };
-        const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+        const signal = joinedSignal(scope.signal, options?.signal);
         const current = currentFor(scope, permissions, signal);
-        const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+        const beforeEffect = effectWithin(scope, current);
         await beforeEffect();
         const receipt = await port.pullConfigured(checked, { signal, current, beforeEffect,
           authorize(permission) { enter([permission], true); permissions.push(permission); current();
@@ -197,9 +198,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       }
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);
-      const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = joinedSignal(scope.signal, options?.signal);
       const current = currentFor(scope, both, signal);
-      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const beforeEffect = effectWithin(scope, current);
       await beforeEffect();
       const receipt = await port.pull(target, { integration_id: checked.integration_id, cursor: checked.cursor, ...(checked.intent ? { intent: checked.intent } : {}),
         ...(checked.settings ? { settings: checked.settings } : {}) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate) });
@@ -216,9 +217,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       }
       const permissions = [...both, files.write_permission], slot = slotOf(value.slot_id), scope = enter(permissions, true);
       const target = slotTarget(manifest, gate, slot, value.record_key, scope.caller.project_id);
-      const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = joinedSignal(scope.signal, options?.signal);
       const current = currentFor(scope, [...permissions, "storage:private"], signal);
-      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const beforeEffect = effectWithin(scope, current);
       await beforeEffect();
       const { byte_length } = await port.saveAttachment(target, { integration_id: integration(value.integration_id), item_id: value.item_id as string, attachment_id: value.attachment_id as string,
         ...(value.settings === undefined ? {} : { settings: checkedSettings(value.settings) }) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate) },
@@ -269,7 +270,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     if (values && typeof values === "object" && Object.values(values).some(v => typeof v === "string" && v.length > 2048)) {
       throw errors.source_pull_connector_request_invalid("Source field exceeds 2048 characters", { key: "common.error.too-large" });
     }
-    if (!values || typeof values !== "object" || Array.isArray(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim())
+    if (!isRecord(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim())
       || preset_id !== undefined && typeof preset_id !== "string") throw errors.source_pull_connector_request_invalid("Invalid source fields or preset", { key: "common.error.invalid" });
     return { integration_id: integration(value.integration_id), values: structuredClone(values) as SourceConfiguration["values"], ...(preset_id === undefined ? {} : { preset_id }) };
   }
@@ -290,14 +291,14 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
 
 /** A request object with only the fields listed: any other is refused before anything leaves. */
 function closed(value: unknown, allowed: readonly string[], what: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw errors.source_pull_connector_request_invalid(`${what} must be an object`, { key: "common.error.invalid" });
+  if (!isRecord(value)) throw errors.source_pull_connector_request_invalid(`${what} must be an object`, { key: "common.error.invalid" });
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
   if (extra.length > 0) throw errors.source_pull_connector_request_invalid(`${what} contains unknown fields`, { key: "common.error.invalid" });
   return value as Record<string, unknown>;
 }
 
 function checkedSettings(value: unknown): Readonly<Record<string, string>> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw errors.source_pull_connector_request_invalid("Connector settings must be an object", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw errors.source_pull_connector_request_invalid("Connector settings must be an object", { key: "common.error.invalid" });
   const entries = Object.entries(value);
   if (entries.length > MAX_SETTINGS) throw errors.source_pull_connector_request_invalid(`Connector settings exceed ${MAX_SETTINGS} entries`, { key: "common.error.invalid" });
   for (const [key, setting] of entries) {
@@ -318,7 +319,7 @@ function plainCursor(value: unknown): unknown {
 function checkedEvent(value: unknown): ConnectorRawEvent {
   const event = closed(value, [...RAW_EVENT_TEXT, "payload", "cursor_after"], "Raw event");
   if (!RAW_EVENT_TEXT.every(key => key === "occurred_at" && event[key] === null || typeof event[key] === "string" && (event[key] as string).length > 0 && (event[key] as string).length <= 2_048)
-    || !event.payload || typeof event.payload !== "object" || Array.isArray(event.payload)) throw errors.source_pull_connector_request_invalid("Invalid raw event fields", { key: "common.error.invalid" });
+    || !isRecord(event.payload)) throw errors.source_pull_connector_request_invalid("Invalid raw event fields", { key: "common.error.invalid" });
   try {
     if (JSON.stringify(event).length > MAX_EVENT) throw new Error("too large");
     const copy = structuredClone(event);
@@ -364,9 +365,9 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     client.pull = async (request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult> => {
       if (!options || typeof options.hold !== "function") throw errors.source_pull_hold_invalid("A hold is required before writing source content", { key: "common.error.invalid" });
       const { checked, scope, permission } = entered(request, true);
-      const signal = AbortSignal.any([scope.signal, options.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = joinedSignal(scope.signal, options.signal);
       const current = currentFor(scope, permission, signal);
-      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const beforeEffect = effectWithin(scope, current);
       await beforeEffect();
       const result = await port.pull(checked, {
         signal, current, beforeEffect,
@@ -417,7 +418,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
 }
 
 function checkedRequest(request: unknown): SourcePullRequest {
-  if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("Source request must be an object", { key: "common.error.invalid" });
+  if (!isRecord(request)) throw errors.source_pull_request_invalid("Source request must be an object", { key: "common.error.invalid" });
   const value = request as Record<string, unknown>, kind = value.kind;
   if (typeof kind !== "string" || !Object.hasOwn(REQUEST_FIELDS, kind)) throw errors.source_pull_request_invalid("Unknown source request kind", { key: "common.error.invalid" });
   const allowed = REQUEST_FIELDS[kind as SourcePullKind];

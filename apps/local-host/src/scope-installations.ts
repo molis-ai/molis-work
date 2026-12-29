@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -197,7 +197,7 @@ async function collectInstallations(
   // (`projectPluginReach`), read now. Packages outside the catalog are not its to judge (`undefined`) and stay. A Host with no project catalog
   // has no partition plugins to enable, so nothing there is the catalog's to judge either.
   const reaches = reference && source.localHost ? await source.localHost.projectPluginReach(reference.project_id).catch((error: unknown) => {
-    if ((error as { code?: string })?.code === "host.catalog_unavailable") return undefined;
+    if (errorCode(error) === "host.catalog_unavailable") return undefined;
     throw error;
   }) : undefined;
   return {

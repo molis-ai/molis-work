@@ -1,3 +1,4 @@
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { lookup as dnsLookup, resolve4, resolve6 } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -96,21 +97,7 @@ export interface ResolvePublicAddressesOptions<T extends ResolvedHostAddress = R
 function raceWithSignal<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return work();
   signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    const finish = (rejected: boolean, error: unknown, value?: T) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      if (rejected) reject(error);
-      else resolve(value!);
-    };
-    const onAbort = () => finish(true, signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    void Promise.resolve().then(() => { signal.throwIfAborted(); return work(); })
-      .then(value => finish(false, undefined, value), error => finish(true, error));
-    if (signal.aborted) onAbort();
-  });
+  return untilAborted(Promise.resolve().then(() => { signal.throwIfAborted(); return work(); }), signal);
 }
 
 function defaultLookup(hostname: string): Promise<readonly ResolvedHostAddress[]> {

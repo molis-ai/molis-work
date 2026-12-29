@@ -10,6 +10,9 @@ import type { DispatchConversation, DispatchPermission, DispatchScene } from "./
 export const newPartStep = () => `p-${randomUUID().slice(0, 12)}`;
 export const isPartStep = (node_id: string) => /^p-[0-9a-f]{8}-[0-9a-f]{3}(?:\.|$)/u.test(node_id);
 
+/** The part a step of it belongs to, whichever of its follow-ups that is; none for a step of its helpers or of anything else. */
+export const partOfStep = (node_id: string) => /^(p-[0-9a-f]{8}-[0-9a-f]{3})(?:\.[fr]\d+)?$/u.exec(node_id)?.[1];
+
 /** What a conversation answers to as it hands something out, kept with what it hands out (`AgentHandedFrom.answers_to`). */
 export function answering({ handouts }: AgentConversationBoardPort, { session_id }: Pick<DispatchConversation, "session_id">): { answers_to?: readonly string[] } {
   const ids = session_id ? handouts.answersTo(session_id).flat() : [];

@@ -553,9 +553,11 @@ test("IM-06 what the person lets go of before it is settled leaves this device, 
   await page.click(undo);
   assert.ok(await told("undo-later"));
   await waits(next);
-  // On a phone it is not over the box.
+  // Keep the discussion in focus as the window narrows, so the phone shows the box under test.
+  await page.click(railInput);
+  await page.wait(`document.activeElement === document.querySelector('${railInput}')`);
   await page.viewport(390, 780);
-  await page.wait("(form => form.top > 0 && document.querySelector('[data-toast]').getBoundingClientRect().bottom <= form.top)(document.querySelector('[data-discussion-form]').getBoundingClientRect())");
+  await page.wait("(form => form.top > 0 && document.querySelector('[data-toast]').checkVisibility() && document.querySelector('[data-toast]').getBoundingClientRect().bottom <= form.top)(document.querySelector('[data-discussion-form]').getBoundingClientRect())");
   await page.viewport(1440, 900);
   await page.evaluate("globalThis.answered = true");
   await act("send-again");

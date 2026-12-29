@@ -582,10 +582,13 @@
     "pages.template.personal": "Personal templates",
     "pages.template.publish": "Publish to projects…",
     "pages.template.published": "Published to this project",
+    "pages.template.reload": "Reload list",
     "pages.template.save": "Save as personal template",
     "pages.template.save-lead": "Save the document body as a template. If you start in a project, the template is saved there first, then moved to Personal Space.",
+    "pages.template.saved-list-failed": "Your default template setting was saved, but the list couldn’t be refreshed.",
     "pages.template.saved-note": "Publish it from Personal Space to use it in a project.",
     "pages.template.set-default": "Set as default for new documents",
+    "pages.template.unconfirmed": "We couldn’t confirm whether your default template setting was saved.",
     "pages.template.unreadable": {
       "plural_arg": "count",
       "forms": {

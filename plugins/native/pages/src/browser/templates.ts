@@ -1,6 +1,6 @@
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { escapeHtml, icon, renderBadge, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { fieldText } from "../whole-characters.js";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "../templates.js";
@@ -21,6 +21,7 @@ export function renderTemplateDialogs(): string {
         <header class="mw-form__header"><h2 id="pages-template-title">${uiText("pages.action.from-template")}</h2></header>
         <div class="mw-form__body pages-template-list">
           <p data-pages-template-status role="status"></p>
+          <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-pages-template-reload hidden>${uiText("pages.template.reload")}</button>
           <div class="pages-template-groups" data-pages-template-list></div>
         </div>
         <div class="mw-form__footer">
@@ -46,16 +47,14 @@ export function renderTemplateDialogs(): string {
 const personal = (page: PagesPage) => page.host.projectId() === PERSONAL_SPACE_PROJECT_ID;
 
 /** Every template that can be used here, as it is now. */
-export async function loadTemplates(page: PagesPage): Promise<readonly PagesTemplateChoice[]> {
+async function loadTemplates(page: PagesPage) {
   let unreadable = 0, missing = false;
-  page.templates = await readAllPages<PagesTemplateChoice>("/templates", async path => {
+  const templates = await readAllPages<PagesTemplateChoice>("/templates", async path => {
     const read = await page.api<PagesTemplateChoices>("GET", path);
     ({ unreadable, default_missing: missing } = read);
     return read;
   });
-  page.templatesUnreadable = unreadable;
-  page.defaultTemplateMissing = missing;
-  return page.templates;
+  return { templates, unreadable, missing };
 }
 
 /** 「新建文档」: from the person's default template where this space has it, else a blank page. */
@@ -65,8 +64,9 @@ export async function newDocument(page: PagesPage, folderId?: string): Promise<v
   page.sending.add(press);
   const selection = beginSelection(page), project = page.host.projectId();
   try {
-    const chosen = (await loadTemplates(page)).find(template => template.is_default);
-    const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
+    const { templates, unreadable, missing } = await loadTemplates(page);
+    const chosen = templates.find(template => template.is_default);
+    const unread = missing && unreadable > 0;
     const warning = unread && !chosen ? uiText.text("pages.template.unreadable-blank") : undefined;
     await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId },
       () => page.host.projectId() === project, { selection, warning });
@@ -113,37 +113,65 @@ export async function openTemplates(page: PagesPage): Promise<void> {
   if (page.templates.length) drawTemplates(page); else required(dialog, "[data-pages-template-list]").replaceChildren();
   say(dialog, page.templates.length ? "" : uiText.text("pages.template.loading"));
   dialog.showModal();
-  await showTemplates(page, dialog);
+  if (!page.sending.has("default")) await showTemplates(page, dialog);
 }
 
 function say(dialog: HTMLDialogElement, text: string): void {
   const status = required(dialog, "[data-pages-template-status]");
   status.textContent = text;
   status.hidden = !text;
+  required(dialog, "[data-pages-template-reload]").hidden = true;
 }
 
-/**
- * Draws the templates as they are after `change`. What went wrong is said in the window, which covers the page's own notes; a change that
- * failed after the window was closed is left to the page to say.
- */
-async function showTemplates(page: PagesPage, dialog: HTMLDialogElement, change?: () => Promise<unknown>): Promise<void> {
+/** A later list or pin takes precedence over a read already in flight. Retrying a read never sends the setting. */
+async function showTemplates(page: PagesPage, dialog: HTMLDialogElement, setting?: string | null): Promise<void> {
+  const request = ++page.templateRead, project = page.host.projectId();
+  const current = () => request === page.templateRead && project === page.host.projectId() && !page.lifetime?.signal?.aborted;
+  let saved = false;
   try {
-    await change?.();
-    await loadTemplates(page);
-    if (!dialog.open) return;
+    if (setting !== undefined) {
+      const receipt = await page.api<{ template_key: string | null }>("POST", "/templates/default", { template_key: setting });
+      if (!current()) return;
+      if (receipt?.template_key !== setting) throw Object.assign(new Error(uiText.text("pages.template.unconfirmed")), { recovery: "check_result" });
+      saved = true;
+      page.templates = page.templates.map(row => ({ ...row, is_default: row.template_key === receipt.template_key }));
+      if (!dialog.open) return;
+      drawTemplates(page);
+      say(dialog, "");
+    }
+    const { templates, unreadable } = await loadTemplates(page);
+    if (!current() || !dialog.open) return;
+    page.templates = templates;
     drawTemplates(page);
-    say(dialog, page.templatesUnreadable ? uiText.text("pages.template.unreadable", { count: page.templatesUnreadable }) : "");
+    say(dialog, unreadable ? uiText.text("pages.template.unreadable", { count: unreadable }) : "");
   } catch (error) {
-    if (!dialog.open && change) throw error;
-    if (!dialog.open) return;
+    if (!current()) return;
+    if (!dialog.open) {
+      if (setting !== undefined && !saved) throw error;
+      return;
+    }
     const status = required(dialog, "[data-pages-template-status]");
     status.hidden = false;
-    molisWorkRequest.show(status, error, uiText.text("pages.error.request"));
+    const reason = saved ? document.createElement("span") : status;
+    molisWorkRequest.show(reason, error, uiText.text("pages.error.request"));
+    if (saved) {
+      status.textContent = uiText.text("pages.template.saved-list-failed");
+      status.append(" ", reason);
+    }
+    required(dialog, "[data-pages-template-reload]").hidden = setting !== undefined && !saved && stepOf(error) !== "check_result";
   }
 }
 
 /** The buttons beside a template: true when the click was one of them. */
 export async function templateClick(page: PagesPage, hit: (selector: string) => HTMLElement | null): Promise<boolean> {
+  if (hit("[data-pages-template-reload]")) {
+    const dialog = page.templateDialog;
+    if (dialog?.open && !page.sending.has("default") && !required(dialog, "[data-pages-template-reload]").hidden) {
+      say(dialog, uiText.text("pages.template.loading"));
+      await showTemplates(page, dialog);
+    }
+    return true;
+  }
   const chosen = hit("[data-template-default]");
   if (chosen) {
     const template = page.templates.find(item => item.id === chosen.dataset.templateDefault), dialog = page.templateDialog;
@@ -151,9 +179,9 @@ export async function templateClick(page: PagesPage, hit: (selector: string) => 
     page.sending.add("default");
     chosen.setAttribute("aria-busy", "true");
     try {
-      await showTemplates(page, dialog, () => page.api("POST", "/templates/default", { template_key: template.is_default ? null : template.template_key }));
+      await showTemplates(page, dialog, template.is_default ? null : template.template_key);
     } finally { page.sending.delete("default"); chosen.removeAttribute("aria-busy"); }
-    [...page.els("[data-template-default]")].find(button => button.dataset.templateDefault === template.id)?.focus();
+    if (dialog.open) [...page.els("[data-template-default]")].find(button => button.dataset.templateDefault === template.id)?.focus();
     return true;
   }
   const edit = hit("[data-template-edit]");

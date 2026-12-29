@@ -609,14 +609,20 @@ async function templatePage(t: TestContext) {
   const page = await mounted(t, [existing("A", "手头的稿子", text("正文")), template], undefined, "personal");
   page.templates.push({ id: "T", template_key: "tpl", source: "saved", title: template.title, summary: "模板内容", ordinal: 0, is_default: true });
   const dialog = Object.assign(page.parts.get("[data-pages-template-dialog]")!, { open: false });
-  const status = element(), list = element();
+  const status = element(), list = element(), reload = element();
   page.parts.set("[data-pages-template-list]", list);
-  dialog.querySelector = selector => selector === "[data-pages-template-status]" ? status : list;
+  dialog.querySelector = selector => selector === "[data-pages-template-status]" ? status : selector === "[data-pages-template-reload]" ? reload : list;
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
   const open = () => page.fire(click("[data-pages-templates]"));
   const edit = () => page.fire(click("[data-template-edit]", { templateEdit: template.id }));
-  return { ...page, template, dialog, status, list, open, edit };
+  const toggle = () => page.fire(click("[data-template-default]", { templateDefault: template.id }));
+  const retry = () => page.fire(click("[data-pages-template-reload]"));
+  const pinned = () => {
+    assert.ok(list.innerHTML.includes(template.title));
+    return list.innerHTML.includes('aria-pressed="true"');
+  };
+  return { ...page, template, dialog, status, list, open, edit, reload, toggle, retry, pinned };
 }
 
 for (const action of ["edit", "new", "created"]) {
@@ -718,6 +724,94 @@ for (const moved of [false, true]) test(`a delayed template warning stays with t
     assert.equal(page.note.textContent, moved ? "" : warning);
     if (moved) assert.deepEqual(notices, [warning]);
   } finally { release.resolve(); page.restore(); }
+});
+
+for (const pinned of [false, true]) test(`default template saved from ${pinned} remains correct when the list fails; retry only reads`, async t => {
+  const page = await templatePage(t);
+  const writes: unknown[] = [];
+  let reads = 0;
+  const request = globalThis.fetch;
+  page.templates[0]!.is_default = pinned;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/templates/default")) {
+      const saved = JSON.parse(String(init?.body));
+      writes.push(saved);
+      page.templates[0]!.is_default = saved.template_key === "tpl";
+      return json(saved);
+    }
+    if (String(url).endsWith("/pages/templates") && ++reads === 2) return json({ error: "列表暂时不可用" }, 503);
+    return request(url, init);
+  };
+  try {
+    await page.open();
+    assert.equal(page.pinned(), pinned);
+    await page.toggle();
+    assert.equal(page.pinned(), !pinned);
+    assert.equal(page.status.textContent, zh("pages.template.saved-list-failed"));
+    assert.equal(page.reload.hidden, false);
+    await Promise.all([page.retry(), page.retry()]);
+    assert.equal(page.pinned(), !pinned);
+    assert.equal(page.reload.hidden, true);
+    assert.equal(page.status.hidden, true);
+    assert.equal(reads, 3);
+    assert.deepEqual(writes, [{ template_key: pinned ? null : "tpl" }]);
+    await page.toggle();
+    assert.equal(page.pinned(), pinned);
+    assert.deepEqual(writes[1], { template_key: pinned ? "tpl" : null });
+  } finally { page.restore(); }
+});
+
+for (const answer of ["offline", "lost", "empty", "missing-key"]) test(`default template keeps the last confirmed value until read back after ${answer}`, async t => {
+  const page = await templatePage(t);
+  const request = globalThis.fetch;
+  let writes = 0;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).endsWith("/templates/default")) return request(url, init);
+    writes++;
+    if (answer === "offline") throw new TypeError("offline");
+    page.templates[0]!.is_default = false;
+    if (answer === "lost") throw new TypeError("offline");
+    return answer === "empty" ? new Response(null, { status: 204 }) : json({});
+  };
+  try {
+    await page.open();
+    await page.toggle();
+    assert.equal(page.pinned(), true);
+    assert.ok(!page.status.hidden && page.status.textContent);
+    assert.notEqual(page.status.textContent, zh("pages.template.saved-list-failed"));
+    assert.equal(page.reload.hidden, false);
+    await page.retry();
+    assert.equal(page.pinned(), answer === "offline");
+    assert.equal(page.status.hidden, true);
+    assert.equal(writes, 1);
+  } finally { page.restore(); }
+});
+
+test("default template survives a late list read after reopening the dialog", async t => {
+  const page = await templatePage(t);
+  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const request = globalThis.fetch;
+  try {
+    await page.open();
+    page.dialog.close();
+    let reads = 0;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/templates/default")) {
+        page.templates[0]!.is_default = false;
+        return json({ template_key: null });
+      }
+      const result = await request(url, init);
+      if (String(url).endsWith("/pages/templates") && ++reads === 1) { ready.resolve(); await resume.promise; }
+      return result;
+    };
+    const earlier = page.open();
+    await ready.promise;
+    await page.toggle();
+    assert.equal(page.pinned(), false);
+    resume.resolve(); await earlier;
+    assert.equal(page.pinned(), false);
+    assert.equal(page.status.hidden, true);
+  } finally { resume.resolve(); page.restore(); }
 });
 
 test("「设为默认」 pressed twice goes out once, and a refusal is said in the window, or on the page when the window was closed meanwhile", async t => {

@@ -823,13 +823,13 @@ test("a project list that could not be read still opens on the personal space, a
       const words = "把周五的行程记在个人空间";
       const receiver = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent";
       await command("Input.insertText", { text: words }, sessionId);
-      await waitFor(`${receiver} === '个人空间'`);
+      await waitFor(`${receiver} === '我的工作台'`);
       await click("#chooser-line [data-act=reload-list]");
       await waitFor("!document.querySelector('#chooser-line [data-act=reload-list]')");
       assert.deepEqual(await evaluate(rowIds), ["personal", chooser.projectId, ...chooser.others]);
       assert.equal(await evaluate(shown), chooser.projectId);
       assert.equal(await evaluate(selected), "personal");
-      assert.equal(await evaluate(receiver), "个人空间");
+      assert.equal(await evaluate(receiver), "我的工作台");
       assert.equal(await evaluate(`${input}.value`), words);
       await aimAt(chooser, chooser.others[0]!);
       await waitFor(`${receiver} === 'Coding 开发沙盒' && ${input}.value === ${JSON.stringify(words)}`);

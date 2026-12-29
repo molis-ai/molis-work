@@ -18,7 +18,7 @@
 
 - [共用阅读目录](pages-reading-outline/spec.md) 覆盖 Pages、助理、Coding、资料与简报的章节或轮次定位。
 - [内置插件页面的语言工具](plugin-frame-text/spec.md) 说明页面如何复用工作台的翻译与格式化工具，以及独立 SDK 的验证范围。
-- [12 月 26 日评审的十项复核与修复](review-fff6/spec.md) 列出各项修改的验证入口和桌面启动测试的计时方式。
+- [12 月 26 日评审的十项复核与修复](archive/review-fff6/spec.md) 列出各项修改的验证入口和桌面启动测试的计时方式。
 - [全局设置直达](settings-directory/spec.md) 将七个页面按用途放进个人、AI 和本机分组，按类别列出技能与工具，支持 @ 多个技能。
 
 - [官方插件统一目录](official-plugin-directory/spec.md) 覆盖工作台搜索、正文完整列表与插件专用视图。

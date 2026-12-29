@@ -6438,7 +6438,7 @@
     "workbench.connectors-settings.i-ve-authorized-check-result": "我已授权，检查结果",
     "workbench.connectors-settings.keep": "保留",
     "workbench.connectors-settings.key-checked-saved": "密钥验证通过，已保存。",
-    "workbench.connectors-settings.key-edited": "修改后的内容尚未提交。",
+    "workbench.connectors-settings.key-edited": "修改未提交。",
     "workbench.connectors-settings.key-saved-check-where-used": "密钥已保存，请在使用位置验证连接。",
     "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used": "密钥已保存。请在使用它的功能中完成配置和验证。",
     "workbench.connectors-settings.list-more-count": "{list} 等 {count} 处",

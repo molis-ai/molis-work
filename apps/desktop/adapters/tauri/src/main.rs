@@ -233,7 +233,7 @@ fn show_host_stopped(app: &tauri::AppHandle) {
 }
 
 /// The tray's 「打开」 while the Host is stopped: the Host is started again on a thread of its own, then the windows load it.
-pub(crate) fn reopen_host(app: tauri::AppHandle) {
+fn reopen_host(app: tauri::AppHandle, request: u64) {
     let _ = thread::Builder::new()
         .name("molis-work-web-reopen".into())
         .spawn(move || {
@@ -245,7 +245,9 @@ pub(crate) fn reopen_host(app: tauri::AppHandle) {
                     let shown = app.clone();
                     let _ = app.run_on_main_thread(move || {
                         host_running_again(&shown);
-                        show_main_window(&shown);
+                        shown
+                            .state::<runtime::RuntimeState>()
+                            .finish_window_visibility(request, || show_main_window(&shown));
                     });
                 }
                 Err(error) => {
@@ -425,6 +427,8 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 fn show_appearance_recovery(app: &tauri::AppHandle) {
+    app.state::<runtime::RuntimeState>()
+        .request_window_visibility();
     show_main_window(app);
     if let Some(main) = app.get_webview_window("main") {
         if main.url().is_ok_and(|url| is_molis_work_web_url(&url)) {
@@ -459,10 +463,9 @@ fn open_action(host_stopped: bool, main_visible: bool, main_minimized: bool) -> 
 }
 
 fn open_molis_work(app: &tauri::AppHandle) {
-    let host_stopped = app
-        .state::<runtime::RuntimeState>()
-        .host_stopped
-        .load(Ordering::Acquire);
+    let runtime = app.state::<runtime::RuntimeState>();
+    let request = runtime.request_window_visibility();
+    let host_stopped = runtime.host_stopped.load(Ordering::Acquire);
     let main = app.get_webview_window("main");
     let visible = main
         .as_ref()
@@ -473,7 +476,7 @@ fn open_molis_work(app: &tauri::AppHandle) {
         .and_then(|window| window.is_minimized().ok())
         .unwrap_or(false);
     match open_action(host_stopped, visible, minimized) {
-        OpenAction::StartHost => reopen_host(app.clone()),
+        OpenAction::StartHost => reopen_host(app.clone(), request),
         OpenAction::Show => show_main_window(app),
         OpenAction::Nothing => {
             if let Some(window) = main {
@@ -487,6 +490,9 @@ fn open_molis_work(app: &tauri::AppHandle) {
 /// there would leave an empty black Space behind (BLIND-06). A thread watches for the system to
 /// finish the transition, then hides the window.
 fn hide_main_window(window: &tauri::Window) {
+    let request = window
+        .state::<runtime::RuntimeState>()
+        .request_window_visibility();
     if !window.is_fullscreen().unwrap_or(false) {
         let _ = window.hide();
         return;
@@ -504,7 +510,11 @@ fn hide_main_window(window: &tauri::Window) {
             }
             let hidden = window.clone();
             let _ = window.run_on_main_thread(move || {
-                let _ = hidden.hide();
+                hidden
+                    .state::<runtime::RuntimeState>()
+                    .finish_window_visibility(request, || {
+                        let _ = hidden.hide();
+                    });
             });
         });
 }

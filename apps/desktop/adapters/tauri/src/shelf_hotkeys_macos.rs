@@ -3,6 +3,7 @@
 use crate::drop_wheel_macos;
 use crate::native_card_macos::{self, Button, Card};
 use crate::native_language::{text, words, ShelfNoticeCode};
+use crate::runtime::RuntimeState;
 use crate::shelf_hotkeys::{
     self, capture_failure, classify_front, decide_front, files_permission,
     no_browser_hotkey_notice, paths_from_text, BrowserKind, FilesPermission, FrontFileFailure,
@@ -304,6 +305,7 @@ fn on_toggle() {
     let shelf = drop_wheel_macos::is_shelf_surface();
     match shelf_hotkeys::toggle_action(visible, focused, shelf) {
         ToggleAction::HideMain => {
+            window.state::<RuntimeState>().request_window_visibility();
             let _ = window.hide();
         }
         ToggleAction::ShowShelf => {
@@ -711,6 +713,7 @@ pub fn accessibility_trusted() -> bool {
 }
 
 pub(crate) fn bring_forward(window: &WebviewWindow) {
+    window.state::<RuntimeState>().request_window_visibility();
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();

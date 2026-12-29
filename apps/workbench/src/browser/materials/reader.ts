@@ -23,6 +23,7 @@ interface Passage {
   start: number;
   end: number;
   cursor: string | null;
+  text: string;
 }
 type Port = "before" | "after";
 interface HeldItem {
@@ -79,17 +80,17 @@ function selected(body: HTMLElement, name: string, state: { windows: TextWindow[
     };
     const a = count(range.startContainer, range.startOffset);
     const b = count(range.endContainer, range.endOffset);
-    return b > a ? { start: part.start + a, end: part.start + b, cursor: part.cursor } : null;
+    return b > a ? { start: part.start + a, end: part.start + b, cursor: part.cursor, text: part.text.slice(a, b) } : null;
   }
   if (first || last) return "split";
   const words = selection.toString();
   if (!words.trim()) return null;
   const at = state.text.indexOf(words);
-  return at >= 0 && state.text.indexOf(words, at + 1) < 0 ? { start: at, end: at + words.length, cursor: null } : null;
+  return at >= 0 && state.text.indexOf(words, at + 1) < 0 ? { start: at, end: at + words.length, cursor: null, text: words } : null;
 }
 
-function passages(windows: TextWindow[]): Array<Passage & { text: string }> {
-  const list: Array<Passage & { text: string }> = [];
+function passages(windows: TextWindow[]): Passage[] {
+  const list: Passage[] = [];
   for (const part of windows) {
     const re = /[^\r\n]+(?:(?:\r\n?|\n)[^\r\n]+)*/g;
     let match: RegExpExecArray | null;
@@ -107,17 +108,21 @@ function passages(windows: TextWindow[]): Array<Passage & { text: string }> {
   return list;
 }
 
-const lineOf = (text: string, at: number) => text.slice(0, at).split(/\r\n?|\n/u).length;
+function lineOf(text: string, at: number): number {
+  // Both halves of a CRLF belong to the line they end.
+  const before = text[at] === "\n" && text[at - 1] === "\r" ? at - 1 : at;
+  return text.slice(0, before).split(/\r\n?|\n/u).length;
+}
 
 // Where a quote is in the file, in the words the person reads: lines when the whole file is here, else how long it is.
-function labelOfRange(state: Reading, start: number, end: number): string {
+function labelOfRange(state: Reading, { start, end, text }: Passage): string {
   const readText = globalThis.t.text;
   if (state.whole) {
     const a = lineOf(state.text, start);
     const b = lineOf(state.text, Math.max(start, end - 1));
     return a === b ? readText("workbench.env.line", { n: a }) : readText("workbench.materials-reader.lines-b", { a, b });
   }
-  return readText("workbench.materials-reader.excerpt", { n: end - start });
+  return readText("workbench.materials-reader.excerpt", { n: Array.from(text).length });
 }
 
 function subjectParts(id: string): { workspace_id: string; path: string[] } | null {
@@ -462,7 +467,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
   const quote = async (range: Passage) => {
     const target = state;
     if (!target) return;
-    const label = labelOfRange(target, range.start, range.end);
+    const label = labelOfRange(target, range);
     if (saving) return;
     setSaving(true);
     const fixed = await captureMaterialPassage(post, range, undefined, target, () => state === target, say);

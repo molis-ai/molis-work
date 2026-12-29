@@ -36,6 +36,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await browser.click("[data-directory-toggle]");
   const group = `.mw-text-dir__group[data-directory-place="${builtinPluginUuid("issues")}"]`;
   await browser.waitFor(`document.querySelector('[data-dir-owner="${builtinPluginUuid("issues")}"] [data-dir-search]')?.checkVisibility()`);
+  const overlay = await browser.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'over'");
   await browser.click(group);
   await main.waitFor("document.querySelector('[data-issue-id]')?.checkVisibility() && !document.querySelector('[data-issue-back]').checkVisibility()");
   await main.click("[data-issue-id]");
@@ -43,11 +44,16 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await main.click("[data-issue-edit]");
   await main.click("[data-issue-editor] [name=title]");
   await main.frameCommand("Input.insertText", { text: "Draft" });
+  if (overlay) {
+    await browser.waitFor("document.querySelector('[data-workspace][data-directory=closed]')");
+    await browser.click("[data-directory-toggle]");
+    await browser.waitFor(`document.querySelector('${group}')?.checkVisibility()`);
+  }
   await browser.click(group);
   await main.waitFor("document.querySelector('[data-issue-dialog]')?.open");
   await main.click('[data-issue-dialog] [value="cancel"]');
   await main.waitFor("!document.querySelector('[data-issue-dialog]').open && document.querySelector('[data-issue-editor] [name=title]').value.includes('Draft')");
-  await browser.click("[data-directory-toggle]");
+  if (await browser.evaluate("document.querySelector('[data-workspace]').dataset.directory !== 'closed'")) await browser.click("[data-directory-toggle]");
   await main.click("[data-issue-cancel]");
   await main.waitFor("document.querySelector('[data-issue-edit]')?.checkVisibility()");
   await main.click("[data-issue-back]");

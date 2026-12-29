@@ -222,6 +222,8 @@ function buildWorkSubtaskView(
       : runStateText(parked ? "awaiting-input" : phase) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
     messages: rounds.flatMap(round => [
+      // What the person said comes first and as they said it, then what the Assistant made of it.
+      ...round.person_said ? [{ id: `${round.run_id}:said`, role: "notice" as const, content: { text: t.text("workbench.subtask-conversation.your-words", { words: round.person_said.join("\n\n") }) } }] : [],
       ...round.trigger === "subtask-update" ? [] : [
         { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
       ],

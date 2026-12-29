@@ -291,6 +291,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
     const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
     const name = child ? childWho(child, view) ?? say("workbench.common.assistant") : who?.kind === "session" && (who.relation === "self"
       ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id));
+    // The Assistant's own steps, its helpers' too, say nobody: what is not said is its to do.
+    if (name && (child ? !child[2] && childWho(child, view) : who?.kind === "session" && who.relation === "conversation")) line.by = name;
     if (name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;

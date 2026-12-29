@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous, type WorkExecutorSession, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { heldForPerson, openWaits, queuedByPerson, type AgentConversationBoardPort, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { askInQueue, type Asking } from "../person-asks.js";
@@ -57,7 +57,7 @@ const doneWhen = ({ acceptance, requirements = [] }: Pick<AgentHandoutInput, "ac
   [acceptance, ...requirements.map(({ statement, expected, requires_person }) => `- ${statement}${expected ? ` (${expected})` : ""}${requires_person ? theirs : ""}`)].join("\n");
 
 /** What the card says of it: `way`, how that plugin does it, in its own word for it. */
-type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials" | "requirements">> & { readonly done?: string; readonly way?: string };
+type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials" | "requirements">> & { readonly done?: string; readonly way?: string; /** What the person gave with it, which goes along as it is. */ readonly original?: AgentHandoutOriginal };
 
 /**
  * Where it is to be done. Nobody has to say for one that works in one folder or none, nor when the folder that was named is the one the
@@ -88,14 +88,15 @@ async function maySend(scene: DispatchScene, from: DispatchConversation, to: Pic
 }
 
 /** The card: everything that goes there. */
-const handCard = (to: DispatchTaker, { title, brief, done, way, materials = [], requirements = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
+const handCard = (to: DispatchTaker, { title, brief, done, way, original, materials = [], requirements = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
   const look = requirements.flatMap(({ statement, requires_person }) => requires_person ? [`- ${statement}`] : []).join("\n");
   const place = asks ? undefined : to.folders.find(one => one.workspace_id === folder);
   return { kind: "tool-operation", tool: DELEGATION_TOOLS.start,
     summary_text: [reviewText("workbench.assistant-review.hand-over", { title, plugin: to.title })],
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
-      reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
-      ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
+      ...(original ? [reviewField("hand-said", { value: original.said.map(({ text }) => text).join("\n\n") })] : []), reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
+      ...(original?.skills?.length ? [reviewField("hand-skill", { value: original.skills.map(skill => skill.title).join("\n") })] : []),
+      ...(original?.materials ?? []).map(({ title: opens, text }) => reviewField("hand-given", { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
     ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
 };
 
@@ -111,8 +112,8 @@ async function ask(scene: DispatchScene, from: DispatchConversation, to: Dispatc
 }
 
 /** What the person lets happen with a part whose role works in `to`: nothing is asked that they already said. */
-export async function permitFor(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, { folder, ...given }: AgentHandoutInput & { readonly folder?: string }, role: { readonly id: string; readonly title: string }, signal?: AbortSignal): Promise<AgentHandoutPermit> {
-  const place = await folderFor(scene, from, to, folder), allowed = (await maySend(scene, from, to))(), permit = { role: role.id, plugin_id: to.plugin_id };
+export async function permitFor(scene: DispatchScene, from: DispatchConversation, to: DispatchTaker, { folder, ...given }: AgentHandoutInput & { readonly folder?: string; readonly original?: AgentHandoutOriginal }, role: { readonly id: string; readonly title: string }, signal?: AbortSignal): Promise<AgentHandoutPermit> {
+  const place = await folderFor(scene, from, to, folder), allowed = (await maySend(scene, from, to))(), permit = { role: role.id, plugin_id: to.plugin_id, ...(given.original ? { original: given.original } : {}) };
   if (allowed && !place.asks) return { ...permit, workspace_id: place.folder, once: false };
   const answer = await ask(scene, from, to, { ...given, done: doneWhen(given), way: role.title }, place, allowed, signal);
   return { ...permit, workspace_id: answer.folder ?? place.folder, once: !allowed && !answer.lasting };
@@ -141,13 +142,13 @@ export async function permitWork(queue: AgentReviewQueue, owner: Asking["owner"]
 }
 
 /** A part that is there already is asked to do more: the yes it went out with holds for it, a lasting one only as long as it stands. */
-export async function permitAgain(scene: DispatchScene, from: DispatchConversation, part: DispatchConversation & { readonly taken: DispatchTaken }, handout: AgentHandout, text: string, signal?: AbortSignal): Promise<AgentHandoutPermit> {
-  const { plugin_id } = part.taken, permit = { role: handout.role ?? "", plugin_id, workspace_id: null };
+export async function permitAgain(scene: DispatchScene, from: DispatchConversation, part: DispatchConversation & { readonly taken: DispatchTaken }, handout: AgentHandout, text: string, original: AgentHandoutOriginal | undefined, signal?: AbortSignal): Promise<AgentHandoutPermit> {
+  const { plugin_id } = part.taken, permit = { role: handout.role ?? "", plugin_id, workspace_id: null, ...(original ? { original } : {}) };
   if (handout.let_once) return { ...permit, once: true };
   const { takers } = await placesOf(scene, from), to = takers.find(taker => taker.plugin_id === plugin_id);
   if (!to?.roles.length) throw refusal.gone(to?.title ?? handout.title);
   if ((await maySend(scene, from, to))()) return { ...permit, once: false };
-  const answer = await ask(scene, from, to, { title: handout.title, brief: text }, { folder: null }, false, signal);
+  const answer = await ask(scene, from, to, { title: handout.title, brief: text, ...(original ? { original } : {}) }, { folder: null }, false, signal);
   return { ...permit, once: !answer.lasting };
 }
 

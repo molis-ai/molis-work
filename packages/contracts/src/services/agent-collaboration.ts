@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentRunRef } from "./agent-host-runtime.js";
+import type { AgentHandoutOriginal } from "./agent-host-start.js";
 import type { AgentPendingQuestion } from "./agent-interaction.js";
 
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
@@ -269,6 +270,8 @@ export interface AgentHandoutPending {
   accepted_at: string;
   /** The conversation that handed it out, as it was then: work that moved to another one is not started for it. */
   parent_session: string;
+  /** What goes along as the person gave it; its brief is the Agent's. */
+  original?: AgentHandoutOriginal;
   brief: string;
   /** What counts as done, on the first start: a follow-up only says what to change. */
   acceptance?: string;
@@ -291,6 +294,8 @@ export interface AgentHandout {
   instruction_run?: string;
   /** The session that round was in: the conversation may have gone on in a fresh one since (`agent.conversation.continue`). */
   instruction_session?: string;
+  /** What of the person's own it was given so far (`AgentHandoutOriginal.said`): it is not told the same again. */
+  told_inputs?: readonly string[];
   /** The round that last called it back: what it does since is for that one. */
   called_by?: AgentRunRef;
   /** The model's calls that handed it out and called it back since, each with its round and the step it made: what became of a call is what became of that step. */
@@ -300,6 +305,8 @@ export interface AgentHandout {
   child_version: string;
   /** It works in another plugin, and the person let it go there this one time: following it up needs no other yes. */
   let_once?: true;
+  /** It changes files in another plugin: that plugin and the folder, where one part at a time is at work. */
+  alone_in?: string;
   pending?: AgentHandoutPending;
   /** This step of it ended before anything ran on it, and not by the person: whoever handed it out withdrew it, or it could not be started (`failure`: why, for the person to read). */
   unstarted?: { node_id: string; failure?: AgentUnstartedReason };

@@ -8,7 +8,7 @@ import { activeUiIntlLocale, activeUiLocale, format, listArg, tryUiText, t as ui
 import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision, type TodoRevertInput } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoBatch, type TodoBatchMaterial, type TodoBatchNoteEntry, type TodoCandidate, type TodoItem, type TodoMaterialFailure, type TodoRawReply, type TodoSourceInput } from "./contract.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, replyFlags, type TodoModelCall, type TodoOrganizeReply } from "./date-reading.js";
-import { organizeCandidates, organizeParts, organizePrompt, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import { organizeCandidates, organizeCalls, organizePrompt, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
 import { TODO_BATCH_SUBJECT_KIND, actionFor, batchNoteRef, todoReplyLabel } from "./shared.js";
 import { todoRequestKey, type TodoAccess, type TodoFields, type TodoSql, type TodoStore, type TodoStores } from "./store.js";
 
@@ -555,9 +555,9 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     const byId = new Map(existing.map(item => [item.id, item])), today = ports.today?.() ?? localDate();
     const drafts: TodoCandidateDraft[] = [], reference: TodoBatch["reference_only"][number][] = [], rawReplies: TodoRawReply[] = [];
     const basic = "todo.organize.basic", organizer = input.method === "organizer", method = organizer ? "todo.organize.organizer" : basic;
-    const parts = organizeParts(input.materials), organized = new Set<number>(), unorganized = new Map<number, TodoMaterialFailure>(), validators: Array<() => void> = [];
+    const parts = organizeCalls(input.materials), organized = new Set<number>(), unorganized = new Map<number, TodoMaterialFailure>(), validators: Array<() => void> = [];
     let failure: unknown;
-    for (const [part, pieces] of parts.entries()) {
+    for (const [part, { pieces, evidence }] of parts.entries()) {
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
       const kept = caller.kept_from_ai?.([
@@ -583,7 +583,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
         replyValidate = reply.validateResult;
         if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
-        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, visibleById, today, new Set(visiblePieces.map(piece => piece.index + 1)));
+        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, evidence, visibleById, today, new Set(visiblePieces.map(piece => piece.index + 1)));
       } catch (error) {
         caller.signal?.throwIfAborted();
         failure = error;

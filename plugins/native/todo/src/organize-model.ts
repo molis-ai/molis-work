@@ -85,10 +85,15 @@ function messageTimes(text: string): { from: number; at: string }[] {
   return times;
 }
 
+/** The body available to a call is only its own piece. A cut retains the original clock and mailbox boundaries. */
+interface EvidenceMaterial extends TodoOrganizeMaterial {
+  readonly cut?: { readonly start: number; readonly stamps: ReturnType<typeof messageTimes>; readonly before: string; readonly after: string };
+}
+
 /** Count from the message containing the verified quote. Identical quotes may belong to different days. */
-function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string, quotes: readonly string[]): (string | null)[] {
+function writtenTimes(material: Pick<EvidenceMaterial, "text" | "received_at" | "cut">, phrase: string, quotes: readonly string[]): (string | null)[] {
   if (material.received_at) return [material.received_at];
-  const { text } = material, stamps = messageTimes(text);
+  const { text, cut } = material, stamps = cut?.stamps ?? messageTimes(text), base = cut?.start ?? 0;
   if (!stamps.length || !phrase) return [null];
   const times = new Set<string | null>();
   for (const quote of quotes.length ? new Set(quotes) : [phrase]) {
@@ -96,7 +101,7 @@ function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at
     let next = 0;
     for (let start = text.indexOf(quote); start >= 0; start = text.indexOf(quote, start + quote.length)) {
       for (let offset = quote.indexOf(phrase); offset >= 0; offset = quote.indexOf(phrase, offset + phrase.length)) {
-        while (next < stamps.length && stamps[next]!.from <= start + offset) next++;
+        while (next < stamps.length && stamps[next]!.from <= base + start + offset) next++;
         times.add(stamps[next - 1]?.at ?? null);
       }
     }
@@ -161,6 +166,27 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoO
   return parts;
 }
 
+/** Pair each call with the exact text it can cite, retaining the original material numbers. A split material goes alone,
+ * in order. String offsets count UTF-16 units as indexOf does, including when the split fell after an emoji or a newline. */
+export function organizeCalls(materials: readonly TodoOrganizeMaterial[]) {
+  let start = 0, stamps: ReturnType<typeof messageTimes> = [];
+  return organizeParts(materials).map(pieces => {
+    const first = pieces[0]!;
+    if (!first.piece) return { pieces, evidence: materials };
+    const material = materials[first.index]!;
+    if (first.piece.at === 1) {
+      start = 0;
+      stamps = material.received_at ? [] : messageTimes(material.text);
+    }
+    const end = start + first.text.length, evidence: EvidenceMaterial[] = [...materials];
+    // Preserve just enough context for the mailbox lookbehind and lookahead, including a domain that continues with ".x".
+    const cut = { start, stamps, before: material.text.slice(Math.max(0, start - 1), start), after: material.text.slice(end, end + 2) };
+    evidence[first.index] = { ...material, text: first.text, cut };
+    start = end;
+    return { pieces, evidence };
+  });
+}
+
 export function organizePrompt(prompt_id: string, input: {
   materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
 }): { prompt: PromptCall; text_materials?: PluginModelRequest["text_materials"] } {
@@ -194,13 +220,19 @@ export function organizePrompt(prompt_id: string, input: {
 const escapeMailbox = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** What the cited materials say of a wait: an address one of them has word for word, and the earliest day it was written. */
-function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly TodoOrganizeMaterial[], address: string, today: string): { address: string | null; since: string | null } {
+function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly EvidenceMaterial[], address: string, today: string): { address: string | null; since: string | null } {
   const cited = evidence.map(entry => ({ material: materials[entry.material - 1]!, excerpt: entry.excerpt }));
   const days = cited.flatMap(({ material, excerpt }) => writtenTimes(material, excerpt, []))
     .flatMap(time => { const at = wallClock(time); return at ? [localDate(at)] : []; }).sort();
   // Check the boundaries of the supplied mailbox. A suffix of another local part or a prefix of a longer domain is not that address.
-  const mailbox = isMailAddress(address) ? new RegExp(String.raw`(?<![a-z0-9.!#$%&'*+/=?^_\x60{|}~@-])${escapeMailbox(address)}(?![a-z0-9_@-]|\.[a-z0-9])`, "iu") : null;
-  return { address: mailbox && cited.some(({ material }) => mailbox.test(material.text)) ? address : null,
+  const mailbox = isMailAddress(address) ? new RegExp(String.raw`(?<![a-z0-9.!#$%&'*+/=?^_\x60{|}~@-])${escapeMailbox(address)}(?![a-z0-9_@-]|\.[a-z0-9])`, "giu") : null;
+  const found = mailbox && cited.some(({ material: { text, cut } }) => {
+    // Only the address itself counts. A neighbor can rule out a partial address, never supply a missing letter.
+    mailbox.lastIndex = cut?.before.length ?? 0;
+    const end = mailbox.lastIndex + text.length;
+    return mailbox.test(cut ? cut.before + text + cut.after : text) && mailbox.lastIndex <= end;
+  });
+  return { address: found ? address : null,
     since: days[0] && days[0] <= today ? days[0] : null };
 }
 
@@ -236,7 +268,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const due = value.due ?? {};
     const phrase = due.phrase?.trim() || null;
     const when = todoDateExpression(due.when ? { ...due.when, ambiguity: due.ambiguity } : null);
-    // A citation about another part of the task need not be about the deadline. Use material-wide dates only
+    // A citation about another part of the task need not be about the deadline. Use a phrase elsewhere in the same visible text only
     // when none of the verified quotes contains the phrase (for instance, a shared deadline in a mail header).
     const dated = phrase ? cited.filter(entry => entry.found && entry.excerpt.includes(phrase)) : [];
     const sources = phrase ? [...new Set((dated.length ? dated : evidence).map(entry => entry.material))]

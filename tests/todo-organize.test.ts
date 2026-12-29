@@ -814,6 +814,77 @@ test("RAC-1698: organizing reads every character of a long material: it goes in 
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "read"], "both were read whole");
 });
 
+test("A split material cannot verify an unseen passage, date or address when its other piece failed", async t => {
+  const quote = "Get confirmation from Lee", address = "lee@example.org";
+  const f = fixture(t, wire => {
+    const [piece] = givenMaterials(wire);
+    if (piece!.piece === "2/2") throw new Error("unavailable");
+    return JSON.stringify({ reference_only: [], candidates: [
+      { kind: "request", title: "Get confirmation", evidence: [{ material: 1, excerpt: quote }] },
+      { kind: "waiting", title: "Review numbers", evidence: [{ material: 1, excerpt: "Review numbers" }],
+        waiting: { who: "Lee", what: "Review", address }, due: { date: "2026-09-29", phrase: "tomorrow", when: { kind: "days", offset: 1 } } },
+    ] });
+  });
+  const text = "Review numbers ".padEnd(40_000, "a") + " " + quote + " tomorrow <" + address + ">";
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text, received_at: MAIL.received_at }] });
+  assert.deepEqual(f.prompts.map(prompt => givenMaterials(prompt)[0]!.text.includes(quote)), [false, true]);
+  assert.equal(batch.materials[0]!.read, "truncated");
+  const [unseen, seen] = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates;
+  assert.deepEqual([unseen!.selected, unseen!.unverified, unseen!.evidence], [false, true, [{ material: 1, excerpt: quote }]]);
+  assert.deepEqual([seen!.selected, seen!.due_date, seen!.suggested_date, seen!.waiting?.address], [true, null, "2026-09-29", null]);
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: seen!.candidate_id, action: "add" }] });
+  const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
+  assert.deepEqual([item.due_date, item.due_time, item.waiting?.contact], [null, null, null]);
+});
+
+test("A split material dates the quote in this piece, including a leading stamp before the cut", async t => {
+  const quote = "Review tomorrow";
+  const line = "[2026-09-21 09:00] " + quote + "\n[2026-09-27 11:00] ";
+  // The first call receives an earlier copy of the quote, and the beginning of the second message.
+  const text = line + "🟢".repeat(40_000 - line.length) + quote;
+  for (const received_at of [null, "2026-09-25T17:00:00+02:00"]) {
+    const f = fixture(t, wire => JSON.stringify({ reference_only: [], candidates: givenMaterials(wire)[0]!.piece === "1/2" ? [] : [
+      { kind: "waiting", title: "Review", evidence: [{ material: 1, excerpt: quote }],
+        due: { phrase: "tomorrow", when: { kind: "days", offset: 1 } } },
+    ] }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Chat", text, received_at }] });
+    assert.equal(givenMaterials(f.prompts[1]!)[0]!.text, quote);
+    const candidate = batch.candidates[0]!;
+    assert.deepEqual([candidate.selected, candidate.waiting?.since, candidate.due_date],
+      received_at ? [true, "2026-09-25", "2026-09-26"] : [true, "2026-09-27", "2026-09-28"]);
+  }
+});
+
+test("A split material never treats the cut as a mailbox boundary", async t => {
+  const address = "lee@example.org";
+  const left = "Review ".padEnd(40_000 - address.length, " ") + address;
+  for (const [text, part] of [[left + ".com", "1/2"], ["s".repeat(40_000) + address + " Review", "2/2"]] as const) {
+    const f = fixture(t, wire => JSON.stringify({ reference_only: [], candidates: givenMaterials(wire)[0]!.piece !== part ? [] : [
+      { kind: "waiting", title: "Review", evidence: [{ material: 1, excerpt: "Review" }], waiting: { who: "Lee", what: "Review", address } },
+    ] }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text }] });
+    assert.equal(batch.candidates[0]!.waiting?.address, null);
+  }
+});
+
+test("an earlier piece cannot back a later call, even when both succeed and the material number is unchanged", async t => {
+  const first = "Request approval <lee@example.org>", second = "Review tomorrow <chen@example.org>";
+  const text = first + "🟢".repeat(30_000) + "\n" + second.repeat(400);
+  const f = fixture(t, wire => JSON.stringify({ reference_only: [], candidates: givenMaterials(wire)[0]!.piece !== "2/2" ? [] : [
+    { kind: "request", title: "Approval", evidence: [{ material: 2, excerpt: first }] },
+    { kind: "waiting", title: "Review", evidence: [{ material: 2, excerpt: "Review tomorrow" }],
+      waiting: { who: "Chen", what: "Review", address: "chen@example.org" }, due: { phrase: "tomorrow", when: { kind: "days", offset: 1 } } },
+  ] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [
+    { title: "Other", text: first, read: "failed" }, { title: "Mail", text, received_at: MAIL.received_at },
+  ] });
+  assert.deepEqual(f.prompts.map(wire => givenMaterials(wire)[0]!.material), [2, 2]);
+  assert.equal(givenMaterials(f.prompts[1]!)[0]!.text, second.repeat(400));
+  const [unseen, seen] = batch.candidates;
+  assert.deepEqual([unseen!.selected, unseen!.unverified], [false, true]);
+  assert.deepEqual([seen!.selected, seen!.evidence[0]!.material, seen!.due_date, seen!.waiting?.address], [true, 2, "2026-09-29", "chen@example.org"]);
+});
+
 test("a long material with line breaks is split after a line break, and nothing is lost", () => {
   const lines = Array.from({ length: 3000 }, (_, index) => `第 ${index} 行：请周五前回复 🟢`);
   const text = lines.join("\n");

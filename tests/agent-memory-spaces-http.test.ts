@@ -18,7 +18,6 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, MEMORY_UNFILED, 
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
@@ -53,13 +52,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       const input = JSON.parse(body) as ProviderRequest;
       const aside = asideReply(body);
-      const selection = memorySelectionAnswer(input);
       let reply: Response;
       if (aside) reply = cogniaScriptedResponse(undefined, aside);
-      else if (selection) {
-        if (round === 0) assert.ok(!body.includes(SENTINEL), "the old Run's selector cannot read a forbidden memory");
-        reply = cogniaScriptedResponse({ name: "submit_answer", input: selection });
-      }
       else {
         const seen = requests[round]!;
         seen.push(input);
@@ -178,7 +172,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   assert.deepEqual(providerErrors, []);
   assert.equal(nextView.phase, "completed", nextView.stop_reason ?? undefined);
   assert.deepEqual(nextView.memory_spaces, ["*", project.project_id]);
-  assert.ok(JSON.stringify(requests[1]![0]).includes(SENTINEL), "the next reviewed Run uses its newly captured automatic read permission");
+  const toldOfCards = (request: ProviderRequest) => JSON.stringify(request.messages).includes("memory-cards");
+  assert.deepEqual([requests[0]!.some(toldOfCards), toldOfCards(requests[1]![0]!), JSON.stringify(requests[1]![0]).includes(SENTINEL)], [false, true, false], "only the next round is told there is something to open, and not what it says");
   assert.ok(nextView.activity.some(item => item.name === "read-capability" && item.target === readAction.capability_id && item.state === "completed"), "the new Run must execute the same granted action successfully");
   // A Run's read tool answers with a bounded receipt and budget, never the body (spec「C1 独审后的合同收束」): the body reaches the model
   // only through the Run's Context, which the next assertion checks.

@@ -1159,7 +1159,7 @@ test("MEM-10 MEM-11 generic applies.objects filters recall and forRun for both n
   const goalRecall = await memory.recall(assistant(), { query: "架构文档里程碑", situation: { objects: [goalObj] } });
   assert.deepEqual(goalRecall.items.map(item => item.text), ["Q4 目标周报附里程碑表"]);
 
-  const recipe = await memory.forRun(assistant(), { query: "架构文档", situation: { objects: [docObj] } });
+  const recipe = await memory.forRun(assistant(), { situation: { objects: [docObj] } });
   assert.deepEqual(recipe?.facts?.objects, [docObj]);
 });
 

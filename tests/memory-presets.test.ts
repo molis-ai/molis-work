@@ -114,7 +114,7 @@ test("manual allows personal saving and acceptance while task reads and learning
   const accepted = await service.accept(person, candidate.candidate_id);
   assert.ok(accepted.memory);
   const saved = await service.write(person, { spaces: ["*"], text: "周报用短句" }); assert.equal(saved.outcome, "written");
-  assert.equal((await service.forRun(own, { query: "周报" }))?.skip, true);
+  assert.equal((await service.forRun(own, {}))?.directory, undefined);
   assert.equal(service.worthLearning(own, ["以后都写短句"]), false);
   const learning = await service.learnFromWork(own, { said: ["以后都写短句"] });
   assert.deepEqual(learning.learned, []);

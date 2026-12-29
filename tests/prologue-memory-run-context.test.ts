@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRecalledMemory, AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
@@ -14,6 +14,7 @@ import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testi
 import { openAccess, policyFacts } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { memoryLookup, opensUnfiled } from "./fixtures/memory-card-opening.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
 
 const project = "run-facts", coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -34,21 +35,20 @@ async function finished(adapter: Awaited<ReturnType<typeof createPrologueNodeAda
 }
 
 /** Real Node/HTTP/SQLite and production App authority; scripted model output is engineering evidence, not model quality. */
-// MEM-14: memory reaches the model only through the SDK's own recall and its receipt, on the asynchronous Run path; Molis
+// MEM-14: memory reaches the model only through the SDK's own read and its receipt, on the asynchronous Run path; Molis
 // prepares no body of its own (the §9.2 benefit clause is MEM-38's measurement, not proven here).
-// MEM-07: the real Run keeps the retrieval's receipt id into the final Context, and a round refused before dispatch keeps
-// its ready retrieval apart from delivery (injected stays empty). MEM-06: the vector-fallback case reports each attempt as it ran.
+// MEM-07: the real Run keeps the read's receipt id into the final Context, and a round refused before dispatch keeps
+// its ready read apart from delivery (injected stays empty).
 // MEM-16: the recent reference is the final Context's receipt, survives a usage-sink fault and adapter reopen, a repeat read keeps it,
 // and a refused round cannot replace it.
-for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy}: trusted Run goal/object facts select only applicable memory through final HTTP Context and survive Session reopen`, { timeout: 40_000 }, async () => {
+test("trusted Run goal/object facts let only applicable memory of a card the AI opens through to the final HTTP Context, also after the Session is reopened", { timeout: 40_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-run-context-")), requests: string[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request.setEncoding("utf8")) body += chunk;
     requests.push(body);
     response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end('data: {"model":"scripted","choices":[{"index":0,"delta":{"content":"Ready."},"finish_reason":null}]}\n\n'
-      + 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":2}}\n\ndata: [DONE]\n\n');
+    response.end(opensUnfiled(body));
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
@@ -57,16 +57,10 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
   let alive = true, service!: MemoryService, failUsage = true;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive, ...policyFacts(() => service),
     projectExists: async id => id === project, deletingProject: () => undefined };
-  const memory = memoryRuntimePolicy(() => owner), matrix = memory.policy.matrix;
-  assert.ok(matrix?.rows);
-  // The existing public Adapter policy port configures this engineering case, not a new product setting.
-  // All owners, grants, taxonomy and budgets remain the production App's. No vector backend is installed.
-  const policy = strategy === "keyword" ? memory.policy : { ...memory.policy, matrix: { ...matrix,
-    rows: matrix.rows.map((row): typeof row => ({ ...row, read: { ...row.read, algorithm: "vector",
-      fallback: { algorithm: "keyword", on: ["unavailable"] } } })) } };
+  const memory = memoryRuntimePolicy(() => owner);
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
     memoryUsage: receipt => { if (failUsage) throw new Error("isolated ledger fault"); service.settleUses(receipt); },
-    memory: { ...memory, policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
+    memory: { ...memory, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
       decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
       model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await open().catch(async error => {
@@ -85,42 +79,27 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     }
     const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
     const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
+    const reads = ({ spaces, facts }: AgentRecalledMemory) => memoryLookup(service, { ...caller, ...(facts ? { facts } : {}) }, spaces);
     const run = async (goal: string, object: string) => {
       const associated = [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: goal }];
-      const recipe = await service.forRun({ ...caller, work: { work_id: "work-context", title: "Release preparation" } }, { query: "Release checklist", situation: { objects: associated, object_kind: object } });
-      assert.ok(recipe); assert.equal(recipe.task, true); assert.equal(recipe.skip, false); assert.deepEqual(recipe.pinned, []);
+      const recipe = await service.forRun({ ...caller, work: { work_id: "work-context", title: "Release preparation" } }, { situation: { objects: associated, object_kind: object } });
+      assert.ok(recipe); assert.deepEqual([recipe.pinned, recipe.directory], [[], { cards: [], unfiled: true }]);
       assert.deepEqual(recipe.facts, { plugins: [coding], objects: associated, object_kinds: [object] });
       return finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist",
-        role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }));
+        role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe, memory_lookup: reads(recipe) } }));
     };
     const first = await run("goal-a", "file");
-    assert.equal(requests.length, 1); assert.match(requests[0]!, /ALPHA_ONLY/); assert.doesNotMatch(requests[0]!, /BETA_ONLY/);
+    assert.equal(requests.length, 2); assert.doesNotMatch(requests[0]!, /ALPHA_ONLY|BETA_ONLY/); assert.match(requests[1]!, /ALPHA_ONLY/); assert.doesNotMatch(requests[1]!, /BETA_ONLY/);
     const verifyReceipt = (view: AgentRunView, expected: typeof entries[number]) => {
       assert.deepEqual(view.memory_recalled?.injected, [{ memory_id: expected.memory_id, version: expected.version }]);
-      const retrievals = view.memory_recalled?.retrievals, retrieval = retrievals?.find(one => one.outcome === "ready");
-      assert.ok(retrieval, "the actual SDK retrieval receipt reaches the public Run");
-      assert.deepEqual(retrieval.attempts, strategy === "keyword" ? [{ algorithm: "keyword", outcome: "ready" }] : [
-        { algorithm: "vector", outcome: "unavailable", error_code: "RUNTIME_MODULE_UNAVAILABLE" },
-        { algorithm: "keyword", outcome: "ready", fallback_from: "vector" },
-      ], "attempt order, primary failure and explicit fallback survive the original SDK event projection");
-      assert.equal(retrieval.error_code, undefined);
-      const cost = retrieval.cost; assert.ok(cost, "the SDK's body-free retrieval accounting is retained");
-      assert.equal(cost.recaller_calls, 0, "the existing built-in keyword recipe makes no custom recaller call");
-      assert.equal(cost.recaller_usage, undefined, "no reported token use is not manufactured as zero");
-      // The runtime reports storage costs as counts only (it no longer has a grant that hides them); paths and bodies stay out (below).
-      assert.ok([cost.directory_entries, cost.directory_enumerations, cost.metadata_reads, cost.body_reads, cost.records_scanned].every(Number.isInteger),
-        "physical storage costs are plain counts");
-      assert.equal(cost.directory_traversal, "bounded");
-      assert.ok(cost.candidates_exposed >= 1); assert.ok(cost.elapsed_ms !== undefined && Number.isFinite(cost.elapsed_ms) && cost.elapsed_ms >= 0);
-      assert.equal(typeof cost.complete, "boolean");
-      assert.ok(!JSON.stringify(retrievals).includes(home) && !JSON.stringify(retrievals).includes(expected.text), "retrieval facts contain neither paths nor memory bodies");
-      const contexts = view.memory_recalled?.contexts; assert.equal(contexts?.length, 1);
+      assert.deepEqual(view.memory_recalled?.retrievals?.map(one => one.outcome), ["none"], "the round searched for nothing: its AI opened the card");
+      assert.ok(!JSON.stringify(view.memory_recalled).includes(home) && !JSON.stringify(view.memory_recalled).includes(expected.text), "the facts contain neither paths nor memory bodies");
+      const contexts = view.memory_recalled?.contexts?.slice(1); assert.equal(contexts?.length, 1, "the request after the one that opened it");
       assert.equal(contexts![0]!.status, "response-observed"); assert.ok(contexts![0]!.tokens > 0);
       assert.ok(contexts![0]!.tokens <= contexts![0]!.budget_tokens);
       assert.deepEqual(contexts![0]!.references.map(ref => ({ memory_id: ref.memory_id, version: ref.version })),
         [{ memory_id: expected.memory_id, version: expected.version }]);
       assert.ok(contexts![0]!.references.every(ref => ref.receipt_id));
-      assert.ok(contexts![0]!.references.some(ref => ref.receipt_id === retrieval.receipt_id), "final Context retains the original retrieval identity");
     };
     verifyReceipt(first, entries[0]!);
     assert.equal(first.memory_recalled?.recording_error, "memory.receipt_unrecorded");
@@ -128,16 +107,8 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     await adapter.close(); adapter = await open();
     failUsage = false;
     const recovered = await adapter.read(first.ref);
-    // The measured recall time belongs to the live run on this machine only: a saved Run does not keep it (Prologue
-    // serializeEvents), so the replay is the live view less elapsed_ms, everything else exactly as it was.
-    const unmeasured = first.memory_recalled?.retrievals?.map(({ cost, ...rest }) => {
-      if (!cost) return rest;
-      const { elapsed_ms: _measured, ...kept } = cost;
-      return { ...rest, cost: kept };
-    });
-    assert.ok(recovered.memory_recalled?.retrievals?.every(item => item.cost?.elapsed_ms === undefined), "a replayed Run carries no measured time");
-    assert.deepEqual(recovered.memory_recalled?.retrievals, unmeasured, "Run replay preserves the exact attempts and cost without rerunning retrieval");
-    assert.equal(requests.length, 1, "restoring the original receipt does not dispatch another model request");
+    assert.deepEqual(recovered.memory_recalled?.contexts, first.memory_recalled?.contexts, "Run replay preserves the exact receipts without reading again");
+    assert.equal(requests.length, 2, "restoring the original receipt does not dispatch another model request");
     assert.equal(recovered.memory_recalled?.recording_error, undefined);
     const firstUse = memoryUses(home, { work_id: "work-context" });
     assert.equal(firstUse.length, 1);
@@ -145,23 +116,21 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     await adapter.read(first.ref);
     assert.deepEqual(memoryUses(home, { work_id: "work-context" }), firstUse, "repeat read preserves the original receipt and round time");
     const second = await run("goal-b", "document");
-    assert.equal(requests.length, 2); assert.match(requests[1]!, /BETA_ONLY/); assert.doesNotMatch(requests[1]!, /ALPHA_ONLY/);
+    assert.equal(requests.length, 4); assert.match(requests[3]!, /BETA_ONLY/); assert.doesNotMatch(requests[3]!, /ALPHA_ONLY/);
     verifyReceipt(second, entries[1]!);
     assert.equal(memoryUses(home, { work_id: "work-context" }).length, 2);
     assert.notEqual(second.ref.run_id, first.ref.run_id);
     const recipe = await service.forRun({ ...caller, work: { work_id: "refused-work", title: "Refused release" } },
-      { query: "Release checklist", situation: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-a" }], object_kind: "file" } });
+      { situation: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-a" }], object_kind: "file" } });
     assert.ok(recipe);
     let finalFenceChecks = 0;
     const refused = await finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist",
-      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } },
-    { beforeDispatch: () => () => { finalFenceChecks++; throw new Error("current dispatch authorization withdrawn"); } }), "failed");
-    assert.equal(requests.length, 2, "refusal after Context preparation makes no HTTP request");
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe, memory_lookup: reads(recipe) } },
+    { beforeDispatch: () => () => { if (requests.length > 4) { finalFenceChecks++; throw new Error("current dispatch authorization withdrawn"); } } }), "failed");
+    assert.equal(requests.length, 5, "refusal after Context preparation makes no HTTP request");
     assert.ok(finalFenceChecks > 0, "the same-call closure reaches the final transport check before a not-dispatched receipt");
     assert.ok(refused.memory_recalled?.contexts?.some(context => context.status === "not-dispatched"));
-    assert.ok(refused.memory_recalled?.retrievals?.some(one => one.outcome === "ready" && one.attempts?.some(attempt => attempt.algorithm === "keyword" && attempt.outcome === "ready")),
-      "ready retrieval remains distinct from the final dispatch refusal");
-    assert.deepEqual(refused.memory_recalled?.injected, [], "retrieval ready alone is never projected as delivered memory");
+    assert.deepEqual(refused.memory_recalled?.injected, [], "opened alone is never projected as delivered memory");
     assert.deepEqual(memoryUses(home, { work_id: "refused-work" }), []);
     assert.equal(ledger.lastUse(entries[0]!.memory_id)?.work, "work-context", "a refused round is not a use");
     assert.deepEqual((await backend.withCaller(person).list()).map(row => row.memory_id).sort(), entries.map(row => row.memory_id).sort());
@@ -173,8 +142,8 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
 });
 
 /** The same real Node/HTTP/SQLite App wiring as above, for the cases that only need one Run and its final HTTP body. */
-async function runRig(options: { read?: (read: Record<string, unknown>) => Record<string, unknown>; appId?: string; home?: string } = {}) {
-  const readPolicy = options.read, ownHome = !options.home;
+async function runRig(options: { appId?: string; home?: string } = {}) {
+  const ownHome = !options.home;
   const home = options.home ?? await mkdtemp(join(tmpdir(), "molis-memory-run-rig-")), requests: string[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
@@ -195,17 +164,14 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   let alive = true, service!: MemoryService;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive, ...policyFacts(() => service),
     projectExists: async id => id === project, deletingProject: () => undefined };
-  const memory = memoryRuntimePolicy(() => owner), matrix = memory.policy.matrix;
-  assert.ok(matrix?.rows);
-  const policy = !readPolicy ? memory.policy : { ...memory.policy, matrix: { ...matrix,
-    rows: matrix.rows.map((row): typeof row => ({ ...row, read: readPolicy(row.read as never) as typeof row.read })) } };
+  const memory = memoryRuntimePolicy(() => owner);
   const close = async () => {
     alive = false; ledger.close();
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     if (ownHome) await rm(home, { recursive: true, force: true });
   };
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: options.appId ?? "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
-    memoryUsage: receipt => service.settleUses(receipt), memory: { ...memory, policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
+    memoryUsage: receipt => service.settleUses(receipt), memory: { ...memory, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
       decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" }).catch(async error => { await close(); throw error; });
@@ -214,7 +180,8 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
   const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
   return {
-    home, requests, service, backend, ledger,
+    home, requests, service, backend, ledger, talking: { ...caller, session_id: session.session_id },
+    opened: (...ids: string[]) => service.noteOpened(caller.actor_id, session.session_id, ids),
     save: (text: string, meta: Record<string, unknown>) => backend.withCaller(person).write({ text, origin: "person", operation_id: text,
       meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: [project] }, ...meta } as never }),
     start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
@@ -222,59 +189,35 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   };
 }
 
-// MEM-06: fallback happens only as the App configured it. With no vector backend installed, a vector policy without a
-// fallback, or with a fallback for another reason only, is refused when the runtime is assembled: it never starts and
-// quietly answers with keyword instead (the configured "unavailable" fallback, reported attempt by attempt, is the
-// vector-fallback case above). The runtime half is the SDK slot's own contract: a failed or timed-out algorithm closes
-// its reader without falling back, and fabricated references or replacement bodies are refused (Prologue
-// packages/sdk/test/memory-recaller.live.test.ts "closes a failed algorithm's reader without falling back…",
-// "does not fallback for normal empty results or a reason excluded by the recipe", "rejects fabricated references and
-// replacement bodies", "still rejects fabricated results and version violations with fallback enabled").
-test("MEM-06 vector with no fallback, or a fallback for another reason only, is refused at assembly instead of silently using keyword", { timeout: 40_000 }, async () => {
-  for (const read of [
-    (row: Record<string, unknown>) => { const { fallback: _none, ...rest } = row; return { ...rest, algorithm: "vector" }; },
-    (row: Record<string, unknown>) => ({ ...row, algorithm: "vector", fallback: { algorithm: "keyword", on: ["failed"] } }),
-  ]) {
-    await assert.rejects(runRig({ read }), (error: { code?: string; safeMessage?: string }) =>
-      error.code === "RUNTIME_OPTIONS_INVALID" && /recall algorithm vector unavailable/.test(error.safeMessage ?? ""));
-  }
-});
-
-// MEM-32: a skip scene does no automatic recall and puts no memory in the final Context; the person's explicit recall
-// still reads it; a Coding Run never receives an entry classified for the Assistant; and a preference is not pinned into
-// every Run: a preference recall selects does arrive (the positive control), one it does not select stays out, and the
-// recipe pins nothing. The explicit-only HTTP entry under the manual preset is
-// memory-presets.test.ts "manual recall is explicit only…".
-test("MEM-32 skip Runs carry no memory in the final HTTP Context, explicit recall still reads, Coding never gets Assistant entries, preferences are not pinned", { timeout: 40_000 }, async () => {
+// MEM-32: a round searches the store for nothing: until its AI opens something, no memory is in the final Context, and it is told of the cards
+// alone. What its conversation opened comes with it, unless the person keeps memories from coming up by themselves; the person's explicit recall
+// still reads it. A Coding Run never receives an entry classified for the Assistant, whoever says it was opened. The explicit-only HTTP entry
+// under the manual preset is memory-presets.test.ts "manual recall is explicit only…".
+test("MEM-32 a Run carries no memory nobody opened in the final HTTP Context, explicit recall still reads, and Coding never gets Assistant entries", { timeout: 40_000 }, async () => {
   const rig = await runRig();
   try {
     const coded = await rig.save("Release checklist: CODING_ONLY", { classification: { scenes: ["coding"], lifecycle: "long-term" } });
-    await rig.save("Release checklist: ASSISTANT_ONLY", { classification: { scenes: ["assistant"], lifecycle: "long-term" } });
-    await rig.save("Indentation: PREFERENCE_ONLY", { kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" } });
-    const matching = await rig.save("Release checklist: PREFERENCE_MATCH", { kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" } });
-    const markers = /CODING_ONLY|ASSISTANT_ONLY|PREFERENCE_ONLY|PREFERENCE_MATCH/;
-    const skipped = await rig.service.forRun({ ...caller, work: { work_id: "skip", title: "Release" } }, { query: "Release checklist" }, { skip: true });
-    assert.ok(skipped); assert.equal(skipped.skip, true); assert.equal(skipped.task, false); assert.deepEqual(skipped.pinned, []);
-    const quiet = await rig.start(skipped);
-    assert.equal(rig.requests.length, 1); assert.doesNotMatch(rig.requests[0]!, markers);
-    assert.deepEqual(quiet.memory_recalled?.injected ?? [], []);
-    assert.deepEqual(quiet.memory_recalled?.retrievals?.map(({ receipt_id: _id, ...rest }) => rest), [{ outcome: "skip" }],
-      "a skip Run attempts no algorithm and scans nothing");
-    assert.deepEqual(quiet.memory_recalled?.selected, []);
-    assert.deepEqual(quiet.memory_recalled?.contexts?.map(context => [context.status, context.tokens, context.references.length]), [["response-observed", 0, 0]],
+    const other = await rig.save("Release checklist: ASSISTANT_ONLY", { classification: { scenes: ["assistant"], lifecycle: "long-term" } });
+    await rig.save("Release checklist: NOT_OPENED", { kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" } });
+    const start = async (work_id: string) => { const recipe = await rig.service.forRun({ ...rig.talking, work: { work_id, title: "Release" } }, {}); assert.ok(recipe); return { recipe, view: await rig.start(recipe) }; };
+    const quiet = await start("quiet");
+    assert.deepEqual([quiet.recipe.pinned, quiet.recipe.directory], [[], { cards: [], unfiled: true }]);
+    assert.equal(rig.requests.length, 1); assert.doesNotMatch(rig.requests[0]!, /CODING_ONLY|ASSISTANT_ONLY|NOT_OPENED/);
+    assert.deepEqual(quiet.view.memory_recalled?.injected ?? [], []);
+    assert.deepEqual(quiet.view.memory_recalled?.retrievals?.map(({ receipt_id: _id, ...rest }) => rest), [{ outcome: "none" }], "it attempts no algorithm and scans nothing");
+    assert.deepEqual(quiet.view.memory_recalled?.selected, []);
+    assert.deepEqual(quiet.view.memory_recalled?.contexts?.map(context => [context.status, context.tokens, context.references.length]), [["response-observed", 0, 0]],
       "the final Context the model saw holds no memory");
-    assert.deepEqual(memoryUses(rig.home, { work_id: "skip" }), []);
+    assert.deepEqual(memoryUses(rig.home, { work_id: "quiet" }), []);
     const explicit = await rig.service.recall(person, { query: "Release checklist" });
-    assert.ok(explicit.items.some(item => item.memory_id === coded.memory_id), "explicit recall is still readable while the Run skipped");
-    const automatic = await rig.service.forRun({ ...caller, work: { work_id: "auto", title: "Release" } }, { query: "Release checklist" });
-    assert.ok(automatic); assert.equal(automatic.task, true); assert.deepEqual(automatic.pinned, [], "no preference is pinned into every Run");
-    const view = await rig.start(automatic);
+    assert.ok(explicit.items.some(item => item.memory_id === coded.memory_id), "explicit recall is still readable while the Run read none");
+    rig.opened(coded.memory_id, other.memory_id);
+    const next = await start("next");
     assert.equal(rig.requests.length, 2);
     assert.match(rig.requests[1]!, /CODING_ONLY/);
     assert.doesNotMatch(rig.requests[1]!, /ASSISTANT_ONLY/, "the Coding scene never receives an Assistant entry");
-    assert.match(rig.requests[1]!, /PREFERENCE_MATCH/, "a preference recall selects does reach the Context, so the next line is not vacuous");
-    assert.doesNotMatch(rig.requests[1]!, /PREFERENCE_ONLY/, "a preference the recall did not select stays out of the Context");
-    assert.deepEqual(view.memory_recalled?.injected.map(one => one.memory_id).sort(), [coded.memory_id, matching.memory_id].sort());
+    assert.doesNotMatch(rig.requests[1]!, /NOT_OPENED/, "nor one nobody opened");
+    assert.deepEqual(next.view.memory_recalled?.injected.map(one => one.memory_id), [coded.memory_id]);
   } finally { await rig.close(); }
 });
 

@@ -1,4 +1,3 @@
-import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-values.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryMeta, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -20,7 +19,6 @@ export interface PrologueMemoryOptions {
   watchPolicy?(changed: (policy: MemoryPolicyConfig) => void): () => void;
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
-  selection?: MemorySelection;
   sources?: {
     capture?(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): AgentSessionWriteObservation;
     resolve(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): Promise<readonly AgentMemorySourceSnapshot[]>;
@@ -125,14 +123,14 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
   } catch (error) { close(); throw error; }
 }
 
-export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent" | "observeMemoryWrites">): {
+export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): {
   admitClone(parent: string, child: string): void;
-  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void, clone?: SessionIndex["ref"], done?: AbortSignal): Promise<T>;
+  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, disposeDispatch?: () => void, clone?: SessionIndex["ref"], done?: AbortSignal): Promise<T>;
   close(): void;
-  authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor; recaller?: ReturnType<typeof prologueMemoryRecaller>;
+  authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor;
 } {
   const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; changing: AgentMemoryMeta[]; answered?: boolean } & PrologueMemoryCallFrame>();
-  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal; clones?: Map<string, RunFrame> };
+  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; clones?: Map<string, RunFrame> };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
   let closed = false;
@@ -191,32 +189,20 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       (frame.clones ??= new Map()).set(child, { ...frame, clones: undefined, ref: { ...frame.ref, id: child },
         caller: { ...frame.caller, session_id: child } });
     },
-    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch, clone, done) {
+    async forAttempt(sessionId, attemptIndex, work, disposeDispatch, clone, done) {
       assertOpen();
       const sources = createSourceObservations(sourcePort?.capture);
       return retainRunSources(sources, activeRuns, async () => {
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
         if (!saved || !attempt) throw agentErrors.capability_unavailable("Cannot read the original run’s memory configuration", { key: "common.error.invalid" });
-        const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
+        const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources };
         const caller = options && runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
         assertOpen();
         return runs.run(frame, work);
       }, disposeDispatch, done);
     },
-    ...(options?.selection ? { recaller: prologueMemoryRecaller(options.selection, () => {
-      const frame = runs.getStore(), grant = frame?.taskRead;
-      if (!frame?.caller || !grant || calls.getStore()) return undefined;
-      const unchanged = effects.observeMemoryWrites();
-      let dispatch: (() => void) | undefined;
-      return { caller: frame.caller, model: frame.attempt.model_selection,
-        beforeDispatch: async () => { dispatch = await frame.prepareDispatch(); },
-        assertCurrent: () => {
-          assertOpen(); unchanged(); sourceEffects.assertCurrent(); dispatch?.();
-          if (grant.aborted) throw agentErrors.memory_read_changed("Memory read grant changed", { key: "workbench.agent-host.error.memory-access-changed" });
-        } };
-    }) } : {}),
     ...(options?.extractor ? { extractor: prologueMemoryExtractor(options.extractor, () => calls.getStore(), sourceEffects) } : {}),
     ...(options?.promotion ? { promotion: prologueMemoryPromotion(options.promotion, requested => {
       const bound = calls.getStore()?.caller;
@@ -266,11 +252,9 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         if (request.operation !== "read" && request.operation !== "manage-read") { await effects.beforeEffect(); effects.assertCurrent(); }
         const writing = request.operation === "read" || request.operation === "manage-read" ? undefined : calls.getStore();
         const target = writing && (writing.target || writing.changing.length) ? { ...writing.target, changing: writing.changing } : undefined;
-        // The Run's own reads name the memories its model asked to expand. Its one read that names nothing is the automatic
-        // recall, which reads as a task would: what is open only to explicit reads stays closed to it.
-        const { run_explicit: _explicit, ...asTask } = caller;
-        const automatic = caller.run_explicit === true && request.operation === "read" && !request.refs?.length && !boundCaller(request.context);
-        const decision = await options.authorize(automatic ? asTask : caller, request, session, target);
+        // A Run reads what it names: what its conversation opened before, and the cards its model opens. It never searches the store by itself.
+        if (caller.run_explicit === true && request.operation === "read" && !request.refs?.length && !boundCaller(request.context)) return denied;
+        const decision = await options.authorize(caller, request, session, target);
         if (!decision.allowed) return denied;
         // A formation asks for its proposals after the model answered. The memory service rechecks what it planned the formation
         // under (each class's forming switch, forgotten context) once the Host's decision is held, and that decision keeps those
@@ -288,8 +272,6 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           return holds;
         };
         const revoked = revokedWhen(stillCurrent);
-        const run = runFor(requested);
-        if (run && automatic) run.taskRead = revoked;
         return { allowed: true, revoked, ...(decision.restrictions ? { restrictions: decision.restrictions } : {}) };
       },
     },

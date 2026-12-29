@@ -119,7 +119,7 @@ export interface DatasetState {
   totals: Totals | null;
   grouped: boolean;
   /** The save that failed got no answer: whether it was stored is looked up before anything is sent again. */
-  unconfirmed: boolean;
+  unconfirmed: Draft | null;
   /** The columns asked for and not answered yet, each with its one-time key: the same ask sent again carries the same key until its column is added. */
   readonly columnAsks: Map<string, string>;
 }
@@ -184,8 +184,6 @@ export interface DatasetPage {
   unsaved(): boolean;
   save(): Promise<Dataset | null>;
   showSaveFailure(error: unknown): void;
-  /** Looks up whether a save that got no answer was stored, and sends it again only when it was not. */
-  checkSave(): Promise<void>;
   queueSave(): void;
   // Installed by the commands: opens the table the person chose, in place of one still being read.
   choose(id: string, quiet?: boolean): void;

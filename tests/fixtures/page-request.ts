@@ -8,7 +8,8 @@ type RequestPorts = Parameters<typeof createUiRequest>[0];
 export function holdPageRequest(t: TestContext) {
   const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   t.after(() => resume.resolve());
-  return { started: started.promise, wait() { started.resolve(); return resume.promise; }, release: resume.resolve };
+  let entered = false;
+  return { started: started.promise, waiting: () => entered, wait() { entered = true; started.resolve(); return resume.promise; }, release: resume.resolve };
 }
 
 /**

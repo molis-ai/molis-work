@@ -119,8 +119,26 @@ function createSaver(page: DatasetPage) {
       if (seq !== s.editorSeq) return null;
       const savingId = s.selected.id;
       const revision = s.editRev;
-      const draft = page.readDraft(), read = s.read ?? s.selected;
+      const read = s.read ?? s.selected;
       try {
+        // Both explicit checks and edits after a lost reply go through this one save queue.
+        if (s.unconfirmed) {
+          const latest = await page.readAgain();
+          scope.assertCurrent();
+          if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
+          page.bringIn(latest, read, s.unconfirmed);
+          s.unconfirmed = null;
+          const next = page.readDraft();
+          if (latest.title === next.title.trim() && latest.description === next.description &&
+              !latest.rows.some(row => s.removedRows.has(row.id)) && drawn(latest) === drawn(next)) {
+            s.savedRev = s.editRev;
+            s.removedRows.clear();
+            void page.loadTotals();
+            page.host.showToast(uiText.text("dataset.save.checked"));
+          }
+          continue;
+        }
+        const draft = page.readDraft();
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
         // The space kept in the title while the next word is on its way is no change.
@@ -146,7 +164,8 @@ function createSaver(page: DatasetPage) {
           removed_rows: removed,
           ...(taking ? { keep_removed: true } : {}),
         }).catch((error: unknown) => {
-          if (unanswered(error)) {
+          if (unanswered(error) && scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
+            s.unconfirmed = draft;
             if (taking) removal.lost = true;
             followRemoval(false);
           }
@@ -156,7 +175,6 @@ function createSaver(page: DatasetPage) {
         if (taking && payload.removed && (removal.column ? payload.removed.columns : payload.removed.rows).some(({ id }) => id === removal.id)) removal.kept = { taken: payload.removed, version: payload.dataset.version };
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
-        s.unconfirmed = false;
         for (const id of removed) s.removedRows.delete(id);
         const stored = new Map(payload.rows.map(row => [row.id, row]));
         const rows = draft.rows.map(row => stored.get(row.id) ?? row);
@@ -175,7 +193,6 @@ function createSaver(page: DatasetPage) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
           if (s.editRev > revision) continue;
           s.saveError = error;
-          s.unconfirmed = unanswered(error);
         }
         throw error;
       }
@@ -299,30 +316,8 @@ export function installEditor(page: DatasetPage): void {
       get failed() { return uiText.text(s.unconfirmed ? "dataset.save.unconfirmed" : "dataset.save.failed"); },
       get retry() { return uiText.text(s.unconfirmed ? "dataset.save.check" : "dataset.save.retry"); } },
     save: () => saver.store(),
-    retry: () => void (s.unconfirmed ? page.checkSave() : saver.save()).catch(page.showSaveFailure),
+    retry: () => void saver.save().catch(page.showSaveFailure),
   });
-  page.checkSave = async () => {
-    const table = s.selected, epoch = s.editorSeq;
-    if (!table || !s.read) return;
-    const rev = s.editRev, draft = page.readDraft(), read = s.read, now = await page.readAgain();
-    if (!scope.alive || epoch !== s.editorSeq || s.selected?.id !== table.id) return;
-    // Everything typed is there already: it was stored, and only its answer was lost.
-    // The page read again may go on past the rows on screen: those are no difference, a removed row still among them is.
-    const same = now.title === draft.title.trim() && now.description === draft.description && !now.rows.some(row => s.removedRows.has(row.id))
-      && drawn({ columns: now.columns, rows: now.rows.slice(0, draft.rows.length) }) === drawn(draft);
-    if (same && s.editRev === rev && drawn(page.readDraft()) === drawn(draft)) {
-      s.savedRev = s.editRev;
-      s.saveError = null;
-      s.unconfirmed = false;
-      s.removedRows.clear();
-      page.bringIn(now, read, draft);
-      watchSave();
-      void page.loadTotals();
-      page.host.showToast(uiText.text("dataset.save.checked"));
-    } else await saver.save();
-  };
-  const watchSave = () => { s.unconfirmed = false; s.autosave = saveWatcher.watch(); };
-
   page.fillEditor = async (record, createdVersion) => {
     scope.assertCurrent();
     // Set this before loading history. A change that arrives during that read must not be undone.
@@ -351,7 +346,8 @@ export function installEditor(page: DatasetPage): void {
     el.titleInput.value = record.title;
     el.descInput.value = record.description || "";
     s.read = record;
-    watchSave();
+    s.unconfirmed = null;
+    s.autosave = saveWatcher.watch();
     page.remember(record, true);
     fit();
     void page.loadTotals();
@@ -366,7 +362,7 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     s.editorSeq += 1;
     tools.clear(discardDrafts);
-    s.selected = s.read = null;
+    s.selected = s.read = s.unconfirmed = null;
     saveWatcher.dispose();
     s.autosave = null;
     el.bench.removeAttribute("data-stage-new");
@@ -379,7 +375,10 @@ export function installEditor(page: DatasetPage): void {
 
   page.bringIn = (record, read = s.read ?? record, sent = read) => {
     s.read = record;
-    const before = page.readDraft(), next = afterSave(read, sent, before, record);
+    // Without a reply, first overlay the attempted changes on what the Host actually has.
+    // Then apply later edits against what was sent, including a change back to the original value.
+    const base = s.unconfirmed ? afterSave(read, read, s.unconfirmed, record) : record;
+    const before = page.readDraft(), next = afterSave(read, sent, before, base);
     // What came from elsewhere reaches the fields and the cells the person is not typing in.
     if (next.title !== before.title) el.titleInput.value = next.title;
     if (next.description !== before.description) el.descInput.value = next.description;

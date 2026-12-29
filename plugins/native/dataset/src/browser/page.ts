@@ -81,7 +81,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): DatasetState => ({
   records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, autosave: null, saveNote: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, unconfirmed: false, columnAsks: new Map(),
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, unconfirmed: null, columnAsks: new Map(),
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
@@ -134,7 +134,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     renderTable: notInstalled("renderTable"), showView: notInstalled("showView"), renderTotals: notInstalled("renderTotals"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
-    readRows: notInstalled("readRows"), readAgain: notInstalled("readAgain"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"), checkSave: notInstalled("checkSave"),
+    readRows: notInstalled("readRows"), readAgain: notInstalled("readAgain"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), submitted: notInstalled("submitted"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
     bringIn: notInstalled("bringIn"), unsaved: notInstalled("unsaved"), showSaveFailure: notInstalled("showSaveFailure"), choose: notInstalled("choose"),
   };

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pageRequest } from "./fixtures/page-request.js";
+import { holdPageRequest, pageRequest } from "./fixtures/page-request.js";
 import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -1084,15 +1084,8 @@ function typeValue(field: DatasetDomNode, value: string) {
   field.dispatchEvent({ type: "input" });
 }
 
-function hold(t: test.TestContext) {
-  const release = Promise.withResolvers<void>();
-  let entered = false;
-  t.after(() => release.resolve());
-  return { waiting: () => entered, pause() { entered = true; return release.promise; }, release: release.resolve };
-}
-
 /** Interrupt the first matching read after each real write, never the retry. */
-async function interruptRefresh(t: test.TestContext, write: string, read: string | string[], callId: string, delay?: ReturnType<typeof hold>) {
+async function interruptRefresh(t: test.TestContext, write: string, read: string | string[], callId: string, delay?: ReturnType<typeof holdPageRequest>) {
   const writes: unknown[] = [];
   const reads = [read].flat();
   let failures = 0, refused = "";
@@ -1102,7 +1095,7 @@ async function interruptRefresh(t: test.TestContext, write: string, read: string
       if (refused) throw Object.assign(new Error("write failed"), { callId: refused });
       const reply = await next();
       writes.push(reply);
-      if (delay) await delay.pause();
+      if (delay) await delay.wait();
       return reply;
     }
     const target = reads[failures];
@@ -1253,12 +1246,12 @@ test("a CSV export reports the title and row count of the download when the tabl
 });
 
 test("unsubmitted CSV, column requests and version notes follow their table, including a late model reply", { timeout: 45_000 }, async t => {
-  const replyHeld = hold(t);
+  const replyHeld = holdPageRequest(t);
   const f = await mountDatasetClient(t, {
     modelAnswer: () => cogniaScriptedResponse({ name: "submit_answer", input: { name: "付款日期" } }),
     intercept: async (url, _init, next) => {
       const reply = await next();
-      if (url.includes("/generate-ai-column")) await replyHeld.pause();
+      if (url.includes("/generate-ai-column")) await replyHeld.wait();
       return reply;
     },
   });
@@ -1288,7 +1281,7 @@ test("unsubmitted CSV, column requests and version notes follow their table, inc
 });
 
 test("DPRV-04 a version stays saved when its history refresh fails, and the next note stays in the editor", async t => {
-  const snapshot = hold(t);
+  const snapshot = holdPageRequest(t);
   const f = await interruptRefresh(t, "/versions", "/versions", "history-read", snapshot);
   const { find, ready } = f;
   await f.open();
@@ -1424,11 +1417,11 @@ test("DPRV-04 the directory can be read again after a successful pin or delete, 
 });
 
 test("creating a table keeps edits made while its first page loads", { timeout: 45_000 }, async t => {
-  const page = hold(t);
+  const page = holdPageRequest(t);
   let delay = false;
   const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
     const reply = await next();
-    if (delay && url.includes("/rows?")) { delay = false; await page.pause(); }
+    if (delay && url.includes("/rows?")) { delay = false; await page.wait(); }
     return reply;
   } });
   const title = f.find("title");
@@ -1633,11 +1626,11 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
 }
 
 test("DPRV-03 an unanswered column request for a long title remains visible after switching tables", async t => {
-  const request = hold(t);
+  const request = holdPageRequest(t);
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
     if (path.endsWith("/generate-ai-column")) {
-      await request.pause();
+      await request.wait();
       throw new Error("reply lost");
     }
     const result = await next();
@@ -1661,7 +1654,7 @@ test("DPRV-03 an unanswered column request for a long title remains visible afte
 
 for (const failedRead of ["/rows", "/versions", "/datasets"]) {
   test("Dataset keeps the CSV receipt and Undo when a subsequent read fails at " + failedRead, { timeout: 45_000 }, async t => {
-    const receipt = hold(t);
+    const receipt = holdPageRequest(t);
     const f = await interruptRefresh(t, "/import-csv", failedRead, "dataset-refresh", receipt);
     const { find, ready } = f;
     await f.open();
@@ -1718,9 +1711,9 @@ for (const operation of ["restore", "undo"]) for (const failedRead of ["/rows", 
 }
 
 test("a queued CSV paste uses the text and restore choice at the press and keeps the next draft", { timeout: 45_000 }, async t => {
-  const snapshot = hold(t);
+  const snapshot = holdPageRequest(t);
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-    if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/versions")) await snapshot.pause();
+    if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/versions")) await snapshot.wait();
     return next();
   } });
   const { find, ready } = f;
@@ -1842,10 +1835,10 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
 });
 
 test("DPRV-05 the pager follows the rows for the filter in the field", async t => {
-  const result = hold(t);
+  const result = holdPageRequest(t);
   const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
     const answer = await next();
-    if (new URL(url, "http://localhost").searchParams.get("query") === "North") await result.pause();
+    if (new URL(url, "http://localhost").searchParams.get("query") === "North") await result.wait();
     return answer;
   } });
   f.elsewhere(db => db.importCsv(f.a.id, "City\nNorth" + "\nSouth".repeat(50)));
@@ -1901,16 +1894,16 @@ for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
   });
 }
 
-for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], ["column", "lost"]] as const) {
-  test(`DPRV-06 undo a ${remove} after reverting or clearing cells during a save with a ${receipt} receipt`, async t => {
-    const first = hold(t);
+for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], ["column", "lost"], [null, "lost"]] as const) {
+  test(`DPRV-06 ${remove ? "undo a " + remove : "keep editing"} after reverting or clearing cells during a save with a ${receipt} receipt`, async t => {
+    const first = holdPageRequest(t);
     let restores = 0;
     const f = await mountDatasetClient(t, { intercept: async (_url, init, next) => {
       const answer = await next();
       if (init.method === "POST") {
         if ((init.body as { restore?: unknown }).restore) restores++;
         if (!first.waiting()) {
-          await first.pause();
+          await first.wait();
           if (receipt === "lost") throw Object.assign(new Error("no answer"), { recovery: "check_result" });
         }
       }
@@ -1918,18 +1911,35 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
     } });
     const db = openDatasetStore(f.testHome.home, f.project.project_id);
     t.after(() => db.close());
-    db.importCsv(f.a.id, "Name,Note\nFirst,Remember");
+    const original = db.importCsv(f.a.id, "Name,Note\nFirst,Remember");
     const { rows } = f;
     const note = (index: number) => rows()[index]!.querySelectorAll("[data-cell]")[1]!;
     await f.open(f.a, () => f.ready() && rows().length === 1);
     f.find("add-row").click();
     typeValue(rows()[1]!.querySelector("[data-cell]")!, "Second");
+    const names = () => [f.find("title"), f.find("description"), f.bench.querySelectorAll("[data-column-name]")[1]!];
+    if (!remove) for (const field of names()) typeValue(field, "Editing");
     typeValue(note(0), "Changed");
     typeValue(note(1), "To clear");
     await f.wait(first.waiting, "first receipt held");
-    assert.equal(toCsv(db.get(f.a.id)), "Name,Note\nFirst,Changed\nSecond,To clear");
+    assert.equal(toCsv(db.get(f.a.id)), `Name,${remove ? "Note" : "Editing"}\nFirst,Changed\nSecond,To clear`);
     typeValue(note(0), "Remember");
     typeValue(note(1), "");
+    if (!remove) {
+      const fields = [original.title, original.description, "Note"];
+      names().forEach((field, i) => typeValue(field, fields[i]!));
+      const name = original.columns[0]!.id;
+      db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [name]: "Elsewhere" } }] });
+      assert.equal(toCsv(db.get(f.a.id)), "Name,Editing\nElsewhere,Changed\nSecond,To clear");
+      first.release();
+      await f.wait(f.saved, "saving the latest edits");
+      const stored = db.get(f.a.id);
+      assert.equal(toCsv(stored), "Name,Note\nElsewhere,Remember\nSecond,");
+      assert.deepEqual([stored.title, stored.description], fields.slice(0, 2));
+      assert.deepEqual(names().map(field => field.value), fields);
+      assert.deepEqual(f.bench.querySelectorAll("[data-cell]").map(el => el.value), ["Elsewhere", "Remember", "Second", ""]);
+      return;
+    }
     f.bench.querySelectorAll(`[data-${remove}-remove]`)[1]!.click();
     f.toasts.at(-1)!.undo!();
     first.release();
@@ -1981,14 +1991,14 @@ test("Undo restores the actual row removed even when a column has the same id", 
 });
 
 test("DPRV-02 a save in flight keeps incoming cells and columns while a person edits another cell and removes a column", { timeout: 45_000 }, async t => {
-  const refresh = hold(t);
+  const refresh = holdPageRequest(t);
   const saves: { removed_columns?: string[]; edited_cells?: unknown[] }[] = [];
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
     if (init.method === "POST") saves.push(init.body as typeof saves[number]);
     const answer = await next();
     if (saves.length && !refresh.waiting() && path.endsWith("/rows")) {
-      await refresh.pause();
+      await refresh.wait();
       // The remote writer started with a lower counter than this page, as in the two-library test.
       const reply = answer as { dataset: DatasetTable; items: DatasetRow[] };
       const remote = { added_at_version: 1, changed_at_version: 1 };

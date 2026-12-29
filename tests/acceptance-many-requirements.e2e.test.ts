@@ -96,11 +96,18 @@ test("at the choice limit and beyond, the person reaches every item and only ans
     assert.equal(await page.evaluate("document.activeElement?.matches('[data-acceptance-accept]')"), false);
     assert.ok((await read()).requirements.every(item => item.person === "pending"));
     assert.ok(await page.evaluate(`document.querySelector('${last}').textContent.includes(${JSON.stringify(view.requirements.at(-1)?.expected)})`));
-    await page.click(last + " [data-acceptance-accept]");
-    await page.wait(`document.querySelector('${last}') && !document.querySelector('${last} [data-acceptance-accept]')`);
     await page.click(previous + " [data-acceptance-return]");
     const note = "核对东门和西门的站名";
     await page.evaluate(`document.querySelector('${previous} [data-acceptance-note]').value = ${JSON.stringify(note)}`);
+    if (count === 31) {
+      await page.click(last + " [data-acceptance-edit]");
+      await page.click(previous + " [data-acceptance-return]");
+      assert.equal(await page.evaluate(`document.querySelector('${previous} [data-acceptance-note]').value`), note);
+    }
+    await page.click(last + " [data-acceptance-accept]");
+    await page.wait(`document.querySelector('${last}') && !document.querySelector('${last} [data-acceptance-accept]')`);
+    assert.equal(await page.evaluate(`document.querySelector('${previous} [data-acceptance-note]').value`), note);
+    assert.equal((await read()).requirements.at(-2)?.person, "pending");
     await page.click(previous + " [data-acceptance-note-send]");
     await page.wait(`document.querySelector('${previous} .work-req-why')?.textContent.includes(${JSON.stringify(note)})`);
     const after = await read();

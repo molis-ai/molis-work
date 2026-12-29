@@ -121,7 +121,7 @@ function bindAcceptanceColumnInputs(
     else if (target.matches("[data-acceptance-new-send]")) { const field = column.querySelector<HTMLTextAreaElement>("[data-acceptance-new]"); if (field) add(field); }
     else if (target.matches("[data-acceptance-note-send], [data-acceptance-text-send]")) send(target);
     else if (!one) return;
-    else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }));
+    else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }), ui => ui);
     else if (target.matches("[data-acceptance-evidence]")) open({ kind: ARTIFACT_SUBJECT_KIND, id: target.dataset.acceptanceEvidence! });
     else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), now => now);
     else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, writingAt: { version: one.version, delivery: current()?.version ?? null }, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
@@ -205,25 +205,43 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
   const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
   let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
-  // Each deliverable keeps its own open form, and the words in it while another one is shown.
-  const forms = new Map<string, AcceptanceUi>(), words = new Map<string, string>();
+  // Event cards may read a newer version without updating the open column.
+  let displayed: KnownAcceptance | undefined;
+  const forms = new Map<string, AcceptanceUi>();
+  const drafts = new Map<string, { value: string; writingAt: AcceptanceUi["writingAt"] }>();
   const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
-  const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
   const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
-  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, uiOf(open), formKey(), drawn, drawnForm); };
-  const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
   const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
+  const remember = () => {
+    const left = field();
+    if (left && left.value !== left.defaultValue) drafts.set(drawnForm, { value: left.value, writingAt: uiOf(open).writingAt });
+  };
+  const setUi = (next: AcceptanceUi) => {
+    if (!open) return;
+    if (next.returning || next.editing || next.adding) {
+      if (formKey(next) !== drawnForm) remember();
+      else next = { ...next, writingAt: uiOf(open).writingAt };
+    }
+    forms.set(open, next);
+  };
+  const draw = () => {
+    displayed = open ? known.get(open) : undefined;
+    const key = formKey(), draft = drafts.get(key);
+    if (open && draft) forms.set(open, { ...uiOf(open), writingAt: draft.writingAt });
+    [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), key, drawn, drawnForm);
+    if (draft) {
+      const back = field();
+      if (back) { back.value = draft.value; drafts.delete(key); }
+    }
+  };
+  const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
   /** Opens the block on a deliverable already read. */
   const show = (key: string) => {
     if (open !== key) {
-      const left = field();
-      if (left) words.set(formKey(), left.value);
+      remember();
       // What was let go here and not attached yet is held once for the whole block: it does not wait behind another deliverable.
       if (open && uiOf(open).attaching) forms.set(open, { ...uiOf(open), attaching: null });
       openSeq++; open = key; draw();
-      const written = words.get(formKey()), back = field();
-      words.delete(formKey());
-      if (back && written !== undefined) back.value = written;
     } else draw();
     reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
@@ -250,14 +268,15 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   });
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
-  const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
-    const targetKey = open, now = targetKey ? known.get(targetKey) : undefined;
+  const act: Act = async (work, after) => {
+    const targetKey = open, now = displayed, submitting = drawnForm;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
     forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
     try {
       const updated = await work(now);
       writeSeq++; known.set(targetKey, { target: now.target, view: updated });
-      forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
+      if (!after) drafts.delete(submitting);
+      forms.set(targetKey, { ...(after ? after(uiOf(targetKey)) : none()), busy: false, error: "" });
     } catch (error) {
       await read(now.target).catch(() => undefined);
       forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
@@ -265,7 +284,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, () => open ? known.get(open)?.view : undefined, post, openObject);
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, () => displayed?.view, post, openObject);
   bindEvidence(column, () => uiOf(open), setUi, draw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };

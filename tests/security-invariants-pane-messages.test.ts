@@ -738,10 +738,11 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
       catalogTextPacks: () => [],
     });
     const html = renderer.renderMolisWorkProjectIndex([], "tok");
-    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.includes("molis:side-key"));
-    assert.ok(script, "chooser document ships SIDE_PANEL_SCRIPT");
-    assert.ok(script.includes(SIDE_PANEL_SCRIPT), "the chooser includes the built side panel");
-    sidePanelScript = SIDE_PANEL_SCRIPT;
+    // The bundler can share a string prefix across several messages. Locate the actual bundle, then exercise its shortcuts below.
+    assert.ok(SIDE_PANEL_SCRIPT.length > 0, "the built side panel is present");
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.endsWith(SIDE_PANEL_SCRIPT));
+    assert.ok(script, "the chooser's inline script ends with the built side panel");
+    sidePanelScript = script.slice(-SIDE_PANEL_SCRIPT.length);
   } finally { uninstall(); }
 
   type MockEl = {

@@ -5,7 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
-import { moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
+import { moveTabToSide, openSideTool, pressSideTool } from "./fixtures/workbench-bar.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
@@ -45,6 +45,110 @@ async function open(t: TestContext, width = 1440, height = 900, extra: string[] 
   const focus = () => b.evaluate<string>("document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent?.trim() || document.activeElement?.tagName");
   return { ...b, box, key, plugin, row, focus, settle: () => b.evaluate(settled) };
 }
+
+test("directory views carry the current search or filter to the plugin's own list", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  for (const title of ["", "无标题"]) {
+    const page: { document: { title: string } } = await b.web.post(`/projects/${b.projectId}/api/plugins/${PAGES}/pages`, { title });
+    assert.equal(page.document.title, title);
+  }
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  const group = (id: string) => `[data-dir-owner="${id}"]`;
+  const head = (id: string) => `.mw-text-dir__group[data-directory-place="${id}"]`;
+  const search = group(PAGES) + " [data-dir-search]";
+  await b.waitFor(`document.querySelector('${search}')?.checkVisibility()`);
+  await b.click(search);
+  await b.command("Input.insertText", { text: "Entry" }, b.sessionId);
+  await b.waitFor(`document.querySelector('[data-directory-row][title="Entry guide"]') && !document.querySelector('[data-directory-row][title="Thanks"]')`);
+  await b.click(head(PAGES));
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('[data-pages-search]')?.value === 'Entry' && document.querySelector('[data-pages-rows]')?.textContent.includes('Entry guide')");
+  assert.ok(!await pages.evaluate("document.querySelector('[data-pages-rows]').textContent.includes('Thanks')"));
+  // A blank stored title and a literal title have the same visible name in both lists.
+  const query = group(PAGES) + " [data-dir-query]";
+  if (!await b.evaluate(`document.querySelector('${query}')?.checkVisibility()`)) await b.click(search);
+  await b.click(query);
+  await b.evaluate(`document.querySelector('${query}').select()`);
+  await b.command("Input.insertText", { text: "无标题" }, b.sessionId);
+  await b.waitFor(`document.querySelectorAll('[data-directory-row][title="无标题"]').length === 2`);
+  await b.click(head(PAGES));
+  await pages.waitFor(`document.querySelector('[data-pages-search]')?.value === '无标题' &&
+    [...document.querySelectorAll('[data-pages-rows] [data-page-id] strong')].filter(el => el.textContent === '无标题' && el.checkVisibility()).length === 2`);
+  await b.plugin(TODO);
+  const todo = await pluginFrameBrowser(t, b, TODO);
+  await todo.waitFor("document.querySelector('[data-todo-row] .todo-title')?.checkVisibility()");
+  const todoId = await todo.evaluate<string>("document.querySelector('[data-todo-row]').dataset.todoRow");
+  await todo.click("[data-todo-row] .todo-title");
+  await todo.waitFor("document.querySelector('[data-todo-back]')?.checkVisibility()");
+  const menu = group(TODO) + " [data-dir-menu]";
+  await b.waitFor(`document.querySelector('${menu}')?.checkVisibility()`);
+  await b.click(menu);
+  await b.click(group(TODO) + ' [data-dir-value="unscheduled"]');
+  // Keep the first write in flight until a second edit arrives during the return to the list.
+  await todo.evaluate(`{
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init?.method === "POST" && String(url).endsWith("/items/${todoId}")) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releaseSave = resolve);
+      }
+      return request(url, init);
+    }, request);
+  }`);
+  await todo.click("[data-todo-field=notes]");
+  await todo.frameCommand("Input.insertText", { text: "draft" });
+  await b.click(head(TODO));
+  await todo.waitFor("typeof window.releaseSave === 'function'");
+  await todo.click("[data-todo-field=notes]");
+  await todo.evaluate("document.querySelector('[data-todo-field=notes]').select()");
+  await todo.frameCommand("Input.insertText", { text: "last edit" });
+  await todo.waitFor("document.querySelector('[data-todo-field=notes]').value === 'last edit'");
+  await todo.evaluate("window.releaseSave()");
+  await todo.waitFor("!document.querySelector('[data-todo-back]')?.checkVisibility() && document.querySelector('[data-todo-row] .todo-title')?.checkVisibility()");
+  const saved = await b.web.get<{ item: { notes: string } }>(`/projects/${b.projectId}/api/plugins/${TODO}/items/${todoId}`);
+  assert.equal(saved.item.notes, "last edit");
+  await todo.waitFor(`document.querySelector('[data-todo-view="unscheduled"]')?.getAttribute("aria-pressed") === "true" && document.querySelector('[data-todo-rows]')?.textContent.includes('Renew the projector')`);
+});
+
+test("the shared directory keeps a state filter editable when it finds no images", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["images"]);
+  if (!b) return;
+  const images = builtinPluginUuid("images");
+  await b.plugin(images);
+  await b.click("[data-directory-toggle]");
+  const menu = `[data-dir-owner="${images}"]`;
+  await b.waitFor(`document.querySelector('${menu} [data-dir-menu]')?.checkVisibility()`);
+  await b.click(menu + " [data-dir-menu]");
+  await b.click(menu + ' [data-dir-value="running"]');
+  await b.click(`.mw-text-dir__group[data-directory-place="${images}"]`);
+  const view = await pluginFrameBrowser(t, b, images);
+  const button = (choice: string) => `[data-page-directory-filters] [data-choice="${choice}"]`;
+  const pressed = (choice: string) => `document.querySelector('${button(choice)}')?.getAttribute('aria-pressed') === 'true'`;
+  await view.waitFor(pressed("running"));
+  const emptyMessage = async () => {
+    const text = await view.evaluate<string>("document.querySelector('[data-slot=directory-page] [role=status]').innerText");
+    assert.ok(text.trim(), "the page explains why there are no images");
+    assert.equal(await view.evaluate("!!document.querySelector('[data-page-directory-retry]')"), false, "the list was read successfully");
+    return text;
+  };
+  const noMatch = await emptyMessage();
+  await view.click(button("all"));
+  await view.waitFor(pressed("all"));
+  assert.notEqual(await emptyMessage(), noMatch, "empty collection and no match are distinct");
+  await view.click("[data-page-directory-back]");
+  await view.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
+  await b.click(menu + " [data-dir-menu]");
+  await b.click(menu + ' [data-dir-value="all"]');
+  await view.click("[data-images-new]");
+  await view.waitFor("document.activeElement.matches('[data-images-prompt]')");
+  await view.frameCommand("Input.insertText", { text: "Unsent idea" });
+  await b.click(`.mw-text-dir__group[data-directory-place="${images}"]`);
+  await view.waitFor("document.querySelector('[data-images-new]')?.checkVisibility() && !document.querySelector('[data-images-prompt]')?.checkVisibility()");
+  await view.click("[data-images-new]");
+  await view.waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
+});
 
 test("the directory is closed until asked for, lists what is in front, and is remembered for its space", sandboxTimeout, async t => {
   const b = await open(t);
@@ -443,6 +547,75 @@ test("settings line up with the assistant input and leave room for the directory
   await aligned(general);
   await b.setViewport(390, 850);
   await aligned(general);
+});
+
+test("narrow settings leave the page clear but still open the requested side tool", sandboxTimeout, async t => {
+  const b = await open(t, 390, 840);
+  if (!b) return;
+  const panel = "document.querySelector('[data-side-panel]')";
+  const files = "document.querySelector('[data-side-block=files]')";
+  for (const surface of ["settings", "project-settings"]) {
+    if (surface === "settings") {
+      await b.click("[data-bar-you]");
+      await b.click('#mw-account-menu [data-directory-open="settings"]');
+    } else {
+      await b.setViewport(1440, 900);
+      await openSideTool(b, "discussion");
+      await b.waitFor("document.querySelector('[data-side-block=discussion]')?.checkVisibility()");
+      await b.setViewport(390, 840);
+      await b.settle();
+      await b.click('[data-bar-menu="projects"]');
+      await b.click('[data-project-panel] [data-directory-open="project-settings"]');
+    }
+    await b.waitFor(`document.querySelector('[data-tab-workspace]')?.dataset.exclusive === '${surface}'`);
+    await b.settle();
+    assert.equal(await b.evaluate(`${panel}.hidden`), true, surface);
+    if (await b.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'over'")) {
+      await b.key("Escape");
+      await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+    }
+    const current = "document.querySelector('[data-tab-workspace]').dataset.exclusive";
+    assert.equal(await b.evaluate(current), surface, "Escape dismisses only the directory");
+    await pressSideTool(b, "files");
+    await b.settle();
+    assert.equal(await b.evaluate(current), surface, "opening a tool keeps the settings behind it");
+    assert.equal(await b.evaluate(`${files}?.checkVisibility() && document.querySelector('[data-side-tool=files]').ariaPressed === 'true'`), true, surface);
+    await b.setViewport(412, 800);
+    await b.settle();
+    assert.equal(await b.evaluate(`${files}.checkVisibility()`), true, surface);
+    await b.click("[data-side-block=files] [data-side-close]");
+    await b.waitFor(`${panel}.hidden`);
+    assert.equal(await b.evaluate(current), surface, "closing the tool returns to the same settings");
+    await b.setViewport(390, 840);
+  }
+  await b.setViewport(1440, 900);
+  await b.waitFor("document.querySelector('[data-side-block=discussion]')?.checkVisibility()");
+});
+
+test("a restored tool never covers the main editor on a narrow screen until explicitly opened", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  const tool = "files";
+  const visible = "document.querySelector('[data-side-block=files]')?.checkVisibility()";
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click('[data-bar-menu="plugins"]');
+  await b.key("Escape");
+  await b.setViewport(390, 840);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await b.setViewport(1440, 900);
+  await b.waitFor(visible);
+  await b.setViewport(390, 840);
+  await b.reloadPage();
+  await b.waitFor(`document.querySelector('[data-work-surface="${PAGES}"]')?.checkVisibility()`);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click("[data-side-block=files] [data-side-close]");
+  await b.waitFor("document.querySelector('[data-side-panel]').hidden");
 });
 
 test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {

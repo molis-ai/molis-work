@@ -250,7 +250,7 @@ const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submi
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
-const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
+const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "Form", title_text: { key: "form.create.kind-title" }, surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
 const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form", "form", read);
 
 export const formActions = {
@@ -268,7 +268,7 @@ export const formActions = {
   create: define<{ form: FormRecord }>()("create", "新建问卷", "Create and return a draft form in this project, optionally with a title. Use form.update to add questions. This does not pin an Artifact.", "local_write", createInput, changed),
   update: define<{ form: FormRecord }>()("update", "编辑问卷", "Replace selected fields or the question list. Send read_version and edited question IDs to retain concurrent changes. If both sides edited one question, both versions are kept. With read_version alone, all differences count as edits.", "local_write", updateInput, changed),
   publish: define<{ form: FormRecord }>()("publish", "开始收集答卷", "Start collecting responses locally. While collecting, the fill page, assistant, workflows, plugins and MCP can submit responses or import response files. This creates no public link or Artifact.", "local_write", object(identity, ["id"]), changed),
-  delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available. For a new form, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
   generate: define<{ form: FormRecord }>()("questions.add", "手动添加题目", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */
   draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, keep the original prompt and return the person's answers in interaction. After a temporary save failure, resubmit the same card and answers to retry the write. Changing answers requests a new generation. Append to the latest form even if it changed during drafting. If a follow-up returns actions.configuration_changed, stop and ask before starting a new paid request. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
@@ -366,7 +366,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.update, (input) => changedWrite(store => ({ form: store.update(input.id, input) }))),
     bindActionHandler(formActions.publish, (input) => changedWrite(store => ({ form: store.publish(input.id) }))),
     bindActionHandler(formActions.delete, async (input) => {
-      const deleted = await changedWrite(store => { store.delete(input.id); return { ok: true as const }; });
+      const deleted = await changedWrite(store => { store.delete(input.id, input.discard_version); return { ok: true as const }; });
       await ports.notices?.over(input.id);
       return deleted;
     }),

@@ -7,6 +7,7 @@ import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import {
   bindSideContext,
   createSideViews,
+  duplicateFileBlock,
   foldForRoom,
   SIDE_GAP,
   sideMax,
@@ -48,14 +49,18 @@ const sideFrameOf = (c: SideCtx, key: string) =>
 const sideShows = (c: SideCtx, key: string) => c.seen.has(key);
 const sideOffered = (c: SideCtx, key: string) => {
   const tool = c.views.tool(key);
-  return Boolean(tool && (!tool.hidden || tool.hasAttribute("data-side-on-request")));
+  return Boolean(tool ? !tool.hidden || tool.hasAttribute("data-side-on-request") : c.views.block(key)?.hasAttribute("data-side-contextual"));
 };
-const sideOfferedViews = (c: SideCtx) =>
-  c.views.all().map((tool) => ({
+const sideOfferedViews = (c: SideCtx) => [
+  ...c.views.all().map((tool) => ({
     key: tool.dataset.sideTool!,
     plugin: (tool.dataset.sidePlugin || "").split("/")[0],
     title: tool.getAttribute("aria-label") || tool.dataset.sideTool!,
-  }));
+  })),
+  ...Array.from(c.panel.querySelectorAll<HTMLElement>("[data-side-contextual]"), block => ({
+    key: block.dataset.sideBlock!, plugin: "", title: block.dataset.sideContextual!,
+  })),
+];
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
@@ -213,11 +218,19 @@ function saySideShown(key: string, open: boolean, options: Omit<SideShown<unknow
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target: null, open, ...options } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss") {
-  const moved = change !== undefined;
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss" | "keep-main") {
+  const moved = change === "show" || change === "dismiss";
   const { panel, views, phone, host } = c;
   const side = sideState(c);
-  const here = side.open
+  // A restored column must not cover the editor or settings. An explicit open stays visible
+  // through redraws. Keep the desktop blocks and any moved tab intact.
+  const state = host.getState();
+  const restoring = change === "keep-main" || (!change && !c.seen.size);
+  const settings = state.exclusive === "settings" || state.exclusive === "project-settings";
+  const keepMain = phone.matches && (settings
+    ? restoring || change === "dismiss"
+    : restoring && host.ops.sideFront(state)?.kind === "side");
+  const here = side.open && !keepMain
     ? side.blocks.filter(
         (block) => block.kind === "pane" || !views.tool(block.itemId!) || sideOffered(c, block.itemId!),
       )
@@ -235,7 +248,13 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   document.body.dataset.sideOpen = String(blocks.length > 0);
   paintSideWidth(c, moved);
   if (stage && from && moved) giveWay(stage, from);
-  c.folds = phone.matches ? new Set() : foldForRoom(blocks, side.recent, panel.clientHeight || innerHeight);
+  const opener = panel.querySelector<HTMLElement>(
+    '[data-side-files-preview]:not([hidden],[data-returnable]) [data-side-files-action="open"]:not([hidden])',
+  );
+  const duplicate = duplicateFileBlock(blocks, side.recent, opener?.dataset, key => sideFrameOf(c, key)?.dataset.sideDetail);
+  const handoff = opener && document.activeElement === opener && duplicate === sideBlockOf(c, "files")?.id
+    ? host.ops.sideFront(host.getState()) : null;
+  c.folds = phone.matches ? new Set() : foldForRoom(blocks, side.recent, panel.clientHeight || innerHeight, duplicate);
   const folded = (block: Tab) => !phone.matches && (block.folded === true || c.folds.has(block.id));
   const removed = host.removed ?? (() => false),
     gone = host.gone ?? (() => false);
@@ -255,7 +274,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
         mark =
           tab.kind === "pane" && gone(tab)
             ? "record-gone"
-            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!))
+            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!) && !node.hasAttribute("data-side-contextual"))
               ? "removed"
               : "";
       const title = node.querySelector<HTMLElement>("[data-side-fold]")!;
@@ -304,6 +323,8 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
       saySideShown(key, true, { target: asked.target ?? null, restore: asked.restore });
     } else if (!before.has(key)) saySideShown(key, true, change === "dismiss" ? { revealed: true } : {});
   }
+  if (handoff?.itemId && handoff.plugin === opener?.dataset.surface && c.seen.has(handoff.itemId))
+    focusSideBlock(c, handoff.itemId, true);
 }
 
 /** `pressed`: by its own button among the tools, or that button's keys. */
@@ -314,7 +335,8 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
   if (!c.panel.contains(document.activeElement)) c.from = document.activeElement as HTMLElement | null;
   const before = sideBlockOf(c, key),
     wasFolded = before?.folded,
-    visible = sideState(c).open,
+    wasOpen = sideState(c).open,
+    wasHidden = c.panel.hidden,
     front = ops.sideFront(getState());
   const opened = ops.openSide(getState(), key, sideOfferedViews(c));
   const restore: RestoreSide = (destination) => {
@@ -325,9 +347,9 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
     if (stillFront) {
       if (front?.itemId) ops.touchSide(getState(), front.itemId);
       // On a phone the column covers the main pane. Keep the former block ready behind the toggle.
-      if (!visible || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
+      if (!wasOpen || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
     }
-    drawSidePanel(c, undefined, "dismiss");
+    drawSidePanel(c, undefined, stillFront && wasHidden ? "keep-main" : "dismiss");
     c.save();
   };
   drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, "show");
@@ -366,7 +388,7 @@ function closeSideBlock(c: SideCtx, key: string) {
 function toggleAllSide(c: SideCtx) {
   const held = c.panel.contains(document.activeElement),
     front = c.host.ops.sideFront(c.host.getState())?.itemId;
-  c.host.ops.setSideOpen(c.host.getState(), !sideState(c).open);
+  c.host.ops.setSideOpen(c.host.getState(), c.panel.hidden);
   drawSidePanel(c, undefined, "show");
   if (sideState(c).open) {
     c.back = null;
@@ -391,7 +413,7 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, f
   if (key && c.views.tool(key)?.hasAttribute("data-side-context-owner")) c.ctx.sync();
   if (key) return openSideBlock(c, key, target, focus);
   if (!sideState(c).blocks.length) return false;
-  if (!sideState(c).open) toggleAllSide(c);
+  if (c.panel.hidden) toggleAllSide(c);
   return true;
 }
 
@@ -583,13 +605,25 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   new MutationObserver((records) => {
     if (records.some(({ target }) => (target as HTMLElement).dataset.sideTool)) drawSidePanel(c);
   }).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
-  // Give open platform cards their reading width only while their block is visible. Never persist this minimum.
-  new MutationObserver(() => {
-    const needsArea = !!panel.querySelector("[data-side-block]:not([hidden],[data-folded]) iframe:is([data-needs-area],[data-needs-picker])");
+  // A file can finish opening after the layout changed. Fold only once the owner actually shows that file.
+  const opener = panel.querySelector("[data-side-files-action=open]");
+  const reading = new MutationObserver((changes) => {
+    if (!panel.hidden && sideBlockOf(c, "files") && changes.some(({ target, attributeName }) =>
+      attributeName === "data-side-detail" || target === opener || (attributeName && (target as Element).matches("[data-side-files-preview]")))) {
+      drawSidePanel(c);
+    }
+    const needsArea = !!panel.querySelector(
+      "[data-side-block]:not([hidden],[data-folded]) :is(iframe[data-needs-area],iframe[data-needs-picker],iframe[data-side-detail],[data-side-files-preview]:not([hidden]))",
+    );
     if (needsArea === c.needsArea) return;
     c.needsArea = needsArea;
     paintSideWidth(c, true);
-  }).observe(panel, { subtree: true, childList: true, attributeFilter: ["data-needs-area", "data-needs-picker", "data-folded", "hidden"] });
+  });
+  reading.observe(panel, {
+    subtree: true, childList: true,
+    attributeFilter: ["data-needs-area", "data-needs-picker", "data-folded", "hidden", "data-side-detail", "data-returnable"],
+  });
+  if (opener) reading.observe(opener, { attributeFilter: ["data-id", "data-surface"] });
   let height = 0;
   new ResizeObserver(() => {
     if (Math.abs(panel.clientHeight - height) < 2) return;
@@ -597,7 +631,11 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
     if (!panel.hidden) drawSidePanel(c);
   }).observe(panel);
   addEventListener("resize", () => paintSideWidth(c));
-  phone.addEventListener("change", () => drawSidePanel(c));
+  phone.addEventListener("change", () => {
+    // A maximized conversation keeps its discussion behind the material reader.
+    const keepMain = phone.matches && !panel.contains(document.activeElement) && !document.body.hasAttribute("data-assistant-max");
+    drawSidePanel(c, undefined, keepMain ? "keep-main" : undefined);
+  });
 }
 
 /**
@@ -639,9 +677,9 @@ export const createSidePane = (host: SideHost) => {
     paintSideWidth(c, true);
   });
   bindSidePaneLifecycle(c, settle);
-  const restore = () => {
+  const restore = (change?: "keep-main") => {
     settle();
-    drawSidePanel(c);
+    drawSidePanel(c, undefined, change);
   };
   restore();
   return {

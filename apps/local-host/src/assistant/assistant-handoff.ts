@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact, type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type AgentActionReviewControl, type AgentBoardTask, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -10,7 +10,6 @@ import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
 
@@ -164,7 +163,7 @@ export class AssistantHandoff {
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));
     const canWithdraw = state === "waiting-review" && last && !last.awaiting_input.length &&
       last.phase === "awaiting-review" && reviews.length > 0 && view.reviews.every(row => row.run_id === last.run_id && row.decisions.reject.available);
-    const revision = digest([work.session_id, last?.run_id, facts, writes.map(w => [w.run_id, w.effect_id, w.revision]), handoffReviews(view).map(row => [row.review_id, row.version])]);
+    const revision = sha256Json([work.session_id, last?.run_id, facts, writes.map(w => [w.run_id, w.effect_id, w.revision]), handoffReviews(view).map(row => [row.review_id, row.version])]);
     const checking = writes.length > 0;
     const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw && !(checking && state === "needs-check")) ||
       !!view.queued_inputs?.some(shownInQueue) || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
@@ -189,7 +188,7 @@ export class AssistantHandoff {
 
   async start(id: string, project: string, choice: AssistantHandoffChoice, caller: AgentActionReviewControl) {
     const work = this.work(id, project);
-    const key = digest([id, choice.revision, choice.omit]);
+    const key = sha256Json([id, choice.revision, choice.omit]);
     let next = this.store.successor(this.actor, id);
     if (next) {
       if (next.handoff?.key !== key || workPartition(next) !== project) throw changed();

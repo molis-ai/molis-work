@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { feedbackFor, GATEWAY_FEEDBACK, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
@@ -6,8 +7,7 @@ import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedText
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentGranularity, isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChild, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
-import { actionRefOf } from "./prologue-common.js";
-import type { AgentActionOffer, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentOfferCard, AgentOfferItem, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { asksEachTime, toolFeedback } from "./prologue-action-invocation.js";
 import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
 
@@ -22,6 +22,27 @@ export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedb
   return { title: text(args.title, "title", 40), summary: text(args.summary, "summary", 600), ...(editable?.length ? { editable } : {}), ...(missing?.length ? { missing } : {}) };
 }
 
+/** Several things for one card, each told apart by what it names. A shape that is none of the three is refused whole: half of what was meant would mislead. */
+export function offerCard(args: Record<string, unknown>, feedback: GatewayFeedback): AgentOfferCard {
+  const wrong = () => toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems"), { text_key: "common.error.invalid" }));
+  const { title, summary } = offerWords(args, feedback), items = args.items, named = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+  if (!Array.isArray(items) || items.length < 2 || args.capability_id !== undefined) throw wrong();
+  return { title, summary, items: items.map((item: unknown): AgentOfferItem => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw wrong();
+    const one = item as Record<string, unknown>, subject = named(one.subject_kind) && named(one.subject_id) ? { kind: one.subject_kind, id: one.subject_id } : undefined;
+    if (named(one.capability_id)) {
+      if (!named(one.provider_id)) throw wrong();
+      return { kind: "action", offer: { ...offerWords(one, feedback), reference: { capability_id: one.capability_id, provider_id: one.provider_id }, input: one.input ?? {} } };
+    }
+    if (named(one.block_id)) {
+      if (!named(one.plugin_id)) throw wrong();
+      return { kind: "figure", plugin_id: one.plugin_id, block_id: one.block_id, ...(subject ? { subject } : {}) };
+    }
+    if (!subject) throw wrong();
+    return { kind: "object", subject };
+  }) };
+}
+
 /** What a suggestion's record may weigh: the SDK would cut a longer result short, and the run would keep half a button. */
 const OFFER_RECORD_BYTES = 32 * 1024;
 
@@ -31,7 +52,7 @@ const OFFER_RECORD_BYTES = 32 * 1024;
  */
 export function roundOfferRecord(view: ActionView, words: ReturnType<typeof offerWords>, input: unknown, feedback: GatewayFeedback): string {
   if (asksEachTime(view)) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("offerAsks"), { text_key: "common.error.invalid" }));
-  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionRefOf(view), input, action_digest: actionDigest(view) };
+  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionReferenceOf(view), input, action_digest: actionDigest(view) };
   const record = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
   if (Buffer.byteLength(record) > OFFER_RECORD_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: OFFER_RECORD_BYTES / 1024 }), { text_key: "common.error.too-large" }));
   feedback("offered");

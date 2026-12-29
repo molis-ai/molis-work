@@ -1,5 +1,5 @@
 import type { ActionErrorKind } from "../platform/action-errors-and-client.js";
-import type { ActionChangeText, ActionResultPresentation } from "../platform/action-types-meta.js";
+import type { ActionChangeText, ActionResultPresentation, ActionSubject } from "../platform/action-types-meta.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
 import type { MemorySpaces } from "./memory.js";
@@ -21,6 +21,8 @@ export interface AssistantActivityFailure {
 export interface AssistantActivity {
   /** Successful read of one of this round's frozen inputs. */
   read_material_id?: string;
+  /** Successful read of a text that came with an earlier round: its id in the conversation. `target` names it. */
+  read_listed_id?: string;
   /** The memory it kept, for the line under the answer that says where it is used and takes it back. */
   memory_id?: string;
   /** Original child attempt, independent of the end of the parent round. */
@@ -163,8 +165,28 @@ export interface AssistantCard {
   /** A card a page prepared (not the Assistant's own suggestion): which page, and what the selection came from. */
   from?: { surface: string; title?: string };
   source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
+  /** The card of several things it stands on (`AssistantWorkCard`); it is shown there and nowhere else. */
+  on_card?: string;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Several things on one card, as the person asked to see them together (decision 132): objects and figures by reference, read from their
+ * owners when the card is drawn, and actions, each a card of its own (`AssistantCard`) that runs like any other. `off`: the person took it
+ * off; it can be put back.
+ */
+export type AssistantWorkCardItem = ({ kind: "object"; subject: ActionSubject } | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject } | { kind: "action"; card_id: string }) & { off?: true };
+export interface AssistantWorkCard {
+  card_id: string;
+  revision: number;
+  run_id: string | null;
+  title: string;
+  summary: string;
+  items: AssistantWorkCardItem[];
+  /** The person kept it on the home of this project: the block it stands in there. */
+  kept?: string;
+  created_at: string;
 }
 
 // ── assistant-memory.ts ──

@@ -9,7 +9,7 @@ import {
   type AutomationPreferenceInput, type AutomationPreferences, type AutomationReport, type AutomationReportSaveResult,
 } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILL_STATES, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createAtomicFileDocument, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
 import {
   evidenceKey, fitKey, matchProjectAutomation, modelAutomationFit, openCandidates, reportDocument,
@@ -355,10 +355,10 @@ export class AutomationRecommender {
     };
     const port = this.fit();
     if (!port) { unjudged(judged); return fits; }
-    const project = createHash("sha256").update(JSON.stringify(evidence.map(entry => {
+    const project = sha256Json(evidence.map(entry => {
       const key = evidenceKey(entry);
       return [entry.workspace_id, entry.workspace, entry.path, dependencies.get(key), projectDocuments.get(key)];
-    }))).digest("hex");
+    }));
     const wording = port.wording();
     const memoryKey = (candidate: AutomationCandidate) => createHash("sha256")
       .update(JSON.stringify([fitKey(candidate), candidate.title, candidate.purpose, project, wording])).digest("hex");

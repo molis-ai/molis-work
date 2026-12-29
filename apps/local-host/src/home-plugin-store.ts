@@ -16,6 +16,7 @@ import {
   type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Pure leaf Home table/store declarations and Home plugin store helpers (`SLIM-05`).
@@ -76,6 +77,10 @@ CREATE TABLE IF NOT EXISTS assistant_cards (
   card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_cards_by_work ON assistant_cards(work_id, created_at);
+CREATE TABLE IF NOT EXISTS assistant_work_cards (
+  card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_work_cards_by_work ON assistant_work_cards(work_id, created_at);
 CREATE TABLE IF NOT EXISTS assistant_settings (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(actor_id, key)
 );
@@ -139,7 +144,7 @@ function namedOpenRefusal(error: unknown): unknown {
 }
 
 const hasInstallsTable = (db: { prepare(sql: string): { get(): unknown } }): boolean =>
-  Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get());
+  sqliteTableExists(db, "plugin_runtime_installs");
 
 /** Opens the Home's installation records table inside `home/home.db` (`SLIM-05`), preserving `C-11` space ownership. */
 export function openHomePluginStore(home: string) {

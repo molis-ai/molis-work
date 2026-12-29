@@ -6,7 +6,7 @@ import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, 
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentActions, askedNow, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { replyLanguage } from "../product-home.js";
 import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_REQUEST } from "./assistant-agent.js";
@@ -46,6 +46,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
+  if (intent?.event?.source === "delegation" && intent.event.person_said?.length) return { kind: "delegation", person_said: intent.event.person_said };
   if (intent?.event?.source === "folder-answer") return { kind: "folder-answer" };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
   if (intent?.resume_wait === "subtask-update") return { kind: "subtask-update" };
@@ -148,12 +149,14 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const page = pageEventOf(intent) ? inputEvent(intent, text) : undefined;
   const resume = intent?.event?.source === "parked-answer" ? intent.event : page?.event;
   let initial: ReturnType<typeof composeAssistantInput> | undefined;
-  const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
+  // A part goes there with the person's words beside the brief, told apart: the brief is the Assistant's.
+  const handed = intent?.event?.source === "delegation" && intent.event.person_said?.length ? { source: intent.event.source, person_said: intent.event.person_said } : undefined;
+  const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume ?? handed, roles: intent?.roles });
   // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
   const relayed = intent?.byHost && intent.id && (!intent.event || page) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
-  const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt, original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
+  const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
     ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, answers_plugins: work.opened_by ? [work.opened_by] : undefined,
     opened: conversationId => deps.link.openedIn(work.work_id, conversationId), tells: work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS,
@@ -355,7 +358,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
-    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined)));
+    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to));
     prepared = ready;
     deps.prepared(ready);
     authority = { ...authority, ...(ready.earlierText ? { readHeldText: ready.earlierText } : {}), ...(ready.sourceStands ? { sourceStands: ready.sourceStands } : {}) };
@@ -416,8 +419,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   await deps.accepted();
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, work.work_id, prepared.told);
-  store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
-    text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(waiting.length ? { goes_on_from: { rounds: waiting, ...(intent?.byHost ? {} : { said: true as const }) } } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
+  store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...prepared.receipts,
+    text, ...(intent?.hand_to ? { hand_to: intent.hand_to } : {}), materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(waiting.length ? { goes_on_from: { rounds: waiting, ...(intent?.byHost ? {} : { said: true as const }) } } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   // Told only once the round is the work's: until then what came back is still to be handed over.
   try { if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, { delivered: prepared.handedBack.delivered, unread: prepared.handedBack.unread }); }
   finally { clearPending(); link.continuations.watch(work, handle.ref); }

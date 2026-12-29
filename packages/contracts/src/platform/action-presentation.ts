@@ -5,7 +5,6 @@ import type { SurfacePlace } from "../services/contextual.js";
 import { NEXT_CURSOR_SCHEMA, OMITTED_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 
 export type { ActionSubject, EntityRef } from "./action-types-meta.js";
-export { ENTITY_REF_SCHEMA } from "./action-types-meta.js";
 
 // ── action-field-presentation.ts ──
 
@@ -60,11 +59,6 @@ const COMMON_FIELD_LABELS = {
   page_id: "Page", message_id: "Message", team_id: "Team", fields: "What changes", properties: "Properties", table: "Table",
   records: "Records", in_reply_to: "In reply to", thread_id: "Conversation", threadId: "Conversation",
 } as const satisfies Record<CommonActionField, string>;
-
-/** The stable `common.action-field.*` key for a common schema field name, or `undefined` when it is not a common field. */
-export function actionFieldLabelKey(key: string): string | undefined {
-  return isCommonActionField(key) ? COMMON_ACTION_FIELD_KEYS[key] : undefined;
-}
 
 /** What a schema says of one input field for a person. `title_text` is a word of the declaring plugin's own dictionary; `title` stands in where it cannot be read. */
 export interface ActionFieldWords { readonly title?: string; readonly title_text?: TextRef; readonly description?: string }
@@ -508,9 +502,17 @@ function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
     .map(({ kind, id }) => ({ kind, id }));
 }
 
+/** One result kind among all those involved in the call. Never infer it from their order. */
+export function actionResultKind(action: Pick<ActionDefinition["action"], "subject_kinds" | "result_subject">): string | undefined {
+  const { subject_kinds: kinds, result_subject: result } = action;
+  if (result === false) return undefined;
+  if (result?.kind !== undefined) return kinds.includes(result.kind) ? result.kind : undefined;
+  return kinds.length === 1 ? kinds[0] : undefined;
+}
+
 /**
  * The object a completed command created or changed, and its new revision, when the action says or shows it.
- * Only an action that is neither a query nor a navigation and names exactly one subject kind has one. Declared, `result_subject` names where the id (and revision) are in
+ * Only an action that is neither a query nor a navigation and identifies one result kind has one. Declared, `result_subject` names where the id (and revision) are in
  * the output. Undeclared, the rule is: the output itself when it has a string `id`, else its only top-level field that is an object
  * with a string `id`; the revision is that object's `version`, else its `revision`. When the output shows no such object, the input
  * decides, with no revision: the place a declared `input_subject` names, else a string `id`. Nothing checks that this reads the right object, so
@@ -518,8 +520,8 @@ function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
  */
 export function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "input_subject" | "result_subject">, input: unknown, output: unknown):
   { subject: ActionSubject; revision: string | null } | null {
-  if (action.kind === "query" || action.kind === "navigation" || action.subject_kinds.length !== 1 || action.result_subject === false) return null;
-  const kind = action.subject_kinds[0]!;
+  const kind = actionResultKind(action);
+  if (action.kind === "query" || action.kind === "navigation" || !kind) return null;
   const at = actionDotPathValue;
   const token = (value: unknown): string | null => typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "string" && value ? value : null;
   if (action.result_subject) {
@@ -540,9 +542,11 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
  * ran. An action about several kinds of object, or none, names nothing here, and neither does a creation.
  */
 export function actionInputSubject(action: Pick<ActionDefinition["action"], "subject_kinds" | "input_subject" | "result_subject">, input: unknown): ActionSubject | null {
-  if (action.subject_kinds.length !== 1 || action.result_subject === false && !action.input_subject) return null;
+  // Among several involved kinds, only an explicit input path can name the same object as the declared result.
+  if (!action.input_subject && (action.subject_kinds.length !== 1 || action.result_subject === false)) return null;
+  const kind = action.subject_kinds.length === 1 ? action.subject_kinds[0] : actionResultKind(action);
   const id = actionDotPathValue(input, action.input_subject?.id ?? "id");
-  return typeof id === "string" && id ? { kind: action.subject_kinds[0]!, id } : null;
+  return kind && typeof id === "string" && id ? { kind, id } : null;
 }
 
 /**

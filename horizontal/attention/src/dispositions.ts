@@ -9,7 +9,7 @@ import {
 import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { ProjectReplicaDefinition, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { checkAttentionEntry, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { checkAttentionEntry, isIsoTimestamp, isRecord, sha256Json, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { replicaMarkSql, replicaSchemaSql, seedReplicaStateSql } from "@molis-ai/molis-work-sync-journal";
 
 type Row = Record<string, unknown>;
@@ -58,7 +58,7 @@ export interface AttentionOwnerRows {
 
 /** An owner's entries in its own library (`molis_attention_entries`); a library that has no such table yet holds none. */
 export function ownedAttentionRows(db: Pick<AttentionSqliteDatabase, "prepare">): AttentionOwnerRows {
-  const present = db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(ATTENTION_ENTRIES_TABLE) !== undefined;
+  const present = sqliteTableExists(db, ATTENTION_ENTRIES_TABLE);
   const from = `SELECT ${OWNED_COLUMNS} FROM ${ATTENTION_ENTRIES_TABLE}`;
   return {
     page: (after, limit) => present ? db.prepare(`${from} WHERE entry_id > ? ORDER BY entry_id LIMIT ?`).all(after ?? "", limit) as Row[] : [],

@@ -2,13 +2,14 @@ import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modul
 import type { ContextRelationType } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { FormKind, PresentationDeclaration, PresentationOverview, PresentationStartForm, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { FormKind, PresentationBlockAnswer, PresentationBlockInput, PresentationDeclaration, PresentationOverview, PresentationStartForm, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { HomeLayouts, SurfaceCorrections } from "./stores.js";
+import type { HomeLayouts } from "./home-layouts.js";
+import type { SurfaceCorrections } from "./stores.js";
 import type { SurfaceFallbackProof, SurfaceSubjectReader, startDeadline } from "./values.js";
 
 export const surfaceErrors = defineErrorCodes("surfaces", {
@@ -101,7 +102,11 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
   subject: SurfaceSubjectReader;
   attention(): readonly AttentionSurfaceEntry[];
   relations(candidates: readonly PlacedObject[]): readonly SurfaceRelation[];
-  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
+  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "block_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
+}
+
+export interface SurfaceBlockPorts extends Pick<SurfaceComposePorts, "caller" | "signal" | "catalog" | "current" | "beforeEffect" | "discover" | "diagnostic"> {
+  block(action: ActionView, input: PresentationBlockInput, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationBlockAnswer>;
 }
 
 export interface SurfaceCorrectPorts extends SurfaceCallPorts {

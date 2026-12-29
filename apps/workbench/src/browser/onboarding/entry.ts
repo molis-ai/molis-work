@@ -54,13 +54,22 @@ function mount() {
   const skip = document.getElementById("cx-skip");
   const render = createStage({ frame, app, bar, arrival }, steps, step, () => page.busy, drawn => {
     if (drawn.view === "opening") welcome.startOpening();
-    if (skip) skip.hidden = drawn.view === "opening" || host.adopting().state === "done" || !!host.adopting().leaving;
+    if (!skip) return;
+    skip.hidden = drawn.view === "opening" || host.adopting().state === "done" || !!host.adopting().leaving;
+    if (skip.hidden) return;
+    // A journey can arrive before its step is painted. Keep the action and the words on screen together.
+    actions.skip = flow.skipAction();
+    const { label, short } = actions.skip;
+    skip.setAttribute("aria-label", label);
+    skip.querySelector("[data-slot=button-label]")!.textContent = label;
+    skip.querySelector(".arrival-skip__short")!.textContent = short ?? label;
   });
   const directories = createDirectories(selection, progress, render), uploads = createUploads(selection, progress, page, render, saves.save, store);
   const flow = createFlow({ selection, page, progress, choices, render, requests, sources, sessions, directories, saves, store, firstRun, installWords: draftWords(selection, requests.endpoint) });
   const host = { selection, page, progress, sources, choices, packs: flow.packs, space: flow.space, words: flow.words, talk: flow.talk, asking: flow.asking, usesFolder: flow.usesFolder, planAhead: flow.planAhead, personal: flow.personal, replies: flow.replies, waiting: flow.waiting, preview: flow.preview, adopting: flow.adopting, firstTask: flow.firstTask, title: flow.title } satisfies AskHost & TalkHost & PlanHost;
 
-  bindActions({ ...host, frame, app, render, flow, welcome, directories, uploads, store, sessions, saves });
+  const actions = { ...host, frame, app, render, flow, skip: flow.skipAction(), welcome, directories, uploads, store, sessions, saves };
+  bindActions(actions);
   // The page's language changes in place: every sentence here is drawn again in the new one.
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui-language-tag", "data-theme", "data-resolved-theme"] });
 

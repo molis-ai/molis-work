@@ -1,7 +1,7 @@
 import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -21,7 +21,7 @@ import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-wor
 import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
 import type { ScopedRole } from "../plugin-local-tools-service.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
-import type { StoredWork } from "./assistant-store.js";
+import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantTerminals, TerminalReading } from "./assistant-terminal.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
@@ -71,6 +71,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
+  /** A plugin's name now, in the reader's language; nothing for one that is not there any more. */
+  pluginTitle?(pluginId: string): string | undefined;
   /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. */
   personalSpace(): Promise<LocalHostProjectReference>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */
@@ -182,7 +184,7 @@ export function checkText(value: unknown, field: "message" | "title"): string {
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
 export interface RoundMaterials {
-  deliveredJobs?: string[];
+  receipts?: Pick<StoredRound, "delivered_jobs" | "delivered_cards" | "delivered_takebacks">;
   /** What its sub-tasks handed back, by receipt: kept once the round has started. */
   handedBack?: import("@molis-ai/molis-work-service-agent-host").HandedBackNow;
   assertResults?: () => void;
@@ -260,7 +262,7 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
   const describe = (await actions.discover().catch(() => [] as ActionView[])).find(view => view.capability_id === "placement.describe" && view.availability.available);
   if (!describe) return null;
   try {
-    const found = await actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
+    const found = await actions.invoke(actionReferenceOf(describe),
       { object: { kind: subject.kind, id: subject.id, project_id: workPartition(work) } }) as
       { state: string; title: string; location: { title: string; kind: "personal" | "project"; project_id: string | null } | null };
     if (found.state !== "ok" || !found.location) return null;

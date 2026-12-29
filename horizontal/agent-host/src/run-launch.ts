@@ -294,7 +294,7 @@ async function freezeStartCapabilities(
   const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale, starter: authority.turn_context });
   const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context, pieces_of_work } };
   const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
-  let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut)) : undefined;
+  let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut), role) : undefined;
   if (gateway && handing?.delegate) gateway = { ...gateway, client: { ...gateway.client, delegate: handing.delegate } };
   // What a plugin's round may use, told by the platform: the caller declares nothing and lists nothing (decision 118).
   const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),
@@ -304,7 +304,8 @@ async function freezeStartCapabilities(
     gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
     resolvedTextMaterials.unshift(...catalogue.materials);
   }
-  const lookups = roundLookups(memory ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory.spaces, ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}), ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, ids) : undefined);
+  const lookups = roundLookups(memory ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory.spaces, ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}), ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, ids) : undefined,
+    ids => authority.openedMemories?.({ session_id: session.session.session_id }, ids));
   if (gateway?.client.memory) gateway = { ...gateway, client: { ...gateway.client, memory: lookups.through(gateway.client.memory) } };
   const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => ctx.host.mcpLibrary(runtimeId, authority));
   // What the plugin gives each round to read, asked under the round's own grant. A failure costs the round that and says so, as with its catalogue; it stops nothing.

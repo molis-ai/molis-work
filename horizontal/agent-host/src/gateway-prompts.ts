@@ -36,6 +36,15 @@ export const SUGGEST_FIELDS = {
     "Top-level input fields the person may adjust before running it."),
   missing: internalPrompt("system:agent-host", "tool.suggest.missing",
     "Required fields you could not fill, each with the question to ask."),
+  card: internalPrompt("system:agent-host", "tool.suggest.card",
+    "It also makes a card: when the person wants several things put together (objects, figures, actions), send them as items. The card is shown in this conversation at once, and the person can keep it on their home page."),
+  items: internalPrompt("system:agent-host", "tool.suggest.items",
+    [`Several things on one card, when the person asks to have what matters or what is left to do in one place. Use it instead of capability_id, provider_id and input, with at least 2 items, usually no more than 6, in the order worth looking at. Each item is exactly one of:`,
+      "- an object: subject_kind and subject_id, as a read gave them. The card shows its current name and state by itself.",
+      "- an action: capability_id, provider_id, title, summary and input, as for a single suggestion.",
+      "- a figure: plugin_id and block_id from surfaces.blocks.list, with subject_kind and subject_id when that block is about one kind of object.",
+      "Build it straight from what you have read. The card runs nothing, so change, create or prepare nothing for it first: an action the person wants on it goes on it as an action, for them to press.",
+      "The card shows current values itself, so never write them into title or summary. title names the card, summary says in one sentence what stands out."].join("\n")),
 } as const;
 
 /**
@@ -93,12 +102,12 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.start]: {
     description: internalPrompt("system:agent-host", "tool.delegate",
-      `Hand out one part of your work, one that is worth a conversation of its own. ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
+      `Hand out one part of your work, one that is worth a conversation of its own and is no more of what a sub-task already did (that is follow-up-delegated-work). ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
       `1. For a small piece of this turn's work, send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`,
-      `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
+      `2. An assignment, for a part worth a conversation of its own that is no more of what a sub-task already did (that is follow-up-delegated-work): no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
       HANDED_OUT,
     ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
@@ -111,6 +120,9 @@ export const GATEWAY_GUIDES = {
       "Provide the text needed for this task. Long originals can be read by range."),
     role: internalPrompt("system:agent-host", "tool.delegate.role",
       "Optional: the id of one role from the roles directory (\"Available delegates\") when this part needs that role. That id goes here and never into subagent.character. The role works in a conversation of its own, with no tool you do not have. One whose row says it works in another plugin (`works`) works there instead, with that plugin's own tools and folders, and the person is asked before it goes there. Leave it out to have it done as you would."),
+    /** Of a round whose role changes nothing (`AgentDelegation.looks`). */
+    looks: internalPrompt("system:agent-host", "tool.delegate.role-looks",
+      "The id of one role from the roles directory (\"Available delegates\") whose row is marked `read_only`. This conversation works as a role that changes nothing, so a part goes only to one of those: it is done in the plugin the row names (`works`), with that plugin's own tools and folders, and the person is asked before it goes there. When what is wanted needs a change, hand nothing out: say so, and that the person can take the role off this conversation or choose another one."),
     folder: internalPrompt("system:agent-host", "tool.delegate.folder",
       "Only for a role that works in another plugin and lists `folders`: the name of the one this task is about, going by what the person said and by what you have seen of the work. With several listed, name it: the person sees your choice on the card and can change it there. Leave it out when nothing tells which."),
     requirements: internalPrompt("system:agent-host", "tool.delegate.requirements",
@@ -132,8 +144,8 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.follow]: {
     description: internalPrompt("system:agent-host", "tool.follow",
-      "Answer an information request with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
-    text: internalPrompt("system:agent-host", "tool.follow.text", "For corrections after completion use work_id and text: the same worker goes on, a role in its conversation, a helper by the id its dispatch returned. It keeps what it did."),
+      "Go on with a sub-task you handed out. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    text: internalPrompt("system:agent-host", "tool.follow.text", "The correction or next step, once the sub-task has ended. A role goes on in its conversation, a helper by the id its dispatch returned."),
   },
   [DELEGATION_TOOLS.stop]: {
     description: internalPrompt("system:agent-host", "tool.stop",
@@ -177,7 +189,7 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",
-      "Look up the person's memories that may be used here. Without card_id or query it returns the directory: cards you can open (name, open_when, count), how many are unfiled, and places, the cards something new may go on. Open every card whose open_when fits the work, then the memories come back with id, where each is used, when it was noted, and complete text. check_first marks one that may have changed since: look at how things are now before relying on it, and say so when it no longer holds. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. The person may keep some closed to you: when nothing fits, say you found none you may use, never that they have none. Use before forgetting or replacing, or when asked what is remembered."),
+      "Look up the person's memories that may be used here. Without card_id or query it returns the directory: cards you can open (name, open_when, count), how many are unfiled, and places, the cards something new may go on. Open every card whose open_when fits the work, then the memories come back with id, where each is used and when it was noted. Their complete words come with them, or, where words says so, as memory data under the same id right after the result or already above; opened once, they stay with you for the rest of this conversation. check_first marks one that may have changed since: look at how things are now before relying on it, and say so when it no longer holds. conflicts_with names one that says otherwise: go by neither before asking which holds. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. The person may keep some closed to you: when nothing fits, say you found none you may use, never that they have none. Use before forgetting or replacing, or when asked what is remembered."),
     card: internalPrompt("system:agent-host", "tool.memories.card",
       "Open this card, by card_id from the directory; \"unfiled\" opens what is on no card."),
     query: internalPrompt("system:agent-host", "tool.memories.query",
@@ -413,6 +425,8 @@ const DELEGATION_REFUSALS = {
     "Choose a role by its exact ID from Available delegates. No other role was substituted."),
   delegateRoleUnavailable: internalPrompt("system:agent-host", "tool.feedback.delegate-role-unavailable",
     "The selected role is unavailable. Check the available delegates again. Do not substitute another role."),
+  delegateLooks: internalPrompt("system:agent-host", "tool.feedback.delegate-looks",
+    "This conversation works as a role that changes nothing, so a part goes only to a role marked `read_only`, and is told more or stopped only while it works as one. Nothing was done. If what the person wants needs a change, do not hand it out another way: say so, and that they can take the role off this conversation or choose another one."),
   delegateDeclined: internalPrompt("system:agent-host", "tool.feedback.delegate-declined",
     "The person did not let this part go to that plugin, or no longer does. Nothing was handed over. Do not ask for it again or hand it out another way: go on with what you can do yourself and tell the person what is left."),
   delegateFolder: internalPrompt("system:agent-host", "tool.feedback.delegate-folder",
@@ -610,6 +624,12 @@ export const GATEWAY_FEEDBACK = {
     "The Host accepted the assignment and will return questions and results. Report its actual state, including queued if waiting for capacity, then end this turn. Do not wait, repeat, or redo it."),
   ownTools: internalPrompt("system:agent-host", "tool.feedback.own-tools",
     "Only one of this round's own action tools can be suggested; nothing was suggested."),
+  offerItems: internalPrompt("system:agent-host", "tool.feedback.offer-items",
+    "No card was made. A card takes at least 2 items, and each is one object (subject_kind, subject_id), one action (capability_id, provider_id, title, summary, input) or one figure (plugin_id, block_id). Correct it once, or say it in your reply."),
+  offeredNone: internalPrompt("system:agent-host", "tool.feedback.offered-none",
+    "No card was made: fewer than two of these can be shown here. Not available: {{items}}. They are not there, or the person cannot see or run them. Suggest the one action that is left by itself, or say it in your reply."),
+  offeredPart: internalPrompt("system:agent-host", "tool.feedback.offered-part",
+    "The card is shown without the items in left_out: they are not there, or the person cannot see or run them here. Do not promise them."),
   offerAsks: internalPrompt("system:agent-host", "tool.feedback.offer-asks",
     "No button was created and this attempt ran no action. Describe the suggestion in your reply. Request execution through normal review only if the person has asked for that action."),
   offerLimit: internalPrompt("system:agent-host", "tool.feedback.offer-limit",

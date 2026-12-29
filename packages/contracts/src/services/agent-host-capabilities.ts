@@ -96,9 +96,10 @@ const list = <const I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
   report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, read_by: string, key: string, about: string, questions: objects }) });
+const listedText = shape(["id", "title"], { id: { type: "string", minLength: 1 }, title: { type: "string" }, nth: { type: "integer", minimum: 1 } });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, file_number: number, state: { enum: ["started", "completed", "failed", "unknown"] },
   provider_id: string, capability: shape(["title", "provider"], { title: string, title_text: object, provider: shape(["provider_id", "kind", "title"], { provider_id: string, kind: string, title: string, title_text: object, title_args: object, text_prefix: string, plugin_id: string }) }),
-  read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
+  read_material_id: string, read_listed: listedText, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
   error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
   failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
   summary: string, answers: list(strings), undos: list(AGENT_STEP_UNDO_SCHEMA), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
@@ -148,8 +149,8 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directories: shape(["directories_revision", "default", "read_write", "read", "execution"], { directories_revision: string, default: string, read_write: strings, read: strings, review_each_change: { const: true },
     execution: { anyOf: [shape(["kind", "workspace_id"], { kind: { const: "folder" }, workspace_id: string }), shape(["kind", "worktree_id"], { kind: { const: "worktree" }, worktree_id: string })] } }),
   text_materials: list({ anyOf: [
-    { type: "object", required: ["material_id"], properties: { ...materialFields, cite: materialCite } },
-    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, cite: materialCite, ...materialSource } },
+    { type: "object", required: ["material_id"], properties: { ...materialFields, cite: materialCite, listed_texts: list(listedText) } },
+    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, cite: materialCite, listed_texts: list(listedText), ...materialSource } },
   ] }),
   compaction: shape(["prompt_id", "hash", "above_tokens"], { prompt_id: string, hash: string, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true }, compact_at_percent: number }),
@@ -166,7 +167,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),
   pictures: list(shape(["picture_id", "call_id", "media_type", "at"], { picture_id: string, call_id: string, media_type: string, site: string, at: string })),
   command_outputs: { type: "array", items: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } } },
-  memory_spaces: strings, memory_scene: MEMORY_SCENE_SCHEMA,
+  memory_spaces: strings, memory_scene: MEMORY_SCENE_SCHEMA, memory_carried: strings,
   usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
@@ -621,6 +622,3 @@ export const agentHostCapabilities = {
         request: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } }, receipt: { anyOf: [object, { type: "null" }] } } } } },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef], Array<{ request: AgentReviewRequest; receipt: AgentReviewReceipt | null }>>,
 } as const;
-
-export type AgentHostCapabilityId =
-  (typeof agentHostCapabilities)[keyof typeof agentHostCapabilities]["capability_id"];

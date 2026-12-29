@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { ToolRunner } from "@prologue/sdk";
 import { ActionError, actionSchemaForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -11,8 +12,8 @@ import { findCapabilityPage, fitsContract, guardGatewayTool, inputRefusal, notOf
 import { actionClientFailure, actionDescription, actionReads, assertPinnedMaterialResult, CAPABILITY_PARAMETERS, declaredCapabilities, gatewayInput, mayRunDirect, maySuggest, offeredKey, openParameters, parseCapability, resolveSkillHandleInput, ROUND_REPORT_TOOL, suggestParameters, toolFeedback, unavailableAction, withPinnedKnowledgeRevision, type ActionToolExecution, type CapabilityArgs, type RoundReadResults } from "./prologue-action-invocation.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RoundTool } from "./prologue-action-tools.js";
-import { actionRefOf, repeatableRead } from "./prologue-common.js";
-import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
+import { repeatableRead } from "./prologue-common.js";
+import { offerCard, offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 
 export { childAnswerTool } from "./prologue-action-delegations.js";
 export { fitsContract, gatewayProblem, inputRefusal, isGatewayChange, refusedFields, refusalOf, reviewRefusal, type GatewayRefusalRecorder } from "./prologue-action-directory.js";
@@ -47,7 +48,7 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
 async function invokeGatewayAction(feedback: GatewayFeedback, client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
   review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>, results?: RoundReadResults): Promise<string> {
   try {
-    const reference = actionRefOf(view);
+    const reference = actionReferenceOf(view);
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions, feedback);
     const { value: result, assertReadCurrent } = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions, feedback);
@@ -86,19 +87,21 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number, acceptsMissing: boolean, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], delegateOpts?: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit">, helpers = false) {
+function gatewayToolDefinitions(timeoutMs: number, acceptsMissing: boolean, takesCards: boolean, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], delegateOpts?: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks">, helpers = false) {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
     registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,
       ...(effectKind === "read" ? repeatableRead(name === GATEWAY_TOOLS.read ? concurrentRead : false) : { effectKind }) },
   });
+  const suggest = tool(GATEWAY_TOOLS.suggest, suggestParameters(acceptsMissing, takesCards), "external_send");
+  const { description, card } = GATEWAY_GUIDES[GATEWAY_TOOLS.suggest], suggests: RoundTool = takesCards ? { ...suggest, registration: { ...suggest.registration, description: `${description.body} ${card.body}` } } : suggest;
   return [
     tool(GATEWAY_TOOLS.find,
       { type: "object", properties: { provider_id: { type: ["string", "null"], description: GATEWAY_GUIDES[GATEWAY_TOOLS.find].provider.body }, ...PAGE_REQUEST_PROPERTIES } }, "read"),
     tool(GATEWAY_TOOLS.read, CAPABILITY_PARAMETERS, "read"),
     changeTool(timeoutMs),
     tool(GATEWAY_TOOLS.direct, CAPABILITY_PARAMETERS, "external_send"),
-    tool(GATEWAY_TOOLS.suggest, suggestParameters(acceptsMissing), "external_send"),
+    suggests,
     ...companionToolDefinitions(timeoutMs, delegateOpts, helpers),
   ];
 }
@@ -164,6 +167,26 @@ export function prologueActionGateway(
     [GATEWAY_TOOLS.suggest]: guarded(async (args, { callId, signal, dispatchWrite }) => {
       const keep = gateway.client.offer;
       if (!maySuggest(gateway)) throw toolFeedback(new ActionError("actions.forbidden", feedback("noOffer"), { text_key: "common.error.forbidden" }));
+      if (args.items !== undefined) {
+        const keepCard = gateway.client.offerCard;
+        if (!keepCard) throw toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems"), { text_key: "common.error.invalid" }));
+        const card = offerCard(args, feedback);
+        // Each action is checked as one suggested by itself is, so a wrong input comes back with its contract. One that is not offered here is the caller's to leave out.
+        for (const item of card.items) if (item.kind === "action") {
+          const parsed = parseCapability(feedback, { ...item.offer.reference, input: item.offer.input }), view = await exactBoundActionView(gateway.client, item.offer.reference);
+          if (!view?.action.audiences.includes("agent") || !view.availability.available) continue;
+          try { item.offer.input = gatewayInput(view, parsed); await gateway.client.check?.(actionReferenceOf(view), item.offer.input); }
+          catch (error) {
+            const refused = await inputRefusal(feedback, error, view, fitsContract(gateway.client, view, () => gatewayInput(view, parsed)));
+            if (refused !== error) declared.declare(view);
+            throw refused;
+          }
+        }
+        const kept = await dispatchWrite(GATEWAY_TOOLS.suggest, () => keepCard(card, signal));
+        const left_out = kept.left_out.map(place => (args.items as unknown[])[place]);
+        if (!kept.offer_id) throw toolFeedback(new ActionError("actions.input_invalid", feedback("offeredNone", { items: JSON.stringify(left_out) }), { text_key: "common.error.invalid" }));
+        return JSON.stringify({ offered: kept.offer_id, ...(left_out.length ? { left_out } : {}), note: feedback(kept.left_out.length ? "offeredPart" : "offered") });
+      }
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
       const parsed = parseCapability(feedback, call);
@@ -176,7 +199,7 @@ export function prologueActionGateway(
       }
       await gateway.note?.(view, callId, parsed.input);
       try {
-        const words = offerWords(args, feedback), reference = actionRefOf(view), input = gatewayInput(view, parsed);
+        const words = offerWords(args, feedback), reference = actionReferenceOf(view), input = gatewayInput(view, parsed);
         if (!keep) {
           await gateway.client.check?.(reference, input);
           signal.throwIfAborted();
@@ -193,7 +216,7 @@ export function prologueActionGateway(
     }),
     ...delegationExecutors(gateway.client.delegate, guarded, feedback),
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
-    ...memoryExecutors(reader, gateway.client.memory, guarded, feedback),
+    ...memoryExecutors(reader, gateway.client.memory, guarded, feedback, gateway.answered),
     [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused, results),
     // A change the round may make without asking the person: it runs now. Only one that says how it is undone is told it can be taken back.
     [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {
@@ -208,7 +231,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), ...(view.action.undo ? { note: feedback("undo") } : {}) });
     }),
   };
-  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, !!gateway.client.offer, declared.concurrentRead, gateway.client.delegate, gateway.helpers)];
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, !!gateway.client.offer, !!gateway.client.offerCard, declared.concurrentRead, gateway.client.delegate, gateway.helpers)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;

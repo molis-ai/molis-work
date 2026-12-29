@@ -102,6 +102,39 @@ test("renaming a paused schedule preserves both recurrence limits without enabli
   assert.deepEqual([saved.id, saved.title, saved.repeat, saved.state, saved.next_at], [task.id, "跟进活动报名", repeat, "paused", null]);
 });
 
+test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { browser, child } = page;
+  const checkEmpty = async (width: number) => {
+    await child.waitFor(`innerWidth <= ${width} && document.querySelector('[data-schedule-list] ${act("new")}')?.getClientRects().length`);
+    const layout = await child.evaluate<{ dx: number; dy: number; overflow: number }>(`(() => {
+      const main = document.querySelector('[data-schedule-main]');
+      const head = main.querySelector('header').getBoundingClientRect();
+      const bottom = main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom);
+      const group = main.querySelector('[data-slot="empty"]');
+      const boxes = ['.mw-empty__mark', 'h2', 'p', '${act("new")}'].map(selector => group.querySelector(selector).getBoundingClientRect());
+      return {
+        dx: Math.max(...boxes.map(box => Math.abs(box.left + box.right - head.left - head.right) / 2)),
+        dy: Math.abs(boxes[0].top + boxes.at(-1).bottom - head.bottom - bottom) / 2,
+        overflow: Math.max(main.scrollWidth - main.clientWidth, main.scrollHeight - main.clientHeight),
+      };
+    })()`);
+    await shot(browser, `empty-${width}`);
+    assert.ok(layout.dx <= 1 && layout.dy <= 1 && layout.overflow <= 1, `${width}px: ${JSON.stringify(layout)}`);
+  };
+  await browser.setViewport(1513, 946);
+  await page.open();
+  await checkEmpty(1513);
+  await browser.setViewport(600, 640);
+  await checkEmpty(600);
+  await browser.setViewport(390, 844, true);
+  await checkEmpty(390);
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]') && !document.querySelector('[data-schedule-list] [data-slot=empty]')");
+  await child.click(act("back"));
+  await checkEmpty(390);
+});
+
 test("125-4b the page sets a repeating time, changes it, turns it off and on, and deletes it only when told to", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page;
@@ -153,6 +186,33 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.waitFor("!document.querySelector('[data-schedule-row]') && !document.querySelector('.sch-panel')");
   assert.deepEqual(await page.list(), []);
   assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "nothing offers to undo it");
+});
+
+test("changing a repeat time keeps both limits until the person selects just one", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child } = page;
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const repeat = { ...daily("10:00"), start: day(2), rule: { unit: "day", every: 1, count: 3, until: day(8) } };
+  const task = await page.create("跟进报名", { repeat });
+  await page.browser.setViewport(390, 900);
+  await page.open();
+  await child.click(row(task.id));
+  const edit = async (field: string, value: string) => {
+    await child.waitFor(`document.querySelector('${act("edit")}')?.checkVisibility()`);
+    await child.click(act("edit"));
+    await child.waitFor("document.querySelector('[data-rec=\"time\"]')");
+    await child.evaluate(`(() => {
+      const control = document.querySelector('[data-rec="${field}"]');
+      control.value = "${value}";
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await child.click(act("save"));
+    await child.waitFor("!document.querySelector('[data-schedule-form]')");
+    return (await page.list()).find(item => item.id === task.id)?.repeat;
+  };
+  const changed = { ...repeat, time: "11:30" };
+  assert.deepEqual(await edit("time", changed.time), changed);
+  assert.deepEqual(await edit("end", "count"), { ...changed, rule: { unit: "day", every: 1, count: 3 } });
 });
 
 test("125-4b with no model the page says what cannot run and where to go on, in words a person knows; an open row follows its run", { timeout: 90_000 }, async t => {

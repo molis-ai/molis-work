@@ -44,7 +44,7 @@ export function prepareInboxIntakeOffers(input: FragmentOffersInput): FragmentAc
 export const inboxDirectoryListAction = defineDirectoryListAction("inbox.directory.list", ["inbox:read"]);
 export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox item", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
-const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox item", surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox items", ["inbox:read"]);
+const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox item", title_text: { key: "inbox.search.item-title" }, surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox items", ["inbox:read"]);
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox events", ["inbox:read", "feed:read"], ["attention-created"]);
@@ -137,7 +137,7 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
         // What its owner says it asks: a decision or an acceptance has stopped for the person, and so has what failed; a message put here to look at has not.
         ...(entry.asks ? { state: entry.asks === "failed" ? "failed" as const : "answer" as const } : {}), needs_attention: true, open: target };
     }));
-    return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
+    return { source: { surface: INBOX_PLUGIN_ID, title: uiText.text("inbox.directory.name"), icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   });
 }
 

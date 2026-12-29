@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -18,7 +19,7 @@ import {
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, hostTextOrigin, type HostTextGeneration, type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
@@ -120,10 +121,10 @@ type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["
 /** The best matches, in order; what the model reads stays as much as it was. */
 const MODEL_CANDIDATES = 100;
 
-/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. */
-export function modelMemorySelection(home: string, generation = hostTextGeneration): Selection {
+/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. `given` is an evaluation room's model, which is in no Home. */
+export function modelMemorySelection(home: string, generation = hostTextGeneration, given?: HostTextOptions["given"]): Selection {
   return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
-    const generate = generation({ homeDirectory: home, selection: input.model });
+    const generate = generation({ homeDirectory: home, selection: input.model, ...(given ? { given } : {}) });
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
     const candidates = input.candidates.slice(0, MODEL_CANDIDATES);
     const data = fencedMaterials({ task: input.query, candidates }, randomUUID());
@@ -233,7 +234,7 @@ export async function objectTitles(localHost: HostPersonEntry, reference: LocalH
   for (const object of unique) {
     const reader = findSubjectReader(views, object.kind, { plugin_id: object.plugin_id });
     if (reader.found !== "one") continue;
-    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id },
+    const read = await Promise.resolve(client.invoke(context, actionReferenceOf(reader.view),
       { subject_id: object.id })).catch(() => null) as { title?: unknown } | null;
     if (read && typeof read.title === "string" && read.title.trim()) out[memoryObjectKey(object)] = { title: read.title.trim(), owner: reader.view.provider.title };
   }
@@ -258,7 +259,7 @@ async function objectState(localHost: HostPersonEntry, ref: { kind: string; id: 
   for (const view of candidates) {
     signal?.throwIfAborted();
     try {
-      await client.invoke(context, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.id });
+      await client.invoke(context, actionReferenceOf(view), { subject_id: ref.id });
       return "ok";
     } catch (error) {
       if (signal?.aborted) throw error;

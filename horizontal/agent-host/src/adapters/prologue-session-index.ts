@@ -1,5 +1,5 @@
 import type { SupplementContext } from "../material-instructions.js";
-import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -102,8 +102,10 @@ export interface SessionIndex {
     /** What people call each capability this round used, as it was called then. */
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
+    /** Memories whose words a look-up of the round answered with itself, by id and version. */
+    memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
-    memory_context?: { spaces: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    memory_context?: { spaces: string[]; carried?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** What the round took of a page for the person (prologue-pictures.ts). */
     pictures?: import("./prologue-pictures.js").KeptPicture[];
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
@@ -180,7 +182,7 @@ export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan"
 
 /** Whose a record is, as its open half says it: compared, never read back. */
 const ownerMark = ({ project_id, plugin_id, install_id, actor_id }: SessionIndex["owner"]): string =>
-  createHash("sha256").update(JSON.stringify([project_id, plugin_id, install_id, actor_id])).digest("hex").slice(0, 32);
+  sha256Json([project_id, plugin_id, install_id, actor_id]).slice(0, 32);
 
 // Match without opening the histories of other conversations. The relationship itself stays in the sealed index.
 const boardMark = (board: string) => createHash("sha256").update(board).digest("hex");

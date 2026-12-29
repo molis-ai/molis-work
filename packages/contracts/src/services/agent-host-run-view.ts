@@ -1,5 +1,5 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import type { ActionDefinition, ActionMetadata, ActionProvider, ExactActionReference } from "../platform/actions.js";
+import type { ActionDefinition, ActionMetadata, ActionSubject, ActionProvider, ExactActionReference } from "../platform/actions.js";
 import type { ModelProviderCheckReason } from "./models.js";
 import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory, AgentStepBoard } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
@@ -25,6 +25,16 @@ export interface AgentActionOffer {
   missing?: Array<{ field: string; question: string }>;
 }
 
+/**
+ * One thing on a card of several (decision 132). An object and a figure are references: what they say is read from their owner each time the
+ * card is shown, for whoever looks. An action is a suggestion like any other and runs like one.
+ */
+export type AgentOfferItem =
+  | { kind: "object"; subject: ActionSubject }
+  | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject }
+  | { kind: "action"; offer: AgentActionOffer };
+/** Several things the person asked to have in one place, in the order they are worth looking at. */
+export interface AgentOfferCard { title: string; summary: string; items: AgentOfferItem[] }
 /** A suggestion as a Run recorded it: once, under its own id, never changed afterwards. */
 export interface AgentRunOffer extends AgentActionOffer {
   offer_id: string;
@@ -334,6 +344,8 @@ export interface AgentToolActivity {
   child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
   read_material_id?: string;
+  /** Text of the conversation the step read, by the list of the round that offered it (`AgentTextMaterial.listed_texts`): it came with an earlier round, not with this one. */
+  read_listed?: import("./agent-host-start.js").AgentListedText;
   /** Exact completed attempts returned to this run by its delegation tools. */
   read_delegated_runs?: readonly string[];
   call_id: string;
@@ -581,6 +593,8 @@ export interface AgentRunView {
   /** The spaces this Run's memory reads were bound to; absent means it reads no memory. */
   readonly memory_spaces?: readonly string[];
   readonly memory_scene?: string;
+  /** Memories an earlier round of the conversation opened and this one was only given again: it did not look at them. */
+  readonly memory_carried?: readonly string[];
   /** Canonical original input read from its existing Session attempt; absent when no source was recorded. */
   original_input?: import("./agent-inputs.js").AgentOriginalInput;
   step_board?: AgentStepBoard;

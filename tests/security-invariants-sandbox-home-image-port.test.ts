@@ -193,9 +193,10 @@ test("BL-491 generate needs a concurrent action that declares both permissions, 
 test("C3-4: in-flight image generation avoids 200ms SQLite polling, catches pull-only authority loss in memory, and unsubscribes provider listeners on completion", async t => {
   const r = await rig(t), { model } = await r.service({ provider_id: "c34-studio" });
   const originalPrepare = DatabaseSync.prototype.prepare;
-  let sqlitePrepares = 0;
+  // Only what the authority check reads: the Host's own background work, such as refreshing its search index, uses SQLite in this process too.
+  let providerReads = 0;
   const spy = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, ...args: Parameters<DatabaseSync["prepare"]>) {
-    sqlitePrepares += 1;
+    if (/\bmodel_providers\b/.test(args[0])) providerReads += 1;
     return originalPrepare.apply(this, args);
   });
 
@@ -217,12 +218,13 @@ test("C3-4: in-flight image generation avoids 200ms SQLite polling, catches pull
     },
   );
   await asked;
-  sqlitePrepares = 0;
+  assert.ok(providerReads > 0, "the checks before the request read the providers, so a check in flight would be counted");
+  providerReads = 0;
   countingTicks = true;
   await ticksSeen.promise;
-  assert.equal(sqlitePrepares, 0, "200ms monitor must not open or query SQLite during in-flight generation");
+  assert.equal(providerReads, 0, "200ms monitor must not open or query SQLite during in-flight generation");
   modelProvidersChanged(join(r.home, "other-home"));
-  assert.equal(sqlitePrepares, 0, "unrelated Home provider changes must not wake SQLite checks");
+  assert.equal(providerReads, 0, "unrelated Home provider changes must not wake SQLite checks");
   pullAllowed = false;
   await assert.rejects(pending, refused("actions.forbidden"));
   assert.ok(inFlightTicks >= 2, "monitor polls pure in-memory dispatch.assertCurrent()");
@@ -231,8 +233,8 @@ test("C3-4: in-flight image generation avoids 200ms SQLite polling, catches pull
   // 2. After a normal generation finishes, its onModelProvidersChanged subscription is disposed (no listener leak).
   const done = await r.draw(model);
   assert.equal(done.images.length, 1);
-  sqlitePrepares = 0;
+  providerReads = 0;
   modelProvidersChanged(r.home);
-  assert.equal(sqlitePrepares, 0, "completed generation unsubscribed its model-provider change listener");
+  assert.equal(providerReads, 0, "completed generation unsubscribed its model-provider change listener");
   spy.mock.restore();
 });

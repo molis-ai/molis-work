@@ -3,7 +3,7 @@
 // and the run red.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -111,6 +111,60 @@ test(${JSON.stringify(name)}, () => {
     assert.equal(existsSync(record.home), false, "each file's Home is removed after it");
   }
   assert.deepEqual(readdirSync(made).filter((name) => name === "inherited"), [], "nothing was written to the caller's Home");
+});
+
+test("each file has a temporary directory of its own, removed with whatever the file left there: after a pass, a failure and a timeout, alone and in the pool", () => {
+  const made = directory(), seen = path.join(made, "seen"), shared = path.join(made, "tmp"), output = path.join(made, "output");
+  mkdirSync(shared);
+  const write = (name: string, end: string) => {
+    const file = path.join(made, `${name}.test.mjs`);
+    writeFileSync(file, `import test from "node:test";
+import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+test("leaves a directory", async () => {
+  const left = mkdtempSync(path.join(tmpdir(), "left-"));
+  writeFileSync(path.join(left, "file"), "x");
+  appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ temporary: tmpdir(), home: process.env.MOLIS_WORK_HOME, output: process.env.MOLIS_WORK_TEST_OUTPUT, slots: process.env.MOLIS_WORK_SLOT_DIR }) + "\\n");
+  ${end}
+});`);
+    return file;
+  };
+  const passes = write("passes", ""), fails = write("fails", 'throw new Error("planted failure");'), hangs = write("hangs", "await new Promise((resolve) => setTimeout(resolve, 60_000));");
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: shared, MOLIS_WORK_TEST_OUTPUT: output };
+  delete env.MOLIS_WORK_SLOT_DIR;
+  const run = (...args: string[]) => spawnSync(process.execPath, [runner, ...args], { encoding: "utf8", env, timeout: 60_000 }).status;
+  assert.equal(run(passes), 0);
+  assert.equal(run(fails), 1);
+  assert.equal(run("--jobs", "2", "--timeout-seconds", "5", passes, hangs), 1);
+  const records = readFileSync(seen, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<"temporary" | "home" | "output" | "slots", string>);
+  assert.equal(records.length, 4);
+  assert.equal(new Set(records.map((record) => record.temporary)).size, 4);
+  for (const record of records) {
+    assert.equal(existsSync(record.temporary), false, `${record.temporary} is gone`);
+    assert.equal(path.dirname(record.home), record.temporary);
+    assert.equal(record.output, output, "what a person looks at later goes where the caller said");
+    assert.equal(record.slots, path.join(realpathSync(shared), "molis-work-slots"), "every run on the machine keeps queueing in one place");
+  }
+});
+
+test("a run removes the temporary directories of runs that were killed, and only those", async () => {
+  const { prepareIsolatedTestEnv } = await import("../scripts/ci-linux-probe/run.mjs");
+  const first = await prepareIsolatedTestEnv();
+  const parent = path.dirname(first.temporary);
+  const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  const abandoned = path.join(parent, `mwt-${ended}-AbCdEf`), unrelated = path.join(parent, `mwt-${ended}-not-ours`);
+  scratch.push(abandoned, unrelated);
+  mkdirSync(abandoned); mkdirSync(unrelated);
+  const second = await prepareIsolatedTestEnv();
+  try {
+    assert.equal(existsSync(abandoned), false);
+    assert.ok(existsSync(unrelated));
+    assert.ok(existsSync(first.temporary), "a run that is still going keeps its directory");
+  } finally {
+    await first.cleanup(); await second.cleanup();
+  }
+  assert.equal(existsSync(first.temporary), false);
 });
 
 test("CIP-11: the default runner starts one file locally and uses CI capacity on a runner", () => {

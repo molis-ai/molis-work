@@ -16,7 +16,7 @@ export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessi
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-parts.js";
 /** Memory scene classification and session-binding role protocol helpers (PEQ-09). */
 
-export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, MEMORY_SESSION_SCENE_SCHEMA, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
+export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
 export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
 
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
@@ -55,8 +55,8 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
 /** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
-export const memoryLine = ({ memory_id, spaces, text, created_at, check_first }: Pick<MemoryItem, "memory_id" | "spaces" | "text" | "created_at" | "check_first">, here: string | null) =>
-  ({ memory_id, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}) });
+export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "conflicts_with">, here: string | null) =>
+  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(conflicts_with ? { conflicts_with } : {}) });
 
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
@@ -91,7 +91,6 @@ export type MemoryConsumer = "assistant" | "agent" | "ui" | "plugin" | "mcp";
 export const MEMORY_KINDS: readonly MemoryKind[] = ["preference", "convention", "fact", "experience"];
 export const MEMORY_SOURCES: readonly MemorySource[] = ["said", "accepted", "auto", "imported", "manual", "plugin"];
 export const MEMORY_CONSUMERS: readonly MemoryConsumer[] = ["assistant", "agent", "ui", "plugin", "mcp"];
-export const MEMORY_LIFECYCLES = ["session", "short-term", "long-term"] as const;
 export interface MemoryAssociatedObject { plugin_id: string; kind: string; id: string }
 
 /**
@@ -152,6 +151,8 @@ export interface MemoryItem {
   expires_at: string | null;
   /** 用前先查: what it says may have changed since, so whoever uses it looks first at how things are now. */
   check_first?: true;
+  /** Those an AI may read here that say otherwise, until the person settles which holds. Only an AI's listing names them. */
+  conflicts_with?: string[];
   approved_by: MemoryApproval | null;
   /** A plugin's own memory: only that plugin writes it. Null for the person's and the project's shared memories. */
   plugin_id: string | null;

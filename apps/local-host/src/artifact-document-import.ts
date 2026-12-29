@@ -13,7 +13,7 @@ import {
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type LibraryAssetWriter, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
-import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { isPathWithin, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import {
   catalogLabel, listConnectorConnectionViews, resolveApiConnection, withAccount, withConnectorConnections, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
@@ -340,11 +340,6 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
 /** Reading a `project://` reference from the project's workspace: bounded, contained in the root, text only. */
 const MAX_PROJECT_REFERENCE_BYTES = 512 * 1024;
 
-function isWithinDirectory(candidate: string, directory: string): boolean {
-  const relative = path.relative(directory, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
-
 function splitProjectLocator(locator: string): { path: string; anchor: string | null } {
   const hashIndex = locator.indexOf("#");
   const locatorPath = hashIndex >= 0 ? locator.slice(0, hashIndex) : locator;
@@ -373,14 +368,14 @@ function resolveProjectReference(projectRoot: string, locator: string, authorize
   try { realRoot = fs.realpathSync(path.resolve(projectRoot)); }
   catch { throw hostErrors.project_reference_not_found("Project reference root is unavailable", { key: "workbench.project.error.root-unavailable" }); }
   const candidate = path.resolve(realRoot, ...projectReferenceSegments(locator));
-  if (!isWithinDirectory(candidate, realRoot)) throw hostErrors.project_reference_invalid("Project reference escapes its root", { key: "workbench.project.error.relative-path" });
+  if (!isPathWithin(realRoot, candidate)) throw hostErrors.project_reference_invalid("Project reference escapes its root", { key: "workbench.project.error.relative-path" });
   let realFile: string;
   try { realFile = fs.realpathSync(candidate); }
   catch {
     authorizePath?.(candidate);
     throw hostErrors.project_reference_not_found("Referenced project file is missing", { key: "workbench.project.error.file-missing" });
   }
-  if (!isWithinDirectory(realFile, realRoot)) throw hostErrors.project_reference_invalid("Project link resolves outside its root", { key: "workbench.project.error.relative-path" });
+  if (!isPathWithin(realRoot, realFile)) throw hostErrors.project_reference_invalid("Project link resolves outside its root", { key: "workbench.project.error.relative-path" });
   authorizePath?.(realFile);
   const statResult = fs.statSync(realFile);
   if (!statResult.isFile()) throw hostErrors.project_reference_invalid("Project reference is not a regular file", { key: "workbench.project.error.text-only" });

@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { actionSchemaForModel, ActionError, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -127,7 +128,7 @@ export function createActionMcpPorts(options: {
         throw new ActionError("actions.input_invalid", "Expected MCP arguments wrapped in the input field", { kind: "invalid", text_key: "common.error.invalid" });
       }
       // The listed tool's own provider: a same-named action of another provider is a different tool.
-      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      const reference = actionReferenceOf(view);
       const result = await options.service.invoke(caller, reference, wrapped ? arguments_.input : arguments_);
       const structuredContent = objectSchema(view.action.output_schema)
         ? result as Record<string, unknown> : { result: result ?? null };

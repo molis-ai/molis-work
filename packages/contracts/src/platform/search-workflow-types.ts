@@ -1,8 +1,9 @@
 import { objectSchema as object } from "./shared-helpers.js";
-import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionReference, ActionSchema } from "./actions.js";
+import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema } from "./actions.js";
 import { type PluginRefreshPolicy, NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, bindActionHandler, type ActionSubject } from "./action-types-meta.js";
 import type { ActionIntake } from "./intake-file-types.js";
+import { isRecord } from "./json.js";
 import type { TextRef } from "./ui-surface-types.js";
 
 // ── schema-fit.ts ──
@@ -12,8 +13,6 @@ import type { TextRef } from "./ui-surface-types.js";
  * extra optional fields and an omitted optional `output_schema` do not matter. One check for the SDK (on a Manifest) and the platform's
  * services (on a directory), so every owner is held to the same reading.
  */
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
 const branchesOf = (schema: Record<string, unknown>, key: "anyOf" | "oneOf" | "allOf"): Record<string, unknown>[] | undefined => {
   const value = schema[key];
   return Array.isArray(value) && value.length > 0 && value.every(isRecord) ? value : undefined;
@@ -120,7 +119,12 @@ export const SEARCH_ENTRIES_OUTPUT_TYPE = "molis.search.entries.page.v1";
 export interface SearchOpenTarget { surface: string; id: string }
 /** Static declaration read from the directory: which object kinds a source lists, and where each opens. */
 export interface SearchSourceKind {
-  kind: string; title: string; surface: string;
+  kind: string;
+  /** What an object of this kind is called, in English: models read it, and people do where `title_text` has no word. */
+  title: string;
+  /** The same name in the declaring plugin's own dictionary (the Workbench's for a platform source), shown to people in their language. One line, no arguments. */
+  title_text?: TextRef;
+  surface: string;
   /** The icon an object of this kind shows wherever the shell draws one (the SDK's `PLUGIN_ICON_NAMES`); none is a plain file (M8). */
   glyph?: string;
   /**
@@ -241,10 +245,6 @@ export interface WorkflowContentStation {
 }
 /** Whether what a person reads (a message, a note, an event) can be handed to this station. A table goes to a `"table"` station from whoever has one and names it. */
 export const receivesText = (station: WorkflowContentStation | undefined): boolean => station?.role === "receive" && station.receives !== "table";
-export interface WorkflowContentBinding {
-  readonly provider_id: string;
-  readonly actions: Readonly<Partial<Record<WorkflowContentRole, ActionReference>>>;
-}
 export interface WorkflowPayload {
   readonly title: string;
   readonly body: string;

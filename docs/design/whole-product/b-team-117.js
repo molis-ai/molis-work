@@ -9,13 +9,14 @@ const t2re = () => { if (showing("chat")) draw(); else { foot(); talk(); } const
 const t2in = (ms, f) => { const me = T2(); setTimeout(() => { if (T2() === me) { f(); t2re(); } }, still() ? 0 : ms); };
 
 /* ---- @：一张名单，选了就写进这句话里。角色和插件一样用 ---- */
-const T2LOOK = () => L("只看不改", "look only", "見るだけ");
-const T2WHO = () => [[CD, L("在代码仓库里改", "works in the repository", "リポジトリで作業")], [CD, L("不动文件", "changes nothing", "変更しない"), 1], ...[1, 2, 3].map(i => [i, ROLES()[i][1]]), [ZM, T2()?.zm ? L("配字幕", "subtitles", "字幕") : L("还没有模型", "no model yet", "モデル未設定")]];
+/* 只看还是改，助理按这句话的意思定；样稿里用这几个说法演示 */
+const T2LOOK = /先别改|别动|只看|不要改|don.t change|look only|変更しない|見るだけ/i;
+const T2WHO = () => [[CD, L("在代码仓库里改", "works in the repository", "リポジトリで作業")], ...[1, 2, 3].map(i => [i, ROLES()[i][1]]), [ZM, T2()?.zm ? L("配字幕", "subtitles", "字幕") : L("还没有模型", "no model yet", "モデル未設定")]];
 {
   const m0 = mention; mention = function (t) {
     if (!T2() || !t || t.k !== "@" || subOf(T2().k)) return m0(t);
     $("#mn")?.remove(); const has = s => s.toLowerCase().includes(t.q);
-    const o = [...T2WHO().map(([who, r, look]) => ({ n: t2nm(who) + (look ? " · " + T2LOOK() : ""), r, who, at: 1, g: 1 })), ...THINGS().filter(x => !S.att.some(a => a.n === x.n)).slice(0, t.q ? 4 : 2).map(x => ({ ...x, r: "", att: 1, g: 2 }))].filter(x => has(x.n));
+    const o = [...T2WHO().map(([who, r]) => ({ n: t2nm(who), r, who, at: 1, g: 1 })), ...THINGS().filter(x => !S.att.some(a => a.n === x.n)).slice(0, t.q ? 4 : 2).map(x => ({ ...x, r: "", att: 1, g: 2 }))].filter(x => has(x.n));
     if (!o.length) { S.mn = null; return; }
     S.mn = { t, o, i: S.mn && S.mn.t.k === "@" ? Math.min(S.mn.i, o.length - 1) : 0 }; const b = box(); let g = 0;
     $(".app").insertAdjacentHTML("beforeend", `<div class="menu" id="mn" role="listbox" aria-label="${L("交给谁", "Hand to", "任せる相手")}" style="left:${b.l}px;bottom:${b.b + 9}px;width:${Math.min(320, b.w)}px">${o.map((x, i) => { const h = x.g !== g ? gh(x.g === 1 ? L("让助理交给", "The Assistant hands it to", "アシスタントから任せる") : L("带上", "Bring along", "添える")) : ""; g = x.g; return h + rw({ ...x, a: "pick", v: i, x: `role="option" aria-selected="${i === S.mn.i}" id="mn${i}"` }); }).join("")}</div>`);
@@ -53,7 +54,7 @@ const t2go = p => {
     t2in(1100, () => {
       m.st = "sent"; if (!jobs.length && last?.chk) { jobs.push([last.w, v]); m.more = 1; }
       const now = !hit.length && !jobs.length && t.ps.findLast(p => ["run", "you"].includes(p.s) && !p.own); if (now) { m.live = now.id; (now.x ||= []).push(v); return; }
-      jobs.forEach(([w, part]) => { if (w === ZM && !t.zm) return void (m.cant = part, m.cantw = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])) }); const look = w === CD && part.startsWith("· " + T2LOOK()), said = look ? part.slice(T2LOOK().length + 2).trim() : part, whole = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])), look }; const p = t2add(w, said, !look && /场次选择|session picker|回の選択/i.test(said) ? { kind: "pick", n: T2N(), ...whole } : { more: m.more, ...whole }); m.ids.push(p.id); t2go(p); });
+      jobs.forEach(([w, part]) => { if (w === ZM && !t.zm) return void (m.cant = part, m.cantw = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])) }); const look = w === CD && T2LOOK.test(part), said = part, whole = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])), look }; const p = t2add(w, said, !look && /场次选择|session picker|回の選択/i.test(said) ? { kind: "pick", n: T2N(), ...whole } : { more: m.more, ...whole }); m.ids.push(p.id); t2go(p); });
     });
   };
 }
@@ -107,7 +108,7 @@ const T2REC = (k, x) => {
   const g0 = TB["doc:guide"]; TB["doc:guide"] = () => {
     const b = g0(), t = T2(); if (!t || t.k !== "doc:guide") return b;
     const it = b.items.filter(x => x.id !== "g5"); it.splice(-1, 0, ...t.ps.map(p => T(p.id, p.s, p.w, p.n, { code: p.w === CD, r: p.g ? "" : L("刚开始", "just started", "開始直後") })));
-    walk(it, x => { if (x.w) x.by = t2nm(x.w) + (t2p(x.id)?.look ? " · " + T2LOOK() : ""); }); return { ...b, items: it };
+    walk(it, x => { if (x.w) x.by = t2nm(x.w); }); return { ...b, items: it };
   };
   const b0 = BOARD; BOARD = function (k) {
     const t = T2(), h = b0(k); if (!t || t.k !== k || !t.goal) return h; const l = []; walk(tbOf(k).items, x => { if (!x.c && !["g1", "g2"].includes(x.id)) l.push(x); }); const ok = l.filter(x => x.s === "ok").length;

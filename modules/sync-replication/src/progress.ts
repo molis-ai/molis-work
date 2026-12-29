@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import type { SpaceSyncPolicy, SpaceSyncProgress } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { syncNamespace } from './sync-errors.js';
 import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-sync-journal';
@@ -8,17 +8,15 @@ type Conflict = { key: string; reason: string; waiting?: boolean };
 export type ConflictCursor = ReplicaConflictCursor;
 
 export function conflictPage(conflicts: Conflict[], after?: ConflictCursor): ReplicaConflictPage {
-  const ordered = [...conflicts].sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key)));
-  const waitingCount = ordered.filter(item => item.waiting).length;
-  // A waiting item may become actionable and move before the cursor, even if the counts stay the same.
-  const snapshot = after || ordered.length > 100 ? createHash('sha256').update(JSON.stringify(ordered.map(row => [row.key, !!row.waiting]))).digest('base64url') : '';
-  const restarted = !!after && snapshot !== after.snapshot;
-  const remaining = after && !restarted ? ordered.filter(item => Number(!!item.waiting) > Number(after.waiting)
-    || (!!item.waiting === after.waiting && item.key > after.key)) : ordered;
-  const items = remaining.slice(0, 100);
-  const last = items.at(-1);
-  return { conflicts: items, waitingCount, restarted, decisionCount: ordered.length - waitingCount,
-    nextConflict: remaining.length > items.length && last ? { key: last.key, waiting: !!last.waiting, snapshot } : null };
+  // The owner has already filtered this list. Without its own revision it must be read afresh on every call.
+  const window = createSyncConflictIndex(() => null);
+  const visible = () => conflicts;
+  let page = window(after ? { after } : {}, visible);
+  const restarted = !!after && page.snapshot !== after.snapshot;
+  if (restarted) page = window({}, visible);
+  const items = page.conflicts.slice(0, 100), last = items.at(-1);
+  return { conflicts: items, waitingCount: page.waitingCount, restarted, decisionCount: page.decisionCount,
+    nextConflict: last && page.conflicts.length > items.length ? { key: last.key, waiting: !!last.waiting, snapshot: page.snapshot } : null };
 }
 
 /** Presentation only; this never acknowledges an owner or changes policy/cursors. */

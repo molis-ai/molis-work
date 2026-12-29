@@ -3,12 +3,12 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentActionOffer, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionKey, directEligible } from "../change-undos.js";
@@ -23,7 +23,7 @@ import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
+import { extractActionDelegation, isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { runningHomePluginText } from "../running-plugin-text.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -49,7 +49,6 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
 }
 
 
-export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /**
  * What comes of a conversation a plugin opened goes to it, so what is the person's own is read there only while that plugin declares and holds
@@ -91,7 +90,7 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))
+    && !disabled.has(actionKey(actionReferenceOf(view)))
     && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
@@ -151,6 +150,8 @@ export function assistantRoundActions(
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void,
   accountChoice = invokeDirectly,
   selected_files?: ActionCallContext["selected_files"],
+  /** Keeps several things as one card (decision 132). `find` is one action as this round is offered it now. */
+  offerCard?: (card: AgentOfferCard, find: (reference: ActionReference) => Promise<ActionView | undefined>, signal?: AbortSignal) => Promise<{ offer_id?: string; left_out: number[] }>,
 ): AgentStartAuthority {
   const reference = workReference(work);
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
@@ -203,6 +204,7 @@ export function assistantRoundActions(
           signal?.throwIfAborted();
           return offer(proposal, view ? [view] : [], signal);
         } } : {}),
+        ...(offerCard ? { offerCard: (card: AgentOfferCard, signal?: AbortSignal) => offerCard(card, action => catalog.discoverOne(action, validate, sessionId), signal) } : {}),
         ...(delegation ? { delegate: delegation } : {}),
         ...(delivery ? { deliver: delivery } : {}),
         ...(memory ? { memory } : {}),
@@ -302,7 +304,7 @@ function createRoundActionCatalog(
     const reach = () => {
       ended.signal.throwIfAborted();
       const rows = references.map(action => localHost.inspectOneActionMetadata ? localHost.inspectOneActionMetadata(caller, action, reference)
-        : localHost.inspectActionMetadata(caller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id));
+        : localHost.inspectActionMetadata(caller, reference).find(row => isExactAction(row, action)));
       const found = accepted(rows.filter(row => row !== undefined), caller), held = new Set(found.flatMap(row => row.action.permissions));
       if (found.length !== references.length || !permissions.every(permission => held.has(permission))) {
         throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
@@ -317,7 +319,7 @@ function createRoundActionCatalog(
   // What this round was last shown, with availability: a change runs directly only if its undo is available now.
   let discovered: readonly ActionView[] = [];
   const knownViews = new Map<string, ActionView>();
-  const remember = (view: ActionView) => { knownViews.set(actionKey(actionReference(view)), view); };
+  const remember = (view: ActionView) => { knownViews.set(actionKey(actionReferenceOf(view)), view); };
   const discover = async (validate?: () => void | Promise<void>, sessionId?: string) => {
     discovered = await service().discover(await context(validate, undefined, sessionId));
     knownViews.clear();
@@ -371,13 +373,13 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   const { localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented } = deps;
   const { accepted, knownViews, lookupOne, discover } = catalog;
   await validate?.();
-  const caller = base(sessionId), action = actionReference(view);
+  const caller = base(sessionId), action = actionReferenceOf(view);
   const undo = automaticPolicy && view.action.undo;
   const undoRef = undo ? { capability_id: undo.capability_id, provider_id: action.provider_id } : undefined;
   const related = undoRef ? (knownViews.get(actionKey(undoRef)) ?? await lookupOne(undoRef, validate, sessionId)) : undefined;
   const policy = holdActionPolicy?.(actionKey(action), automaticPolicy === "reversible");
   const confirmation = holdActionPolicy?.(actionKey(action), true);
-  const undoPolicy = related && holdActionPolicy?.(actionKey(actionReference(related)));
+  const undoPolicy = related && holdActionPolicy?.(actionKey(actionReferenceOf(related)));
   const assertEnabled = () => {
     policy?.(); undoPolicy?.();
     if (accepted([view], caller).length !== 1 || related && accepted([related], caller).length !== 1)
@@ -389,7 +391,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   const permissions = view.action.account?.send?.upload ? (await currentContext()).permissions
     : [...view.action.permissions, ...related?.action.permissions ?? []];
   const held = localHost.prepareActionReview({ ...caller, account_visible, permissions,
-    allowed_actions: related ? [action, actionReference(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReference(related));
+    allowed_actions: related ? [action, actionReferenceOf(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReferenceOf(related));
   const mcp = await localHost.holdMcpTool?.(view);
   const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };
   const confirmationRequired = () => { confirmation?.(); return confirmAlways?.().has(actionKey(action)) === true; };
@@ -429,21 +431,21 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   try { caller = await currentContext(signal); }
   catch (error) {
     if (!signal?.aborted) throw error;
-    const cached = knownViews.get(actionKey(action)) ?? catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
+    const cached = knownViews.get(actionKey(action)) ?? catalog.offered().find(row => isExactAction(row, action));
     if (cached?.operation === "command") return await stoppedBeforeDispatch(cached);
     const metadataCaller = base(sessionId);
     let view: Omit<ActionView, "availability"> | undefined;
     try {
       const raw = localHost.inspectOneActionMetadata
         ? localHost.inspectOneActionMetadata(metadataCaller, action, reference)
-        : localHost.inspectActionMetadata(metadataCaller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
+        : localHost.inspectActionMetadata(metadataCaller, reference).find(row => isExactAction(row, action));
       view = raw && accepted([raw], metadataCaller)[0];
     } catch { throw error; }
     if (view?.operation === "command") return await stoppedBeforeDispatch(view);
     throw error;
   }
-  const meta = catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
-  const view = knownViews.get(actionKey(meta ? actionReference(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
+  const meta = catalog.offered().find(row => isExactAction(row, action));
+  const view = knownViews.get(actionKey(meta ? actionReferenceOf(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
   if (signal?.aborted && view && view.operation === "command") {
     return await stoppedBeforeDispatch(view);
   }
@@ -571,8 +573,8 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     // Linked: the change names one kind of object as its result (result_subject is read with it), and that kind can be
     // read back. A result whose kind nobody reads would sit in the work as a bare identifier.
     // One that answers with something else than its kind (`result_subject: false`) says so itself: neither a linked result nor a gap.
-    const other = commands.filter(view => view.action.result_subject === false), named = commands.filter(view => view.action.subject_kinds.length === 1 && !other.includes(view));
-    const linked = named.filter(view => readableAnywhere.has(view.action.subject_kinds[0]!));
+    const other = commands.filter(view => view.action.result_subject === false), named = commands.filter(view => actionResultKind(view.action));
+    const linked = named.filter(view => readableAnywhere.has(actionResultKind(view.action)!));
     const searchable = rows.some(view => Boolean((view.action as { search_source?: unknown }).search_source));
     const undescribed = rows.filter(view => !view.action.description?.trim() || view.action.description.trim() === view.action.title.trim());
     const untitled = rows.filter(view => Object.values((view.action.input_schema as Schema | undefined)?.properties ?? {}).some(field => !field.title && !field.description));
@@ -582,7 +584,7 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     else for (const kind of unread) gaps.push({ area: "context", text: uiText.text("workbench.assistant-contributions.unreadable-kind", { kind }) });
     const unnamed = commands.filter(view => !named.includes(view) && !other.includes(view)), unreadable = named.filter(view => !linked.includes(view));
     if (unnamed.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unnamed-result", { count: unnamed.length, examples: examples(unnamed) }) });
-    if (unreadable.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unreadable-result", { count: unreadable.length, kinds: listArg([...new Set(unreadable.flatMap(view => view.action.subject_kinds.slice(0, 1)))]), examples: examples(unreadable) }) });
+    if (unreadable.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unreadable-result", { count: unreadable.length, kinds: listArg([...new Set(unreadable.map(view => actionResultKind(view.action)!))]), examples: examples(unreadable) }) });
     if (undescribed.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.no-purpose", { count: undescribed.length, examples: examples(undescribed) }) });
     if (untitled.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.unlabeled-input", { count: untitled.length, examples: examples(untitled) }) });
     return { provider_id: provider.provider_id, title: provider.title, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),

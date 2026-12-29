@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "./actions.js";
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, ActionError, searchRevisionOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, actionErrorFromAvailability, findSubjectReader, subjectContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DirectoryList, DirectoryListInput, DirectoryTools, DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -230,7 +231,7 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
     throw new ActionError("actions.subject_unavailable", "No reader for this subject", { text_key: "common.error.subject-unavailable" });
   }
   const selected = lookup.view;
-  const reader = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
+  const reader = actionReferenceOf(selected);
   return { context: await readSubjectContext(client, caller, subject, reader, mode), reader };
 }
 

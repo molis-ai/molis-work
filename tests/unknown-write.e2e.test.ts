@@ -159,17 +159,17 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     /** The row and the first words read under it, as the record stands and once its beginning is in view. */
     const clear = async (buttons: number, whole: boolean) => {
       await page.wait(`document.querySelectorAll(".assistant-task-record [data-subtask-action]").length === ${buttons}`, { timeoutMs: 30_000 });
-      const seen = await page.evaluate<Record<"row" | "read" | "words", { top: number; bottom: number }> & { began: boolean; out: string[] }>(`(async () => {
+      const seen = await page.evaluate<Record<"row" | "read" | "words", { top: number; bottom: number }> & { began: boolean; room: boolean; out: string[] }>(`(async () => {
         const record = document.querySelector(".assistant-task-record"), row = record.querySelector(".mw-subtask__context"), read = record.querySelector("[data-subtask-thread]");
         await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-        const began = read.scrollTop === 0, box = node => { const { top, bottom } = node.getBoundingClientRect(); return { top, bottom }; }, line = row.getBoundingClientRect();
+        const began = read.scrollTop === 0, room = read.scrollHeight <= read.clientHeight, box = node => { const { top, bottom } = node.getBoundingClientRect(); return { top, bottom }; }, line = row.getBoundingClientRect();
         read.scrollTop = 0;
-        return { began, row: box(row), read: box(read), words: box([...read.querySelectorAll("p")].find(one => one.checkVisibility() && one.textContent.trim())),
+        return { began, room, row: box(row), read: box(read), words: box([...read.querySelectorAll("p")].find(one => one.checkVisibility() && one.textContent.trim())),
           out: [...row.querySelectorAll("[data-subtask-action]")].filter(one => { const at = one.getBoundingClientRect(); return at.left < line.left - 1 || at.right > line.right + 1 || at.top < line.top || at.bottom > line.bottom; }).map(one => one.textContent.trim()) };
       })()`), said = JSON.stringify(seen);
       assert.ok(seen.row.bottom > seen.row.top && seen.row.bottom <= seen.read.top + 1 && seen.row.bottom <= seen.words.top, said);
       assert.deepEqual(seen.out, [], "every button stands in the row");
-      if (whole) assert.equal(seen.began, true, "with room for it, what the record says stands whole: " + said);
+      if (whole && seen.room) assert.equal(seen.began, true, "with room for it, what the record says stands whole: " + said);
     };
     await page.viewport(1440, 900);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });

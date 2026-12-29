@@ -15,8 +15,8 @@ import { readComposerMaterials } from "./assistant-attachments.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { assistantErrors, assistantFailure } from "./assistant-errors.js";
 import { adoptSession } from "./assistant-executor.js";
-import { checkLanding } from "./assistant-external-sessions.js";
-import { assertRoundToAddress, checkDelivery } from "./assistant-inputs.js";
+import { checkLanding, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
+import { assertRoundToAddress, checkDelivery, checkNamed } from "./assistant-inputs.js";
 import { assertSameWorkItem, eventServes, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
 import { assertRoleMaterials, reaskMaterial, type AssistantRoundMaterials } from "./assistant-round-materials.js";
@@ -92,7 +92,7 @@ function validateSendInput(deps: SendDeps, input: AssistantSendInput, caller: As
       || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
     deps.store.get(deps.actorId, input.work_id);
   }
-  return { author, text, original_input, materials, context, choice };
+  return { author, text, original_input, materials, context, choice, hand_to: checkNamed(input) };
 }
 
 async function handleSendFailure(
@@ -232,6 +232,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     work = await chooseCharacter(store, actorId, ports.characters, work, input.character, assertInput);
     if (created && input.character === undefined && !work.delegated_by && !work.arrangement && work.executor.kind === "assistant" && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
     if (materials.some(item => item.reference)) materials = await deps.materials.readReferences(work, materials);
+    if (validated.hand_to && work.executor.kind === "plugin") throw assistantErrors.invalid("A plugin's conversation hands nothing on", { key: "common.error.invalid" });
     const methods = await deps.materials.chosenMethods(work, materials);
     if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, store.rounds(work.work_id), (await ports.host()).adapter(RUNTIME)));
     assertRoleMaterials(methods.chosen, store.preferences.budgets(actorId).untrustedChars);
@@ -249,10 +250,11 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     }
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
-    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, event: caller.page_event, folder, ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, event: caller.page_event, folder, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}), ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.
+        if (methods.chosen.length || validated.hand_to) store.addToRound(draftWorkId, run_id, { key: `send.${input.request_id}`, materials: stripExternalSessionPersistence(methods.chosen, context).materials, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}) });
         const reading = caller.terminal_reading;
         if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
       }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { serviceInstance, servicePlugin, startFixture, startService } from "./fixtures/integration-plugins.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-service-connectors";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { homeIntegrationRegistry, IntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
-import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, homeSqlitePath, peekSealedEntry, resolveHomeSecurityDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 const probeToken = (n: number) => `fixture-declarer-token-${String(n).padStart(4, "0")}`;
@@ -112,11 +112,11 @@ test("RAC-2520 the connection and its confirmed addresses are written in one tra
   const directory = await home(t);
   // RAC-2758/2759/2760: the real file-backed vault is an external effect of the SQLite transaction.
   const sentinelRef = "fixture-connection-rollback-sentinel", sentinelValue = probeToken(8);
-  const secrets = () => runWithMolisWorkHome(directory, () => ({ meta: readSecretsFileMeta(),
+  const secrets = () => runWithMolisWorkHome(directory, () => ({ file: JSON.parse(readFileSync(join(resolveHomeSecurityDirectory(), "secrets.json"), "utf8")) as { backend: string; entries: object },
     sealed: peekSealedEntry(sentinelRef), value: createFileSecretStore().get(sentinelRef) }));
   runWithMolisWorkHome(directory, () => createFileSecretStore().put(sentinelRef, sentinelValue));
   const before = secrets();
-  assert.equal(before.meta.backend, "aes-gcm-file");
+  assert.equal(before.file.backend, "aes-gcm-file");
   assert.ok(before.sealed);
   assert.equal(before.value, sentinelValue);
   withConnectorConnections(directory, () => undefined);
@@ -128,7 +128,7 @@ test("RAC-2520 the connection and its confirmed addresses are written in one tra
     store.createToken({ serviceId: "github", displayName: "Probe account", token: probeToken(6) })), /confirmation refused/);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM connector_connections").get() as { n: number }).n, 0, "no connection without its confirmation");
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM connector_connection_confirmations").get() as { n: number }).n, 0, "no confirmation from the rolled-back transaction");
-  assert.equal(secrets().meta.entryCount, before.meta.entryCount, "RAC-2758 a refused confirmation leaves no credential in the persistent vault");
+  assert.deepEqual(Object.keys(secrets().file.entries), Object.keys(before.file.entries), "RAC-2758 a refused confirmation leaves no credential in the persistent vault");
   assert.deepEqual(secrets(), before, "the sentinel's reference, sealed value and plaintext survive compensation");
   db.exec("DROP TRIGGER refuse_confirmation");
   const made = withConnectorConnections(directory, store => store.createToken({ serviceId: "github", displayName: "Probe account", token: probeToken(7) }));
@@ -136,7 +136,7 @@ test("RAC-2520 the connection and its confirmed addresses are written in one tra
   assert.ok(runWithMolisWorkHome(directory, () => peekSealedEntry(made.credential_ref!)), "RAC-2759 the successful connection has a sealed credential");
   assert.equal(withConnectorConnections(directory, store => store.resolveToken(made.connection_id, "github")), probeToken(7));
   const after = secrets();
-  assert.equal(after.meta.entryCount, before.meta.entryCount + 1, "only the successful connection adds a credential");
+  assert.equal(Object.keys(after.file.entries).length, Object.keys(before.file.entries).length + 1, "only the successful connection adds a credential");
   assert.deepEqual({ sealed: after.sealed, value: after.value }, { sealed: before.sealed, value: before.value }, "the successful write preserves the sentinel");
 });
 
@@ -210,7 +210,7 @@ test("authorization presentation cleanup discards bound protocol sessions, delet
   clearConnectorAuthorizationPresentation(untouched, randomUUID());
   clearConnectorAuthorizationPresentation(untouched, "not-a-uuid");
   assert.equal(existsSync(homeSqlitePath(untouched, "home")), false);
-  assert.equal(existsSync(runWithMolisWorkHome(untouched, () => readSecretsFileMeta().path)), false);
+  assert.equal(existsSync(runWithMolisWorkHome(untouched, () => join(resolveHomeSecurityDirectory(), "secrets.json"))), false);
 
   // Direct cleanup: bound protocol session + staged protocol secrets + presentation secret are all removed.
   const authId = randomUUID();

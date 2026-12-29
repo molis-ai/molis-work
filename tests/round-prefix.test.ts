@@ -72,7 +72,7 @@ for (const who of ["Coding", "the Assistant"] as const) test(`${who} hands a par
     () => "The proofreader is checking them.",
     said => ({ name: "follow-up-delegated-work", input: { work_id: /work_id\\*":\\*"([^"\\]+)/.exec(said)?.[1], text: "ADD_IT_TOO" } }), () => "It is adding the fix.",
     // What came back is still to be finished on the board, a call at a time; the step of the Assistant's work ends with the work.
-    said => who === "Coding" ? finish(script, "The notes are complete.")(said) : "The notes are complete.", () => "Yes."], { thinking: true, part: { brief: "CHECK_THE_NOTES", asked: "HAVE_THEM_CHECKED", script: [() => "ONE_FIX_IS_MISSING", () => "NOW_IT_IS_THERE"] } });
+    said => who === "Coding" ? finish(script, "The notes are complete.")(said) : "The notes are complete.", () => "Yes."], { thinking: true, part: { brief: "CHECK_THE_NOTES", script: [() => "ONE_FIX_IS_MISSING", () => "NOW_IT_IS_THERE"] } });
   role = proofreader(f.home, project);
   await say("HAVE_THEM_CHECKED");
   await until(() => script.length <= 1, () => `it goes on by itself: ${script.length} left, ${parts.length} of the part`);
@@ -163,7 +163,7 @@ test("a sub-task tried again after the person's next message changes a file it h
   const { f, project, coding, parts, say, open } = await conversation(t, "Coding", [
     () => ({ name: "board-open", input: { id: "notes", title: "Change the notes", onFailure: "block-for-human" } }),
     () => ({ name: "delegate-work", input: { subagent: { instruction: "CHANGE_A of the notes", idempotencyKey: "change", tools: ["read", "write"], maxTurns: 1 } } }), at("notes", "blocked"), () => "It is not done.", () => "Two."],
-    { part: { brief: "CHANGE_A", asked: "HAVE_IT_CHANGED", script: [read("a.txt"), () => ({ name: "write", input: { path: "a.txt", text: "NEW" } }), () => "Changed."] } });
+    { part: { brief: "CHANGE_A", script: [read("a.txt"), () => ({ name: "write", input: { path: "a.txt", text: "NEW" } }), () => "Changed."] } });
   await writeFile(join(f.directory, "a.txt"), "OLD");
   await f.host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "workspace-auto");
   const run = (await say("HAVE_IT_CHANGED"))!;
@@ -281,7 +281,7 @@ for (const [who, meanwhile] of [["Coding", "nothing"], ["Coding", "another"], ["
     ...(who === "Coding" ? [() => ({ name: "board-open", input: { id: "notes", title: "Check the notes", onFailure: "block-for-human" } })] : []),
     () => ({ name: "delegate-work", input: { title: "Release notes", brief: "CHECK_THE_NOTES against the change list.", acceptance: "EVERY_FIX_IS_IN", role } }),
     () => "The proofreader is checking them.", () => "Two.", said => who === "Coding" ? finish(script, "The notes are complete.")(said) : "The notes are complete.", () => "Yes."],
-    { part: { brief: "CHECK_THE_NOTES", asked: "HAVE_THEM_CHECKED", script: [async () => { await back.promise; return "ONE_FIX_IS_MISSING"; }] } });
+    { part: { brief: "CHECK_THE_NOTES", script: [async () => { await back.promise; return "ONE_FIX_IS_MISSING"; }] } });
   role = proofreader(f.home, project);
   const pick = await skill(picked), other = await skill(another);
   await say("HAVE_THEM_CHECKED", pick.now);

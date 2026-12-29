@@ -235,7 +235,8 @@ export const PRESENTATION_FIELD_ROLES = ["title", "status", "summary", "excerpt"
   "actor", "activity", "origin", "version", "relation", "children", "judgment", "held_in"] as const;
 /**
  * `activity` is one sentence of what happened last, a `TextRef` the owner gives (a row's second line reads `actor`, `activity` and the time,
- * MLN-23). `judgment` is a `PresentationJudgment`, `held_in` a `PresentationHeldIn`. Other values are the owner's plain JSON.
+ * MLN-23). `judgment` is `{ label, reason? }`, both `TextRef`s: the owner's call on the
+ * thing, whose `reason` may be a `literal` sentence the owner writes. `held_in` is a `PresentationHeldIn`. Other values are the owner's plain JSON.
  */
 export type FieldRole = (typeof PRESENTATION_FIELD_ROLES)[number];
 
@@ -258,8 +259,8 @@ export type AttentionState = (typeof PRESENTATION_ATTENTION_STATES)[number];
 export const SURFACE_SLOT_KINDS = ["plugin-slot", "conversation", "discussion", "attention", "home", "shelf", "search", "side", "text"] as const;
 export type SurfaceSlotKind = (typeof SURFACE_SLOT_KINDS)[number];
 
-/** The home page's own blocks: the sentences that open it, 「自你上次来」, the plugins' outlines and 「下一步」. */
-export const HOME_PLATFORM_BLOCKS = ["lede", "since", "outline", "next"] as const;
+/** The home page's own blocks: the sentences that open it, 「自你上次来」, the conversations with work left in them and the plugins' outlines. */
+export const HOME_PLATFORM_BLOCKS = ["lede", "since", "going", "outline"] as const;
 export type HomePlatformBlock = (typeof HOME_PLATFORM_BLOCKS)[number];
 
 export interface PresentationField {
@@ -346,6 +347,34 @@ export interface PresentationOverviewDeclaration {
   readonly start?: readonly { readonly capability_id: string }[];
 }
 
+/**
+ * What a block gives (decision 132): one figure, a set of figures, or pictures. The plugin says only this; how it is drawn is the
+ * platform's list (`PRESENTATION_BLOCK_LOOKS`) and the person's choice. Rows and cards of objects are `objects` and `overview`, not a block.
+ */
+export const PRESENTATION_BLOCK_GIVES = ["value", "series", "media"] as const;
+export type PresentationBlockGives = (typeof PRESENTATION_BLOCK_GIVES)[number];
+
+/** The looks each kind of data can take. Which of them a given answer can honestly take is the SDK's `presentationBlockLooks`. */
+export const PRESENTATION_BLOCK_LOOKS = {
+  value: ["figure", "progress"],
+  series: ["columns", "trend", "share", "total", "list"],
+  media: ["wall", "single"],
+} as const satisfies Record<PresentationBlockGives, readonly string[]>;
+export type PresentationBlockLook = (typeof PRESENTATION_BLOCK_LOOKS)[PresentationBlockGives][number];
+
+/** One thing the plugin offers to be shown outside its own page, read by one of its own query actions (`definePresentationBlockAction`). */
+export interface PresentationBlockDeclaration {
+  /** Stable within the plugin: where a person put the block is kept by it. */
+  readonly id: string;
+  readonly title: TextRef;
+  readonly gives: PresentationBlockGives;
+  readonly capability_id: string;
+  /** The block is about one object of this kind (a table), picked when it is put on a page. Left out, it is about the plugin as a whole. */
+  readonly of?: string;
+  /** The look it opens with. Left out, or when the data cannot take it, the first look the data can take. */
+  readonly look?: PresentationBlockLook;
+}
+
 /** An input form on this Manifest's own stage (`intake.start.open`). The Host checks that the form is bound to the declared start action. */
 export interface PresentationStartForm { readonly view_id: string; readonly panel: string }
 
@@ -356,4 +385,6 @@ export interface PresentationStartForm { readonly view_id: string; readonly pane
 export interface PresentationDeclaration {
   readonly objects: readonly PresentationObject[];
   readonly overview?: PresentationOverviewDeclaration;
+  /** Figures, charts and pictures the plugin offers to be shown outside its own page. */
+  readonly blocks?: readonly PresentationBlockDeclaration[];
 }

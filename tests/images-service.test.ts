@@ -22,6 +22,9 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 1);
   const image = await client.invoke(actions.image, { id: job.id, image_id: job.images[0]!.id });
   assert.equal(image.base64, IMAGE_PNG); assert.equal(image.mime_type, "image/png");
+  // Decision 132: another page may show the newest pictures. It is given their place under this plugin's own routes, never the bytes or an address.
+  const { as_of: _read, ...recent } = await client.invoke(actions.recentBlock, {});
+  assert.deepEqual(recent, { items: [{ path: `/jobs/${job.id}/images/${job.images[0]!.id}`, alt: { literal: "纸雕狐狸" }, subject: { kind: "image_job", id: job.id } }] });
   assert.deepEqual(await f.client("project-b").invoke(actions.list, {}), { items: [], next_cursor: null });
   await assert.rejects(f.client("project-b").invoke(actions.image, { id: job.id, image_id: job.images[0]!.id }), { code: "images.not_found" });
   await removeImageService(f.home, model.provider_id);

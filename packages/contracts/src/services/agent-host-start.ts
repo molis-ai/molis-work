@@ -13,7 +13,7 @@ import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/c
 import type { RunDirectories } from "../modules/projects.js";
 import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
 import type { SkillSelection } from "./agent-definitions.js";
-import type { AgentActionOffer } from "./agent-host-run-view.js";
+import type { AgentActionOffer, AgentOfferCard } from "./agent-host-run-view.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
 import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegation-types.js";
@@ -153,6 +153,9 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
+/** A text kept in the conversation that a list offers by `id`. `nth`: which one it is of those of the same title in that list, where there are more. */
+export interface AgentListedText { readonly id: string; readonly title: string; readonly nth?: number }
+
 export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
@@ -198,6 +201,11 @@ export type AgentTextMaterial = MaterialNotices & {
    * conversation was told under it stands as it was, for a failed read is no ending.
    */
   unread?: string;
+  /**
+   * The texts this list offers the round's reader (`AgentStartExecution.readHeldText`), each by the id the list gives it and the name the person knows it
+   * by. Kept with the round, so a step that read one says which, also once the conversation is opened again.
+   */
+  listed_texts?: readonly AgentListedText[];
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
@@ -563,7 +571,7 @@ interface AgentFrozenStartFields {
   mcp_tools: AgentMcpToolRef[];
   mcp_sources?: AgentMcpSourceRef[];
   host_tools: string[];
-  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold"> & AgentMaterialSource & AgentMaterialOrigin>;
+  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold" | "listed_texts"> & AgentMaterialSource & AgentMaterialOrigin>;
   /** Images the model was shown in this Run (references only: the caller's attachments, read again to show them). */
   image_materials?: Array<{ material_id: string; title: string; media_type: string; attachment: MaterialRef }>;
   budget: AgentRunBudget | null;
@@ -683,6 +691,8 @@ export interface AgentDelegatedWork {
   follow_ups: number;
   /** The person took this part back into the delegating work: it is finished there, not followed up here. */
   taken_back?: boolean;
+  /** As it is handed out or called back: what the person attached that did not go along (`AgentHandoutOriginal.left_out`). */
+  left_out?: readonly string[];
   /** What the delegating round should make of this state, in words (set when the person took it back). */
   note?: string;
   /** Its requirements and where each stands, when it was handed any. */
@@ -700,8 +710,22 @@ export interface AgentHandoutInput {
   requirements?: AgentDelegatedRequirement[];
 }
 
-/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. Made by `permit` and used by the call it was made for. */
-export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean }
+/**
+ * What goes along with a part as the person gave it: their words, whole, and what they named or attached with them. The Host puts it in from its own
+ * record. The Agent that hands the part out neither writes it nor can say that words of its own are the person's.
+ */
+export interface AgentHandoutOriginal {
+  /** Each thing they said for it, oldest first, by what the runtime knows it as: what opened the round, and what they added while it ran. */
+  readonly said: ReadonlyArray<{ readonly input_id: string; readonly text: string }>;
+  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. */
+  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text: string; readonly at: string }>;
+  readonly skills?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly ref: SkillSelection }>;
+  /** By title, what they attached that cannot go along: a picture, a file without text, one that may not be read any more. */
+  readonly left_out?: readonly string[];
+}
+
+/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. `original`: what they were shown goes along. Made by `permit` and used by the call it was made for. */
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
 
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
@@ -726,6 +750,10 @@ export interface AgentDelegation {
    */
   permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  /** The same for a round whose role changes nothing: a part goes only to a role another plugin declares to read only, and is told more, answered or stopped only while it works so there. Absent, such a round hands nothing on. */
+  looking?(): AgentDelegation;
+  /** It is that one (`looking`). */
+  readonly looks?: true;
 }
 
 /**
@@ -745,7 +773,7 @@ interface AgentMemoryToolControl {
  */
 export interface AgentMemoryListing {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places?: import("./memory-cards.js").MemoryCardPlace[] };
-  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; noted_at?: string }>;
+  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[] }>;
 }
 export interface AgentMemoryTools {
   /**
@@ -755,9 +783,18 @@ export interface AgentMemoryTools {
   remember?(input: { text: string; said: string; /** Only for the Character carrying this work. */ for_character?: boolean; kind?: "preference" | "convention" | "fact" | "experience"; /** The card it goes on, from `list-memories`. */ card_id?: string; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
     expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
-  /** What is kept and in effect, returned as the tool's own output; it is not admitted into the Run's memory Context and is not recorded as used. */
+  /** What is kept and in effect. A round's own look-up answers with everything but the words, which `hand_over` brings; a sub-task's answers with them. */
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string }): Promise<AgentMemoryListing>;
-  /** Told which of those one answer had in it: a long list goes out a page at a time. */
+  /**
+   * Has the runtime put the words of these before the model. They are in no tool's answer, which would stay in the conversation: it asks again
+   * before each request whether they may be read, and leaves out one the person took back. `given`: with this call; `above`: the request before it
+   * had them. The runtime does not bring the rest: they are kept for another plugin's work or limited to one, there is no more room for them, or one
+   * it already carries has just changed. Those the look-up answers with. Absent for a sub-task: the runtime carries no memory for it.
+   */
+  hand_over?(memoryIds: readonly string[], signal: AbortSignal): Promise<{ given: readonly string[]; above: readonly string[] }>;
+  /** Told which ones this round was handed, for the rounds of its conversation after it. */
+  opened?(memoryIds: readonly string[]): void;
+  /** Told which ones an answer had the words of: a long list goes out a page at a time. */
   shown?(memoryIds: readonly string[]): void;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
   forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: "memoryForgotten" }>;
@@ -819,6 +856,8 @@ export interface AgentActionClient {
   memory?: AgentMemoryTools;
   /** Record a proposal for the person; validated against the current capability. Absent: this caller takes none. */
   offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{ offer_id: string }>;
+  /** Record several things as one card. `left_out` are the places in `items` of what this person cannot be shown or offered here; without `offer_id` too little was left and there is no card. Absent: this caller keeps no such card. */
+  offerCard?(card: AgentOfferCard, signal?: AbortSignal): Promise<{ offer_id?: string; left_out: number[] }>;
   /** Validate an input exactly as dispatch will, running nothing; throws the contract's own error. */
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
   /** This round names Skills by the handles its own list gives them, so a refused Skill read is explained by the handle and not by the contract. */

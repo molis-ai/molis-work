@@ -1,23 +1,45 @@
-import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutPending, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { savedRefusal } from "../adapters/prologue-refusals.js";
 import { agentErrors } from "../errors.js";
-import { holdPermit } from "./hand-over.js";
+import { assertLooks, holdPermit } from "./hand-over.js";
 import { assertAssignedRole, dispatchRole } from "./roles.js";
 import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, partSteps, permissionOf, personsOwn, theirOwn, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene } from "./port.js";
+
+/** A guard reads the record in the tick it writes in: the conversation it is kept with is loaded first. */
+async function parentBoards(scene: DispatchScene, parent: DispatchConversation) {
+  const at = await boardsOf(scene);
+  if (parent.session_id) await at.boards.handouts.load(parent.session_id);
+  return at;
+}
+
+/** Check the assignment again at each asynchronous boundary. Reading the person's own answer only needs the giver's grant. */
+export async function handoutPermits(scene: DispatchScene, parent: DispatchConversation, part: DispatchConversation,
+  { also, renewed, giverOnly }: { also?: () => void; renewed?: string; giverOnly?: boolean } = {}) {
+  const issuer = await scene.permission(parent), recipient = giverOnly ? undefined : await permissionOf(scene, part);
+  const { boards } = await parentBoards(scene, parent);
+  const check = (purpose?: "stop-record") => {
+    // Only the runtime's personal stop receipt may outlive a stopped execution grant.
+    // Stopping a whole work also ends the issuer. The original caller still checks separately.
+    if (purpose === "stop-record") {
+      if (!recipient?.stoppedByPerson()) throw changed();
+      if (!issuer.stoppedByPerson()) { issuer.assertCurrent(); issuer.assertSettled?.(); }
+    } else { also?.(); for (const one of [issuer, recipient]) { one?.assertCurrent(); one?.assertSettled?.(); } }
+    const current = scene.conversation(part.id), origin = scene.conversation(parent.id), handout = handoutOf(boards, origin, part);
+    if (scene.slots.closed || !origin || !current || !handout || origin.gone || current.gone || current.taken_back || origin.session_id !== parent.session_id
+      || current.handed_on !== origin.board || part.session_id && part.session_id !== current.session_id || origin.space !== current.space
+      || handout.parent_version !== issuer.version || recipient && (renewed ?? handout.child_version) !== recipient.version) throw changed();
+  };
+  check();
+  return check;
+}
 
 /** A part that waits for its turn is already assigned on the board. Its record holds just the input nobody has taken up yet. */
 export class DispatchStarts {
   constructor(private readonly scene: DispatchScene) {}
 
   private get slots() { return this.scene.slots; }
-  /** A guard reads the record in the tick it writes in: the conversation it is kept with is loaded first. */
-  private async boards(parent: DispatchConversation) {
-    const at = await boardsOf(this.scene);
-    if (parent.session_id) await at.boards.handouts.load(parent.session_id);
-    return at;
-  }
   private update(boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, change: (now: AgentHandout) => AgentHandout, check?: () => void) {
     return boards.handouts.write(parent.session_id!, part.id, now => now && change(now), check);
   }
@@ -33,35 +55,15 @@ export class DispatchStarts {
     const next = requested ? await permissionOf(this.scene, part) : undefined;
     const check = await this.guard(parent, part, () => next?.assertCurrent(), next?.version);
     return { check, accepted: async () => {
-      const { boards } = await this.boards(parent);
+      const { boards } = await parentBoards(this.scene, parent);
       if (next && next.version !== handoutOf(boards, parent, part)?.child_version) await this.update(boards, parent, part, now => ({ ...now, child_version: next.version }), check);
     } };
   }
 
   /** A part does the work as the role it was handed to, on the two permissions it was handed out under. In another plugin it works as that plugin has it, which its own standing answers for. */
   async guard(parent: DispatchConversation, part: DispatchConversation, also?: () => void, renewed?: string) {
-    const check = await this.permits(parent, part, also, renewed);
+    const check = await handoutPermits(this.scene, parent, part, { also, renewed });
     if (part.role && !part.taken) assertAssignedRole(await this.scene.roles?.(parent) ?? null, part.role);
-    return check;
-  }
-
-  /** Recheck the same two permissions at each asynchronous boundary, including cleanup. `givers`: that of the conversation that hands out alone, for a part that has not gone yet. */
-  private async permits(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string, givers = false) {
-    const { scene } = this, issuer = await scene.permission(parent), recipient = givers ? undefined : await permissionOf(scene, part);
-    const { boards } = await this.boards(parent);
-    const check = (purpose?: "stop-record") => {
-      // Only the runtime's personal stop receipt may outlive a stopped execution grant.
-      // Stopping a whole work also ends the issuer. The original caller still checks separately.
-      if (purpose === "stop-record") {
-        if (!recipient?.stoppedByPerson()) throw changed();
-        if (!issuer.stoppedByPerson()) { issuer.assertCurrent(); issuer.assertSettled?.(); }
-      } else { also(); for (const one of [issuer, recipient]) { one?.assertCurrent(); one?.assertSettled?.(); } }
-      const current = scene.conversation(part.id), origin = scene.conversation(parent.id), handout = handoutOf(boards, origin, part);
-      if (this.slots.closed || !origin || !current || !handout || origin.gone || current.gone || current.taken_back || origin.session_id !== parent.session_id
-        || current.handed_on !== origin.board || part.session_id && part.session_id !== current.session_id || origin.space !== current.space
-        || handout.parent_version !== issuer.version || recipient && (renewed ?? handout.child_version) !== recipient.version) throw changed();
-    };
-    check();
     return check;
   }
 
@@ -74,7 +76,7 @@ export class DispatchStarts {
     const recipient = await permissionOf(scene, part, checkParent);
     const check = () => { checkParent(); recipient.assertCurrent(); recipient.assertSettled?.(); };
     check();
-    const { adapter, boards } = await this.boards(parent), effect = checked(check);
+    const { adapter, boards } = await parentBoards(this.scene, parent), effect = checked(check);
     if (!parent.session_id || !parent.board) throw changed();
     await inHandoutEffect(adapter, effect, () => boards.handouts.write(parent.session_id!, part.id,
       () => ({ ...handout, parent_version: issuer.version, child_version: recipient.version }), check));
@@ -82,6 +84,7 @@ export class DispatchStarts {
     if (!part.session_id) throw changed();
     const at = { taskboard_id: parent.board, node_id: step.node_id };
     await inHandoutEffect(adapter, effect, () => boards.add({ ...at, under: step.under, session_id: part.session_id!, title: step.title, wait_reason: WAITS_FOR_PARTS }));
+    this.keepAlone(boards, parent.board, handout);
     if (this.slots.reserve(part.id)) {
       try { await scene.start(part, input, handoutRequest(step.node_id), check); }
       catch (error) { this.slots.forget(part.id); throw error; }
@@ -95,13 +98,30 @@ export class DispatchStarts {
     this.enqueue(part.id, pending);
   }
 
+  readonly #kept = new Map<string, () => void>();
+  /**
+   * A part that has to be alone where it works (`alone_in`) is, until the board says that its step is over, whatever became of it. A step the person
+   * goes on with there themselves is theirs and keeps nobody out. The board outlives the plugin that handed the part out, and so does this. `there`: it
+   * was begun before that plugin, or the Host, started.
+   */
+  keepAlone(boards: AgentConversationBoardPort, board: string, { part_id, node_id, alone_in }: Pick<AgentHandout, "part_id" | "node_id" | "alone_in">, there = false): void {
+    if (alone_in === undefined) return;
+    this.slots.alone(part_id, alone_in, there);
+    if (this.#kept.has(part_id)) return;
+    const over = () => { off(); this.#kept.delete(part_id); this.slots.leave(part_id); };
+    const look = (nodes: readonly AgentBoardCell[]) => { if (this.#kept.has(part_id) && !openSteps(partSteps(nodes, node_id)).some(step => !personsOwn(step))) over(); };
+    // A board that is gone, or cannot be read, keeps nobody waiting for good.
+    const off = boards.watch(board, nodes => { if (nodes) look(nodes); else boards.read(board).then(look, over); });
+    this.#kept.set(part_id, off);
+  }
+
   /** After a restart: receipts are read even with no room at all. Only a step that never started needs a place. */
   async recover(parentSession: string, id: string, pending: AgentHandoutPending) {
     if (this.slots.closed || this.slots.reserved(id) || this.slots.waiting(id)) return;
     try {
       const part = this.scene.conversation(id), parent = part && this.scene.parentOf(part);
       if (!part || !parent?.board || parent.session_id !== parentSession) throw changed();
-      const { boards } = await this.boards(parent), step = (await boards.read(parent.board)).find(node => node.node_id === pending.node_id);
+      const { boards } = await parentBoards(this.scene, parent), step = (await boards.read(parent.board)).find(node => node.node_id === pending.node_id);
       if (this.slots.closed || this.slots.reserved(id) || this.slots.waiting(id)) return;
       const sent = this.scene.startOf(part, handoutRequest(pending.node_id), step?.attempt_run);
       // The process died between the round and this input's removal. The round keeps the input: only the ordinary recovery of a
@@ -120,13 +140,13 @@ export class DispatchStarts {
    */
   async neverBegan(parent: DispatchConversation, part: DispatchConversation, handout: AgentHandout) {
     if (handout.pending || !parent.board || !part.session_id || this.slots.closed || this.slots.reserved(part.id) || this.slots.waiting(part.id)) return;
-    const { adapter, boards } = await this.boards(parent);
+    const { adapter, boards } = await parentBoards(this.scene, parent);
     await boards.handouts.load(part.session_id);
     const steps = partSteps(await boards.read(parent.board), handout.node_id), step = openSteps(steps).find(one => one.state === "ready" && !one.attempted && one.session_id === part.session_id && !personsOwn(one));
     // A round of it that is on no step yet: what became of that one is the runtime's to say.
     const last = boards.handouts.session(part.session_id)?.rounds.at(-1)?.run_id;
     if (!step || last !== undefined && !steps.some(one => one.attempt_run === last) && !theirOwn(boards, part.session_id)) return;
-    const guard = await this.permits(parent, part);
+    const guard = await handoutPermits(this.scene, parent, part);
     await this.unstarted(adapter, boards, parent, part, step.node_id, agentErrors.handout_state("The app closed before it began", { key: "workbench.agent-host.error.handout-not-started" }), guard, guard);
   }
 
@@ -152,11 +172,11 @@ export class DispatchStarts {
     if (this.slots.closed) return;
     const part = scene.conversation(id), parent = part && scene.parentOf(part);
     if (!part || !parent?.board || parent.session_id !== parent_session) { this.slots.forget(id); return; }
-    const { adapter, boards } = await this.boards(parent), handout = handoutOf(boards, parent, part);
+    const { adapter, boards } = await parentBoards(this.scene, parent), handout = handoutOf(boards, parent, part);
     if (this.slots.closed) return;
     if (handout?.pending?.node_id !== node_id) { this.slots.forget(id); return; }
     const read = async () => (await boards.read(parent.board!)).find(node => node.node_id === node_id);
-    const step = await read(), held = await scene.holdParent(parent), guard = await this.permits(parent, part, held, undefined, part.taken !== undefined);
+    const step = await read(), held = await scene.holdParent(parent), guard = await handoutPermits(scene, parent, part, { also: held, giverOnly: part.taken !== undefined });
     const check = () => {
       const current = scene.conversation(id);
       if ((current?.role?.id ?? null) !== handout.role || handoutOf(boards, parent, part)?.pending?.node_id !== node_id) throw changed();
@@ -177,8 +197,10 @@ export class DispatchStarts {
     if (step.state !== "ready") throw changed();
     try {
       if (part.taken) {
-        // It has not gone while it waited for its turn: the person's yes, and whether that plugin still takes it, are looked at now. A no ends it here.
-        const may = await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), there = await this.permits(parent, part, held);
+        // It has not gone while it waited for its turn: the person's yes, whether that plugin still takes it, and for a round that may change nothing whether it only
+        // looks there, are looked at now. A no ends it here.
+        if (pending.looks) await assertLooks(scene, parent, { part });
+        const may = await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), there = await handoutPermits(scene, parent, part, { also: held });
         await scene.start(part, pending, request, () => { check(); may(); there(); });
       } else {
         if (part.role) {
@@ -214,7 +236,7 @@ export class DispatchStarts {
   async withdraw(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, by: "person" | "conversation" = "person") {
     const parent = this.scene.parentOf(part);
     if (!parent?.board) return;
-    const { adapter, boards } = await this.boards(parent), handout = handoutOf(boards, parent, part), pending = handout?.pending;
+    const { adapter, boards } = await parentBoards(this.scene, parent), handout = handoutOf(boards, parent, part), pending = handout?.pending;
     if (!pending) return;
     const at = { taskboard_id: parent.board, node_id: pending.node_id }, step = (await boards.read(parent.board)).find(node => node.node_id === pending.node_id);
     const untouched = step && !step.attempted && step.session_id === part.session_id && step.generation === pending.generation

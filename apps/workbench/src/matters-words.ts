@@ -11,14 +11,21 @@ export function dayWords(at: string, now = new Date()): string {
   return when.getHours() || when.getMinutes() ? `${name} ${format.date(at, "time")}` : name;
 }
 
-const LEAD = { chosen: "workbench.matters.lead-chosen", asked: "workbench.matters.lead-decide", stuck: "workbench.matters.lead-look", overdue: "workbench.matters.lead-do", due: "workbench.matters.lead-do", arrived: "workbench.matters.lead-look" } as const;
+const LEAD = { chosen: "workbench.matters.lead-chosen", turn: "workbench.matters.lead-turn", waited: "workbench.matters.lead-waited", asked: "workbench.matters.lead-decide", stuck: "workbench.matters.lead-look", overdue: "workbench.matters.lead-do", due: "workbench.matters.lead-do", arrived: "workbench.matters.lead-look" } as const;
 export const leadOf = (reason: WorkPathReason): string => t.text(LEAD[reason.code]);
 
-/** Why it stands where it does. `matter` is the one it is in, left out where the step itself reads the same: a conversation carries the name of the matter it was begun with. */
-export function whyWords(reason: WorkPathReason, summary: string | undefined, matter: string | undefined): string {
+/** What a step says of itself, whatever put it where it stands. */
+export const ownReason = (reason: WorkPathReason) => reason.code === "turn" ? reason.of : reason;
+/** The other matter it is about, by an order the person gave. */
+export const otherMatter = (reason: WorkPathReason): string | undefined => reason.code === "turn" ? reason.after : reason.code === "waited" ? reason.by : undefined;
+
+/** Why it stands where it does. `other` names the matter that was to be done first, or that waits for this one, `self` this one. `matter` is the one it is in, left out where the step itself reads the same: a conversation carries the name of the matter it was begun with. */
+export function whyWords(reason: WorkPathReason, summary: string | undefined, matter: string | undefined, other?: string, self?: string): string {
+  if (reason.code === "waited") return other && self ? t.text("workbench.matters.why-waited", { name: other, self }) : "";
+  if (reason.code === "turn") return other ? t.text("workbench.matters.why-turn", { name: other }) : reason.of ? whyWords(reason.of, summary, matter) : "";
   const said = reason.code === "asked" ? t.text("workbench.matters.why-asked", { who: reason.who })
     : reason.code === "stuck" ? t.text("workbench.matters.why-stuck", { who: reason.who }) : reason.code === "overdue" ? t.text("workbench.matters.why-overdue", { day: dayWords(reason.at) })
-    : reason.code === "due" ? t.text("workbench.matters.why-due") : reason.code === "arrived" ? summary || t.text("workbench.matters.why-arrived") : "";
+    : reason.code === "due" ? reason.planned ? t.text("workbench.matters.why-planned", { day: dayWords(reason.at) }) : t.text("workbench.matters.why-due") : reason.code === "arrived" ? summary || t.text("workbench.matters.why-arrived") : "";
   return matter ? [t.text("workbench.matters.of-matter", { name: matter }), said].filter(Boolean).join(" · ") : said;
 }
 

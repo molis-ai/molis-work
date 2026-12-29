@@ -7,8 +7,6 @@ import {
   isStartupCodeVariable,
 } from "@molis-ai/molis-work-contracts/platform/local-process";
 import {
-  SAFE_HTML_CONTENT_TAGS,
-  SAFE_HTML_NON_TEXT_TAGS,
   sanitizeHtmlFragment,
 } from "@molis-ai/molis-work-contracts/platform/html-sanitize";
 import type { PluginManifest, PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -365,8 +363,11 @@ test("3C #26: action declarations refuse contradictory command + read while real
 });
 
 test("3C #27 (BL-381): shared contracts HTML sanitizer matches SDK tag vocabularies and protects file previews", () => {
-  assert.deepEqual(CONTENT_TAGS, SAFE_HTML_CONTENT_TAGS);
-  assert.deepEqual(NON_TEXT_TAGS, SAFE_HTML_NON_TEXT_TAGS);
+  // The sanitizer is serialized into client scripts, so its defaults are written inside it: they stay the shared lists.
+  const everyTag = [...CONTENT_TAGS, ...NON_TEXT_TAGS, "section"].map(tag => `<${tag}>${tag}</${tag}>`);
+  for (const markup of everyTag) {
+    assert.equal(sanitizeHtmlFragment(markup), sanitizeHtmlFragment(markup, { allowedTags: CONTENT_TAGS, nonTextTags: NON_TEXT_TAGS }), markup);
+  }
 
   const dirty = '<p onclick="evil()">hi <script>alert(1)</script><a href="javascript:alert(2)">bad</a> <a href="https://example.test" style="color:red">ok</a></p>';
   const clean = sanitizeHtmlFragment(dirty);

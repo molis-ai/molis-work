@@ -189,7 +189,10 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
     return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><iframe class="shelf-pdf-frame" title="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></iframe>' + text + "</div>";
   }
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
-  if (isOpaque(item)) return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.documents.get(item.item_id) ?? muted(uiText.text("shelf.panes.reading-this-file"))) + "</div></div>";
+  if (isOpaque(item)) {
+    const heading = page.compare ? '<p class="shelf-kicker">' + escText(label) + "</p>" : "";
+    return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '">' + heading + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.documents.get(item.item_id) ?? muted(uiText.text("shelf.panes.reading-this-file"))) + "</div></div>";
+  }
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
   return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + nextStep(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
@@ -320,10 +323,10 @@ export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, 
 function syncChrome(page: ShelfPage): void {
   const { bench, selected, selClip } = page;
   const chrome = bench.querySelector<HTMLElement>("[data-shelf-chrome]");
-  const title = bench.querySelector("[data-shelf-chrome-title]");
+  const title = bench.querySelector<HTMLElement>("[data-shelf-chrome-title]");
   const tag = bench.querySelector("[data-shelf-chrome-tag]");
   if (chrome) chrome.hidden = !(selected || selClip) && bench.dataset.expanded !== "true";
-  if (title) title.textContent = selClip ? clipLabel(selClip) : (selected ? selected.name : "");
+  if (title) title.textContent = title.title = selClip ? clipLabel(selClip) : (selected ? selected.name : "");
   if (!tag) return;
   const group = selected?.group === "result" ? uiText.text("shelf.preview.result") : uiText.text("shelf.preview.material");
   tag.textContent = selClip ? uiText.text("shelf.preview.clipboard") : (selected ? group + " · " + cap(selected.kind) : "");
@@ -407,6 +410,7 @@ function paintComparison(page: ShelfPage, selected: Item): void {
 export function paintPreview(page: ShelfPage): void {
   const { stage, bench, preview, snapshot, selected, selClip } = page;
   if (!page.lifetime.alive) return;
+  bench.querySelector<HTMLElement>("[data-shelf-more-menu]:popover-open")?.hidePopover();
   page.zooms.splice(0).forEach(zoom => zoom.dispose());
   page.documentReads.abort();
   page.documentReads = new AbortController();

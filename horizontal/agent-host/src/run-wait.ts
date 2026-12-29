@@ -10,7 +10,8 @@ export function runViewVersion(view: AgentRunView): string {
   const last = view.turns[view.turns.length - 1];
   return [view.phase, view.turns.length, last?.text.length ?? 0, view.activity.length,
     view.tool_previews?.map(item => item.index + item.phase + item.bytes).join(",") ?? "", view.command_preview?.bytes ?? "",
-    view.activity.map(item => item.state[0] + (item.output?.length ?? 0)).join(""), view.awaiting_input.length,
+    view.activity.map(item => item.state[0] + (item.output?.length ?? 0)).join(""),
+    view.awaiting_input.length ? sha256Json(view.awaiting_input.map(item => [item.pending_id, item.pending_revision])) : "",
     view.usage.tokens.input + view.usage.tokens.output, view.step_board?.version ?? 0,
     view.turn_changes?.length ?? 0, view.skill_reads?.length ?? 0, view.sleeping_until ?? "", view.retry_wait?.until ?? "", view.model_switch?.now ?? "", view.model_switch?.now_provider_id ?? "", view.model_switch?.requested ?? "", view.model_switch?.requested_provider_id ?? "",
     view.turns.map(turn => turn.steer?.state ?? "").join(",")].join(":");
@@ -29,6 +30,7 @@ export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef,
       const view = latest;
       if (!view) { reject(agentErrors.run_unknown("Timed out waiting for the first run status", { key: "workbench.agent-host.error.run-timeout" })); return; }
       // The answer leaves through an action: the caller gets its own copy of the shared, frozen published view.
+      // The cursor tracks publications. A detailed read can also contain a plan board or filter settled questions.
       const version = runViewVersion(view);
       if (!view.awaiting_input.length) { resolve({ version, view: structuredClone(view) }); return; }
       adapter.read(run).then(next => resolve({ version, view: next }), () => resolve({ version, view: structuredClone(view) })); };

@@ -3,7 +3,8 @@ import type { CapabilityWords, StepSubjects, ToolFailureRecords } from "./prolog
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, actionInputSubject, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentMemoryRecallFact } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
@@ -15,7 +16,6 @@ import { actionReaches } from "./prologue-network.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RoundOpenings } from "./prologue-openings.js";
 import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { actionRefOf } from "./prologue-common.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
@@ -85,6 +85,13 @@ export function roundGateway(
   // What people call each capability the round used, by its identity, and the object each call was asked to act on: read with its steps, kept once with the attempt.
   const capability_words: CapabilityWords = Object.create(null);
   const step_subjects: StepSubjects = Object.create(null);
+  const memories_answered: NonNullable<AgentMemoryRecallFact["answered"]> = [];
+  const answered = async (memories: readonly (typeof memories_answered)[number][], callId: string | undefined) => {
+    const run = callId ? callOrigins.get(callId)?.run : undefined, added = memories.filter(({ memory_id }) => !memories_answered.some(one => one.memory_id === memory_id));
+    if (!run || !added.length) return;
+    memories_answered.push(...added);
+    await keepOnAttempt(run, attempt => { (attempt.memories_answered ??= []).push(...added); });
+  };
   const note = async (view: ActionView, callId: string | undefined, args: unknown) => {
     const key = offeredKey(view), run = callId ? callOrigins.get(callId)?.run : undefined;
     if (!run) return;
@@ -119,7 +126,7 @@ export function roundGateway(
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, helpers: Boolean(input.childSlot && input.subagents?.length),
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, answered, helpers: Boolean(input.childSlot && input.subagents?.length),
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
@@ -147,7 +154,7 @@ export function roundGateway(
     ? { operate: true, feedback, client: { ...actions.client, discover: async () => queries } } : undefined;
   /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
   const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
-    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
+    const fixed = input.actions?.tools.find(view => agentActionToolName(actionReferenceOf(view)) === toolName);
     if (fixed) return fixed;
     const lookup = client ?? (isGatewayChange(toolName) ? queryGateway?.client : undefined);
     if (!lookup || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return undefined;
@@ -245,7 +252,7 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
-      actionController, results, capability_words, step_subjects,
+      actionController, results, capability_words, step_subjects, memories_answered,
       actionTools: augmentedTools,
       reviews,
       parameterBranches: gatewayTools?.parameterBranches,

@@ -1,9 +1,8 @@
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { canonicalJsonValue, isRecord, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonValue, isRecord, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { createHash } from "node:crypto";
 import { CODING_TEXT_EXCERPT_SCHEMA_VERSION, CODING_TEXT_EXCERPT_TYPE, type CodingTextExcerpt } from "./artifacts.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { CODING_EXCERPT_KIND, subjectRange } from "./route-actions.js";
@@ -19,7 +18,7 @@ import { codingText } from "./words.js";
  */
 
 const LINE = "coding-text-excerpt:", OPENING_CHARS = 40;
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(canonicalJsonValue(value))).digest("hex");
+const digest = (value: unknown) => sha256Json(canonicalJsonValue(value));
 
 /** What it is called on the strip and in the round: where it is from and how it begins. Its own text is never cut. */
 export function excerptTitle({ text, source }: CodingTextExcerpt): string {

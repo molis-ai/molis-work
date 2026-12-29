@@ -1,5 +1,5 @@
+import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
-import { createHash } from "node:crypto";
 import { ActionError, actionDotPathValue, type ActionView, type BackgroundJobStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionClient, AgentActionReviewControl, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -30,7 +30,7 @@ const STATE: Record<Ended, AssistantBackgroundJob["state"]> = { done: "completed
 
 /** Stable 16-hex ownership key binding a followed background job to its exact `(provider_id, job_id)`. */
 export function followedJobKey(providerId: string, jobId: string): string {
-  return createHash("sha256").update(JSON.stringify([providerId, jobId])).digest("hex").slice(0, 16);
+  return sha256Json([providerId, jobId]).slice(0, 16);
 }
 
 /** An object with one value placed at a dot path. */
@@ -195,15 +195,13 @@ export class AssistantJobs {
    * What runs now, and what ended since a round was last told: the first holds until the next round says otherwise, the second for good.
    * Delivery is part of the started round. A failed graph read leaves every unseen ending eligible.
    */
-  async material(work: StoredWork, delivered: string[] = []): Promise<{ running?: string; ended?: string }> {
-    const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
+  async material(work: StoredWork, seen: ReadonlySet<string>): Promise<{ running?: string; ended?: { text: string; nodes: string[] } }> {
     const graph = AssistantJobs.graphOf(work);
     if (!graph) return {};
     const steps = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`));
     const running = steps.filter(step => !step.job.ended), ended = steps.filter(step => step.job.ended && !seen.has(step.node_id));
-    for (const step of ended) delivered.push(step.node_id);
     const listed = (some: typeof steps) => JSON.stringify(some.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
-    return { ...(running.length ? { running: listed(running) } : {}), ...(ended.length ? { ended: listed(ended) } : {}) };
+    return { ...(running.length ? { running: listed(running) } : {}), ...(ended.length ? { ended: { text: listed(ended), nodes: ended.map(step => step.node_id) } } : {}) };
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */
@@ -286,7 +284,7 @@ const JOB_STEP_STATES: readonly unknown[] = ["queued", "running", "waiting", "ch
 /** A job's task and its parts, from what its owner answers. */
 async function reportedJob(client: AgentActionClient, task: AgentBoardTask, job: NonNullable<AgentBoardTask["job"]>): Promise<AgentBoardTask[]> {
   const query = client.discoverOne ? await client.discoverOne(job.action)
-    : (await client.discover()).find(view => view.capability_id === job.action.capability_id && view.provider.provider_id === job.action.provider_id);
+    : (await client.discover()).find(view => isExactAction(view, job.action));
   const report = query?.action.job_report;
   if (!report) return [task];
   const answer = await client.invoke(job.action, job.input), at = (path?: string) => path === undefined ? undefined : actionDotPathValue(answer, path);

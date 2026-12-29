@@ -387,7 +387,7 @@ const ISSUE_INTAKE = { intake_id: "issue", item_kind: "issue", title: "问题", 
   examples: ["The export button does nothing on the second click.", "It takes too many steps to change the due date.", "I wish the list could be sorted by type."] } as const;
 
 /** Issues in the system search: whoever may list the person's issues may find them there. */
-const searchKinds = [{ kind: "issue", title: "Issue", surface: ISSUES_PLUGIN_ID, glyph: "circle-alert", watchable: true } as const];
+const searchKinds = [{ kind: "issue", title: "Issue", title_text: { key: "issues.intake.issue.title" }, surface: ISSUES_PLUGIN_ID, glyph: "circle-alert", watchable: true } as const];
 const searchSource = defineSearchEntriesAction("issues.search.entries", searchKinds, "issues", ["issues:read"], "project", ["user", "agent", "mcp"]);
 
 export const issuesActions = {

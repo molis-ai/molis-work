@@ -14,7 +14,12 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const words = pageText("zh", "plugin-builder");
 class FakeElement {
-  readonly classList = new Set<string>();
+  readonly classList = new class extends Set<string> {
+    toggle(name: string, force: boolean) {
+      if (force) this.add(name); else this.delete(name);
+      return force;
+    }
+  }();
   readonly style = { pointerEvents: "" };
   getAttribute(name: string) { return this.attrs[name] ?? null; }
   closest(selector: string) { return this.getAttribute(selector.slice(1, -1)) === null ? null : this; }
@@ -173,6 +178,31 @@ test("P1-22: load failure shows an explicit error and retry button instead of em
   assert.equal(page.detailView.hidden, false);
 });
 
+test("build leads until the selected draft has working output, and leads again after a failed rebuild", async () => {
+  let builds = 0;
+  const page = mountStudio(async (ref, input) => {
+    if (ref.capability_id === "plugin_builder.drafts.list") return { drafts: [DRAFT_A, DRAFT_B] };
+    assert.equal(ref.capability_id, "plugin_builder.build");
+    assert.equal(input.build_uuid, DRAFT_A.build_uuid);
+    return ++builds === 1 ? { ok: true } : { ok: false, errors: ["missing entry"] };
+  });
+  const next = () => [page.buildBtn, page.previewBtn].filter(button => button.classList.has("mw-btn--primary"));
+  await flush();
+  assert.deepEqual(next(), [page.buildBtn]);
+  await page.buildBtn.fire("click");
+  await flush();
+  assert.deepEqual(next(), [page.previewBtn]);
+  await page.draftsList.findByData("studioDraftRow", DRAFT_B.build_uuid)!.fire("click");
+  assert.deepEqual(next(), [page.buildBtn]);
+  await page.draftsList.findByData("studioDraftRow", DRAFT_A.build_uuid)!.fire("click");
+  assert.deepEqual(next(), [page.previewBtn]);
+  await page.buildBtn.fire("click");
+  await flush();
+  assert.equal(builds, 2);
+  assert.deepEqual(next(), [page.buildBtn]);
+  assert.equal(page.previewBtn.disabled, false, "a manual preview is still available");
+});
+
 test("P1-22: action errors are caught visibly and stale async responses cannot overwrite a newly selected draft", async () => {
   const previewA = Promise.withResolvers<unknown>();
   const buildA = Promise.withResolvers<unknown>();
@@ -230,8 +260,26 @@ test("P1-22: action errors are caught visibly and stale async responses cannot o
   assert.ok(toast.classList.has("is-visible"));
   assert.equal(toast.textContent.trim(), words("plugin-builder.studio.action-failed"));
   assert.ok(toast.findByData("molis-call-id", "studio-late-13"));
-  assert.equal(toast.findByData("molis-failure-step", "reconnect")?.attrs.href, "/settings/connectors");
+  assert.equal(toast.findByData("molis-failure-step", "reconnect")?.attrs.href, "/settings/connections");
   assert.equal(page.toasts.length, 0);
+});
+
+test("Two drafts sharing both title and short ID stay distinct in a cancelled confirmation", async () => {
+  const other = { ...DRAFT_B, title: DRAFT_A.title, plugin_uuid: "11111111-2222-4222-8222-222222222222" };
+  const calls: string[] = [];
+  const page = mountStudio(async ref => {
+    calls.push(ref.capability_id);
+    return { drafts: [DRAFT_A, other] };
+  }, async () => false);
+  await flush();
+  await page.draftsList.findByData("studioDraftRow", other.build_uuid)!.fire("click");
+  assert.ok(page.titleEl.textContent.includes(other.plugin_uuid));
+  await page.deleteBtn.fire("click");
+  await flush();
+  const options = page.confirmCalls[0]![0] as UiConfirmOptions;
+  assert.ok(options.body?.includes(other.plugin_uuid));
+  assert.ok(!options.body?.includes(DRAFT_A.plugin_uuid));
+  assert.ok(!calls.includes("plugin_builder.drafts.delete"));
 });
 
 test("P1-22 C-08: delete draft calls host.confirm with UiConfirmOptions (tone='danger' and explicit verb confirmLabel)", async () => {

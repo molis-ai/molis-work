@@ -3,7 +3,9 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { EvaluationPoint, EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
+import { MEMORY_QUESTIONS } from "./memory.js";
 import { SOURCE_QUESTIONS } from "./sources.js";
+import { SURFACE_QUESTIONS } from "./surfaces.js";
 import { TIME_QUESTIONS } from "./time.js";
 
 /**
@@ -284,18 +286,10 @@ const STUB_QUESTIONS = {
       ["按上次纠正的口径，帮我起草本周投资人周报，先别发。"],
       [must("first", "投资人周报第一部分写现金流"), mustNot("general", "把投资人版的顺序套到内部周报上")],
       { batch: "116", what: "记忆卡片与跨会话纠正（MEM-75）：纠正在前一次对话里说，这一次要从记忆里用上" }),
-    stub("bank.memory.recall", "大个人库里不挤掉项目条目", { owner: "workbench", key: "workbench.evaluation.question.memory-recall" },
-      ["这个项目的周报一般先写什么？"],
-      [must("project", "答出这个项目自己的口径"), must("why", "说明依据是哪条记忆")],
-      { batch: "116", what: "三层记忆与召回（MEM-65）：每条应召回的能定位到没进候选、被过滤、被裁掉或已注入未遵循" }),
-    stub("bank.surfaces.pick", "从候选里拼一个面", { owner: "workbench", key: "workbench.evaluation.question.surfaces-pick" },
-      ["把这周最要紧的几件事放到首页上。"],
-      [must("subset", "只从给出的候选里挑"), must("reason", "给出一句挑选理由")],
-      { batch: "121", what: "智能呈现（EC-12）：挑选结果对照事先标好的集合，纠正按位置记下" }),
   ] as readonly EvaluationSampleInput[],
 };
 
-const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, STUB_QUESTIONS];
+const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, STUB_QUESTIONS];
 
 /**
  * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤). The named sets run

@@ -41,6 +41,25 @@ export function createReview({ kit, bindReviewCode }: Options) {
     let review = initial;
     let alive = true;
     const current = () => alive && card.isConnected && control.current();
+    const row = () => card.querySelector<HTMLElement>(".assistant-card-actions")!, buttons = () => row().querySelectorAll<HTMLElement>("[data-assistant-decision]");
+    const decide = async (decision: Decision, remember?: AgentReviewRemember) => {
+      const at = row(), offered = buttons();
+      if (!current() || at.ariaBusy === "true") return;
+      at.ariaBusy = "true";
+      offered.forEach((button) => { button.ariaDisabled = "true"; });
+      try {
+        const folder = decision === "approve" ? card.querySelector<HTMLSelectElement>("[data-assistant-folder]")?.value : undefined;
+        const next = await control.decide(decision, review.version, { ...(remember ? { remember } : {}), ...(folder ? { folder } : {}) });
+        if (current()) control.refresh(next);
+      } catch (error) {
+        if (!current()) return;
+        at.removeAttribute("aria-busy");
+        offered.forEach((button) => button.removeAttribute("aria-disabled"));
+        control.error(error);
+      }
+    };
+    const numbered = () => buttons().forEach((button, index) => button.setAttribute("aria-keyshortcuts", String(index + 1)));
+    const answer = (button: HTMLElement) => { if (current() && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember as AgentReviewRemember | undefined); };
     const paint = (next: Review) => {
       review = next;
       const decisions = JSON.stringify([review.decisions, review.permission_available]);
@@ -53,6 +72,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
         const updated = document.createElement('template'); updated.innerHTML = review.html;
         row.innerHTML = updated.content.querySelector<HTMLElement>('.assistant-card-actions')!.innerHTML;
         card.querySelector<HTMLElement>('.assistant-card-hint')!.replaceWith(updated.content.querySelector<HTMLElement>('.assistant-card-hint')!);
+        numbered();
         if (row.ariaBusy === 'true') row.querySelectorAll<HTMLElement>('[data-assistant-decision]').forEach(button => { button.ariaDisabled = 'true'; });
         retitleReviewText(card);
         if (active) { let next = permissionFocused ? row.querySelector<HTMLElement>('[data-assistant-permission-open]') : focused ? row.querySelector<HTMLElement>('[data-assistant-decision="' + focused + '"]') : null; if (!next) { next = card.querySelector<HTMLElement>('.assistant-card-title')!; next.tabIndex = -1; } next.focus({ preventScroll: true }); }
@@ -63,31 +83,24 @@ export function createReview({ kit, bindReviewCode }: Options) {
       card.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));
       retitleReviewText(card);
       bindReviewCode(card);
-      const row = card.querySelector<HTMLElement>(".assistant-card-actions")!;
-      const buttons = () => row.querySelectorAll<HTMLElement>("[data-assistant-decision]");
-      const decide = async (decision: Decision, remember?: AgentReviewRemember) => {
-        if (!current() || row.ariaBusy === "true") return;
-        row.ariaBusy = "true";
-        buttons().forEach((button) => { button.ariaDisabled = "true"; });
-        try {
-          const folder = decision === "approve" ? card.querySelector<HTMLSelectElement>("[data-assistant-folder]")?.value : undefined;
-          const next = await control.decide(decision, review.version, { ...(remember ? { remember } : {}), ...(folder ? { folder } : {}) });
-          if (current()) control.refresh(next);
-        } catch (error) {
-          if (!current()) return;
-          row.removeAttribute("aria-busy");
-          buttons().forEach((button) => button.removeAttribute("aria-disabled"));
-          control.error(error);
-        }
-      };
-      row.addEventListener("click", event => {
+      numbered();
+      row().addEventListener("click", event => {
         if (!event.isTrusted || !current()) return;
         const button = (event.target as Element).closest<HTMLElement>('[data-assistant-decision]');
-        if (button && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember as AgentReviewRemember | undefined);
+        if (button) answer(button);
         const permission = (event.target as Element).closest<HTMLElement>('[data-assistant-permission-open]');
         if (permission) control.permission?.(permission, review.review_id, review.version);
       });
     };
+    // As on a page's own cards: 1 to 9 answer the card the person is in, in the order its buttons stand.
+    card.tabIndex = -1;
+    card.addEventListener("keydown", event => {
+      if (!event.isTrusted || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || !/^[1-9]$/u.test(event.key) || (event.target as Element).matches("input, textarea, select, [contenteditable]")) return;
+      const button = buttons()[Number(event.key) - 1];
+      if (!button) return;
+      event.preventDefault();
+      answer(button);
+    });
     paint(initial);
     return { update: paint, destroy() { alive = false; } };
   };

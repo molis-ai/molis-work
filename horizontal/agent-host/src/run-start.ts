@@ -9,7 +9,7 @@ import { COMPACTION, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionOffer, AgentOfferCard, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
@@ -370,7 +370,7 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
  * so installing, upgrading or switching an action off takes effect at once. Any role may use it, within its Character's actions; only one
  * that may operate requests changes.
  */
-export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined, handsWork: boolean): Promise<FrozenRole["action_gateway"]> {
+export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined, handsWork: boolean, mode: Pick<AgentRole, "host_tools">): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
   const granted = withinCharacter(await grantedActions(source), character);
@@ -379,12 +379,16 @@ export async function frozenGateway(source: ActionSource, character: AgentFrozen
   }
   // A role the person chose may hold the round to less than its mode; what a mode of the caller's own may do, the caller says (a round that only reads and may suggest).
   const acts = source.execution === "operate" || !character;
+  // What the caller hands on itself is not held to that role: one of the person's own that leaves the built-in tools out leaves this as it is.
+  // Under one that only reads, a mode that hands work on still hands on what only reads (`looking`), and nothing else.
+  const delegate = acts ? handsWork || character && character.ref.kind !== "plugin" ? granted.delegate : undefined
+    : mode.host_tools.some(handsOut) ? granted.delegate?.looking?.() : undefined;
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer && acts ? { offer: (offer: AgentActionOffer, signal?: AbortSignal) => { validateCharacter?.(); return granted.offer!(offer, signal); } } : {}),
-    // What the caller hands on itself is not held to that role. A role of the person's own that leaves the built-in tools out leaves this as it is.
-    ...(granted.delegate && acts && (handsWork || character && character.ref.kind !== "plugin") ? { delegate: granted.delegate } : {}),
+    ...(granted.offerCard && acts ? { offerCard: (card: AgentOfferCard, signal?: AbortSignal) => { validateCharacter?.(); return granted.offerCard!(card, signal); } } : {}),
+    ...(delegate ? { delegate } : {}),
     ...(granted.deliver ? { deliver: granted.deliver } : {}),
     ...(granted.memory ? { memory: granted.memory } : {}), ...(granted.reader ? { reader: granted.reader } : {}),
     // Which changes may run without a confirmation stays the caller's call (a declared undo, the person's setting).

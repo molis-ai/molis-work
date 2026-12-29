@@ -524,7 +524,7 @@ for (const locale of ["zh", "en"] as const) for (const [name, draw] of Object.en
     const key = `${name}.${locale}`;
     drawn[key] = whole;
     if (process.env.MOLIS_WORK_GOLDEN_DUMP === "1") {
-      const dumped = join(tmpdir(), "goals-golden-drawn");
+      const dumped = join(process.env.MOLIS_WORK_TEST_OUTPUT || tmpdir(), "goals-golden-drawn");
       mkdirSync(dumped, { recursive: true });
       writeFileSync(join(dumped, `${key}.html`), whole);
     }

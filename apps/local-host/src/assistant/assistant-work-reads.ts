@@ -357,7 +357,7 @@ type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent" | "asksEachStep">;
   continuations: Pick<AssistantContinuations, "state">;
-  delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting">;
+  delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting" | "notHanded">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
   followUps: Pick<AssistantFollowUps<StoredWork>, "shown">;
   jobs: Pick<AssistantJobs, "views">;
@@ -402,7 +402,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const shown: StoredWork = work.executor.kind === "plugin" && plugin?.mode ? { ...work, executor: { ...work.executor, mode: plugin.mode } } : work;
   // Its task board: the sub-tasks it handed out, each as its own work.
   const delegated = (await link.delegations.parts(work)).map(part => {
-    const { executor, character } = store.get(actorId, part.work_id), by = executor.kind === "plugin" ? { title: executor.title, plugin: true as const } : character && { title: character.title };
+    const { executor, character } = store.get(actorId, part.work_id), by = executor.kind === "plugin" ? { title: ports.pluginTitle?.(executor.plugin_id) ?? executor.title, plugin: true as const } : character && { title: character.title };
     return by ? { ...part, by } : part;
   });
   const sdk_subtasks = work.session_id ? await readChildList(link.sdkSubtasks, work.work_id) : undefined;
@@ -422,6 +422,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     } catch (error) { hostLog.warn("assistant", "part_waits_unread", error, { work_id }); return {}; }
   }));
   const delegated_reviews = waits.flatMap(({ reviews = [] }) => reviews), delegated_questions = [...asked, ...waits.flatMap(({ questions = [] }) => questions)];
+  // At rest, with nothing of it left to come or to answer.
+  const not_handed = state === "completed" && !queue?.length && !delegated_questions.length ? await link.delegations.notHanded(work) : [];
   if (sdk_subtasks && "children" in sdk_subtasks) {
     for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
   }
@@ -446,6 +448,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const ending = owner && assistantWorkEnding(owner, work), grant = await ending?.read().catch(() => null);
   // Archived after a stop, it still says that the person stopped it, and no longer goes on by a word of theirs.
   const closed = grant?.lifecycle === "ended" && (grant.ended_reason === "archived" || grant.ended_reason === "stopped" && !work.delegated_by && !await ending!.mayResume().catch(() => true));
+  const work_cards = store.workCards(work.work_id);
   const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work), ask_each_step = await link.dispatcher.asksEachStep(work);
   return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
     ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
@@ -453,8 +456,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     ...(shown.handoff ? { handoff: shown.handoff.facts,
       ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
       ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, await link.reads.stateShown(work, state)), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
-    ...(delegated_reviews.length ? { delegated_reviews } : {}), ...(delegated_questions.length ? { delegated_questions } : {}),
-    cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
+    ...(delegated_reviews.length ? { delegated_reviews } : {}), ...(delegated_questions.length ? { delegated_questions } : {}), ...(not_handed.length ? { not_handed } : {}),
+    cards: store.cards(work.work_id).map(card => cardView(card)), ...(work_cards.length ? { work_cards } : {}), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
     ...(scheduled.length ? { scheduled } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
     ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
     ...(queue ? { queued_inputs: queue } : {}) };

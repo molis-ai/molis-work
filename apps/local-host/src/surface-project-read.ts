@@ -8,7 +8,7 @@ import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contract
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceItem, type SurfaceItemAction, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { startSurfaceRead, type SurfaceComposePorts } from "@molis-ai/molis-work-service-surfaces";
 import type { LocalHost } from "./local-host.js";
@@ -18,7 +18,7 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { surfaceHomeDirectory, withSurfaceSample, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
   assertHomeDisplayReader, displayedFallback, displayedRoute, homeChanged, homeObjectClick, homeOwnsView,
-  homeReference as reference, invokeObservedSurfaceAction, openHomeObject, openProvedHomeObject, ownerReader,
+  invokeObservedSurfaceAction, openHomeObject, openProvedHomeObject, ownerReader,
   grantSurfaceHomeText, grantSurfaceRowText, projectHomePeek, projectPositionDisplay, rereadSurfaceFallback, surfaceRow, type HomeReadSample, type SurfaceTextGrants, type SurfaceTextScope,
 } from "./surface-home-display.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -85,7 +85,7 @@ function slotCatalog(original: SurfaceProjectContext["catalog"], slot: SurfaceSl
 export function displayValues(sample: HomeReadSample, client: ActionClient, caller: ActionCallContext, transport: Transport) {
   const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
   return (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => read.invoke<PresentationValuesInput, PresentationValues>(
-    { ...view, ...reference(view) }, input, { ...transport, signal, assert_authority_current: () => {
+    { ...view, ...actionReferenceOf(view) }, input, { ...transport, signal, assert_authority_current: () => {
       requireSynchronous(transport.assert_authority_current?.());
       sample.assertCurrent();
     } });
@@ -346,7 +346,7 @@ export function surfaceSlotLabels(binding: RetainedSlotControls) {
 function slotLabel(target: SlotTarget) {
   const { key, item, kind, label, primary, warning } = target;
   const command = target.kind === "offers" ? "offers" : target.kind === "placement" ? target.bound.receivers ? "hand_off" : "place"
-    : target.kind === "action" && target.action.operation === "command" ? JSON.stringify(reference(target.action)) : undefined;
+    : target.kind === "action" && target.action.operation === "command" ? JSON.stringify(actionReferenceOf(target.action)) : undefined;
   return { key, subject: item.subject, owner: item.owner_plugin_id, kind: kind === "fallback-open" ? "open" : kind, label, primary, ...(command ? { command } : {}), ...(warning?.length ? { consequence: warning } : {}) };
 }
 
@@ -359,7 +359,7 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
   const values = async ({ route, item }: DeclaredTarget, fields: readonly string[]) => {
     current();
     const input = { subjects: [item.subject], fields: [...fields] };
-    const answer = await readonly.invoke<PresentationValuesInput, PresentationValues>({ ...route.action, ...reference(route.action) }, input, control);
+    const answer = await readonly.invoke<PresentationValuesInput, PresentationValues>({ ...route.action, ...actionReferenceOf(route.action) }, input, control);
     current();
     if (presentationValuesProblems(input, answer).length) throw homeChanged();
     const value = answer.items[0];

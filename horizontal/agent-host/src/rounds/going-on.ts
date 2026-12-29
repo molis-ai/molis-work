@@ -38,7 +38,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PROVIDER_ID, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { sameActionReference, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sameActionReference, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
 
@@ -55,7 +55,7 @@ export function withinCharacter(client: AgentActionClient, character: Pick<Agent
   if (!named) return client;
   const allows = (ref: ActionReference) => ref.provider_id === SKILLS_PROVIDER_ID && SKILL_READS.has(ref.capability_id)
     || named.some(one => sameActionReference(one, ref));
-  const allowsView = (view: ActionView) => allows({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+  const allowsView = (view: ActionView) => allows(actionReferenceOf(view));
   const required = (ref: ActionReference) => {
     if (!allows(ref)) throw agentErrors.role_execution_exceeded("Selected action exceeds the character's tool scope", { key: "workbench.agent-host.error.character-scope" });
   };
@@ -65,7 +65,7 @@ export function withinCharacter(client: AgentActionClient, character: Pick<Agent
     discover: async () => (await client.discover()).filter(allowsView),
     ...(discoverOne && { discoverOne: async ref => { const view = await discoverOne(ref); return view && allowsView(view) ? view : undefined; } }),
     ...(check && { check: async (ref, input) => { required(ref); return check(ref, input); } }),
-    ...(prepareReview && { prepareReview: async (view, ...rest) => { required({ capability_id: view.capability_id, provider_id: view.provider.provider_id }); return prepareReview(view, ...rest); } }),
+    ...(prepareReview && { prepareReview: async (view, ...rest) => { required(actionReferenceOf(view)); return prepareReview(view, ...rest); } }),
     ...(offer && { offer: async (proposal, ...rest) => { required(proposal.reference); return offer(proposal, ...rest); } }),
     ...(direct && { direct: view => allowsView(view) && direct(view) }),
     invoke: async (ref, ...rest) => { required(ref); return client.invoke(ref, ...rest); },
@@ -326,25 +326,27 @@ export async function roundMemory(client: AgentActionClient, here: string | null
   };
 }
 
-/** What a round and its sub-tasks were shown of the person's memories by looking them up. */
+/** What a round and its sub-tasks were given of the person's memories by looking them up. */
 export interface RoundLookups {
-  /** The memory tools of the round, or of one of its sub-tasks, noting what each look-up answered with. */
+  /** The memory tools of the round, or of one of its sub-tasks, noting what each look-up gave it. */
   through(tools: AgentMemoryTools, of?: "sub-task"): AgentMemoryTools;
   /** Throws once the person took one of them back from this round. */
   assertCurrent(): void;
 }
 
 /**
- * The runtime takes back a memory it put into a round itself, but not the answer of a tool: once the person takes back one that was looked up,
- * the round and its sub-tasks send nothing more (C-09). Kept with the round, never by conversation: a sub-task may outlive its round, and the
- * next round of that conversation answers only for what it looks up itself.
+ * Once the person takes back a memory that was looked up, the round and its sub-tasks send nothing more (C-09, S-memory-spaces). What a sub-task
+ * looks up is in a tool's answer, which nothing takes back; what the round itself looks up the runtime brings (`AgentMemoryTools.hand_over`) and
+ * leaves out of every request after that, and it is `opened` for the rounds of its conversation after it. Kept with the round, never by conversation:
+ * a sub-task may outlive its round, and the next round answers only for what it looks up itself.
  */
-export function roundLookups(assertCurrent: ((memoryIds: readonly string[]) => void) | undefined): RoundLookups {
+export function roundLookups(assertCurrent: ((memoryIds: readonly string[]) => void) | undefined, opened?: (memoryIds: readonly string[]) => void): RoundLookups {
   const own = new Set<string>(), handed = new Set<string>();
   return {
     through: (tools, of) => {
       const { erase } = tools, held = of ? handed : own;
       return { ...tools, shown: ids => { for (const id of ids) held.add(id); },
+        ...(of ? {} : { opened: ids => { for (const id of ids) held.add(id); opened?.(ids); } }),
         // Taken out on the person's asking in this very round, which goes on to say so with what is left; a sub-task that looked it up has the words still.
         ...(erase ? { erase: async (...asked: Parameters<typeof erase>) => { const result = await erase(...asked);
           if (result.erased) { held.delete(asked[0].memory_id); if (result.memory_id) held.add(result.memory_id); } return result; } } : {}) };

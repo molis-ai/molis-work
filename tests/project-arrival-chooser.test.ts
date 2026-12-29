@@ -37,6 +37,8 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.match(header, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.doesNotMatch(header, /mw-caption|\/settings\/|data-side-tool/, "what is the person's own is behind their circle, what opens beside is by the input");
   assert.match(bar, /class="mw-bar-circle" aria-label="个人与设置"[^>]*data-account-link[^>]*data-bar-you/);
+  const personalMenu = html.split("<template data-account-menu-rows>")[1]!.split("</template>")[0]!;
+  assert.ok(personalMenu.includes('href="/projects/personal/?openPlugin=sessions"'), "the chooser opens session history in personal space");
   assert.match(html, /<template data-account-menu-rows>[\s\S]*?href="\/settings\/memory"[\s\S]*?href="\/settings\/kit"[\s\S]*?href="\/settings\/appearance"[\s\S]*?<\/template>/);
   const tool = bar.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
   const block = html.split("<section ").find(part => part.split(">")[0]!.includes('data-side-block="tasks"'));
@@ -78,8 +80,8 @@ test("each name says how long ago it was opened", () => {
 });
 
 test("every name brings its line with it: what was kept, what is being read, and what to do where nothing was", () => {
-  const line = { read_at: hoursAgo(1), waiting: 2, past: null, now: { title: "确认入场指引", reason: { code: "asked" as const, who: "编辑", since: hoursAgo(3) }, open: null },
-    rows: [{ title: "跑用例", way: { code: "running" as const, who: "开发者" }, open: null }] };
+  const line = { read_at: hoursAgo(1), waiting: 2, yours: 2, past: null, now: { title: "确认入场指引", subjects: [], reason: { code: "asked" as const, who: "编辑", since: hoursAgo(3) }, open: null },
+    rows: [{ title: "跑用例", subjects: [], way: { code: "running" as const, who: "开发者" }, open: null }] };
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ last_project_id: "local-1", live: new Set(["demo-1", "local-2"]),
     lines: { "local-1": { line, description: null }, "demo-1": { line: { ...line, waiting: 0, now: null }, description: null } } }));
   const lineOf = (id: string) => html.split(`<template data-line-of="${id}">`)[1]!.split("</template>")[0]!;

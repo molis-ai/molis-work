@@ -16,6 +16,7 @@ import {
   updateRuleRow, type FreshRule, type FunctionRow, type JudgmentRuleDraftPatch, type RuleContent, type SampleInput,
 } from "./records.js";
 import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A use's declared rule with the use it is for: what the Host passes when a use is registered. */
 export interface DeclaredUseRule {
@@ -50,7 +51,7 @@ export const HOME_DOCK_INSTRUCTIONS = internalPrompt("system:judgment-rules", "h
 
 /** The next `updated_at`: always later, even within one millisecond. It moves only when the definition changes. */
 const laterThan = (previous: string) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
-const hasFunctionsTable = (db: DatabaseSync) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'judgment_rules'").get());
+const hasFunctionsTable = (db: DatabaseSync) => sqliteTableExists(db, "judgment_rules");
 
 function runImmediate<T>(db: DatabaseSync, operation: () => T): T {
   return runImmediateTransaction(db, operation, { savepointPrefix: "_fn_tx" });

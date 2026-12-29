@@ -5,7 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DATASET_DATABASE, DatasetStore, datasetActions, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetActionHandlers, DATASET_DATABASE, DatasetStore, datasetActions, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import type { PresentationBlockSeries, PresentationBlockValue } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { presentationBlockLooks, presentationBlockProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
@@ -213,4 +216,73 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
   }
   assert.deepEqual(to.conflicts(), []);
   assert.equal(b.table(table.id).row_count, 4);
+});
+
+// Decision 132: what another page may put of a table. The figures are the table's own, added up by its own reads.
+test("a table gives its counts by group and its figures as display blocks, each answering the variant asked for", async t => {
+  const { store, id, name, show, people } = openStore(t), subject = { kind: "dataset", id };
+  const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const ask = async <Answer>(definition: { capability_id: string }, input: Record<string, unknown>) =>
+    await handlers.find(handler => handler.capability_id === definition.capability_id)!.handle({} as never, input as never) as Answer;
+  const tally = (input: Record<string, unknown>) => ask<PresentationBlockSeries>(datasetActions.tallyBlock, input), figure = (input: Record<string, unknown>) => ask<PresentationBlockValue>(datasetActions.figureBlock, input);
+  const said = (answer: PresentationBlockSeries) => answer.points.map(point => [(point.name as { literal?: string; key?: string }).literal ?? (point.name as { key: string }).key, point.value]);
+
+  const opening = await tally({ subject });
+  assert.equal(opening.choice, show, "it opens with the first column that says the same thing on several rows, not with the names");
+  assert.deepEqual([said(opening), opening.total], [[["夜场", 3], ["黄昏", 2], ["dataset.presentation.blank", 1]], 6]);
+  assert.deepEqual([presentationBlockLooks("series", opening), presentationBlockProblems({ gives: "series" }, { subject }, opening)], [["columns", "share", "total", "list"], []]);
+  assert.equal((await tally({ subject, choice: name })).points.length, 6);
+  await assert.rejects(tally({ subject, choice: "gone" }), { code: "dataset.not_found" });
+  await assert.rejects(tally({ subject: { kind: "dataset", id: "gone" } }), { code: "dataset.not_found" });
+
+  const rows = await figure({ subject });
+  assert.deepEqual([rows.value, rows.choice, rows.choices?.map(choice => choice.id)], [6, "rows", ["rows", `column:${people}`]]);
+  assert.equal((await figure({ subject, choice: rows.choices![1]!.id })).value, 8.3);
+
+  const special = store.create({ title: "合计" }), target = { kind: "dataset", id: special.id };
+  const columns = ["rows", "column:rows"].map(id => ({ id, name: id, type: "number" as const }));
+  store.update(special.id, { columns, rows: [{ id: "line", cells: { rows: "73", "column:rows": "17" } }] });
+  const counts = await figure({ subject: target });
+  assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject: target }, counts), []);
+  assert.equal(counts.value, 1);
+  const values = await Promise.all(counts.choices!.map(async ({ id: choice }) => {
+    const input = { subject: target, choice }, result = await figure(input);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, input, result), []);
+    return result.value;
+  }));
+  assert.deepEqual(values, [1, 73, 17]);
+  store.update(special.id, { columns: columns.slice(1), rows: [] });
+  await assert.rejects(figure({ subject: target, choice: counts.choices![1]!.id }), { code: "dataset.not_found" });
+
+  const dated = store.importCsv(store.create({ title: "签到" }).id, `日期,人\n${Array.from({ length: 30 }, (_, at) => `2026-11-${String(30 - at).padStart(2, "0")},x`).join("\n")}`);
+  const day = dated.columns[0]!.id;
+  store.update(dated.id, { columns: dated.columns.map(column => column.id === day ? { ...column, type: "date" as const } : column) });
+  const recent = await tally({ subject: { kind: "dataset", id: dated.id }, choice: day });
+  assert.deepEqual([recent.points.length, recent.points[0]?.at, recent.points.at(-1)?.at, recent.rest, recent.total], [24, "2026-11-07", "2026-11-30", 6, 30], "days end with the latest");
+  assert.deepEqual(presentationBlockProblems({ gives: "series" }, {}, recent), []);
+
+  // One row without a day does not turn days into names: they stay in time, and the row stays in the total.
+  const gap = store.importCsv(store.create({ title: "到场" }).id, "日期,人\n2026-12-02,a\n2026-12-02,b\n,c\n2026-12-01,d"), on = gap.columns[0]!.id;
+  store.update(gap.id, { columns: gap.columns.map(column => column.id === on ? { ...column, type: "date" as const } : column) });
+  const days = await tally({ subject: { kind: "dataset", id: gap.id }, choice: on });
+  assert.deepEqual([days.points.map(point => [point.at, point.value]), days.rest, days.total], [[["2026-12-01", 1], ["2026-12-02", 2]], 1, 4]);
+  assert.deepEqual(presentationBlockLooks("series", days), ["columns", "trend", "total", "list"]);
+
+  // More names than a chart can be read with are counted, not listed.
+  const long = store.importCsv(store.create({ title: "名单" }).id, `姓名\n${Array.from({ length: 600 }, (_, at) => `n${at}`).join("\n")}`);
+  const names = await tally({ subject: { kind: "dataset", id: long.id }, choice: long.columns[0]!.id });
+  assert.deepEqual([names.points.length, names.rest, names.total], [24, 576, 600]);
+});
+
+test("a displayed column sum keeps digits beyond a number or its default precision", async t => {
+  const { store } = openStore(t);
+  const handler = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) })
+    .find(action => action.capability_id === datasetActions.figureBlock.capability_id)!;
+  for (const [values, decimal] of [["9007199254740992\n1", "9007199254740993"], ["0.0002\n-0.0001", "0.0001"]] as const) {
+    const table = store.importCsv(store.create({ title: "合计" }).id, "金额\n" + values), subject = { kind: "dataset", id: table.id };
+    const read = async (choice?: string) => await handler.handle({} as never, { subject, choice } as never) as PresentationBlockValue;
+    const choice = (await read()).choices![1]!.id, figure = await read(choice);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject, choice }, figure), []);
+    assert.deepEqual(figure.value, { decimal });
+  }
 });

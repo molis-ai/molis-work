@@ -64,7 +64,7 @@ export const scheduleActions = {
   run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时", "Permanently delete a scheduled task and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
     object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
-  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
+  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 
@@ -128,7 +128,17 @@ export const SCHEDULE_STYLES = `
   .sch { --sch-when: 96px; container-type: inline-size; height: 100%; min-height: 0; background: var(--paper); color: var(--ink); }
   :root:not(:lang(zh)) .sch { --sch-when: 124px; }
   .sch-main { height: 100%; overflow: auto; padding-block: 32px 40px; padding-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
-  .sch h2 { margin: 0 0 4px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+  /* Leave the heading and any pause notice in place. Auto margins become zero in a short pane so the whole invitation can scroll. */
+  .sch-main:has([data-schedule-list] > .mw-empty) {
+    display: flex; flex-direction: column;
+    [data-schedule-list] { flex: 1 0 auto; display: flex; flex-direction: column; }
+    .mw-empty {
+      margin-block: auto; justify-items: center; text-align: center;
+      > p { max-width: 34em; color: var(--muted); }
+      > .mw-btn { margin-block-start: 16px; }
+    }
+  }
+  :is(.sch-group, .sch-panel) > h2 { margin: 0 0 4px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
   .sch-group { margin-block-start: 24px; }
   .sch-rows { margin: 0 -10px; padding: 0; list-style: none; }
   .sch-row {

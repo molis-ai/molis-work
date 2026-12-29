@@ -23,8 +23,6 @@ export interface PlatformSettingsSection {
   readonly query?: string;
   /** The fragments it reads, space-joined. */
   readonly hash?: string;
-  /** Settings addresses that lead here now, with the parameters they add. */
-  readonly moved?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 const PAGE_TITLE = {
@@ -137,7 +135,7 @@ const SECTIONS = /* @__PURE__ */ (() => [
     row: { label: ROW_LABEL.evaluation, icon: "clipboard", group: ROW_GROUP.evaluation, order: 49 } },
   // connections (with 网页搜索 in it): the Host's web-catalog-settings.ts reads setup; browser/settings/connectors/entry.ts reads connector.
   { id: "connections", page: "connectors", title: PAGE_TITLE.connections, query: "setup connector",
-    moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
+    row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (web-mcp-action-settings.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: PAGE_TITLE.runtimes, query: "client client_custom q filter",
     row: { label: ROW_LABEL.runtimes, icon: "terminal", group: ROW_GROUP.runtimes, order: 55 } },
@@ -185,11 +183,6 @@ export function platformSettingsAt(pathname: string): { readonly section: Platfo
   const section = PLATFORM_SETTINGS_REGISTRY.find(entry => settingsSectionPath(entry.id) === pathname);
   return section ? { section, page: settingsSectionPage(section) } : null;
 }
-
-/** Where a settings address that moved leads: `/settings/<moved>` to its section's address and the parameters it adds. */
-export const MOVED_SETTINGS_ADDRESSES: Readonly<Record<string, { readonly path: string; readonly query: Readonly<Record<string, string>> }>> =
-  /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY.flatMap(section => Object.entries(section.moved ?? {})
-    .map(([from, query]) => [`/settings/${from}`, { path: settingsSectionPath(section.id), query }] as const))))();
 
 /** The page the bar's Skills key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
 export const KIT_SETTINGS_SECTION = "kit";
@@ -276,7 +269,6 @@ export const PROJECT_ID_HASH_SECTION = "projects";
 /** The standalone Home model settings pages that read more than the defaults, by the address the dialog opens. */
 export const HOME_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = /* @__PURE__ */ (() => Object.freeze({
   "/settings/models": PLATFORM_SETTINGS_QUERY.models!,
-  "/settings/connectors": PLATFORM_SETTINGS_QUERY.connections!,
   "/settings/connections": PLATFORM_SETTINGS_QUERY.connections!,
 }))();
 

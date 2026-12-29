@@ -2,6 +2,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { adoptNewProject, givenToRound } from "./fixtures/arrangement.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +18,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
+import { detectMaterialSecret } from "../apps/local-host/dist/context-onboarding-documents.js";
 import { readContextSource } from "../apps/local-host/dist/context-onboarding-sources.js";
 import { decideContextSecret } from "../apps/local-host/dist/context-onboarding-service.js";
 
@@ -604,5 +606,20 @@ test("S-onboarding-secret-hold shared SECRET_TOKEN_PATTERNS prefixes stay held l
     for (const sample of samples) {
       assert.equal(wireBody.includes(sample.token), false, `${sample.id} must never reach model wire`);
     }
+  }
+});
+
+test("S-onboarding-secret-hold every path on the platform's credential list is held by the Host and never taken in by a folder scan", () => {
+  const { sensitive } = JSON.parse(readFileSync(new URL("./fixtures/credential-paths.json", import.meta.url), "utf8")) as { sensitive: string[] };
+  assert.ok(sensitive.length > 0);
+  for (const path of sensitive) {
+    assert.ok(detectMaterialSecret(path, "no secret in the body\n"), `${path} is held`);
+    assert.notEqual(contextFileSkip(path), null, `${path} is not taken in`);
+  }
+  // "secret" rather than "ignored": the person may still pick such a file, and then decides what happens to it.
+  for (const path of ["deploy/prod.env", ".git-credentials", ".vault-token"]) assert.equal(contextFileSkip(path), "secret", path);
+  for (const path of ["docs/ssh.md", "src/env/config.ts", "src/credentials/form.ts"]) {
+    assert.equal(detectMaterialSecret(path, "plain text\n"), null, path);
+    assert.equal(contextFileSkip(path), null, path);
   }
 });

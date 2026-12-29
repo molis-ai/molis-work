@@ -1,7 +1,7 @@
-import { actionRefOf, repeatableRead } from "./prologue-common.js";
+import { repeatableRead } from "./prologue-common.js";
 import { feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner, SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
-import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentFrozenRole, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { changeExecutor, changeTool, fitsContract, inputRefusal, reviewRefusal } from "./prologue-action-gateway.js";
@@ -125,13 +125,13 @@ export function prologueActionTools(
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };
   });
-  const names = actionToolRefs(tools.map(view => (actionRefOf(view))));
+  const names = actionToolRefs(tools.map(view => actionReferenceOf(view)));
   // Names the round's own suggest and symbol tools: they change with the set of actions they point at, never with their order.
   const scope = sha256Json({ suggests, symbols, ...(queryGateway && { retry: true }), names: [...names.keys()] }).slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
   const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
-    const reference = actionRefOf(view);
+    const reference = actionReferenceOf(view);
     const name = agentActionToolName(reference);
     effects.set(name, actionEffect(view));
     const wrapped = view.action.input_schema.type !== "object";
@@ -157,7 +157,7 @@ export function prologueActionTools(
   const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith(ACTION_TOOL_PREFIX)).map(item => item.registration.name));
   const roundTools: readonly RoundTool[] = contributions;
   const prepareReview = async (origin: EffectOrigin | undefined, name: string, args: unknown) => {
-    const view = tools.find(view => agentActionToolName(actionRefOf(view)) === name);
+    const view = tools.find(view => agentActionToolName(actionReferenceOf(view)) === name);
     if (!view || !reviews || actionReads(view)) return;
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     try { await reviews.prepare(origin, name, args, view, input, actions!.client); }
@@ -203,7 +203,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     // Exactly the actions this round was given: a suggestion cannot reach for anything else (specs/ai-interaction-experience D25).
     if (!view) throw toolFeedback(new ActionError("actions.forbidden", feedback("ownTools"), { text_key: "common.error.forbidden" }));
     const current = await currentAction(actions.client, view, feedback);
-    const reference = actionRefOf(current);
+    const reference = actionReferenceOf(current);
     const input = capabilityInput(current, args.input);
     try { await actions.client.check?.(reference, input); }
     catch (error) { throw actionClientFailure(view, error); }

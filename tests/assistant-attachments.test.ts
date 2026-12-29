@@ -696,6 +696,8 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(list.attachments.map(({ title, round: at }) => [title, at]), [["Pasted letter", 1], ["note.txt", 1], ["letter.pdf", 1]]);
     for (const number of ["555-0177", "555-0188", "555-0142"]) assert.equal(second.sent[0]!.split(number).length, 2, `${number} is where it was given, and not given again`);
     for (const number of ["555-0177", "555-0188", "555-0142"]) assert.equal(second.sent.at(-1)!.split(number).length, 3, `${number} was read back`);
+    const steps = async (at: number) => (await service.read(first.work_id)).rounds[at]!.activity.filter(item => item.verb === "read").map(item => [item.state, item.target]);
+    assert.deepEqual(await steps(1), [["completed", "Pasted letter"], ["completed", "note.txt"], ["completed", "letter.pdf"]], "each step says which of them it read");
     for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
     // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
     // How to read it stands with the role, so a round with earlier attachments has the same instructions as one without.
@@ -718,6 +720,7 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(results.map(item => String(item.content).includes(refused)), [true, false, true, true, true], JSON.stringify(results));
     assert.ok(String(results[1]!.content).includes("555-0199"), "the same material id in another round is that round's own text");
     assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);
+    assert.deepEqual((await steps(3)).map(([state, target]) => state === "completed" ? target : ""), ["", "Second letter", "", "", ""], "what was refused, or never offered, is not named as read");
     const fifth = await round("earlier-5", { work_id: first.work_id });
     assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
     assert.ok(!roundSourceTexts(fifth.sent[0]!).some(text => text.includes("555-0142")), "a document the person took away is no longer where it was given");
@@ -762,5 +765,16 @@ test("only the person's own copies count as earlier attachments, and a failed re
     assert.equal(await list.read("earlier-3", signal), undefined);
     failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
     await assert.rejects(list.read("earlier-3", signal), { code: "ERR_SQLITE_ERROR" });
+
+    store.addRound(work.work_id, { run_id: "two", text: "More", context: null, started_at: "2026-12-02T00:00:00.000Z", materials: [
+      text("file", { text: "new copy" }), text("page", { text: "another page" }),
+    ] });
+    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, "UTC")!;
+    assert.deepEqual(kept.material.listed_texts, [
+      { id: "earlier-1", title: "pasted" }, { id: "earlier-2", title: "page", nth: 1 },
+      { id: "earlier-4", title: "file", nth: 2 }, { id: "earlier-5", title: "page", nth: 2 },
+    ]);
+    assert.equal(await kept.read("earlier-3", signal), undefined);
+    assert.deepEqual(await kept.read("earlier-4", signal), { text: "new copy" });
   } finally { store.close(); }
 });

@@ -123,7 +123,7 @@ export function createPptContentHandlers(stores: PptStores): ActionHandlerBindin
 }
 
 const subjectReader = defineSubjectContextAction("ppt.subject.read", PPT_SUBJECT_KIND, "presentation", read);
-const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note", watchable: true }], "presentations", read);
+const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "Presentation", title_text: { key: "ppt.create.kind-title" }, surface: PPT_PLUGIN_ID, glyph: "note", watchable: true }], "presentations", read);
 
 /** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
 const pptSearchActions = {
@@ -223,7 +223,7 @@ export const pptActions = {
   get: define<{ presentation: PptRecord; fixed_ordinal: number }>()("get", "读取演示稿", "Read a presentation’s slides, colors and edit version. The separate fixed_ordinal identifies the latest fixed version, or zero if none.", "query", object({ id }), object({ presentation: record, fixed_ordinal: fixedOrdinal })),
   create: define<{ presentation: PptRecord }>()("create", "新建演示稿", "Create a presentation with one blank slide.", "local_write", createInput, changed),
   update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
-  delete: define<{ ok: true }>()("delete", "删除演示稿", "Delete the editable presentation. Its fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  delete: define<{ ok: true }>()("delete", "删除演示稿", "Delete the editable presentation. Its fixed versions remain in Artifacts. For a new presentation, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
   export: define<{ filename: string; mime_type: "application/json"; content: string }>()("export", "导出演示稿 JSON", "Return the saved presentation as JSON with its filename and MIME type. Use ppt.pptx for a PowerPoint file.", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
   pptx: define<{ filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>()("pptx", "导出 PowerPoint 文件",
     "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes, colors, pictures and charts. Charts carry the figures the deck shows now; refresh them first for newer ones.", "query", object(identity, ["id"]),
@@ -393,7 +393,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       fixed_ordinal: fixed?.latest(PPT_SUBJECT_KIND, [deckId]).get(deckId)?.ordinal ?? 0 })),
     withAuthority(pptActions.create, (input) => ports.write(store => ({ presentation: store.create(input) }))),
     withAuthority(pptActions.update, (input) => changedWrite(store => ({ presentation: store.update(input.id, input) }))),
-    withAuthority(pptActions.delete, (input) => changedWrite(store => { store.delete(input.id); return { ok: true }; })),
+    withAuthority(pptActions.delete, (input) => changedWrite(store => { store.delete(input.id, input.discard_version); return { ok: true }; })),
     withAuthority(pptActions.export, input => ports.read(store => {
       const presentation = exportedDeck(deckContent(store.get(input.id)), store.fixed(input.id));
       return { filename: deckTitle(presentation.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };

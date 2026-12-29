@@ -268,13 +268,13 @@ test("S-character-role-scope a plugin's role chosen in the Assistant brings the 
   assert.doesNotMatch(wireText(maker.requests[0]!), /short-note/u);
   assert.deepEqual([maker.run.frozen.execution, maker.run.frozen.host_tools], ["operate", ["read-file", "write"]], "run-command is the role's and not the Assistant's");
   assert.ok(maker.tools.includes("change-capability"));
-  // Handing work on takes a tool for that, and what is handed on here is held to no role, so one that only reads does not. Nor does it offer a change to press.
+  // Handing work on takes a tool for that. What is handed on here is held to no role, so one that only reads hands on to those of other plugins that only read (S-agent-handover), whatever tools it has. It offers no change to press.
   const passesOn = ({ tools }: typeof own) => ["delegate-work", "follow-up-delegated-work", "suggest-action"].filter(name => tools.includes(name));
   assert.deepEqual({ own: passesOn(own), noter: passesOn(noter), maker: passesOn(maker), reader: passesOn(reader) },
-    { own: ["delegate-work", "follow-up-delegated-work", "suggest-action"], noter: [], maker: ["suggest-action"], reader: ["delegate-work"] });
-  // Its own helpers alone: they do no more than it may.
-  const takes = ({ requests }: typeof own) => Object.keys((requests[0]!.tools as { name: string; input_schema: { properties: object } }[]).find(({ name }) => name === "delegate-work")!.input_schema.properties);
-  assert.deepEqual([takes(reader), takes(own).includes("role")], [["subagent"], true]);
+    { own: ["delegate-work", "follow-up-delegated-work", "suggest-action"], noter: ["delegate-work", "follow-up-delegated-work"], maker: ["suggest-action"], reader: ["delegate-work", "follow-up-delegated-work"] });
+  // It is told so where it says to whom; its own helpers do no more than it may anyway.
+  const takes = ({ requests }: typeof own) => (requests[0]!.tools as { name: string; input_schema: { properties: { role?: { description: string }; subagent?: object } } }[]).find(({ name }) => name === "delegate-work")!.input_schema.properties;
+  assert.deepEqual([own, noter, reader].map(asked => [/changes nothing, so a part goes only to one of those/u.test(takes(asked).role!.description), takes(asked).subagent !== undefined]), [[false, true], [true, false], [true, true]]);
   // What a role leaves out it does not narrow: it works as the Assistant does, with its own way of working.
   assert.deepEqual([plain.run.frozen.execution, plain.run.frozen.host_tools, plain.tools], [own.run.frozen.execution, own.run.frozen.host_tools, own.tools]);
 });

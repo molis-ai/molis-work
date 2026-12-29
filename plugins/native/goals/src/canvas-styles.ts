@@ -37,7 +37,8 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-stage-list .tree-toggle,
   body.immersive-workbench .goal-stage-list .tree-guide { flex: none; width: 16px; height: 28px; min-height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); }
   .goal-stage-list .tree-toggle svg { width: 12px; height: 12px; }
-  body.immersive-workbench .goal-canvas-shell .goal-stage-list .tree-children {
+  body.immersive-workbench .goal-canvas-shell .goal-stage-list .tree-children,
+  body.immersive-workbench .goal-collection-shell .goal-stage-list .tree-children {
     margin: 0;
     margin-inline: 0;
     padding: 0;
@@ -398,7 +399,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-empty.mw-empty {
     position: absolute; inset: 0; z-index: 1; pointer-events: none;
     display: grid; place-content: center; justify-items: center; align-content: center;
-    gap: 8px; padding: 72px 32px 88px; text-align: center; background: transparent;
+    gap: 8px; padding-block: 72px 88px; padding-inline: var(--mw-empty-insets, 32px); text-align: center; background: transparent;
   }
   .goal-canvas-empty svg { stroke-width: 1.6; }
   .goal-canvas-empty.mw-empty strong { font-size: 15px; font-weight: var(--weight-control, 500); letter-spacing: -.018em; line-height: 1.35; color: var(--ink); }

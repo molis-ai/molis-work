@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sessionSubagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 import { MAKER } from "./fixtures/work-taker.js";
@@ -574,6 +576,61 @@ for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
     assert.equal((await w.rounds()).length, 3);
   });
 
+for (const how of ["one helper", "two helpers in turn", "two helpers together"])
+  test(`the original conversation recovers after the person answers ${how} after a restart`, { timeout: 60_000 }, async t => {
+    const names = how === "one helper" ? ["May"] : ["May", "June"];
+    const reached = Promise.withResolvers<void>(), end = Promise.withResolvers<void>();
+    t.after(() => end.resolve());
+    let down = true;
+    const w = await world(t, { parent: [() => step, ...names.map(name => () => toHelper(name)), ...Array.from({ length: 16 }, () => async (body: Body) => {
+      if (down) { reached.resolve(); await end.promise; throw new Error("model gone"); }
+      return finishSteps(body.messages as never) ?? "Ready.";
+    })], part: [...names.map(() => () => ({ name: "ask-user", input: { purpose: "person", why: "Which project?" } })), ...names.map(() => () => "Figures checked.")] });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await reached.promise;
+    const helpers = await w.adapter.subagents!.list(ref);
+    assert.equal(helpers.length, names.length);
+    const questions = await Promise.all(helpers.map(async child => {
+      const question = await until(async () => (await w.adapter.subagents!.conversation!(ref, child.subagent_id))?.questions?.[0], "the helper's question");
+      return { id: child.subagent_id, original: { child_run: child.child_run!, pending_id: question.pending_id, pending_revision: question.pending_revision! } };
+    }));
+    end.resolve();
+    await w.ended(ref);
+    down = false;
+    await until(async () => (await wait(w))?.wait?.state === "waiting", "the person's turn to decide");
+    await w.restart();
+    const blocked = async (left: number) => {
+      assert.equal((await w.adapter.recovery!.inspect(w.session)).runs.length, left);
+      assert.equal(Boolean((await w.adapter.readSession(w.session)).recovery), left > 0);
+      assert.equal((await w.adapter.readSessionStatus!(w.session)).status.recovery, left > 0);
+    };
+    const port = w.adapter.subagents!, by = { actor_id: OWNER.actor_id, by_person: true };
+    await blocked(names.length);
+    const answer = async ({ id, original }: typeof questions[number], i: number) => {
+      const send = () => port.command!(ref, id, { kind: "answer", request_id: `answer-${i}`, ...original, text: "Reports" }, { ...by, original_text: "Reports", execution: {} });
+      const saved = await send();
+      assert.equal(saved.state, "applied");
+      assert.equal(saved.answer_delivery, "queued");
+      if (how !== "two helpers together") await blocked(names.length - i - 1);
+      assert.deepEqual(await port.checkRequest!(ref, id, `answer-${i}`, by.actor_id), saved);
+      assert.deepEqual(await send(), saved);
+    };
+    if (how === "two helpers together") await Promise.all(questions.map(answer));
+    else for (const [i, question] of questions.entries()) await answer(question, i);
+    await blocked(0);
+    assert.deepEqual([w.answers, (await w.rounds()).length], [[], 1]);
+    for (const [i, { id, original }] of questions.entries()) {
+      const execution = sessionSubagentExecution(w.host, await w.authority(), await w.adapter.readSession(w.session), await w.adapter.read(ref));
+      const resumed = await port.command!(ref, id, { kind: "resume-answer", request_id: `continue-${i}`, ...original }, { ...by, execution });
+      assert.equal(resumed.state, "applied");
+    }
+    const next = await until(() => w.answers[0], "the answer reached the parent");
+    assert.ok("run" in next, JSON.stringify(next));
+    await w.ended(next.run);
+    assert.match(said(w.seen.parent.at(-1)!), /Figures checked/u);
+    assert.deepEqual([(await w.rounds()).map(one => one.phase), w.answers.length, w.failures], [["failed", "completed"], 1, []]);
+  });
+
 for (const purpose of ["information", "person"] as const) for (const ends of ["is stopped", "fails"] as const)
   test(`while the round that went on early still runs, May asks the ${purpose === "person" ? "person" : "conversation"}, and that round ${ends} before it hears of it: ${purpose === "person" ? "no round starts for that" : "the conversation is told, once"}, and it goes on with what May brings`, { timeout: 60_000 }, async t => {
     const march = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
@@ -696,6 +753,54 @@ for (const stops of ["the plugin goes to sleep before it is let go of", "the plu
       await w.restart(); await w.startPlugin();
     }
     await failedForGood(w, part_id);
+  });
+
+/** A part another plugin took: its round ended well with a helper out, which is back, and it may not go on by itself. `off` has the person turn that plugin off. */
+async function takenAndHeld(t: TestContext) {
+  const june = Promise.withResolvers<void>();
+  t.after(() => june.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER, "CHECK_THE_FIGURES of March."), () => "Handed over.", ...finishes()], part: [() => toHelper("June"), ...Array.from({ length: 4 }, () => async (body: Body) => {
+    if (body.tools!.some(tool => tool.name === "delegate-work")) return "The helper is looking.";
+    await june.promise; return "June is right.";
+  })] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await allows(w, 1); await w.ended(ref);
+  const { part_id, node_id } = (await w.parts())[0]!, left = async () => (await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0];
+  await until(async () => (await left())?.wait?.state === "waiting", "March waiting for June");
+  w.taker.refuses = "agent.auto_round_cap"; june.resolve();
+  await until(() => w.told.get(part_id)?.what === "held", "what is held");
+  const { boards } = w.adapter.collaboration!, board = boards!.handouts.session(w.session.session_id)!.board!;
+  return { w, part_id, node_id, left, board, stands: async () => (await w.adapter.collaboration!.boards!.read(board)).find(one => one.node_id === node_id)?.state, off: () => { w.taker.on = false; return w.turnedOff(); } };
+}
+
+test("a part held for the person ends with the plugin that took it turned off: whoever handed it out goes on, and the person is told nothing of it any more, also after a restart", { timeout: 90_000 }, async t => {
+  const { w, part_id, left, stands, off } = await takenAndHeld(t);
+  await off();
+  assert.equal(await stands(), "failed");
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+  await until(() => !w.told.has(part_id), "what is held to be over");
+  const before = w.toldEver.length;
+  await w.restart(); await w.turnedOff();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([w.toldEver.slice(before).filter(([id]) => id === part_id), (await left())?.continuation?.state, await stands(), (await w.rounds()).length, w.failures], [[], undefined, "failed", 2, []]);
+});
+
+for (const at of ["waiting", "running"] as const)
+  test(`the app is killed as such a part ends, let go of and still ${at}: its last round went well, and it is not taken for done, but ends once the plugin is seen to be off`, { timeout: 90_000 }, async t => {
+    const { w, node_id, board, stands, off } = await takenAndHeld(t);
+    let hit = false;
+    const unwatch = w.adapter.collaboration!.boards!.watch(board, cells => { if (!hit && cells?.some(one => one.node_id === node_id && one.generation === 2 && one.state === at)) { hit = true; w.killedNow(); } });
+    await off(); unwatch();
+    assert.ok(hit, "it was let go of before it ended");
+    w.taker.on = true;
+    await w.kill();
+    // What the Host looks at as it starts, here with nothing that would keep it from this part.
+    await w.adapter.collaboration!.boards!.reconcileDelegations!(async () => () => {});
+    assert.equal(await stands(), at);
+    assert.deepEqual((w.adapter as AgentRuntimeAdapter).diagnostics!().ledger_failures.filter(one => one.kind === "work-graph-step-end-failed"), []);
+    await off();
+    assert.equal(await stands(), "failed");
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
   });
 
 for (const [what, may] of [["asks", { name: "ask-user", input: { purpose: "information", why: "Which May?" } }], ["waits for a yes and June is back", { name: "write", input: { path: "may.txt", text: "May" } }]] as const)

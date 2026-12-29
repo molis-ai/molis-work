@@ -6,7 +6,7 @@ declare const molisWorkWriteCheckers: ((host: WriteCheckersHost) => void) | unde
 
 /** `page` is the route's drawing half, one shape with the Host (`ProjectDirectoryPage`). */
 type Answer = ProjectDirectories & { page: ProjectDirectoryPage & { tool_brought_ids?: readonly string[] } };
-type Say = Record<"loading" | "failed" | "stale" | "path_changed" | "added" | "removed" | "read_write" | "read_only" | "default_now" | "repaired" | "mapped" | "unmapped"
+type Say = Record<"loading" | "read_failed" | "retry" | "failed" | "stale" | "path_changed" | "added" | "removed" | "read_write" | "read_only" | "default_now" | "repaired" | "mapped" | "unmapped"
   | "remove_named" | "access_named" | "default_named" | "change_named" | "unmap_named" | "default_name" | "source_folder" | "source_former_default" | "stands"
   | "instructions_on" | "instructions_off" | "instructions_default" | "instructions_unconfirmed" | "confirmed" | "confirm_named" | "undo", string>;
 type Change = { change: "add" | "remove" | "set_access" | "set_default" | "repair" | "map_source" | "unmap_source" | "set_instructions"; input: Record<string, unknown> };
@@ -151,8 +151,8 @@ async function handleDirectoryAction(
 }
 
 /**
- * The project's 「目录」 (the host draws its words: src/project-directories-section.ts). Every change is posted with the revision the page
- * read; one made elsewhere in the meantime is refused (`actions.conflict`), and the page reads again and says so. Nothing a folder is
+ * The project's 「目录」 (the host draws its words: src/project-settings-folds.ts). Every change carries the revision the page read.
+ * This observation is informational. If the service reports a conflict, the page reads again. Nothing a folder is
  * called is put in as markup: the templates' `[data-text]` parts are filled with `textContent`. A folder is picked in the system window
  * of the computer running the Host, or its path is typed in.
  */
@@ -164,6 +164,7 @@ export function bindProjectDirectories(root: HTMLElement): void {
   const part = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector(selector) as T;
   const list = part("[data-directories-list]"), status = part("[data-directories-status]"), defaultRow = part("[data-directories-default]");
   const form = part<HTMLFormElement>("[data-directories-add]"), pathField = form.elements.namedItem("path") as HTMLInputElement;
+  const submit = form.querySelector<HTMLButtonElement>("[type=submit]")!, choose = form.querySelector<HTMLButtonElement>("[data-act=pick]")!;
   const reading = part<HTMLInputElement>("[data-directories-read-instructions]"), readingNote = part("[data-instructions-note]");
   const clone = (name: string) => (part<HTMLTemplateElement>(`template[data-pd=${name}]`).content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
   const route = prefix + "/api/project-settings/directories";
@@ -189,10 +190,32 @@ export function bindProjectDirectories(root: HTMLElement): void {
     void checkers.load?.(state.directories.filter(item => item.state !== "missing"));
   }
 
-  async function read(): Promise<void> {
+  async function read(changed = false): Promise<void> {
+    if (root.dataset.state === "loading") return;
+    root.dataset.state = "loading";
+    state = null;
+    list.inert = defaultRow.inert = reading.disabled = choose.disabled = submit.disabled = true;
     tell(say.loading);
-    try { state = await molisWorkRequest<Answer>(route, { fallback: say.failed }); tell(""); draw(); root.dataset.state = "ready"; }
-    catch (error) { fail(error); }
+    try {
+      state = await molisWorkRequest<Answer>(route, { fallback: say.read_failed });
+      draw();
+      list.inert = defaultRow.inert = choose.disabled = submit.disabled = false;
+      root.dataset.state = "ready";
+      tell(changed ? say.stale : "", changed ? "error" : "");
+    } catch (error) {
+      root.dataset.state = "failed";
+      const retry = () => void read(changed);
+      molisWorkRequest.show(status, error, say.read_failed, { retry });
+      status.dataset.tone = "error";
+      if (!status.querySelector("[data-molis-failure-step]")) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "mw-btn mw-btn--secondary mw-btn--sm";
+        button.textContent = say.retry;
+        button.addEventListener("click", retry);
+        status.append(" ", button);
+      }
+    }
   }
 
   async function change(body: Change, done: (answer: Answer) => string): Promise<Outcome> {
@@ -205,7 +228,7 @@ export function bindProjectDirectories(root: HTMLElement): void {
       state = answer; draw(); tell(done(answer), "done");
       return "done";
     } catch (error) {
-      if ((error as { code?: string } | null)?.code === "actions.conflict") { await read(); tell(say.stale, "error"); return "stale"; }
+      if ((error as { code?: string } | null)?.code === "actions.conflict") { draw(); await read(true); return "stale"; }
       fail(error); return "refused";
     } finally { busy = false; root.removeAttribute("aria-busy"); }
   }
@@ -248,7 +271,6 @@ export function bindProjectDirectories(root: HTMLElement): void {
     event.preventDefault();
     const edited = edits, submitted = pathField.value, path = submitted.trim();
     if (!path || busy || !state) return;
-    const submit = form.querySelector<HTMLButtonElement>("[type=submit]")!;
     submit.disabled = true;
     // The path stays in the field when the folder is refused, so it can be corrected. Choosing the folder is the person's consent: nothing
     // asks again (D-16), and the line that says it was added offers to take it back in one click.
@@ -257,7 +279,7 @@ export function bindProjectDirectories(root: HTMLElement): void {
       const added = state?.added_workspace_id;
       if (added && state?.directories.some(item => item.workspace_id === added)) status.append(" ", undoAddButton(say.undo, added));
     }
-    submit.disabled = false;
+    submit.disabled = !state;
   });
   void read();
 }

@@ -70,6 +70,8 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 export function renderProjectDirectoriesSection(readText: Say, prefix: string): string {
   const say = escapeHtml(JSON.stringify({
     loading: uiText.text("workbench.project-directories-section.reading-folders"),
+    read_failed: uiText.text("common.workspaces.couldn-t-read-project-s-folders"),
+    retry: uiText.text("common.control.retry"),
     failed: uiText.text("workbench.project-directories-section.couldn-t-change-folders"),
     stale: uiText.text("workbench.project-directories-section.folders-were-just-changed-elsewhere"),
     path_changed: uiText.text("workbench.project-directories-section.path-changed"),

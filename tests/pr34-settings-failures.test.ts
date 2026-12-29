@@ -991,7 +991,7 @@ async function directoryPanel(t: import("node:test").TestContext) {
   const notices: string[] = [];
   provide(window, { molisToast: (message: string) => notices.push(message) });
   const pick = () => root.querySelector("[data-act=pick]")!.click();
-  return { root, field, form, status, edit, submit, calls, pick, notices };
+  return { root, field, form, status, edit, submit, calls, pick, notices, provide };
 }
 
 test("project directories undo removes only this addition when the earlier window's folder sorts first", async t => {
@@ -1100,6 +1100,65 @@ test("project directories add the chosen path once and retain it on refusal for 
   await flush();
   assert.equal(page.field.value, "");
   assert.equal(page.status.textContent, "Linked “B”. Undo");
+});
+
+test("project directories retry a failed read without submitting a draft and keep the server's retry action", async t => {
+  const page = await directoryPanel(t);
+  const { createUiFailureView } = await import("@molis-ai/molis-work-ui-host");
+  const view = createUiFailureView({
+    createElement: tag => document.createElement(tag), readText: sdkUi.t.text,
+    copy: async () => {}, setTimeout, clearTimeout: () => {},
+  });
+  view.install({ documentElement: { dataset: {} }, addEventListener: (type, run) => page.root.addEventListener(type, run) });
+  page.provide(molisWorkRequestMock, { show: view.show });
+  const add = page.form.querySelector("[type=submit]")!;
+  page.edit("/folders/Draft");
+  page.calls[0]!.reply.reject({});
+  await flush();
+  assert.equal(page.status.textContent, "Couldn’t read the project’s folders Retry");
+  assert.equal(add.disabled, true);
+  assert.equal(page.root.querySelector("[data-act=pick]")!.disabled, true);
+  page.status.querySelector("button")!.click();
+  page.edit("/folders/Editing");
+  page.calls[1]!.reply.reject(makeError("Still offline", { recovery: "retry" }));
+  await flush();
+  assert.equal(page.status.textContent.trim(), "Still offline Try again");
+  assert.equal(page.status.querySelectorAll("button").length, 1);
+  page.status.querySelector("button")!.click();
+  page.calls[2]!.reply.resolve(directoryList("A"));
+  await flush();
+  assert.equal(page.field.value, "/folders/Editing");
+  assert.equal(page.status.textContent, "");
+  assert.equal(add.disabled, false);
+  assert.equal(page.root.querySelector("[data-act=pick]")!.disabled, false);
+  assert.deepEqual(page.calls.map(({ body }) => body), [undefined, undefined, undefined]);
+  page.submit();
+  assert.deepEqual(page.calls[3]!.body, { change: "add", input: { workspace_path: "/folders/Editing", expected_revision: "v1" } });
+  page.calls[3]!.reply.resolve({ ...directoryList("A", "Editing"), added_workspace_id: "Editing" });
+  await flush();
+  assert.equal(page.status.textContent, "Linked “Editing”. Undo");
+});
+
+test("project directories do not report a refresh or repeat an add when the conflict read fails", async t => {
+  const page = await directoryPanel(t);
+  page.calls[0]!.reply.resolve(directoryList("A"));
+  await flush();
+  page.edit("/folders/B");
+  page.submit();
+  page.calls[1]!.reply.reject(makeError("Conflict", { code: "actions.conflict" }));
+  await flush();
+  page.calls[2]!.reply.reject(new Error("List unavailable"));
+  await flush();
+  assert.equal(page.status.textContent, "List unavailable Retry");
+  assert.equal(page.form.querySelector("[type=submit]")!.disabled, true);
+  page.status.querySelector("button")!.click();
+  page.calls[3]!.reply.resolve(directoryList("A", "C"));
+  await flush();
+  assert.deepEqual(page.calls.slice(2).map(({ body }) => body), [undefined, undefined]);
+  assert.equal(page.field.value, "/folders/B");
+  assert.equal(page.form.querySelector("[type=submit]")!.disabled, false);
+  assert.ok(page.root.querySelector("[data-directories-list] [data-directory-row=C]"));
+  assert.equal(page.status.textContent, "The folders were just changed elsewhere and have been read again. Please make the change once more.");
 });
 
 async function projectNames(t: import("node:test").TestContext) {

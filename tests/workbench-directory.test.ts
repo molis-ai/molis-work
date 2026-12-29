@@ -135,7 +135,8 @@ test("the platform's own pages answer under the ids the shell names them by", { 
 
 test("workbench-directory-http returns localized 405 without hardcoded Chinese and routes ActionError through sendLocalWebRefusal", async t => {
   const source = defineDirectoryListAction("notes.directory.list", []);
-  const handler = bindDirectoryListHandler(source, () => ({ sections: [{ rows: rows("One", "Two") }], partial: true }));
+  const first = { id: "a", title: "One", view: "notes" };
+  const handler = bindDirectoryListHandler(source, () => ({ sections: [{ rows: [first, ...rows("Two")] }], partial: true }));
   const id = PACKAGE_PLUGIN_ID;
   const { boundActions } = createIsolatedPluginHarness({ plugins: [{
     id, actions: [{ ...source, provider: { kind: "plugin", plugin_id: id, provider_id: id, title: "Notes" }, availability: { available: true } }],
@@ -171,7 +172,7 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   await t.test("a plain group can report a partial read through the SDK and Host even when clipped", async () => {
     const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ plugins: [id], limit: 1 }) });
-    assert.deepEqual(await response.json(), { groups: [{ plugin: id, sections: [{ rows: rows("One") }], more: 1, partial: true }] });
+    assert.deepEqual(await response.json(), { groups: [{ plugin: id, sections: [{ rows: [first] }], more: 1, partial: true }] });
   });
 
   throwError = new ActionError("actions.forbidden", "Directory access denied", { text_key: "common.error.forbidden" });
@@ -182,14 +183,14 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   assert.ok(refusedBody.error && !/[\u4e00-\u9fff]/u.test(refusedBody.error));
 });
 
-function directoryReader() {
+function directoryReader(view?: string) {
   class DirectoryElement extends EventTarget {}
   const list = Object.assign(new DirectoryElement(), {
     innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
     closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
   });
   const document = Object.assign(new EventTarget(), {
-    activeElement: null, body: { dataset: {} }, documentElement: {},
+    activeElement: null, body: { dataset: {} }, documentElement: {}, querySelectorAll: () => [],
     querySelector: (s: string) => s === "[data-directory-list]" ? list : s.startsWith("meta[name=\"molis-work-page-session") ? { content: "a.b.session" } : null,
   });
   const window = Object.assign(new EventTarget(), { document, setTimeout, clearTimeout });
@@ -205,7 +206,7 @@ function directoryReader() {
     molisWorkRequest: (_url: string, { body }: { body: { queries: Query[] } }) => {
       const request = Promise.withResolvers<{ groups: unknown[] }>();
       const answer = async (ids: string[], partial: boolean) => {
-        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids) }], more: 0, partial }] });
+        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids).map(row => view ? { ...row, view } : row) }], more: 0, partial }] });
         await new Promise<void>(resolve => setImmediate(resolve));
       };
       requests.push({ query: body.queries[0]!, reply: (...ids) => answer(ids, false), partial: (...ids) => answer(ids, true) });
@@ -216,11 +217,20 @@ function directoryReader() {
   const dir = browserModule("shell/directory", realm);
   let item: string | null = null;
   const opened: string[] = [];
+  const destinations: [string, string | undefined, string][] = [];
   const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
-  const handle = dir.mountDirectoryList({
-    route: (path: string) => path, open: () => true, front: () => ({ plugin: "notes", item }),
-    places: () => ({ home: { surface: "home", name: "Home" }, personal: [], groups: [{ surface: "notes", name: "Notes" }] }),
-    openRow: (_plugin: string, row: { id: string }) => { opened.push(row.id); visit(row.id); }, chosen() {},
+  const handle = dir.mountDirectory({
+    route: (path: string) => path, workspace: { dataset: {} }, treePane: { dataset: { desktopDirectory: "root" } },
+    tabWorkspace: {
+      front: () => ({ plugin: "notes", item }), homeName: () => "Home", shownPlugins: () => ["notes"],
+      openItem: (_plugin: string, id: string, _title: string, target?: string) => {
+        destinations.push([id, target, "here"]);
+        opened.push(id); visit(id);
+      },
+      openBeside: (_plugin: string, id: string, _title: string, target?: string) => destinations.push([id, target, "beside"]),
+      openBehind: (_plugin: string, id: string, _title: string, _pane?: string, target?: string) => destinations.push([id, target, "behind"]),
+      dragFromDirectory: (_event: unknown, _node: unknown, row: { itemId: string; view?: string }) => destinations.push([row.itemId, row.view, "drag"]),
+    },
   }, () => null);
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
     const target = Object.assign(new DirectoryElement(), {
@@ -234,8 +244,25 @@ function directoryReader() {
     return event;
   };
   handle.refresh();
-  return { list, requests, visit, send, opened, refresh: () => handle.refresh(true) };
+  return { list, requests, visit, send, opened, destinations, refresh: () => handle.refresh(true) };
 }
+
+test("JPRV-07 a directory row keeps its destination view through each way of opening it", async () => {
+  for (const view of ["notes", undefined]) {
+    const { list, requests, destinations, send } = directoryReader(view);
+    await requests.shift()!.reply("One");
+    const button = list.innerHTML.split("<button").find(part => part.includes('data-directory-row="One"'));
+    assert.ok(button);
+    const row = Object.fromEntries([...button.matchAll(/data-directory-(\w+)="([^"]+)"/g)].map(([, key, value]) =>
+      ["directory" + key![0]!.toUpperCase() + key!.slice(1), value!]));
+    send("pointerdown", row);
+    send("pointerup", row);
+    send("click", row);
+    send("click", row, "", { altKey: true });
+    send("auxclick", row, "", { button: 1 });
+    assert.deepEqual(destinations, ["drag", "here", "beside", "behind"].map(how => ["One", view, how]));
+  }
+});
 
 // DGT-01
 test("partial directory reads keep available rows, withhold counts and retry the same filter", async () => {

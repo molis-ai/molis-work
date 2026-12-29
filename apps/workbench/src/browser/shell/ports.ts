@@ -134,12 +134,12 @@ export interface DirectoryListHost {
   open(): boolean;
   places(): { home: DirectoryPlace; personal: DirectoryPlace[]; groups: DirectoryPlace[] };
   /** The page and the object in the focused pane. */
-  front(): { plugin: string | null; item: string | null };
+  front(): { plugin: string | null; item: string | null; view?: string };
   openPlace(surface: string, beside: boolean): void;
   openGroupView(plugin: string, view: string, panel?: string, directory?: DirectoryPageQuery): void;
   openRow(
     plugin: string,
-    row: { id: string; title: string; collection: boolean },
+    row: { id: string; title: string; collection: boolean; view?: string },
     how: "here" | "behind" | "beside",
   ): void;
   /** Something was chosen: where the list floats over the page it steps aside. */

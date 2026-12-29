@@ -713,21 +713,18 @@ export const createPluginGroups = ({
       return;
     if (reopen()) event.preventDefault();
   });
-  const openBehind = (plugin: string, itemId: string, title?: string, targetPaneId?: string) => {
+  const openBehind = (plugin: string, itemId: string, title?: string, targetPaneId?: string, view?: string) => {
     const state = getState();
     const pane = (targetPaneId && state.panes.find((candidate) => candidate.id === targetPaneId)) || ops.focused(state);
     if (pane) state.focusedPaneId = pane.id;
-    const before = { activeTabId: pane.activeTabId, viewPlugin: pane.viewPlugin },
-      had = new Set(pane.tabs.map((tab) => tab.id));
-    ops.openItem(state, plugin, itemId, title);
+    const before = { activeTabId: pane.activeTabId, viewPlugin: pane.viewPlugin };
+    const tab = ops.openItem(state, plugin, itemId, title);
+    if (view !== undefined) ops.writeView(state, pane.id, view, tab.id);
     pane.activeTabId = before.activeTabId;
     pane.viewPlugin = before.viewPlugin;
     apply();
     persist();
-    const tab =
-      pane.tabs.find((one) => !had.has(one.id)) ??
-      pane.tabs.find((one) => one.plugin === plugin && one.itemId === itemId);
-    if (tab) requestTransfer({ to: { kind: "tab-strip", tab_id: tab.id } });
+    requestTransfer({ to: { kind: "tab-strip", tab_id: tab.id } });
   };
   bindBackgroundRecordClicks(ops, rows, openBehind);
   return {

@@ -676,7 +676,7 @@ export function bindSelectItem(host: JellyHost, state: JellyState, deps: {
           settle(error); /* not a note: an entry */
         }
       }
-      const found = refused ? null : await call<{ item?: JellyItem; series?: JellySeries }>(host, "jelly.item.get", { id }).catch(settle);
+      const found = refused || detail?.view === "notes" ? null : await call<{ item?: JellyItem; series?: JellySeries }>(host, "jelly.item.get", { id }).catch(settle);
       if (!current()) return;
       const unreadable = () => {
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));

@@ -590,7 +590,8 @@ function buildTabWorkspaceApi(
     front: () => {
       const tab = ops.activeTab(workspace.state),
         plugin = workspace.state.exclusive ? null : ops.shownPlugin(ops.focused(workspace.state));
-      return { plugin, item: (tab?.kind === "item" ? tab.itemId : plugin && workspace.openRecords[plugin]) || null };
+      return { plugin, item: (tab?.kind === "item" ? tab.itemId : plugin && workspace.openRecords[plugin]) || null,
+        ...(tab?.kind === "item" && tab.view && { view: tab.view }) };
     },
     exclusive: () => workspace.state.exclusive,
     isExclusive: () => Boolean(workspace.state.exclusive),

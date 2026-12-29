@@ -97,7 +97,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
         add: { label: { key: "jelly.intake.note.verb" }, target: "intake", id: "note" } },
       sections: [{ title_text: { key: "jelly.tab.notes" },
         rows: collectPagesSync(cursor => store.notesPage({ query: input.search, cursor })).map(note =>
-          ({ id: note.id, title: noteName(note) || t.text("jelly.note.untitled"), kind: JELLY_NOTE_SUBJECT_KIND })),
+          ({ id: note.id, title: noteName(note) || t.text("jelly.note.untitled"), kind: JELLY_NOTE_SUBJECT_KIND, view: "notes" })),
       }],
     }))),
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {

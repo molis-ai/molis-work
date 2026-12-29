@@ -42,6 +42,8 @@ export interface DirectoryListRow {
   retained?: boolean;
   /** The object's kind, when `id` is also the id its owner knows it by: what the platform does with an object (publishing it) is then offered on the row. */
   kind?: string;
+  /** The declaring plugin's own item view, passed to `host.openItem` when the same id can name objects in different views. */
+  view?: string;
   /** A row opens an object. `collection` opens the plugin's page on one of its collections (a folder, a source). */
   opens?: "collection";
   /** Something is going on in it: it waits for the person, or work is under way. A row at rest has none. */
@@ -70,7 +72,8 @@ export const DIRECTORY_LIST_INPUT_SCHEMA = closed({
 inputSchemaFor<DirectoryListInput>()(DIRECTORY_LIST_INPUT_SCHEMA);
 export const DIRECTORY_LIST_OUTPUT_SCHEMA: ActionSchema = closed({
   sections: { type: "array", items: closed({ title: text, title_text: TEXT_REF_SCHEMA,
-    rows: { type: "array", items: closed({ id: text, title: { type: "string" }, retained: { type: "boolean" }, kind: text, opens: { enum: ["collection"] }, state: { enum: ["waiting", "running"] } }, ["id", "title"]) } }, ["rows"]) },
+    rows: { type: "array", items: closed({ id: text, title: { type: "string" }, retained: { type: "boolean" }, kind: text,
+      view: { ...text, maxLength: 100, pattern: "^[a-zA-Z0-9_-]+$" }, opens: { enum: ["collection"] }, state: { enum: ["waiting", "running"] } }, ["id", "title"]) } }, ["rows"]) },
   more: { type: "integer", minimum: 0 }, partial: { type: "boolean" },
   tools: closed({
     page: text, search: TEXT_REF_SCHEMA,

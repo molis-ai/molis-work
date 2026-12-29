@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { JELLY_PLUGIN_ID, JellyStore, createJellyActionHandlers, jellyManifest, jellyActions as a } from "../plugins/native/jelly/src/index.js";
+import { JELLY_PLUGIN_ID, JellyStore, createJellyActionHandlers, jellyManifest, jellySearchActions, jellyActions as a } from "../plugins/native/jelly/src/index.js";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { jellyWorkEventsAction } from "../plugins/native/jelly/src/presentation.js";
@@ -12,6 +12,7 @@ import { pagePack } from "./fixtures/page-text.js";
 import { createNotesController } from "../plugins/native/jelly/src/browser/notes.js";
 import { bindSelectItem, createEntryOpener } from "../plugins/native/jelly/src/browser/client.js";
 import { blankNote, type Draft, type JellyHost, type JellyState } from "../plugins/native/jelly/src/browser/util.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { transactionalStore } from "./fixtures/partition-library.js";
 
 const openJellyStore = transactionalStore(JELLY_PLUGIN_ID, db => new JellyStore(db));
@@ -157,33 +158,11 @@ test("JRE-01 a pending or failed series read never makes an editable single entr
   assert.deepEqual(await reopen(), occurrences);
 });
 
-test("JPRV-05 work events point at the upcoming occurrence, including a moved one with a same-ID note", async t => {
-  const { call } = calendar(t);
-  t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("jelly", "zh")] }));
-  const id = "meet", occurrence = id + "@" + monday, moved = "2027-07-07", later = "2027-07-08";
-  const long = "会".repeat(200), one = "one";
-  await call.invoke(a.createSeries, { series: { id, title: "周会", start_date: start, time_zone: "UTC",
-    rule: { unit: "week", every: 1, weekdays: [1, 7] } } });
-  await call.invoke(a.updateSeries, { id, scope: "onlyThis", original_date: monday, patch: { start_date: moved, title: "改期" } });
-  await call.invoke(a.createSeries, { series: { id: long, title: "长编号", start_date: later, time_zone: "UTC", rule: daily } });
-  await call.invoke(a.createItem, { item: { id: one, title: "单次", start_date: later, time_zone: "UTC" } });
-  for (const key of [id, occurrence, one]) await call.invoke(a.saveNote, { id: key, body: "随手记 " + key });
-  const { events } = await call.invoke(jellyWorkEventsAction, {
-    from: "2027-07-05T00:00:00Z", now: "2027-07-06T12:00:00Z", to: "2027-07-13T00:00:00Z",
-  });
-  assert.equal(events.length, 3, "each series appears once");
-  const target = (key: string) => {
-    const event = events.find(event => event.subject.id === key);
-    assert.ok(event?.open);
-    return event.open;
-  };
-  assert.equal(target(id).id, occurrence);
-  assert.equal(target(id).title, "改期");
-  assert.equal(target(long).id, long + "@" + later);
-
+type Hold = { id: string; held(): void; wait: Promise<void> };
+function itemPage(t: TestContext, call: ReturnType<typeof calendar>["call"]) {
   const root = new EventTarget(), unreadable: string[] = [], reads: string[] = [];
   root.addEventListener("molis-work:item-unreadable", event => unreadable.push((event as CustomEvent).detail.itemId));
-  let delay: { id: string; held(): void; wait: Promise<void> } | undefined;
+  let delay: Hold | undefined;
   const host = {
     root, scope: { signal: t.signal, own: (close: () => void) => t.after(close) }, readRefusal: () => null,
     async invokeAction(ref: { capability_id: string }, input: { id: string }) {
@@ -208,9 +187,37 @@ test("JPRV-05 work events point at the upcoming occurrence, including a moved on
     },
     paint() {}, openNote: notes.openNote, async loadNotes() {}, openEntry: page.openEntry,
   });
+  return { root, state, reads, unreadable, pending: () => pending, delay: (hold?: Hold) => { delay = hold; } };
+}
+
+test("JPRV-05 work events point at the upcoming occurrence, including a moved one with a same-ID note", async t => {
+  const { call } = calendar(t);
+  t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("jelly", "zh")] }));
+  const id = "meet", occurrence = id + "@" + monday, moved = "2027-07-07", later = "2027-07-08";
+  const long = "会".repeat(200), one = "one";
+  await call.invoke(a.createSeries, { series: { id, title: "周会", start_date: start, time_zone: "UTC",
+    rule: { unit: "week", every: 1, weekdays: [1, 7] } } });
+  await call.invoke(a.updateSeries, { id, scope: "onlyThis", original_date: monday, patch: { start_date: moved, title: "改期" } });
+  await call.invoke(a.createSeries, { series: { id: long, title: "长编号", start_date: later, time_zone: "UTC", rule: daily } });
+  await call.invoke(a.createItem, { item: { id: one, title: "单次", start_date: later, time_zone: "UTC" } });
+  for (const key of [id, occurrence, one]) await call.invoke(a.saveNote, { id: key, body: "随手记 " + key });
+  const { events } = await call.invoke(jellyWorkEventsAction, {
+    from: "2027-07-05T00:00:00Z", now: "2027-07-06T12:00:00Z", to: "2027-07-13T00:00:00Z",
+  });
+  assert.equal(events.length, 3, "each series appears once");
+  const target = (key: string) => {
+    const event = events.find(event => event.subject.id === key);
+    assert.ok(event?.open);
+    return event.open;
+  };
+  assert.equal(target(id).id, occurrence);
+  assert.equal(target(id).title, "改期");
+  assert.equal(target(long).id, long + "@" + later);
+
+  const { root, state, reads, unreadable, pending, delay } = itemPage(t, call);
   const click = (to: { id: string | null; view?: string }) => {
     root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: to.id, view: to.view } }));
-    return pending;
+    return pending();
   };
   const draft = () => state.draft;
   await click(target(id));
@@ -222,13 +229,13 @@ test("JPRV-05 work events point at the upcoming occurrence, including a moved on
   state.draft = null;
   const selectInstead = async (first: { id: string | null; view?: string }) => {
     const gate = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
-    delay = { id: occurrence, held: held.resolve, wait: gate.promise };
+    delay({ id: occurrence, held: held.resolve, wait: gate.promise });
     const delayed = click(first);
     await held.promise;
     await click(target(one));
     gate.resolve();
     await delayed;
-    delay = undefined;
+    delay();
     assert.deepEqual([state.tab, state.selected, draft()?.occurrence?.id], ["calendar", later, one]);
     state.draft = null;
   };
@@ -247,4 +254,62 @@ test("JPRV-05 work events point at the upcoming occurrence, including a moved on
   await click({ id: occurrence });
   assert.equal(state.tab, "notes");
   assert.equal(state.note.body, "随手记 " + occurrence, "an unqualified note link still opens the note");
+});
+
+test("JPRV-07 a directory note and a same-ID work event reuse the tab without borrowing each other's view", async t => {
+  const { call } = calendar(t);
+  t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("jelly", "zh")] }));
+  const id = "repeat", same = id + "@" + monday, moved = "2027-07-07";
+  await call.invoke(a.createSeries, { series: { id, title: "周会", start_date: start, time_zone: "UTC", rule: daily } });
+  await call.invoke(a.updateSeries, { id, scope: "onlyThis", original_date: monday, patch: { start_date: moved, title: "改期" } });
+  await call.invoke(a.saveNote, { id: same, title: "纪要", body: "确认议题" });
+  const { events } = await call.invoke(jellyWorkEventsAction, {
+    from: "2027-07-07T00:00:00Z", now: "2027-07-07T00:00:00Z", to: "2027-07-08T00:00:00Z",
+  });
+  const event = events[0]?.open;
+  assert.equal(event?.id, same);
+  const list = await call.invoke(jellySearchActions.directoryList, { limit: 1 });
+  const note = list.sections[0]!.rows[0]!;
+  const { root, state, reads, unreadable, pending } = itemPage(t, call);
+  const plugin = JELLY_PLUGIN_ID;
+  Object.assign(root, { dataset: { workSurface: plugin }, querySelector: () => null });
+  const realm = { CustomEvent, document: {}, CSS: { escape: String } };
+  const tabs = browserModule("../tab-workspace-ops", realm);
+  const ops = tabs.withLayout(tabs.withSidePane(tabs.withPluginGroups(tabs.createTabWorkspaceOps({}), tabs.settlePluginTabs, tabs.isLoosePluginTab)));
+  let saved: string;
+  const workspace = {
+    ops, state: ops.create(), openInSide: () => false, openItemInSide: () => false, recordRowOf: () => null,
+    panesEl: { querySelector: () => ({ children: [root] }) }, lastSelection: new WeakMap(), host: {}, setMobileView() {},
+    panes: {
+      paneFrameKey: () => "",
+      apply() {
+        const tab = ops.activeTab(workspace.state);
+        openings.selectItem(root, tab.itemId, ops.readView(workspace.state, workspace.state.focusedPaneId, tab.id));
+      },
+      persist() { saved = JSON.stringify(workspace.state); },
+    },
+  };
+  const openings = browserModule("shell/tab-workspace-plugins", realm).createOpenings(workspace);
+  const { openEventTarget } = browserModule("work-acceptance", realm);
+  const openEvent = () => { openEventTarget(openings, event); return pending(); };
+  const openNote = () => { openings.openItem(plugin, note.id, note.title, note.view); return pending(); };
+  const loaded = () => tabs.readTabWorkspace(JSON.parse(saved));
+  const draft = () => state.draft;
+  await openEvent();
+  const tabId = ops.activeTab(loaded()).id;
+  assert.equal(draft()?.occurrence?.id, same);
+  state.draft = null;
+  workspace.state = loaded();
+  await openNote();
+  assert.deepEqual([state.tab, state.note.body, draft()], ["notes", "确认议题", null]);
+  assert.deepEqual([ops.activeTab(loaded()).id, ops.activeTab(loaded()).title, ops.activeTab(loaded()).view], [tabId, "纪要", "notes"]);
+  await openEvent();
+  assert.deepEqual([state.tab, state.selected, draft()?.occurrence?.id, ops.activeTab(loaded()).view], ["calendar", moved, same, "calendar"]);
+  assert.deepEqual(reads, ["jelly.item.get", "jelly.note.get", "jelly.item.get"]);
+  state.draft = null;
+  await call.invoke(a.deleteNote, { id: same });
+  await openNote();
+  assert.deepEqual(unreadable, [same]);
+  assert.equal(reads.at(-1), "jelly.note.get", "a deleted note never falls through to the event");
+  assert.equal(draft(), null);
 });

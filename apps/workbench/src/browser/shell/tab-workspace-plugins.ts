@@ -723,10 +723,10 @@ export function createOpenings(workspace: OpeningsWorkspace) {
       workspace.surfaceShows.set(plugin, "page");
       if (had) workspace.places.notePlace();
     },
-    openBeside(plugin: string, itemId?: string, title?: string) {
+    openBeside(plugin: string, itemId?: string, title?: string, view?: string) {
       if (workspace.openInSide(plugin, itemId, title)) return;
       if (workspace.panes.narrow()) {
-        if (itemId) openItem(plugin, itemId, title!);
+        if (itemId) openItem(plugin, itemId, title, view);
         else openPlugin(plugin);
         return;
       }
@@ -737,6 +737,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
         (itemId || null)!,
         itemId ? titleForItem(workspace, plugin, itemId, title) : undefined,
       );
+      if (itemId && view !== undefined) workspace.ops.writeView(workspace.state, workspace.state.focusedPaneId, view);
       workspace.panes.apply();
       workspace.panes.persist();
       requestTransfer({ to: { kind: "plugin", plugin_id: plugin } });

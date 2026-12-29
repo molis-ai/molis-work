@@ -10,7 +10,7 @@ const size = 60;
 /** A page can keep its own unfiltered list or editor. The directory replaces it in the same frame
  * without remounting the page, losing a draft or borrowing the workbench's preview. */
 export function createPageDirectory(host: Pick<Client, "root" | "placeKey" | "pluginId" | "onRefresh" | "invokeAction" | "openItem" | "openView">,
-  scope: FrameScope, selectInPage: (itemId: string) => Promise<boolean>) {
+  scope: FrameScope, selectInPage: (itemId: string, view?: string) => Promise<boolean>) {
   let close: (() => void) | undefined;
   const bind: NonNullable<Client["bindDirectoryPage"]> = ({ capability_id, title, nativeList }) => {
     const root = host.root;
@@ -148,10 +148,10 @@ export function createPageDirectory(host: Pick<Client, "root" | "placeKey" | "pl
           // can acknowledge the selection without writing data-expanded again.
           if (nativeList) queueMicrotask(() => {
             if (scope.alive && resume === point && place === host.placeKey) {
-              void selectInPage(row.id).then(shown => { if (shown && root.dataset.expanded === "true") point.entered = true; });
+              void selectInPage(row.id, row.view).then(shown => { if (shown && root.dataset.expanded === "true") point.entered = true; });
             }
           });
-          else host.openItem(host.pluginId, row.id, row.title.length <= UI_ITEM_TITLE_LIMIT ? row.title : undefined);
+          else host.openItem(host.pluginId, row.id, row.title.length <= UI_ITEM_TITLE_LIMIT ? row.title : undefined, row.view);
         }
       });
       search.focus({ preventScroll: true });

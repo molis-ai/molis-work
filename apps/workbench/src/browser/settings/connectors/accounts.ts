@@ -282,6 +282,24 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
   });
 }
 
+function confirmConnectionChange(scope: HTMLElement, action: "remove" | "disconnect") {
+  const account = scope.dataset.connectionAccount!;
+  const removing = action === "remove";
+  return globalThis.molisWorkPageConfirm({
+    title: globalThis.t.text(
+      removing ? "workbench.settings-connector-account.remove-confirm-title" : "workbench.settings-connector-account.disconnect-confirm-title",
+      { account },
+    ),
+    body: globalThis.t.text(
+      removing ? "workbench.settings-connector-account.remove-confirm-body" : "workbench.settings-connector-account.disconnect-confirm-body",
+    ),
+    confirmLabel: globalThis.t.text(
+      removing ? "workbench.settings-connector-account.remove" : "workbench.settings-connector-account.disconnect",
+    ),
+    tone: "danger",
+  });
+}
+
 function bindConnectionManage(context: ConnectionPage) {
   const { api, connectionPath, reload, connectionAction } = context;
   connectionAction("[data-confirm-addresses]", async (scope, button) => {
@@ -291,22 +309,7 @@ function bindConnectionManage(context: ConnectionPage) {
   connectionAction("[data-connection-disconnect], [data-connection-manage]", async (scope, button) => {
     const action = button.dataset.connectionManage;
     if (!action || action === "remove") {
-      const account = scope.dataset.connectionAccount!;
-      const removing = action === "remove";
-      const confirmed = await globalThis.molisWorkPageConfirm({
-        title: globalThis.t.text(
-          removing ? "workbench.settings-connector-account.remove-confirm-title" : "workbench.settings-connector-account.disconnect-confirm-title",
-          { account },
-        ),
-        body: globalThis.t.text(
-          removing ? "workbench.settings-connector-account.remove-confirm-body" : "workbench.settings-connector-account.disconnect-confirm-body",
-        ),
-        confirmLabel: globalThis.t.text(
-          removing ? "workbench.settings-connector-account.remove" : "workbench.settings-connector-account.disconnect",
-        ),
-        tone: "danger",
-      });
-      if (!confirmed) return;
+      if (!await confirmConnectionChange(scope, action === "remove" ? "remove" : "disconnect")) return;
     }
     const result = await api<{ verification?: { reason?: string } }>(
       connectionPath(scope.dataset.connectionScope!) + (action ? "/manage" : ""),
@@ -520,7 +523,13 @@ function offerConnectionReplacement(context: ConnectionPage, panel: HTMLElement,
     output(result, globalThis.t.text("workbench.connectors-settings.old-name-kept-both-connections-work-remove-its", { name }));
     result.focus();
   });
-  const remove = btn(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), "danger-outline", async () => {
+  const remove = btn(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), "danger-outline", async (node) => {
+    if (!await confirmConnectionChange(old, "remove")) {
+      busy(node, false);
+      node.focus({ preventScroll: true });
+      return;
+    }
+    if (!node.isConnected) return;
     await api(connectionPath(oldId) + "/manage", { action: "remove", expected_revision: old.dataset.connectionRevision });
     await reload(service, { message: globalThis.t.text("workbench.connectors-settings.removed-name", { name }) });
   });

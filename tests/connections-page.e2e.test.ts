@@ -1321,6 +1321,50 @@ test("ASC-78: the step progress's styles are in each settings sheet once, and th
   }
 });
 
+test("ASC-59 ASC-79: removing the old connection after signing in again requires confirmation and can be cancelled", { timeout: 90_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, rows, cards, next, answer, pending, exceptions } = browser;
+  const service = "room-tools", endpoint = "https://rooms.example/mcp";
+  cards.push({ ...mcp, connector_id: service, title: "Room tools", declared_by: { plugin_id: "rooms", title: "Rooms" },
+    method_options: [{ ...mcp.method_options[0], login_ready: true, mcp: { endpoint, client_registration: "dynamic" } }] });
+  const tool = (id: string, label: string) => ({ ...account(id, service, "Room tools", label, "oauth"), auth_method: "mcp" as const, mcp_endpoint: endpoint });
+  rows.push(tool(ORPHAN, "old-room-account"));
+  await open(service);
+  await page.click(`[data-connection-reauthorize="${ORPHAN}"]`);
+  await page.click(`[data-connector-item="${service}"] [data-connector-add] [data-protocol-start=mcp]`);
+  const login = await next();
+  assert.equal(login.url, "/api/settings/connectors/methods/mcp/start");
+  assert.equal(JSON.parse(login.body).connection_id, undefined);
+  rows.push(tool(KEY, "new-room-account"));
+  answer(login, { connection_id: KEY });
+  await page.command("Page.bringToFront");
+  const report = `${row(KEY)} [data-connection-replacement="${ORPHAN}"]`;
+  const remove = `${report} .mw-btn--danger-outline`, confirm = "dialog[data-page-dialog=confirm][open]";
+  await page.wait(`document.querySelector('${remove}')?.checkVisibility()`);
+  const snapshot = () => page.evaluate(`((node) => [node.textContent, node.dataset.tone, node.getAttribute("role")])(document.querySelector('${report}'))`);
+  const before = await snapshot();
+  await page.click(remove);
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('${confirm}'))`), true);
+  const prompt = await text(page, `document.querySelector('${confirm}')`);
+  assert.ok(prompt.includes(word("zh", "workbench.settings-connector-account.remove-confirm-title").replace("{account}", "old-room-account")), prompt);
+  assert.ok(prompt.includes(word("zh", "workbench.settings-connector-account.remove-confirm-body")), prompt);
+  assert.equal(pending(), 0);
+  await page.click(`${confirm} button[type=button]`);
+  await page.wait(`document.activeElement === document.querySelector('${remove}')`);
+  assert.deepEqual(await snapshot(), before);
+  assert.equal(pending(), 0);
+  await page.click(remove);
+  await page.click(`${confirm} button[type=submit]`);
+  const removed = await next();
+  assert.equal(removed.url, `/api/settings/connectors/connections/${ORPHAN}/manage`);
+  assert.equal(JSON.parse(removed.body).action, "remove");
+  rows.splice(rows.findIndex(entry => entry.connection_id === ORPHAN), 1);
+  answer(removed, {});
+  await page.wait(`!document.querySelector('${line(ORPHAN)}') && document.querySelector('${line(KEY)}')`);
+  assert.equal(pending(), 0);
+  assert.deepEqual(exceptions, []);
+});
+
 test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 60_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, rows, next, answer, origin, exceptions } = browser;

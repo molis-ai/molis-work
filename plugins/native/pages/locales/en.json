@@ -453,18 +453,14 @@
     "pages.import.other": "Word, Yuque, and other tools",
     "pages.import.parsed": "Files are ready. Select the documents to import and review any conversion notes.",
     "pages.import.preview-body": "Preview content",
+    "pages.import.preview-imported": "View full text as imported",
     "pages.import.processing": "Importing…",
     "pages.import.project-changed": "The active space changed. Reopen Import in the destination space.",
+    "pages.import.read-current-failed": "Couldn’t load the latest content.",
     "pages.import.read-failed": "Couldn’t read the file",
     "pages.import.reading": "Reading and converting files…",
-    "pages.import.receipt-note": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Imported {count} document (ready to edit)",
-        "other": "Imported {count} documents (ready to edit)"
-      }
-    },
     "pages.import.retry-hint": "You can safely retry this import without creating duplicate documents.",
+    "pages.import.retry-open": "Reload and open",
     "pages.import.submit": "Import selected documents",
     "pages.import.submit-count": "Import ({count})",
     "pages.import.title": "Import documents",

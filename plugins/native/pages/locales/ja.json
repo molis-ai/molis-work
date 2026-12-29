@@ -440,17 +440,14 @@
     "pages.import.other": "Word・Yuque・その他のツール",
     "pages.import.parsed": "ファイルを読み込みました。インポートするドキュメントを選び、変換メモを確認してください。",
     "pages.import.preview-body": "本文をプレビュー",
+    "pages.import.preview-imported": "インポート時の全文を見る",
     "pages.import.processing": "処理中…",
     "pages.import.project-changed": "スペースが切り替わりました。保存先のスペースでインポートを開き直してください。",
+    "pages.import.read-current-failed": "最新の内容を読み込めませんでした。",
     "pages.import.read-failed": "ファイルを読み込めませんでした",
     "pages.import.reading": "ファイルを読み込んで変換しています…",
-    "pages.import.receipt-note": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件のドキュメントをインポートしました（そのまま編集できます）"
-      }
-    },
     "pages.import.retry-hint": "ドキュメントを重複作成せずに、このインポートを安全にやり直せます。",
+    "pages.import.retry-open": "再読み込みして開く",
     "pages.import.submit": "選択したドキュメントをインポート",
     "pages.import.submit-count": "インポート（{count}）",
     "pages.import.title": "ドキュメントをインポート",

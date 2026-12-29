@@ -89,7 +89,10 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
   dialog.querySelector = (selector?: string) => {
     let found = dialogParts.get(selector ?? ""); if (!found) { found = element(); dialogParts.set(selector ?? "", found); } return found;
   };
-  dialogParts.set("[data-pages-import-documents]", Object.assign(element(), { querySelectorAll: () => importedChecks }));
+  const documents = element();
+  documents.querySelectorAll = () => documents.children.length ? documents.children.map(card => card.children[0]!.children[0]!) : importedChecks;
+  dialogParts.set("[data-pages-import-documents]", documents);
+  const importPart = (name: string) => dialog.querySelector(`[data-pages-import-${name}]`)!;
   parts.set("[data-pages-import-dialog]", dialog);
   (workbench as { querySelectorAll(selector?: string): FakeNode[] }).querySelectorAll = selector => selector === "[data-pages-import]" ? [importButton] : [];
   const docListeners = new Map<string, Array<(event: unknown) => void>>();
@@ -161,8 +164,14 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
     } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
+  const submitImport = async () => {
+    await importButton.listeners.click!({});
+    await flush();
+    await importPart("submit").listeners.click!({});
+    await flush();
+  };
   return {
-    store, calls, templates, titleInput, note, fire, parts, importButton, lifetime, runtime, disposed: () => disposed,
+    store, calls, templates, titleInput, note, fire, parts, importButton, importPart, submitImport, lifetime, runtime, disposed: () => disposed,
     refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
     createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0], current = () => true) => editor!.onCreateFromAi(input, current),
@@ -182,11 +191,8 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
     },
     /** Through the import dialog, as a person does it: 「导入」, 「导入所选文档」, then 「打开」 on the finished import. */
     async importAndOpen() {
-      await importButton.listeners.click!({});
-      await flush();
-      await dialogParts.get("[data-pages-import-submit]")!.listeners.click!({});
-      await flush();
-      await dialogParts.get("[data-pages-import-open]")!.listeners.click!({});
+      await submitImport();
+      await importPart("open").listeners.click!({});
       await flush();
     },
     discards: () => calls.filter(call => call.path.endsWith("/discard")),
@@ -285,10 +291,10 @@ test("LOGIC-02 and LOGIC-03 unsaved edits are stored before a star, a folder cha
   } finally { placed.restore(); }
 });
 
-test("the Pages import preview keeps inline words together, breaks visible and table columns separate", async t => {
-  const page = await mounted(t, []);
-  const source = "甲**乙**丙  \n下一[行](https://example.test)\n\n| 项 | 值 |\n| --- | --- |\n| **A**B | 1 |\n| C | 2 |";
-  const original = globalThis.FileReader;
+const zh = pageTextForPacks("zh", chinesePagePacks("pages"));
+
+async function previewImport(page: Awaited<ReturnType<typeof mounted>>, source: string) {
+  const original = globalThis.FileReader, send = globalThis.fetch;
   Object.assign(globalThis, { FileReader: class {
     result = "";
     onload!: () => void;
@@ -299,10 +305,8 @@ test("the Pages import preview keeps inline words together, breaks visible and t
   } });
   try {
     const file = new File([source], "计划.md");
-    const dialog = page.parts.get("[data-pages-import-dialog]")!;
-    const files = dialog.querySelector("[data-pages-import-files]")!;
+    const files = page.importPart("files");
     const read = Promise.withResolvers<void>();
-    const send = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
       if (!String(url).endsWith("/pages/import/preview")) return send(url, init);
       const input = JSON.parse(String(init?.body)) as { files: Array<{ name: string; data: string }> };
@@ -315,13 +319,154 @@ test("the Pages import preview keeps inline words together, breaks visible and t
     await files.listeners.change!({});
     await read.promise;
     await flush();
-    const preview = (node: FakeNode): string => node.className === "pages-import-body" ? node.textContent : node.children.map(preview).join("");
-    assert.equal(preview(dialog.querySelector("[data-pages-import-documents]")!), "甲乙丙\n下一行\n项\t值\nAB\t1\nC\t2");
-    assert.equal(page.store.size, 0);
   } finally {
+    globalThis.fetch = send;
     if (original) globalThis.FileReader = original; else Reflect.deleteProperty(globalThis, "FileReader");
-    page.restore();
   }
+}
+
+test("the Pages import preview keeps inline words together, breaks visible and table columns separate", async t => {
+  const page = await mounted(t, []);
+  const source = "甲**乙**丙  \n下一[行](https://example.test)\n\n| 项 | 值 |\n| --- | --- |\n| **A**B | 1 |\n| C | 2 |";
+  try {
+    await previewImport(page, source);
+    const preview = (node: FakeNode): string => node.className === "pages-import-body" ? node.textContent : node.children.map(preview).join("");
+    assert.equal(preview(page.importPart("documents")), "甲乙丙\n下一行\n项\t值\nAB\t1\nC\t2");
+    assert.equal(page.store.size, 0);
+  } finally { page.restore(); }
+});
+
+test("opening an imported document uses the latest title, body and base for the next save", async t => {
+  const page = await mounted(t, []);
+  const newer = existing("I1", "已经改过", text("新正文"));
+  const request = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/pages/I1") && init?.method === "GET") page.store.set("I1", newer);
+    return request(url, init);
+  };
+  try {
+    await page.importAndOpen();
+    assert.equal(page.titleInput.value, newer.title);
+    assert.deepEqual(page.editor(), newer.body);
+    await page.write({ title: "接着写" });
+    assert.equal(page.store.get("I1")?.title, "接着写");
+    assert.deepEqual(page.store.get("I1")?.body, newer.body);
+    assert.equal(page.store.get("I1")?.version, newer.version + 1);
+  } finally { page.restore(); }
+});
+
+test("opening an imported document never substitutes a deleted first document or its receipt", async t => {
+  const page = await mounted(t, []);
+  const request = globalThis.fetch;
+  const second = existing("I2", "另一篇", text("第二篇的正文"));
+  globalThis.fetch = async (url, init) => {
+    const reply = await request(url, init);
+    if (!String(url).endsWith("/pages/import")) return reply;
+    const first = page.store.get("I1")!;
+    page.store.delete(first.id);
+    page.store.set(second.id, second);
+    return json({ documents: [first, second] });
+  };
+  try {
+    await page.importAndOpen();
+    assert.equal(page.editorOpen(), false);
+    assert.equal(page.importPart("status").textContent, zh("pages.import.imported-count", { count: 2 }));
+    assert.equal(page.importPart("latest").textContent, zh("pages.error.not-found"));
+    assert.equal(page.importPart("submit").hidden, true);
+    assert.equal(page.importPart("open").textContent, zh("pages.import.retry-open"));
+    assert.deepEqual([...page.store.values()], [second]);
+    assert.deepEqual(page.calls.filter(call => call.method === "POST").map(call => call.path.split("/").pop()), ["import"]);
+  } finally { page.restore(); }
+});
+
+test("opening an imported document sees a refresh that arrived after the import completed", async t => {
+  const page = await mounted(t, []);
+  try {
+    await page.submitImport();
+    const newer = existing("I1", "列表已经刷新", text("新内容"));
+    page.store.set(newer.id, newer);
+    await page.refresh({ topics: ["self"], subjects: [{ kind: "pages_document", id: newer.id }] });
+    await page.importPart("open").listeners.click!({});
+    assert.equal(page.titleInput.value, newer.title);
+    assert.deepEqual(page.editor(), newer.body);
+  } finally { page.restore(); }
+});
+
+test("opening an imported document offline preserves the full original preview and retries only the read", async t => {
+  const page = await mounted(t, []);
+  const source = "起".repeat(4000) + "全文末尾";
+  let reads = 0;
+  const receipts: string[] = [];
+  try {
+    await previewImport(page, source);
+    const details = page.importPart("documents").children[0]!.lastElementChild;
+    const content = details.lastElementChild;
+    assert.equal(content.textContent, source.slice(0, 4000) + "…");
+    window.addEventListener("molis:placement-result", event => { receipts.push((event as CustomEvent).detail.note); });
+    const request = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/pages/I1") && init?.method === "GET") {
+        if (++reads === 1) throw new TypeError("Offline");
+        if (reads === 2) return json({}, 503);
+      }
+      return request(url, init);
+    };
+    const submit = page.importPart("submit"), open = page.importPart("open");
+    await submit.listeners.click!({});
+    assert.equal(page.importPart("status").textContent, zh("pages.import.imported-count", { count: 1 }));
+    assert.equal(submit.hidden, true);
+    Object.assign(details, { open: true });
+    await details.listeners.toggle?.({});
+    assert.equal(content.textContent, source);
+    assert.equal(details.children[0]?.textContent, zh("pages.import.preview-imported"));
+    assert.equal(open.textContent, zh("pages.import.retry-open"));
+    await open.listeners.click!({});
+    assert.equal(page.editorOpen(), false);
+    assert.ok(page.importPart("latest").textContent.startsWith(zh("pages.import.read-current-failed")));
+    const newer = existing("I1", "恢复后", text("已更新"));
+    page.store.set(newer.id, newer);
+    const loading = open.listeners.click!({});
+    await open.listeners.click!({});
+    await loading;
+    assert.equal(reads, 3);
+    assert.deepEqual(receipts, [zh("pages.import.imported-count", { count: 1 })]);
+    assert.equal(page.titleInput.value, newer.title);
+    assert.deepEqual(page.editor(), newer.body);
+    assert.deepEqual(page.calls.filter(call => call.method === "POST").map(call => call.path.split("/").pop()), ["import"]);
+  } finally { page.restore(); }
+});
+
+for (const change of ["selection", "project", "unload"]) test(`opening an imported document cancels a delayed retry on ${change}`, async t => {
+  const original = existing("A", "另一个目标", text("保留此页"));
+  const page = await mounted(t, [original]);
+  const request = globalThis.fetch;
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/pages/I1") && init?.method === "GET") {
+      if (++reads === 1) throw new TypeError("Offline");
+      await release.promise;
+    }
+    return request(url, init);
+  };
+  try {
+    await page.submitImport();
+    const opening = page.importPart("open").listeners.click!({});
+    await flush();
+    assert.equal(reads, 2);
+    if (change === "selection") await page.fire(click("button[data-page-id]", { pageId: original.id }));
+    else if (change === "project") page.runtime.project = "B";
+    else page.lifetime.unload();
+    release.resolve();
+    await opening;
+    if (change === "selection") {
+      assert.equal(page.titleInput.value, original.title);
+      assert.deepEqual(page.editor(), original.body);
+    } else {
+      assert.equal(page.editorOpen(), false);
+      if (change === "project") assert.equal(page.importPart("latest").textContent, zh("pages.import.project-changed"));
+    }
+  } finally { release.resolve(); page.restore(); }
 });
 
 test("the discard route exists next to delete and maps to pages.discard", () => {

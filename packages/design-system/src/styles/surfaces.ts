@@ -214,12 +214,13 @@ export const PAGE_HEAD_STYLES = `
     > .mw-btn--primary { margin-inline-start: 4px; }
     --control-h: var(--compact-h);
     .mw-btn:not(.mw-btn--link) { min-height: var(--compact-h); }
-    @media (pointer: coarse) { > .mw-btn--icon-only { min-inline-size: 44px; } }
   }
   .mw-page-head__search { inline-size: 170px; }
-  .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }
-  /* Align the label with the page title without trimming its hit area. */
-  .mw-page-head__views > [data-view-switch]:first-child { margin-inline-start: -12px; }
+  .mw-page-head__views {
+    display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0;
+    /* Align the label with the page title without trimming its hit area. */
+    > [data-view-switch]:first-child { margin-inline-start: -12px; }
+  }
   @container mw-page-head (max-width: 520px) {
     .mw-page-head__actions:has(> .mw-page-head__search) { flex: 1 0 100%; flex-wrap: wrap; min-inline-size: 0; }
     .mw-page-head__search { flex: 1 1 120px; inline-size: auto; }

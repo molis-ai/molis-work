@@ -437,7 +437,7 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
   }
   /* Views share the same state in the workbench, plugin frames and side panels.
      Keep tab/pressed/current semantics and the target even with no raised chip. */
-  body .mw-toggle-group[data-view-switch] { padding: 0; border: 0; background: none; box-shadow: none; }
+  body .mw-toggle-group[data-view-switch] { padding: 0; background: none; box-shadow: none; }
   body :is([data-view-switch], .mw-tabs__list) > :is(button, a):not(:disabled) {
     color: var(--muted); font-weight: var(--weight-body); border: 0; background: none; box-shadow: none;
     &:hover { color: var(--ink); background: none; }

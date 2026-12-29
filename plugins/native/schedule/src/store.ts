@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { decodeTiming, scheduleErrors, type Row, type ScheduleReader, type ScheduleTiming, type ScheduleWriter } from "./shared.js";
 
 /** The object a task is about (a risk it reviews): named to find the task again, never a grant to read it. */
@@ -45,11 +46,38 @@ export function insertTask(db: ScheduleWriter, input: Pick<ScheduleTask, "title"
   return mustTask(db, id);
 }
 export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): ScheduleTask {
-  db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, updated_at = ? WHERE task_id = ?",
+  db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, updated_at = ?, local_revision = local_revision + 1 WHERE task_id = ?",
     [task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.enabled ? 1 : 0, now, task.task_id]);
   return mustTask(db, task.task_id);
 }
+
+const changedSinceCreation = () => new ActionError("actions.conflict", "Scheduled task changed or has run history", { text_key: "schedule.error.discard-changed" });
+const creations = createCreationTokenStore({
+  table: "schedule_creations", idColumn: "task_id", scopeColumn: "actor_id", versionColumn: "created_revision",
+  errors: {
+    invalidToken: () => new ActionError("actions.missing", "Schedule creation receipt is invalid or spent", { text_key: "schedule.error.discard-invalid" }),
+    edited: changedSinceCreation,
+  },
+});
+
+export const keepCreation = (db: ScheduleWriter, task: ScheduleTask, actor: string) =>
+  creations.keep(db, task.task_id, 1, { scope: actor, createdAt: task.created_at });
+
+/** Consume the receipt and remove just this creation in one transaction. Starting a run already counts, even before it opens a conversation. */
+export function discardCreation(db: ScheduleWriter, id: string, token: string, actor: string, missed: () => boolean): void {
+  const revision = creations.consume(db, id, token, {
+    scope: actor,
+    readCurrentVersion: () => {
+      const row = db.get("SELECT local_revision FROM schedule_tasks WHERE task_id = ?", [id]);
+      if (!row || db.get("SELECT 1 FROM schedule_runs WHERE timer_id = ? LIMIT 1", [id]) || missed()) throw changedSinceCreation();
+      return Number(row.local_revision);
+    },
+  });
+  if (Number(db.run("DELETE FROM schedule_tasks WHERE task_id = ? AND local_revision = ?", [id, revision]).changes) !== 1) throw changedSinceCreation();
+}
+
 export function deleteTask(db: ScheduleWriter, id: string): void {
+  db.run("DELETE FROM schedule_creations WHERE task_id = ?", [id]);
   db.run("DELETE FROM schedule_pending_notifications WHERE json_extract(payload_json, '$.open.id') = ?", [id]);
   db.run("DELETE FROM schedule_runs WHERE timer_id = ?", [id]);
   db.run("DELETE FROM schedule_tasks WHERE task_id = ?", [id]);

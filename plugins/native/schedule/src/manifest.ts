@@ -5,7 +5,7 @@ import { automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work
 import { createActionDefinition, definePrimaryPageContribution, defineSelfRunningAction, localizeManifestActions, objectSchema as object, withResultItems, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { scheduleTracking } from "./replication.js";
 import { schedulePrompts, scheduleSentenceAction } from "./sentence.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, id, listInput, scheduleDirectoryAction, text, timing, updateTaskInput, wakeInput, type ScheduleTiming } from "./shared.js";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, id, listInput, scheduleDirectoryAction, taskFields, text, timing, updateTaskInput, wakeInput, type ScheduleTiming } from "./shared.js";
 import type { ScheduleProblem } from "./store.js";
 
 export { SCHEDULE_PLUGIN_ID } from "./shared.js";
@@ -45,6 +45,9 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 const OTHERS = { result_subject: false } as const;
 const PAGE_ONLY = { audiences: ["user"], plugin: false, scheduling: "concurrent", execution: { cost: "none" } } as const satisfies Parameters<ReturnType<typeof define>>[6];
 
+const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
+export interface CreatedOnPage { item: ScheduleItem; creation_token?: string }
+
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
 export const scheduleActions = {
   list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "查看定时任务列表",
@@ -58,6 +61,10 @@ export const scheduleActions = {
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看定时任务", "Read a scheduled task by ID and its recent runs, including missed runs. Include the last conversation’s reply when permitted.", "query", object({ id }), object({ item })),
   create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时任务",
     "Use at for one scheduled run or repeat for a recurring task. Each run opens a new conversation in this project. The Assistant has read-only access during the run. Missed runs are skipped. Use assistant.followups.add to continue the current conversation.", "local_write", createTaskInput, object({ item }), upcoming),
+  createOnPage: define<CreatedOnPage>()("tasks.create_on_page", "在自动页新建定时任务", "Schedule a task from the workbench. Only the original creation returns a one-use token. Repeating the request reads back the task.", "local_write",
+    object({ ...taskFields, request_id: { ...id, maxLength: 160, pattern: "\\S" } }, ["title", "instructions", "request_id"]), object({ item, creation_token: creationToken }, ["item"]), { ...PAGE_ONLY, ...upcoming }),
+  discard: define<{ discarded: true }>()("tasks.discard", "撤销新建定时任务", "Undo this workbench creation with its one-use token only while the task is unchanged and has no run history.", "local_write",
+    object({ id, creation_token: creationToken }), object({ discarded: { const: true } }), { ...PAGE_ONLY, invalidates: upcoming.invalidates, removes_subject: true }),
   update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时任务", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), { ...upcoming, input_subject: { id: "task_id" } }),
   setEnabled: define<{ item: ScheduleItem }>()("tasks.enabled", "停用或启用定时任务", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first.", "local_write",
     object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
@@ -82,9 +89,12 @@ const SCHEDULE_SCHEMA = `
   CREATE TABLE schedule_tasks (
     task_id TEXT PRIMARY KEY, title TEXT NOT NULL, instructions TEXT NOT NULL, run_at TEXT, repeat TEXT,
     subject_kind TEXT, subject_id TEXT, set_by TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    local_revision INTEGER NOT NULL DEFAULT 1,
     CHECK ((run_at IS NULL) <> (repeat IS NULL))
   );
   CREATE INDEX schedule_tasks_subject ON schedule_tasks (subject_kind, subject_id);
+  -- Local only: neither the receipt nor its comparison revision travels to another device.
+  CREATE TABLE schedule_creations (token TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, actor_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE schedule_runs (
     timer_id TEXT NOT NULL, due_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('starting', 'opened', 'failed')),
     work_id TEXT, problem TEXT, started_at TEXT NOT NULL, finished_at TEXT,
@@ -109,6 +119,8 @@ const ACTION_TEXT = {
   "schedule.tasks.list": ["schedule.actions.tasks-list.title", "schedule.actions.tasks-list.description"],
   "schedule.tasks.get": ["schedule.actions.tasks-get.title", "schedule.actions.tasks-get.description"],
   "schedule.tasks.create": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
+  "schedule.tasks.create_on_page": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
+  "schedule.tasks.discard": ["schedule.actions.tasks-discard.title", "schedule.actions.tasks-discard.description"],
   "schedule.tasks.update": ["schedule.actions.tasks-update.title", "schedule.actions.tasks-update.description"],
   "schedule.tasks.enabled": ["schedule.actions.tasks-enabled.title", "schedule.actions.tasks-enabled.description"],
   "schedule.tasks.run": ["schedule.actions.tasks-run.title", "schedule.actions.tasks-run.description"],

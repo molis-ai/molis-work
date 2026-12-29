@@ -117,12 +117,14 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       // A task this device is waiting for is never changed under it: the person turns it off here first.
       if ((db.prepare("SELECT enabled FROM schedule_tasks WHERE task_id=?").get(id) as Row | undefined)?.enabled === 1) throw syncError("busy", "schedule.error.sync_task_active");
       if (value === null) {
+        db.prepare("DELETE FROM schedule_creations WHERE task_id=?").run(id);
         db.prepare("DELETE FROM schedule_pending_notifications WHERE json_extract(payload_json, '$.open.id') = ?").run(id);
         db.prepare("DELETE FROM schedule_runs WHERE timer_id=?").run(id);
         db.prepare("DELETE FROM schedule_tasks WHERE task_id=?").run(id);
         return;
       }
       const { task } = parseWire(value, id, context.spaceId, projectId);
+      db.prepare("DELETE FROM schedule_creations WHERE task_id=?").run(id);
       // It arrives turned off: which computer carries it out is the person's to say, and two would do it twice.
       db.prepare(`INSERT INTO schedule_tasks (${TASK_COLUMNS.join(",")}) VALUES (${sqlPlaceholders(TASK_COLUMNS.length)})
         ON CONFLICT(task_id) DO UPDATE SET ${TASK_COLUMNS.filter(column => column !== "task_id").map(column => `${column}=excluded.${column}`).join(",")}`)

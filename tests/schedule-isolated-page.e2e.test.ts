@@ -379,6 +379,32 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
 });
 
+test("Schedule keeps a task edited elsewhere when undoing its creation", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser, caller, client } = page;
+  await page.open();
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]')");
+  await child.evaluate(`(() => {
+    const { elements } = document.querySelector('[data-schedule-form]');
+    elements.title.value = "周报";
+    elements.instructions.value = "列出上周工作。";
+  })()`);
+  await child.click(act("save"));
+  const undo = "[data-toast] [data-toast-action]";
+  await browser.waitFor(`document.querySelector('${undo}')?.checkVisibility()`);
+  const [task] = await page.list();
+  assert.ok(task);
+  const title = "按项目整理周报";
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, title });
+  await browser.click(undo);
+  await child.waitFor(`document.querySelector('[data-failure-toast]')?.textContent || !document.querySelector('${row(task.id)}')`);
+  assert.equal((await page.list())[0]?.title, title, "an old undo must not delete the updated task");
+  assert.ok((await page.text("[data-failure-toast]")).includes(pageText("zh", "schedule")("schedule.error.discard-changed")));
+  await child.waitFor(`document.querySelector('${row(task.id)} .sch-title')?.textContent === ${JSON.stringify(title)}`);
+  assert.deepEqual((await page.list()).map(item => [item.id, item.title, item.next_at]), [[task.id, title, task.next_at]]);
+});
+
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {
   const asked: string[] = [];
   let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, unclear: null };

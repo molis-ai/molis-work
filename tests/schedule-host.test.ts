@@ -49,6 +49,63 @@ async function scheduled(t: TestContext, options: { model?: boolean } = {}) {
   };
 }
 
+test("Schedule undo requires a fresh personal creation receipt and no edits or runs", { timeout: 60_000 }, async t => {
+  const f = await scheduled(t, { model: false });
+  const { client, person } = f;
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  const input = { title: "周报", instructions: "整理这周的工作。", at };
+  const create = (request_id: string) => client.invoke(person, scheduleActions.createOnPage, { ...input, request_id });
+  const undo = (id: string, creation_token: string) => client.invoke(person, scheduleActions.discard, { id, creation_token });
+  const changed = { code: "actions.conflict", text_key: "schedule.error.discard-changed" };
+  const invalid = { code: "actions.missing", text_key: "schedule.error.discard-invalid" };
+  const first = await create("new");
+  const { id } = first.item;
+  assert.ok(first.creation_token);
+  assert.deepEqual(await create("new"), { item: first.item }, "a replay cannot issue another receipt");
+  await assert.rejects(client.invoke(person, scheduleActions.createOnPage, { ...input, title: "其他", request_id: "new" }), { code: "actions.request_reused" });
+  const other = await create("other");
+  assert.ok(other.creation_token);
+  assert.equal("creation_token" in (await client.invoke(person, scheduleActions.create, input)), false, "the existing action contract is unchanged");
+  await assert.rejects(undo(other.item.id, first.creation_token), invalid);
+  await assert.rejects(undo(id, "unrelated"), invalid);
+  await assert.rejects(client.invoke({ ...person, actor_id: "another-person" }, scheduleActions.discard, { id, creation_token: first.creation_token }), invalid);
+  for (const audience of ["mcp", "agent", "workflow", "plugin"] as const) {
+    const otherCaller = { ...person, audience };
+    // A plugin must first present an identity issued by this host. The handler's own check is exercised by schedule.test.
+    const denied = { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" };
+    await assert.rejects(client.invoke(otherCaller, scheduleActions.createOnPage, { ...input, request_id: "attempt-" + audience }), denied);
+    await assert.rejects(client.invoke(otherCaller, scheduleActions.discard, { id, creation_token: first.creation_token }), denied);
+  }
+  await assert.rejects(client.invoke({ ...person, permissions: ["schedule:read"] }, scheduleActions.discard,
+    { id, creation_token: first.creation_token }), { code: "actions.forbidden" });
+  assert.equal(scheduleActions.discard.action.plugin, false);
+  assert.deepEqual(scheduleActions.discard.action.audiences, ["user"]);
+  assert.deepEqual(await undo(id, first.creation_token), { discarded: true });
+  await assert.rejects(undo(id, first.creation_token), invalid);
+  await assert.rejects(f.item(id), { code: "schedule.not_found" });
+  await assert.rejects(create("new"), { code: "schedule.not_found" });
+
+  // Changing a task back does not restore the creation revision, even with identical visible fields.
+  await client.invoke(person, scheduleActions.setEnabled, { id: other.item.id, enabled: false });
+  await client.invoke(person, scheduleActions.setEnabled, { id: other.item.id, enabled: true });
+  await assert.rejects(undo(other.item.id, other.creation_token), changed);
+  assert.equal((await f.item(other.item.id)).state, "on");
+  const ran = await create("run");
+  assert.ok(ran.creation_token);
+  await client.invoke(person, scheduleActions.run, { id: ran.item.id });
+  await assert.rejects(undo(ran.item.id, ran.creation_token), changed);
+  assert.equal((await f.item(ran.item.id)).runs[0]?.state, "failed", "even a failed run keeps its history");
+  await client.invoke(person, scheduleActions.remove, { id: ran.item.id });
+  await assert.rejects(undo(ran.item.id, ran.creation_token), invalid);
+
+  const missed = await create("missed");
+  assert.ok(missed.creation_token);
+  await fireScheduleDue(f.home, f.project.project_id, new Date(Date.parse(at) + 3_600_000));
+  assert.equal((await f.item(missed.item.id)).runs[0]?.state, "missed");
+  await assert.rejects(undo(missed.item.id, missed.creation_token), changed);
+  assert.equal((await f.item(missed.item.id)).runs[0]?.state, "missed");
+});
+
 test("125-4b a time opens an ordinary conversation that only reads, and the person goes on there as in any other", { timeout: 60_000 }, async t => {
   const f = await scheduled(t);
   const { risk } = await f.client.invoke(f.person, { capability_id: "risk.create" } as never, { title: "场地可能被取消", statement: "场地方还没签字", impact: "high", likelihood: "medium" }) as { risk: { risk_id: string } };

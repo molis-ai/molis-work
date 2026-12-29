@@ -1,4 +1,5 @@
 import { ActionError, bindActionHandler, searchText, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -10,8 +11,8 @@ import { promptBodies } from "./native-markdown.js";
 import { scheduleCollection } from "./replication.js";
 import { ScheduleRuntime, authorityOf } from "./runtime.js";
 import { scheduleSentenceHandler } from "./sentence.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, scheduleErrors, timingOf, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
-import { insertTask, latestRuns, listTasks, mustTask, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, scheduleErrors, timingOf, type CreateTaskInput, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
+import { discardCreation, insertTask, keepCreation, latestRuns, listTasks, mustTask, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
 export function whenText(timing: ScheduleTiming): string {
@@ -59,6 +60,27 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     return services.directory.invoke<O>({ capability_id: action.capability_id, provider_id: MAINLINE_PROVIDER_ID }, input);
   };
   const nowIso = () => new Date(runtime.clock()).toISOString();
+  const requirePerson = (caller: ActionExecutionContext) => {
+    if (!isDirectPerson(caller)) throw new ActionError("actions.forbidden", "Schedule creation receipts are for the person at the workbench", { text_key: "common.error.forbidden" });
+  };
+  const create = async (input: CreateTaskInput, caller: ActionExecutionContext, requestId?: string) => {
+    let creationToken: string | undefined;
+    const id = await runtime.write(caller, (tx, touched) => {
+      const make = () => {
+        const timing = timingOf(input, runtime.clock());
+        if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
+        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
+        if (requestId !== undefined) creationToken = keepCreation(tx, made, caller.actor_id);
+        touched(made.task_id);
+        return made.task_id;
+      };
+      // Keep only the task id for a retry. Reading back the latest task never issues another receipt.
+      if (requestId === undefined) return make();
+      return tx.requests.once({ operation: "schedule.tasks.create_on_page", key: requestId, input: { actor: caller.actor_id, task: input } }, make).value;
+    });
+    const saved = await one(id, caller);
+    return creationToken ? { ...saved, creation_token: creationToken } : saved;
+  };
 
   return [
     bind(scheduleActions.list, async (input: ScheduleListRequest, caller) => {
@@ -84,15 +106,19 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
           stop: { action: { capability_id: scheduleActions.setEnabled.capability_id }, input: { id: item.id, enabled: false } } };
       }) })),
     bind(scheduleActions.get, (input, caller) => one(input.id, caller)),
-    bind(scheduleActions.create, async (input, caller) => {
-      const timing = timingOf(input, runtime.clock());
-      if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
-      const task = await runtime.write(caller, (tx, touched) => {
-        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
-        touched(made.task_id);
-        return made;
+    bind(scheduleActions.create, (input, caller) => create(input, caller)),
+    bind(scheduleActions.createOnPage, ({ request_id, ...input }, caller) => {
+      requirePerson(caller);
+      return create(input, caller, request_id);
+    }),
+    bind(scheduleActions.discard, async ({ id, creation_token }, caller) => {
+      requirePerson(caller);
+      await runtime.write(caller, (tx, touched) => {
+        discardCreation(tx, id, creation_token, caller.actor_id, () =>
+          collectPagesSync(cursor => services.due.missed({ cursor })).some(entry => entry.entry_key === "task:" + id));
+        touched(id);
       });
-      return one(task.task_id, caller);
+      return { discarded: true as const };
     }),
     bind(scheduleActions.update, async (input, caller) => {
       const timing = timingOf(input, runtime.clock());

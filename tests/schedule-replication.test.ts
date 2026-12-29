@@ -46,6 +46,30 @@ test("a scheduled task travels with its rule, arrives turned off, and what its r
   } finally { a.close(); b.close(); }
 });
 
+test("Schedule creation receipts stay local and cannot discard a synced replacement", () => {
+  const a = fixture(), b = fixture();
+  try {
+    task(a.db, 0);
+    const keep = (db: SqliteDatabase) => db.prepare("INSERT INTO schedule_creations (token,task_id,actor_id,created_revision,created_at) VALUES (?,?,?,?,?)")
+      .run("local-receipt", "task-1", "actor", 1, "2026-10-14T00:00:00.000Z");
+    keep(a.db);
+    const mutation = a.replica.next();
+    assert.ok(mutation);
+    const { task: wire } = mutation.value as { task: Record<string, unknown> };
+    assert.equal("local_revision" in wire, false);
+    assert.ok(!JSON.stringify(mutation.value).includes("local-receipt"));
+    b.replica.receive({ ...mutation, revision: 1 });
+    assert.equal(count(b.db, "schedule_creations"), 0);
+    keep(b.db);
+    const changed = { ...mutation.value as object, task: { ...wire, title: "另一台设备的修改" } };
+    b.replica.receive({ ...mutation, operationId: "changed", value: changed, revision: 2 });
+    assert.deepEqual([b.replica.conflicts(), count(b.db, "schedule_creations")], [[], 0]);
+    keep(b.db);
+    b.replica.receive({ ...mutation, operationId: "removed", value: null, revision: 3 });
+    assert.deepEqual([count(b.db, "schedule_tasks"), count(b.db, "schedule_creations")], [0, 0]);
+  } finally { a.close(); b.close(); }
+});
+
 test("a rule this device cannot wait for is refused, and a task that is on here is never changed under it", () => {
   const a = fixture(), b = fixture();
   try {

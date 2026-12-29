@@ -179,6 +179,24 @@ test("125-4b what comes next is listed as running by itself and in the directory
   assert.deepEqual(await rows(), [["改了名", "2026-12-14T15:00:00.000Z"]]);
 });
 
+test("Schedule page receipts require the person even at the handler", async t => {
+  const bench = await scheduleBench(t);
+  const input = { title: "简报", instructions: "整理本周进度", repeat: daily("23:00"), request_id: "before" };
+  const made = await bench.create({ repeat: input.repeat });
+  const undo = { id: made.id, creation_token: "not-issued" };
+  const forbidden = refused("actions.forbidden", "common.error.forbidden");
+  for (const caller of [
+    { audience: "plugin", principal: { kind: "plugin", plugin_uuid: OTHER } },
+    { audience: "user", principal: { kind: "plugin", plugin_uuid: OTHER } },
+    { audience: "user", delegated_by: "other" },
+    { audience: "user", calling_plugin_uuid: OTHER },
+  ] as const) {
+    await assert.rejects(bench.call(scheduleActions.createOnPage, { ...input, request_id: "refused" }, caller), forbidden);
+    await assert.rejects(bench.call(scheduleActions.discard, undo, caller), forbidden);
+  }
+  assert.deepEqual((await bench.list()).items.map(item => item.id), [made.id]);
+});
+
 test("125-4b only Schedule takes its own times", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ repeat: daily("23:00") });
   const wake = { capability_id: "schedule.times.wake" }, time = { entry_key: `task:${task.id}`, due_at: "2026-12-14T15:00:00.000Z" };

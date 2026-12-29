@@ -4,14 +4,14 @@ import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ScheduleItem } from "../manifest.js";
+import type { CreatedOnPage, ScheduleItem } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
 import { renderForm, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 
 export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
-export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
+export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create_on_page" | "schedule.tasks.discard" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
   | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };
 
@@ -113,8 +113,8 @@ async function saveScheduleDraft(
   load: (more?: boolean, signal?: AbortSignal) => Promise<void>,
   recordLatest: (id: string, item: ScheduleItem | null) => void,
   readForm: () => void,
-  create: (input: unknown) => Promise<ScheduleItem>,
-  added: (item: ScheduleItem) => Promise<void>,
+  create: (input: Record<string, unknown>) => Promise<CreatedOnPage>,
+  added: (made: CreatedOnPage) => Promise<void>,
 ): Promise<void> {
   const { draft } = state;
   if (!draft || draft.busy) return;
@@ -235,15 +235,26 @@ export function createScheduleEditor(
     readForm();
     if (sentence) await write(null, draftFrom(sentence.text, sentence.text === text ? sentence.read : null));
   };
-  const create = async (input: unknown): Promise<ScheduleItem> => (await call<{ item: ScheduleItem }>("schedule.tasks.create", input)).item;
-  async function added(item: ScheduleItem): Promise<void> {
+  // A second press after a lost answer names the same submission, until the person edits it or opens a new form.
+  const attempts = new WeakMap<object, { fields: string; id: string }>();
+  const create = (input: Record<string, unknown>): Promise<CreatedOnPage> => {
+    const form = state.draft ?? state.sentence!;
+    const fields = JSON.stringify(input), previous = attempts.get(form);
+    const id = previous?.fields === fields ? previous.id : crypto.randomUUID();
+    attempts.set(form, { fields, id });
+    return call<CreatedOnPage>("schedule.tasks.create_on_page", { ...input, request_id: id });
+  };
+  async function added({ item, creation_token }: CreatedOnPage): Promise<void> {
     recordLatest(item.id, item);
     unfinished = "";
     Object.assign(state, { draft: null, sentence: null, open: item.id, detail: item });
-    host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
-      await call("schedule.tasks.delete", { id: item.id });
-      recordLatest(item.id, null);
-      await load();
+    if (!creation_token) host.showToast(uiText.text("schedule.new.recovered"));
+    else host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
+      if (state.draft?.id === item.id) throw new Error(uiText.text("schedule.error.discard-editing"));
+      try {
+        await call("schedule.tasks.discard", { id: item.id, creation_token });
+        recordLatest(item.id, null);
+      } finally { await load(); }
     }) });
     await load();
     inView();

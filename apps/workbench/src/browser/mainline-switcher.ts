@@ -1,5 +1,5 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { MainlineGroup, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
@@ -211,7 +211,7 @@ function handleSwitcherClick(
   toggleCompleted: () => void,
   switchTo: (id: string | null, origin?: Element | null, openHome?: boolean) => Promise<void>,
   openAll: () => void, complete: (id: string, done: boolean) => void, remove: (id: string) => void,
-  runMutation: (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => Promise<void>,
+  runMutation: (path: string, body: Record<string, unknown>) => Promise<void>,
   paint: () => void,
 ): void {
   const target = event.target instanceof Element ? event.target : null;
@@ -448,14 +448,23 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   index.addEventListener("keydown", event => {
     if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); showIndex(false); }
   });
-  const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => {
-    try { await api(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
-    catch (error) { host.showToast(error, true); }
+  const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (saved: MainlineResult) => void) => {
+    let saved: MainlineResult;
+    try { saved = await api<MainlineResult>(path, body); }
+    catch (error) { host.showToast(error, true); return; }
+    // The write gives us the result and its undo. The list read has its own error and retry.
+    const latest = refresh(true);
+    onSuccess?.(saved);
+    await latest;
   };
   const complete = (itemId: string, completed: boolean) => {
     const item = view.mainline.items.find((entry) => entry.item_id === itemId);
     const title = itemDisplayTitle(view.resolved[itemId], item?.name);
-    void runMutation("/api/mainline/items/complete", { item_id: itemId, completed }, () => {
+    void runMutation("/api/mainline/items/complete", { item_id: itemId, completed }, ({ mainline }) => {
+      if (!mainline.items.some(item => item.item_id === itemId)) {
+        host.showToast(uiText.text("workbench.mainline.error.item-missing"), true);
+        return;
+      }
       const msg = uiText.text(completed ? "workbench.mainline.completed-toast" : "workbench.mainline.restored-toast", { name: title });
       if (completed) showUndoOrToast(msg, () => { void runMutation("/api/mainline/items/complete", { item_id: itemId, completed: false }); }, host.showToast);
       else host.showToast(msg);

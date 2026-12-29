@@ -1109,6 +1109,78 @@ test("mainline switcher surfaces refresh error without wiping hydrated items", a
   assert.ok(slot.textContent.includes("Launch"), "hydrated items remain visible when refresh fails");
 });
 
+for (const command of ["complete", "remove"] as const) {
+  test("mainline keeps " + command + " undo when the list refresh fails", async (t) => {
+    resetEnv();
+    const panel = doc.createElement("div"), slot = doc.createElement("div");
+    panel.dataset.projectPanel = ""; slot.dataset.projectMatters = "";
+    panel.append(slot); doc.body.append(panel);
+    type Undo = { run(): void };
+    const cards: Undo[] = [], written: unknown[] = [], warnings: unknown[] = [];
+    const env = globalThis as unknown as { molisPlacement?: unknown }, previous = env.molisPlacement;
+    env.molisPlacement = { card(_title: string, _detail: string, actions: Undo[]) { cards.push(...actions); } };
+    t.after(() => { if (previous === undefined) delete env.molisPlacement; else env.molisPlacement = previous; });
+    let completed = command === "remove", removed = false, offline = false, reject = true;
+    const item = { item_id: "i1", name: "Launch", source: null };
+    function mainline() {
+      const placed = { item_id: item.item_id, pinned: false };
+      return { revision: String(written.length), current: null, items: removed ? [] : [item],
+        groups: [{ group_id: "g1", name: "Now", items: removed || completed ? [] : [placed] }],
+        recent: [], completed: !removed && completed ? [item.item_id] : [], completed_total: Number(!removed && completed), orders: [] };
+    }
+    requestHandler = async (path, init) => {
+      if (path === "/api/mainline/items/view") {
+        if (offline) throw makeError("read failed");
+        return { mainline: mainline(), resolved: removed ? {} : { i1: { state: "ok", title: item.name } },
+          counts: { items: {}, groups: {} }, sources: [], task_items: {}, subject_items: {} };
+      }
+      if (reject) throw makeError("write failed");
+      written.push([path, init?.body]);
+      if (path.endsWith("/complete")) completed = (init?.body as { completed: boolean }).completed;
+      else removed = path.endsWith("/remove");
+      return { mainline: mainline(), ...(removed ? { removed_item_id: item.item_id } : {}) };
+    };
+    const switcher = mountMainlineSwitcher({ projectId: "p-1", route: p => p, showToast: message => warnings.push(message),
+      openHome: () => {}, menus: { close() {}, open() {}, on() {} } as never, openObject: async () => true })!;
+    await switcher.refresh(false);
+    const action = command === "complete" ? "[data-ml-done]" : "[data-ml-remove]";
+    slot.querySelector(action)!.click();
+    await flush();
+    assert.equal(warnings.length, 1);
+    assert.equal(cards.length, 0);
+    reject = false; offline = true;
+    slot.querySelector(action)!.click();
+    await flush();
+    const alert = slot.querySelector("[data-ml-load-state]")!;
+    assert.ok(alert.textContent.includes("read failed"));
+    assert.equal(cards.length, 1);
+    assert.deepEqual(written, [["/api/mainline/items/" + command, { item_id: item.item_id, ...command === "complete" ? { completed: true } : {} }]]);
+    alert.querySelector("[data-ml-retry]")!.click();
+    await flush();
+    assert.equal(written.length, 1);
+    cards[0]!.run();
+    await flush();
+    assert.deepEqual(written[1], command === "complete"
+      ? ["/api/mainline/items/complete", { item_id: item.item_id, completed: false }]
+      : ["/api/mainline/items/restore", { item_id: item.item_id }]);
+    assert.ok(alert.textContent.includes("read failed"));
+    offline = false;
+    alert.querySelector("[data-ml-retry]")!.click();
+    await flush();
+    assert.equal(written.length, 2);
+    assert.ok(alert.hidden);
+    assert.ok(slot.querySelector(action));
+    assert.equal(cards.length, 1);
+    if (command === "complete") {
+      removed = true;
+      slot.querySelector(action)!.click();
+      await flush();
+      assert.equal(cards.length, 1, "another window already removed this item");
+      assert.equal(warnings.length, 2);
+    }
+  });
+}
+
 test("inline matter materials ignore stale replies, distinguish errors from empty, and retry the same matter", async () => {
   const { createDetailReader } = await import("../apps/workbench/src/browser/matters/details.js");
   const state = { things: new Map(), failed: new Set<string>() };

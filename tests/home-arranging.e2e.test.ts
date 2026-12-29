@@ -89,16 +89,27 @@ test("a plugin's pictures are shown on the home from its own routes, and a press
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", backend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (backend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = backend; resetSecretStoreCache(); });
-  const provider = await httpsImageProvider(t, async (request, response) => { for await (const _ of request) {} response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
+  const reply = Promise.withResolvers<void>();
+  const provider = await httpsImageProvider(t, async (request, response) => {
+    for await (const _ of request) {}
+    await reply.promise;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  t.after(() => reply.resolve());
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "images"] }); if (!b) return;
   const project = b.projectId!, images = builtinPluginUuid("images"), jobs = `/projects/${project}/api/plugins/${images}/jobs`;
   await saveImageService(b.homeDirectory, { name: "生图", base_url: `${provider.origin}/v1`, key: "fixture-only-image-key" });
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
-  await b.evaluate(`molisWorkRequest(${JSON.stringify(jobs)}, { method: "POST", body: { request_id: crypto.randomUUID(), prompt: "雨后树叶上的水珠" } })`);
-  await b.waitFor(`(async () => (await molisWorkRequest(${JSON.stringify(jobs)})).items[0]?.status === "succeeded")()`, 30_000);
+  const { job } = await b.evaluate<{ job: { id: string } }>(`molisWorkRequest(${JSON.stringify(jobs)}, { method: "POST", body: { request_id: crypto.randomUUID(), prompt: "雨后树叶上的水珠" } })`);
+  const status = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify(jobs + "/" + job.id)}).then(result => result.job.status)`);
   await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "save", layout: { blocks: [{ id: "wall", kind: "figure", plugin_id: "${images}", block_id: "recent", look: "wall" }] } } } })`);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  await b.waitFor(`document.querySelector('[data-home-cell="wall"] .mw-block__empty')?.checkVisibility()`);
+  assert.equal(await status(), "running");
+  reply.resolve();
+  await t.waitFor(async () => assert.equal(await status(), "succeeded"), { timeout: 30_000 });
   await b.waitFor(`document.querySelector('[data-home-cell="wall"] button[data-presentation-open] img')?.naturalWidth > 0`, 25_000);
   await b.click('[data-home-cell="wall"] button[data-presentation-open]');
   await b.waitFor(`[...document.querySelectorAll('[role="tab"]')].some(tab => tab.textContent.includes("雨后树叶上的水珠"))`, 15_000);

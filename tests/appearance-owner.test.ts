@@ -4,6 +4,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setImmediate } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions as actions,
@@ -12,6 +13,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { APPEARANCE_HOME_TABLES, createAppearanceOwner, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { isSelection } from "../horizontal/appearance/dist/state.js";
 import { ensureStorageSpace, personalStorageSpace, registerHomeTables, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 registerHomeTables(APPEARANCE_HOME_TABLES);
 
@@ -56,6 +58,150 @@ function storedRow(path: string): { selection_json: string | null; sync_json: st
 function overwriteSelection(path: string, text: string | null): void {
   const db = new DatabaseSync(path);
   try { db.prepare("UPDATE appearance_selection SET selection_json = ? WHERE id = 1").run(text); } finally { db.close(); }
+}
+
+/** The settings page sends its choices to the real owner here. Hold each reply independently. */
+async function settings(t: TestContext) {
+  const setup = await isolatedHome(t), client = setup.client();
+  const { builtins } = await client.invoke(actions.get, {});
+  const read = () => ({ ...setup.owner.current({ tag: "en", source: "explicit" }), stylesheet: null });
+  const initial = read(), choices = { ...builtins, baseline: { skin: baseline.skin, font } };
+  const data = { dataset: { selection: JSON.stringify(initial.selection) }, textContent: JSON.stringify(initial.snapshot) };
+  class Button {
+    constructor(readonly dataset: Record<string, string>) {}
+    classList = { contains: (name: string) => name === "mw-look-card__pick" };
+    closest(selector: string) { return selector === "button" || this.dataset.lookCard ? this : null; }
+  }
+  let click!: (event: { target: Button }) => void;
+  function querySelector(key: string): unknown {
+    if (key === "[data-appearance-choices]") return { textContent: JSON.stringify(choices) };
+    return key === "[data-appearance-settings]" ? root : node;
+  }
+  const node = { querySelector, addEventListener() {}, classList: { toggle() {} }, dataset: {}, setAttribute() {} };
+  const root = { querySelector, querySelectorAll: () => [], addEventListener(_name: string, fn: typeof click) { click = fn; } };
+  const document = { querySelector, getElementById: () => data, documentElement: { dataset: {} }, addEventListener() {} };
+  const Observer = class { observe() {} };
+  const requests: { body?: UiAppearanceApplyInput; reply: PromiseWithResolvers<unknown> }[] = [];
+  const notices: { undo?: () => void }[] = [];
+  const page = {
+    document, window: Object.assign(new EventTarget(), { top: {}, molisToast: (_message: string, notice: typeof notices[number]) => notices.push(notice) }),
+    Element: Button, CustomEvent, AbortController, matchMedia: () => ({ addEventListener() {} }), MutationObserver: Observer, IntersectionObserver: Observer,
+    t: { text: (key: string) => key }, say: { text: (value: unknown) => value }, molisWorkLookFade: (run: () => void) => run(),
+    molisWorkRequest(path: string, { body }: { body?: UiAppearanceApplyInput }) {
+      assert.equal(path, "/api/ui/appearance");
+      const reply = Promise.withResolvers<unknown>();
+      requests.push({ body: structuredClone(body), reply });
+      return reply.promise;
+    },
+  };
+  browserModule("appearance-entry", page);
+  return {
+    requests, notices, read,
+    pick: (data: Record<string, string>) => click({ target: new Button(data) }),
+    reset: () => (page as typeof page & { molisWorkRestoreAppearance(): void }).molisWorkRestoreAppearance(),
+    shown: () => JSON.parse(data.dataset.selection),
+    saved: () => read().selection,
+    reopen() {
+      setup.close();
+      const reopened = open(setup.home);
+      t.after(reopened.close);
+      return reopened.owner.current({ tag: "en", source: "explicit" }).selection;
+    },
+    async answer(index: number, result: "ok" | "lost" | "failed" = "ok") {
+      const request = requests[index];
+      assert.ok(request, "expected request " + index);
+      if (request.body && result !== "failed") await client.invoke(actions.apply, request.body);
+      if (result === "ok") request.reply.resolve({ current: read() });
+      else request.reply.reject(new Error("offline"));
+      await setImmediate();
+    },
+  };
+}
+
+const studio = { id: "pure-studio", revision: 1 };
+const menlo = { id: "system-menlo", revision: 1 };
+test("FSS-68 a second skin press can select the original while the first is still saving", async t => {
+  const ui = await settings(t);
+  ui.pick({ lookCard: studio.id });
+  ui.pick({ lookCard: baseline.skin.id });
+  assert.equal(ui.requests.length, 1);
+  await ui.answer(0);
+  assert.deepEqual(ui.saved().skin, studio);
+  assert.deepEqual(ui.requests[1]?.body, select(baseline));
+  await ui.answer(1);
+  assert.deepEqual(ui.shown(), baseline);
+  assert.deepEqual(ui.reopen(), baseline);
+});
+
+test("FSS-68 quick skin and font changes keep each choice, and undo returns to the preceding saved set", async t => {
+  const ui = await settings(t);
+  const expected = { ...pinned, skin: studio, mono: menlo };
+  ui.pick({ lookCard: studio.id });
+  ui.pick({ appearanceFont: font.id });
+  ui.pick({ appearanceMono: menlo.id });
+  await ui.answer(0);
+  assert.deepEqual(ui.requests[1]?.body, select(expected));
+  await ui.answer(1);
+  assert.deepEqual(ui.saved(), expected);
+  assert.deepEqual(ui.shown(), expected);
+  assert.equal(ui.notices.length, 1);
+  ui.notices[0]!.undo!();
+  await ui.answer(2);
+  assert.deepEqual(ui.reopen(), { ...baseline, skin: studio });
+});
+
+test("FSS-68 choosing follow again before a reply does not pin the font or save the same combination twice", async t => {
+  const ui = await settings(t);
+  ui.pick({ lookCard: studio.id });
+  ui.pick({ appearanceFont: font.id });
+  ui.pick({ appearanceFont: "follow" });
+  await ui.answer(0);
+  assert.equal(ui.requests.length, 1);
+  assert.deepEqual(ui.reopen(), { ...baseline, skin: studio });
+});
+
+test("FSS-68 a new font choice can follow an outstanding restore without bringing back the old skin", async t => {
+  const ui = await settings(t);
+  ui.pick({ lookCard: studio.id });
+  await ui.answer(0);
+  ui.reset();
+  ui.pick({ appearanceMono: menlo.id });
+  await ui.answer(1);
+  await ui.answer(2);
+  assert.deepEqual(ui.reopen(), { ...baseline, mono: menlo });
+});
+
+test("FSS-68 going back to default monospace during restore saves the default only once", async t => {
+  const ui = await settings(t);
+  ui.pick({ lookCard: studio.id });
+  await ui.answer(0);
+  ui.reset();
+  ui.pick({ appearanceMono: menlo.id });
+  ui.pick({ appearanceMono: "" });
+  await ui.answer(1);
+  assert.equal(ui.requests.length, 2);
+  assert.deepEqual(ui.reopen(), baseline);
+});
+
+for (const result of ["lost", "failed"] as const) {
+  test("FSS-68 a late reread after a " + result + " write cannot overwrite the new selection", async t => {
+    const ui = await settings(t);
+    ui.pick({ lookCard: studio.id });
+    await ui.answer(0, result);
+    assert.equal(ui.requests.length, 2);
+    assert.equal(ui.requests[1]!.body, undefined);
+    const stale = ui.read();
+    ui.pick({ lookCard: baseline.skin.id });
+    ui.pick({ appearanceFont: font.id });
+    const expected = { ...baseline, font: pinned.font };
+    await ui.answer(2);
+    await ui.answer(3);
+    assert.deepEqual(ui.shown(), expected);
+    ui.requests[1]!.reply.resolve({ current: stale });
+    await setImmediate();
+    assert.deepEqual(ui.shown(), expected);
+    assert.deepEqual(ui.reopen(), expected);
+  });
 }
 
 test("a stored Pure Studio choice survives reopening until the person restores Garden & Pottery", async t => {

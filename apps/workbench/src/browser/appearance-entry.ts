@@ -72,8 +72,10 @@ function drawPickerChoices(root: HTMLElement, current: WorkbenchAppearance): voi
  * Settings › Interface and language (113 ⑩): a click on a skin or font applies it immediately. The summary
  * and its expandable sample follow the same selection. The toast offers undo.
  */
-export function mountAppearancePicker(root: HTMLElement, initial: WorkbenchAppearance, apply: (selection: UiAppearanceSelection) => void) {
+export function mountAppearancePicker(root: HTMLElement, initial: WorkbenchAppearance, apply: (selection: UiAppearanceSelection) => void,
+  pending: () => { choice: UiAppearanceChoice | undefined; unconfirmed: boolean }) {
   const choices = JSON.parse(root.querySelector("[data-appearance-choices]")!.textContent!) as WorkbenchAppearanceChoices;
+  const baseline: UiAppearanceSelection = { skin: choices.baseline.skin, font: { policy: "follow-skin" }, mono: null };
   const proof = root.querySelector<HTMLElement>(".mw-look-proof")!, canvas = proof.querySelector<HTMLElement>(".mw-look-proof__canvas")!;
   const title = proof.querySelector<HTMLElement>(".mw-card__description")!;
   const recommendation = root.querySelector<HTMLElement>("[data-appearance-recommendation]")!;
@@ -102,14 +104,16 @@ export function mountAppearancePicker(root: HTMLElement, initial: WorkbenchAppea
   root.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button") : null;
     if (!button) return;
-    const base = current.selection;
+    // Compose rapid presses on the last choice asked for. The specimen still shows the most recent confirmed look.
+    const { choice, unconfirmed } = pending();
+    const base = choice?.kind === "restore" ? baseline : choice?.selection ?? current.selection;
     const skinId = button.closest<HTMLElement>("[data-look-card]")?.dataset.lookCard;
     let next: UiAppearanceSelection | undefined;
     if (skinId && button.classList.contains("mw-look-card__pick")) next = { ...base, skin: skinChoice(choices, skinId)!.ref };
     else if (button.dataset.appearanceFont !== undefined) next = { ...base, font: button.dataset.appearanceFont === "follow"
       ? { policy: "follow-skin" } : { policy: "pinned", scheme: font(button.dataset.appearanceFont)!.ref } };
     else if (button.dataset.appearanceMono !== undefined) next = { ...base, mono: button.dataset.appearanceMono ? font(button.dataset.appearanceMono)!.ref : null };
-    if (next && !sameSelection(next, base)) apply(next);
+    if (next && (unconfirmed || !sameSelection(next, base))) apply(next);
   });
   const visibility = new IntersectionObserver(entries => {
     if (!entries.some(entry => entry.isIntersecting)) return;
@@ -118,7 +122,7 @@ export function mountAppearancePicker(root: HTMLElement, initial: WorkbenchAppea
   });
   visibility.observe(root);
   draw();
-  return { name, present(next: WorkbenchAppearance) { current = next; draw(); } };
+  return { name, baseline, present(next: WorkbenchAppearance) { current = next; draw(); } };
 }
 
 /**
@@ -174,15 +178,21 @@ function mount(initial: WorkbenchAppearance): void {
   }
 
   // Writes go one at a time and the last one asked for wins: a click while a write is out replaces what follows it.
-  let writing = false, queued: { choice: UiAppearanceChoice; undoTo?: UiAppearanceSelection } | undefined;
+  let writing: UiAppearanceChoice | undefined, queued: { choice: UiAppearanceChoice; undoTo?: UiAppearanceSelection } | undefined;
   function apply(choice: UiAppearanceChoice, undoTo?: UiAppearanceSelection): void {
+    // A later press can also turn just a queued edit back to what is already being saved.
+    const active = writing?.kind === "restore" ? picker?.baseline : writing?.selection;
+    if (!undoTo && active && choice.kind === "selection" && sameSelection(active, choice.selection)) {
+      queued = undefined;
+      return;
+    }
     queued = { choice, ...(undoTo ? { undoTo } : {}) };
     if (!writing) void drain();
   }
   async function drain(): Promise<void> {
-    writing = true;
     while (queued && !refused) {
       const { choice, undoTo } = queued, before = current.selection;
+      writing = choice;
       queued = undefined;
       ++readSeq;
       try {
@@ -203,11 +213,12 @@ function mount(initial: WorkbenchAppearance): void {
         rereadAfterWrite = true;
       }
     }
-    writing = false;
+    writing = undefined;
     if (rereadAfterWrite) { rereadAfterWrite = false; void reading().then(() => signal.notify()); }
   }
 
-  const picker = settings ? mountAppearancePicker(settings, initial, selection => apply({ kind: "selection", selection })) : undefined;
+  const picker = settings ? mountAppearancePicker(settings, initial, selection => apply({ kind: "selection", selection }),
+    () => ({ choice: queued?.choice ?? writing, unconfirmed: !writing && !!unconfirmed })) : undefined;
   const page = mountDocumentAppearance(initial, problem => {
     renderError = problem === "partial" ? uiText.text("workbench.appearance-entry.partial-appearance")
       : problem === "loading-failed" ? uiText.text("workbench.appearance-entry.update-failed") : "";

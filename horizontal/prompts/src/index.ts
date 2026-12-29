@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt, sameMemoryCards } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -172,7 +172,7 @@ function findRegisteredDefault(
   if (selected.prompt_id !== id) return undefined;
   const matches = (p: PromptDefinition) => p.prompt_id === id && p.kind === selected.kind && p.body === selected.body
     && p.layer === selected.layer && p.reply_language === selected.reply_language && p.role_id === selected.role_id && p.class === selected.class
-    && sameSkillRefs(p.skills, selected.skills);
+    && sameSkillRefs(p.skills, selected.skills) && sameMemoryCards(p.memory_cards, selected.memory_cards);
   for (const { current, concurrent } of scopesMap.get(owner)?.values() ?? []) {
     const held = current?.prompts.find(matches) ?? concurrent.find(matches);
     if (held) return held;

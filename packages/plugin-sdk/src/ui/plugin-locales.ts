@@ -207,7 +207,7 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly connections?: PluginManifest["connections"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly notifications?: PluginManifest["notifications"];
-  readonly memory?: PluginManifest["memory"];
+  readonly memory?: PluginManifest["memory" | "prompts"];
   readonly actions?: PluginManifest["actions"];
   readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];
@@ -271,6 +271,8 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ]),
   ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
     reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
+  ...(manifest.prompts ?? []).flatMap(({ prompt_id, memory_cards }) => (memory_cards ?? []).flatMap(({ card_id, reason_text }) =>
+    reason_text === undefined ? [] : [[`提示词 ${prompt_id} 参考的卡片 ${card_id} 的 reason_text`, reason_text] as const])),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, trigger_text, description_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`judgment use ${use_id} title_text`, title_text] as const]),
     ...(trigger_text === undefined ? [] : [[`judgment use ${use_id} trigger_text`, trigger_text] as const]),

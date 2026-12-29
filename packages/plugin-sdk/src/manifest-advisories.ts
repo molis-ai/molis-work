@@ -127,7 +127,7 @@ const roleFields = { role_id: true, name: true, execution: true, prompts: true,
   skills: true, host_tools: true, result_schema: true } satisfies Record<keyof AgentRoleDeclaration, true>;
 
 const promptFields = { prompt_id: true, kind: true, class: true, reply_language: true, title: true, purpose: true, used_by: true,
-  layer: true, role_id: true, skills: true } satisfies Record<keyof PromptDeclaration, true>;
+  layer: true, role_id: true, skills: true, memory_cards: true } satisfies Record<keyof PromptDeclaration, true>;
 
 const subagentFields = { parent_role_ids: true, roles: true } satisfies Record<keyof AgentSubagentsDeclaration, true>;
 

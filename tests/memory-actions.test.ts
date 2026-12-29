@@ -346,7 +346,7 @@ test("memory.recall cancelled while it waits for the store answers nothing", { t
   t.mock.method(sdk, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observedMemory(withCaller(caller), {
     afterList: async () => { reads++; controller.abort(); },
   }));
-  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "用要点列表总结一下" }), { name: "AbortError" }); }
+  try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { card_id: "unfiled" }), { name: "AbortError" }); }
   finally { t.mock.restoreAll(); }
   assert.equal(reads, 1, "the cancellation reached the actual bound store read");
 

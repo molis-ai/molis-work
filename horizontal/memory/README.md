@@ -1,6 +1,6 @@
 # Platform memory
 
-`@molis-ai/molis-work-service-memory` is Molis Work's platform memory service. Running on top of Prologue Memory, it owns the memory switch and caller policy, the deterministic write gate, the directory of cards a round starts with, recall filtering/ranking/budget, where a memory was last used, candidate lifecycle, recent changes and undo, precise erase (`memory.erase`), and the independent forgetting barrier.
+`@molis-ai/molis-work-service-memory` is Molis Work's platform memory service. Running on top of Prologue Memory, it owns the memory switch and caller policy, the deterministic write gate, the directory of cards a round starts with, recall by card or situation and its budget, where a memory was last used, candidate lifecycle, recent changes and undo, precise erase (`memory.erase`), and the independent forgetting barrier.
 
 ## Core semantics
 
@@ -69,7 +69,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
 
 ## Development requirements
 
-- Owns: memory switch and caller policy, deterministic write gate, recall filtering/ranking/budget, where a memory was last used, candidate lifecycle (same-text dedup, max 3 per work, 14-day expiry), recent changes and undo, `memory.erase`, forgetting barrier, session-link cleanup and project cleanup.
+- Owns: memory switch and caller policy, deterministic write gate, recall by card or situation and its budget, where a memory was last used, candidate lifecycle (same-text dedup, max 3 per work, 14-day expiry), recent changes and undo, `memory.erase`, forgetting barrier, session-link cleanup and project cleanup.
 - Does not own: low-level memory body storage/isolation (Prologue Memory), extraction runs (Agent Host), assistant rules, project guidance (`modules/projects`) or settings UI (Workbench).
 - Public entry: `@molis-ai/molis-work-service-memory` (`src/index.ts`, exported through `dist`; no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/services/memory`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.

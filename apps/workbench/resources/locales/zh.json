@@ -1269,7 +1269,7 @@
     "workbench.capability-library.system-mainline--mainline-holds-create.title": "新建事项并关联对象",
     "workbench.capability-library.system-mainline--mainline-holds-create.description": "新建事项并加入可读取的对象，不移动或复制原件。事项数量已达上限时无法新建。",
     "workbench.capability-library.system-memory--memory-recall.title": "按情境读取记忆",
-    "workbench.capability-library.system-memory--memory-recall.description": "根据当前任务和情境查找你有权使用的个人及项目记忆，显示来源和类别。停用、暂停或过期的记忆不会列出。",
+    "workbench.capability-library.system-memory--memory-recall.description": "先看有哪些记忆卡片，再打开需要的；也可以按所在的插件和对象取出适用的记忆，附来源和类别。停用、暂停或过期的记忆不会列出。",
     "workbench.capability-library.system-memory--memory-list.title": "查看记忆列表",
     "workbench.capability-library.system-memory--memory-list.description": "查看此处可读的记忆及最近使用情况，可按适用范围、类别、来源和状态筛选。",
     "workbench.capability-library.system-memory--memory-write.title": "添加或提议记忆",

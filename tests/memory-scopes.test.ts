@@ -4,7 +4,7 @@ import test from "node:test";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { type MemoryReaderIdentity, MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemorySituation, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { MEMORY_SETTING_KEYS, memorySettingActions } from "@molis-ai/molis-work-service-memory";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
@@ -83,7 +83,7 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
   await service.write(person, { text: "改 Goal 的描述时保留原来的量化指标", applies: { object_kinds: ["goal"] } });
   await service.write(person, { text: "发布里程碑这个 Goal 用英文写进展", applies: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-launch" }] } });
   await service.write(person, { text: "周报先写风险" });
-  const at = (situation: object) => service.recall(work(null), { query: "金额 描述 进展 风险 周报", situation } as never).then(result => texts(result.items));
+  const at = (situation: MemorySituation) => service.recall(work(null), { card_id: MEMORY_UNFILED, situation }).then(result => texts(result.items));
   assert.deepEqual(await at({}), ["周报先写风险"], "no plugin, object or Goal: only the unlimited one");
   assert.deepEqual(await at({ plugin_id: "tables" }), ["周报先写风险", "表格插件里金额保留两位小数"]);
   assert.deepEqual(await at({ plugin_id: builtinPluginUuid("pages") }), ["周报先写风险"], "another plugin never gets it");
@@ -159,7 +159,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const call = (action: { capability_id: string }, input: unknown) => client.invoke(plugin, { capability_id: action.capability_id, provider_id: MEMORY_PROVIDER_ID }, input);
   const forbidden = { code: "actions.forbidden" };
   await assert.rejects(call(memoryActions.write, { spaces: ["*"], text: "表格默认按日期倒序" }), forbidden);
-  await assert.rejects(call(memoryActions.recall, { query: "表格 日期 排序" }), forbidden);
+  await assert.rejects(call(memoryActions.recall, { card_id: MEMORY_UNFILED }), forbidden);
   await assert.rejects(call(memoryActions.list, {}), forbidden);
   await assert.rejects(call(memoryActions.remove, { memory_id: "m1", expected_version: 1 }), forbidden);
   await assert.rejects(call(memoryActions.erase, { memory_id: "m1", passage: "secret" }), forbidden);

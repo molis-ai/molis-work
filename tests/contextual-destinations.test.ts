@@ -440,7 +440,7 @@ test("W1-05 AC-P05: the service keeps a person's own space out of the model and 
   const secretFocus = hand({ object: { kind: "shelf_item", id: "i1", title: "SECRET-TITLE" }, targets: [{ kind: "block", role: "paragraph", text: "SECRET-WORDS" }] });
   const out = await service.judge({ pane_id: "p", focus: secretFocus }, "me");
   assert.equal(states.length, 1); assert.equal(states[0]!.includes("SECRET"), false);
-  assert.equal(recalls, 0, "recall would send the words as its query");
+  assert.equal(recalls, 0, "nothing kept is looked up for a person's own space");
   assert.deepEqual(asked, [["next", "surface"]], "with no words sent, where they fit is not asked");
   assert.ok(out.receipt.screened.includes("受保护内容的正文不参与判断。推荐仍可参考类型、结构和操作位置等信息。"));
   assert.equal(out.plan.basis, "judgment", "the shape alone is enough to rank");

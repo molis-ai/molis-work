@@ -254,6 +254,10 @@ Declare `slot: "side"` in `ui.views` and mount the view's surface at `workbench.
 
 Manage reads while the view is shown with [`host.scope` and `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle), and tell position-specific preferences and drafts apart by `host.placeKey`. For rows already handled, just add `data-dimmed`. After installing [the note sample](../../examples/plugin-sample/README.md#try-the-two-side-views) as an external package, check switching objects, restoring after a refresh, disabling, re-enabling and uninstalling. [Host lifecycle](UI-PLATFORM.md#native-client-lifecycle) explains the difference between hiding and destroying.
 
+### Something for the person's home
+
+Declare [`presentation.blocks`](../../skills/molis-plugin-dev/ui.md#figures-charts-and-pictures-on-other-pages) for a figure, a chart or pictures: the platform reads and draws them. When none of its looks can show what you mean, declare a view with `slot: "home"`, mount its surface at `workbench.home` and draw it in your own page module ([home views](../../skills/molis-plugin-dev/elements.md#home-views)). Either is offered under “Customize home”, and the person decides whether it stands there.
+
 ### Showing another object in your page
 
 Leave an element with a width and a height in the main view and call `host.view.embed(element, { surface, itemId })`. The target must be another `surface` of the current project. If a level above already opened the same pair of `surface` and `itemId`, the Host refuses this embed to avoid a loop. Two side-by-side positions may show the same object. The plugin should show the error returned by `ready` in place, and call `dispose()` when it changes the target or closes. See the [shipped example](../../skills/molis-plugin-dev/ui.md#objects-and-host-controls-in-your-page) and Workflows steps.

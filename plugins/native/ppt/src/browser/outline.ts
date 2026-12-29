@@ -1,5 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { collectPages, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
+import { codeOf, collectPages, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sameDeckContent } from "./editor.js";
 import type { OutlineDocument } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
@@ -39,22 +40,12 @@ const showOutlineError = (ctx: OutlineContext, text: string): void => {
 };
 
 /** A failure as the platform shows one: its words, its diagnostic ID, and checking when whether slides were added is not known. */
-const showOutlineFailure = (ctx: OutlineContext, error: unknown, fingerprint?: string): void => {
+const showOutlineFailure = (ctx: OutlineContext, error: unknown, steps?: UiFailureSteps): void => {
   if (isAbort(error)) return;
   const errorBox = ctx.q<HTMLElement>("[data-ppt-outline-error]");
   if (!errorBox) return;
   errorBox.hidden = false;
-  // Checking one submission leaves the other unconfirmed outlines available for retry.
-  molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => {
-    const turn = ++ctx.session;
-    endOutline(ctx.page);
-    void ctx.page.refresh({ trigger: "manual", signal: ctx.page.host.scope.signal })
-      .then(() => {
-        if (ctx.session !== turn || !ctx.box.open) return;
-        if (fingerprint) ctx.pending.delete(fingerprint);
-        ctx.box.close();
-      }, (next: unknown) => { if (ctx.session === turn && ctx.box.open) showOutlineFailure(ctx, next, fingerprint); });
-  } });
+  molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), steps);
   const failure = error as Failure;
   const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
   if ((details?.truncated === true || details?.json_invalid === true) && typeof details.text === "string") {
@@ -172,6 +163,9 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
   const attempt: OutlineAttempt = { controller: new AbortController(), submit, label, id: open.id, revision: s.editRev, mode: s.outlineMode, source: s.outlineKind, text: textarea?.value || "" };
   s.outline = attempt;
   submit.textContent = s.outlineMode === "ai" ? uiText.text("ppt.outline.working") : label;
+  const unchanged = () => (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
+    && Boolean(q<HTMLInputElement>("[data-ppt-outline-replace]")?.checked) === replace
+    && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);
   let fingerprint: string | undefined, fresh = false;
   try {
     await page.save();
@@ -197,15 +191,26 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     page.fillEditor(record.version > payload.presentation.version ? record : payload.presentation);
     await page.loadList().catch(page.listFailed);
     if (s.outline !== attempt || !box.open) return;
-    const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
-      && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);
-    if (unchanged) { if (textarea && !chosen) textarea.value = ""; endOutline(page); box.close(); }
+    if (unchanged()) { if (textarea && !chosen) textarea.value = ""; endOutline(page); box.close(); }
     page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
   } catch (error) {
-    if (s.outline === attempt && !attempt.controller.signal.aborted) {
-      if (fresh && fingerprint && !isAbort(error) && stepOf(error) !== "check_result") ctx.pending.delete(fingerprint);
-      showOutlineFailure(ctx, error, fingerprint);
-    }
+    if (s.outline !== attempt || attempt.controller.signal.aborted || isAbort(error)) return;
+    if (fresh && fingerprint && stepOf(error) !== "check_result") ctx.pending.delete(fingerprint);
+    // A completed HTTP key refuses a second POST, including after the dialog was closed. Read the deck, never infer success.
+    const repeated = fingerprint && !fresh && statusOf(error) === 409 && codeOf(error) === "actions.conflict";
+    const check = () => {
+      const turn = ++ctx.session;
+      endOutline(page);
+      const current = () => ctx.session === turn && box.open && !page.host.scope.signal.aborted;
+      void page.refresh({ trigger: "manual", signal: page.host.scope.signal }).then(() => {
+        if (!current() || !unchanged()) return;
+        if (fingerprint) ctx.pending.delete(fingerprint);
+        box.close();
+        if (repeated) page.showFailure(error);
+      }, (next: unknown) => { if (current()) showOutlineFailure(ctx, next, { retry: check }); });
+    };
+    if (repeated) check();
+    else showOutlineFailure(ctx, error, { check_result: check });
   } finally {
     if (s.outline === attempt) endOutline(page);
   }

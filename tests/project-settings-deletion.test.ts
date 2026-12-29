@@ -1,6 +1,6 @@
 import { pageText } from "./fixtures/page-text.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
-import type { TeamProjectAccess } from "@molis-ai/molis-work-contracts/platform/storage";
+import type { TeamProjectAccess, TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { bindPersonalSpaceAuthority } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
@@ -26,12 +26,13 @@ async function fixture(t: TestContext, probe?: ProjectTerminalProbe, spaceKind: 
   const projectAccess: TeamProjectAccess[] = [];
   if (spaceKind === "team") {
     ensureStorageSpace(homeDirectory, teamStorageSpace("https://example.test", "work", "team"));
-    t.after(bindTeamCatalogAuthority(homeDirectory, { assertCurrent() {}, readStatus: async () => ({
+    const status: TeamSpaceStatus = {
       teamId: "team", role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
       limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
       membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess,
       abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: false, restoreProject: true, purgeProject: false, manageProjectPlugins: false },
-    }) }));
+    };
+    t.after(bindTeamCatalogAuthority(homeDirectory, { assertCurrent() {}, currentStatus: () => status, readStatus: async () => status }));
   } else if (spaceKind === "personal") {
     const space = ensureStorageSpace(homeDirectory, personalStorageSpace("https://example.test", "work", "test-user"));
     t.after(bindPersonalSpaceAuthority(homeDirectory, space.spaceId, () => {}));

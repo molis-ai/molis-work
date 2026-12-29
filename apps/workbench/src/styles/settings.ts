@@ -315,9 +315,7 @@ export const SETTINGS_STYLES = `
     cursor: pointer;
   }
   .project-manager-row input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-  .project-manager-row > span { min-width: 0; display: grid; gap: 4px; }
   .project-manager-row strong { overflow: hidden; color: inherit; font-size: 13px; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
-  .project-manager-row small { overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
   .project-manager-row:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, var(--rail)); }
   .project-manager-row:has(input:checked) { color: var(--ink); background: var(--nav-active); }
   .project-manager-row:has(input:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }

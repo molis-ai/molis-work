@@ -244,7 +244,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
       if (page.rows.length>100) {
         const next=button(t("workbench.desk.more"),async()=>{await more(rows[99]!.item);next.remove();});
         list.append(next);
-      } else if(!items.length) list.append(muted(t("workbench.desk.empty")));
+      } else if(!items.length) list.append(muted(t("workbench.desk.no-documents")));
       find();
     };
     if (desk) main.replaceChildren(back,node("strong",desk.name));
@@ -257,7 +257,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
     const page=async(after="")=>{
       const result=await get<{rows:{id:number;created:number;action:string;name:string;title?:string}[]}>("history",{after});
       if (!current(turn)) return;
-      if (!result.rows.length) main.append(muted(t("workbench.desk.empty")));
+      if (!result.rows.length) main.append(muted(t("workbench.desk.no-views")));
       for(const r of result.rows.slice(0,50)) main.append(node("p",[when(r.created),r.name,r.action==="read"&&r.title?
         t("workbench.desk.read",{title:r.title}):t("workbench.desk.list")].join(" · ")));
       if(result.rows.length>50){
@@ -277,7 +277,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
       for (const archived of [false,true]) {
         const desks=index.desks.filter(d=>Boolean(d.archived)===archived);
         main.append(node("strong",t(archived?"workbench.desk.archive":"workbench.desk.active")));
-        if (!desks.length) main.append(muted(t("workbench.desk.empty")));
+        if (!desks.length) main.append(muted(t("workbench.desk.no-workbenches")));
         for (const desk of desks) {
           const review=button(t("workbench.desk.inspect"),async()=>{
             const title=t("workbench.desk.inspect");
@@ -287,7 +287,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
         }
       }
     } else {
-      if(!index.pending.length&&!index.notices.length)main.append(muted(t("workbench.desk.empty")));
+      if(!index.pending.length&&!index.notices.length)main.append(muted(t("workbench.desk.no-handoffs")));
       for (const offer of index.pending) {
         const message=t("workbench.desk.invite",{name:offer.name});
         main.append(node("p",message));

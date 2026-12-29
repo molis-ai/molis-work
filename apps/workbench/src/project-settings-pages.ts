@@ -109,10 +109,6 @@ export function createProjectGuidanceDocumentRenderer(ports: {
 type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon" | "projectDeletionLabels">;
 type ProjectFolds = ReturnType<typeof createProjectSettingsFolds>;
 
-function projectKindShort(): string {
-  return uiText.text("workbench.settings-project-manager.local-project");
-}
-
 function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds, team: MolisWorkSettingsView["team_projects"]): string {
   const { escapeHtml } = primitives;
   const id = project.project_id;
@@ -138,7 +134,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
   const rows = view.projects.map((project) => {
     const safe = escapeHtml(project.project_id);
     const checked = project.project_id === selectedId ? " checked" : "";
-    return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><span><strong data-project-name-for="${safe}">${escapeHtml(project.display_name)}</strong><small>${projectKindShort()}</small></span></label>`;
+    return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><strong data-project-name-for="${safe}">${escapeHtml(project.display_name)}</strong></label>`;
   }).join("");
   const creationDenied = view.can_create_project === false;
   const createChecked = selectedId === "create" ? " checked" : "";
@@ -147,7 +143,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
     <aside class="project-manager-index">
       <header class="project-manager-index-chrome">
         <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-project-manager.project")}</h1></div>
-        <p>${uiText("workbench.settings-project-manager.count-count-device", { count: view.projects.length })}</p>
+        <p>${uiText("workbench.settings-project-manager.project-count", { count: view.projects.length })}</p>
       </header>
       <div class="project-manager-list">
         <div class="project-manager-rows" role="radiogroup" aria-label="${uiText("workbench.settings-project-manager.choose-project-configure")}">

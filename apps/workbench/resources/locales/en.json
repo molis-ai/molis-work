@@ -6668,7 +6668,10 @@
     "workbench.desk.archive": "Archived on departure",
     "workbench.desk.active": "Active members",
     "workbench.desk.inspect": "View work products",
-    "workbench.desk.empty": "No records yet",
+    "workbench.desk.no-documents": "No work has been saved here yet.",
+    "workbench.desk.no-views": "There are no views of your saved work on record.",
+    "workbench.desk.no-workbenches": "No member workbenches in this group.",
+    "workbench.desk.no-handoffs": "No handovers yet.",
     "workbench.desk.new": "New document",
     "workbench.desk.title": "Title",
     "workbench.desk.content": "Content",
@@ -11063,11 +11066,11 @@
     "workbench.settings-plugins.what-asks": "Requested permissions",
     "workbench.settings-plugins.what-keeps-doing-background": "Background tasks",
     "workbench.settings-project-manager.choose-project-configure": "Choose a project to configure",
-    "workbench.settings-project-manager.count-count-device": {
+    "workbench.settings-project-manager.project-count": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} project on this device",
-        "other": "{count} projects on this device"
+        "one": "{count} project",
+        "other": "{count} projects"
       }
     },
     "workbench.settings-project-manager.create-empty-project-then-open-workbench": "Create an empty project, then open Workbench.",
@@ -11075,7 +11078,6 @@
     "workbench.settings-project-manager.create-project": "Create a project",
     "workbench.settings-project-manager.example-new-product-launch": "For example: New product launch",
     "workbench.settings-project-manager.how-applies": "How this applies",
-    "workbench.settings-project-manager.local-project": "Local project",
     "workbench.settings-project-manager.new-project": "New project",
     "workbench.settings-project-manager.no-project-yet": "No project yet",
     "workbench.settings-project-manager.project": "Project",

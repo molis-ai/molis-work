@@ -152,6 +152,14 @@ test("one memory is changed beside the page: its words where they stand, where i
   assert.deepEqual([saved!.text, saved!.source], ["通知先写日期和 <入口>", "manual"], "reworded by the person, it is theirs");
   assert.equal(await f.page.evaluate(`${f.at(f.beside("forget", kept.memory_id))}.checkVisibility()`), false);
   assert.equal(await f.page.evaluate('document.querySelector("[data-setting=scope] summary").textContent.includes("河岸放映会")'), true);
+  await f.page.evaluate("document.querySelector('.side-panel-divider').focus()");
+  await f.press("Home");
+  await f.until("document.querySelector('[data-side-memory]').clientWidth < 210");
+  assert.ok(await f.page.evaluate(`(() => {
+    const card = document.querySelector("[data-setting=cards] summary");
+    const value = card.querySelector("span").getBoundingClientRect();
+    return value.top >= card.querySelector("svg").getBoundingClientRect().bottom && card.scrollWidth <= card.clientWidth;
+  })()`), "at minimum width the card path has its own line below the label");
   await f.expand("scope");
   // Ticking another project makes it one more place, not a copy.
   await f.page.click(`[data-side-memory] [data-memory-tick="${f.other.project_id}"]`);

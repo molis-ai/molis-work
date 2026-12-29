@@ -12,6 +12,21 @@ import {
   payload, plans, reportSamples, type LoadingSession, type Sample,
 } from "./fixtures/settings-loading-performance.js";
 
+test("standalone subscription opens sign-in from its own login notice", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: home.origin + "/settings/subscription" });
+  const login = "[data-subscription-settings] [data-unified-account-link]";
+  await page.wait(`document.querySelector('${login}')?.checkVisibility()`);
+  await page.click(login);
+  await page.wait("document.querySelector('.mw-dialog.account-dialog')?.checkVisibility()");
+  assert.equal(await page.evaluate("location.pathname"), "/settings/subscription");
+});
+
 test("settings modules bind once, retry sync and history reads, and reopen capabilities after a failed download", async (t) => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
   const home = await openTestHome(t);
@@ -127,6 +142,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       globalThis.molisWorkRequest = Object.assign(async (path, options) => {
         if (path === "/api/sync") {
           if (globalThis.syncUnavailable) return globalThis.syncUnavailable;
+          if (globalThis.recoveryRequests) recoveryRequests.push([path, options.method]);
           if (++reads.status === 1) throw Error("status offline");
           return { available: true, device: { automatic: false }, policy: { spaceId: "s", revision: 1, selections: [selection] },
             progress: { selected: 1 }, unavailable: [], collections: [{ selection, title: "Notes", group: "plugins",
@@ -175,6 +191,12 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     assert.equal(await page.evaluate(`${account}.querySelector('[data-personal-action=login]')?.checkVisibility()`), true);
     await unavailable("Service offline", {});
     assert.equal(await page.evaluate(`${account}.querySelector('button')`), null);
+    assert.equal(await page.evaluate("document.querySelector('[data-sync-retry]').checkVisibility()"), true);
+    await page.evaluate("globalThis.recoveryRequests = []; delete globalThis.syncUnavailable");
+    await page.click("[data-sync-retry]");
+    await page.wait("!document.querySelector('[data-sync-form]').hidden && document.querySelector('[data-sync-retry]').hidden");
+    assert.deepEqual(await page.evaluate("recoveryRequests"), [["/api/sync", "GET"]]);
+    assert.equal(await page.evaluate("document.querySelector('[data-sync-fields] [data-collection]').checkVisibility()"), true);
 
     await go("/settings/authorizations");
     await page.wait(

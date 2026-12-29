@@ -126,7 +126,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   </main>
   ${renderRuntimePlanDialog({ readText, icon })}
   ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
-  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "sync" ? ACCOUNT_CLIENT_SCRIPT : ""}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
+  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "sync" || view.section === "subscription" ? ACCOUNT_CLIENT_SCRIPT : ""}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
   <script>${SETTINGS_ATTENTION}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }

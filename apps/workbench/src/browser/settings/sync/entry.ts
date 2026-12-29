@@ -310,6 +310,7 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.form.hidden = !data.available;
   ctx.status.classList.remove("mw-loading");
   ctx.account.replaceChildren();
+  ctx.retry.hidden = true;
   ctx.root.querySelector<HTMLElement>("[data-sync-tools]")!.hidden = !data.available;
   ctx.root.querySelector<HTMLElement>("[data-sync-projects]")!.hidden = !data.available;
   if (!data.available) {
@@ -335,6 +336,10 @@ function renderSyncState(ctx: SyncCtx, data: State) {
         action.textContent = readText("workbench.account.sign-in-register");
       }
       ctx.account.append(" ", action);
+    } else {
+      // A service outage can follow a write. Retry only the status read.
+      ctx.retryAction = () => void ctx.load();
+      ctx.retry.hidden = false;
     }
     ctx.root.querySelector<HTMLElement>("[data-sync-conflicts]")!.replaceChildren();
     ctx.root.querySelector<HTMLElement>("[data-sync-history]")!.replaceChildren();
@@ -378,7 +383,7 @@ function renderSyncState(ctx: SyncCtx, data: State) {
 function bindSyncStream(ctx: SyncCtx) {
   const refreshIfIdle = () => {
     if (!ctx.root.isConnected) return stopStream();
-    if (!document.hidden && ctx.root.getClientRects().length && !ctx.busy && !ctx.dirty && ctx.retry.hidden && !ctx.root.contains(document.activeElement))
+    if (!document.hidden && ctx.root.getClientRects().length && !ctx.busy && !ctx.dirty && (ctx.retry.hidden || ctx.error.hidden) && !ctx.root.contains(document.activeElement))
       void ctx.load();
   };
   let lost = false;
@@ -453,7 +458,7 @@ export function mount(root: HTMLElement) {
       try {
         const data = await request("");
         if (!root.isConnected || generation !== ctx.readGeneration) return;
-        ctx.render(data); retry.hidden = true;
+        ctx.render(data);
       } catch (failure) {
         if (!root.isConnected || generation !== ctx.readGeneration) return;
         ctx.retryAction = () => void ctx.load();

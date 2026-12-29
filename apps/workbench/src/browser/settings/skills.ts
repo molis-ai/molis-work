@@ -525,8 +525,8 @@ export const detail = (
       skill,
       project,
       restore => {
-        // Keep the saved state in the catalog, but only this detail can own its page’s Undo.
-        if (!hooks.notice.parentElement?.contains(box)) return;
+        // The kit can be cached offscreen. A replaced detail no longer shares its page's Undo.
+        if (box.closest("[data-kit-settings]") !== hooks.notice.closest("[data-kit-settings]")) return;
         failure.hidden = true;
         hooks.redraw();
         showSavedNotice(hooks, skill, project, restore);

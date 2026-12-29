@@ -144,14 +144,14 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     & .guidance-inactive-list li:first-child { padding-top: 0; border-top: 0; }
     & :is(.guidance-history, .guidance-inactive) > :not(summary) p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
     & .settings-footnote { margin: 12px 0 0; }
-    & .mw-btn { min-height: 32px; }
+    & .mw-btn { min-height: var(--compact-h); }
   }
   @media (max-width: 760px), (pointer: coarse) {
     :is(.project-preferences-page, .settings-stage) .mw-settings-help-btn { min-width: 44px; min-height: 44px; }
   }
   :is(.project-preferences-page, .settings-stage) [data-planning-search] { width: 100%; }
   @media (max-width: 760px) {
-    :is(body.project-preferences-page, .settings-stage) { --control-h: 44px; }
+    :is(body.project-preferences-page, .settings-stage) { --control-h: var(--compact-h); }
     :is(.project-preferences-page, .settings-stage) .project-preferences-chrome > a { width: 44px; height: 44px; }
     :is(body.project-preferences-page, .settings-stage) .settings-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     body.project-preferences-page .settings-shell { grid-row: 2; grid-template-rows: minmax(0, 1fr); }
@@ -201,7 +201,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-name-form .mw-setting-row__control input { flex: 1; width: auto; }
     :is(.project-preferences-page, .settings-stage) {
       & :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { font-size: 16px; min-height: 44px; }
-      & button { min-height: 44px; }
+      & button { min-height: var(--compact-h); }
       & .settings-save-footer { flex-direction: column; align-items: stretch; }
       & .guidance-page-header { flex-direction: row; }
       & .guidance-entry footer { flex-wrap: wrap; }
@@ -233,7 +233,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   @media (max-width: 760px) {
     .settings-stage .settings-nav-group-label { display: none; }
     .settings-segmented { width: 100%; }
-    .settings-segmented > :is(button, a) { flex: 1; min-height: 44px; padding: 0 8px; }
+    .settings-segmented > :is(button, a) { flex: 1; min-height: var(--compact-h); padding: 0 8px; }
     .settings-segmented[data-ui-language-options] > :is(button, a) { flex: 1 1 auto; }
     :is(.project-preferences-page, .settings-stage) .diagnostics-summary dl > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }

@@ -397,8 +397,7 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
     .goal-event-document .event-form-bottom { padding: 12px 16px; }
   }
   .goal-event-document .event-form-help { color: var(--muted); font-size: 12px; line-height: 1.6; }
-  .goal-event-document .event-form-actions .mw-btn { min-height: 36px; }
-  @container plugin-stage (max-width: 760px) { .goal-event-document .event-form-actions .mw-btn { min-height: 44px; } }
+  .goal-event-document .event-form-actions .mw-btn { min-height: var(--compact-h); }
 `;
 
 /** Goals momentum, document layout, and compact board-view styles (moved from design-system/momentum.ts, PEQ-08). */
@@ -544,7 +543,7 @@ export const GOALS_MOMENTUM_STYLES = `
   @container plugin-stage (max-width: 760px) {
     .workspace > .goal-momentum { grid-column: 1; grid-row: 1; }
     .goal-momentum { padding: 12px; gap: 12px; }
-    .goal-momentum .graph-zoom button { width: 44px; height: 44px; }
+    .goal-momentum .graph-zoom button { width: var(--compact-h); height: var(--compact-h); }
     .goal-momentum .graph-zoom output { width: 44px; }
     body[data-desktop-shell="true"] .goal-document { padding: 16px 16px 32px; }
     body[data-desktop-shell="true"] .goal-focus-outcome { display: none; }

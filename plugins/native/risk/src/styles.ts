@@ -111,6 +111,6 @@ export const RISK_STYLES = `
 @container plugin-stage (max-width:959px){.rk-two{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"facts" "main" "side"}}
 @container plugin-stage (max-width:760px){.rk{padding-block:16px 48px;padding-inline:var(--mw-page-insets,16px)}}
 @container plugin-stage (max-width:600px){.rk-form .mw-toggle-group{height:auto;flex-wrap:wrap}
-.rk-form .mw-toggle-group .mw-toggle{min-width:44px;min-height:44px}
+.rk-form .mw-toggle-group .mw-toggle{min-width:var(--compact-h);min-height:var(--compact-h)}
 .rk-form__row{grid-template-columns:minmax(0,1fr)}}
 `;

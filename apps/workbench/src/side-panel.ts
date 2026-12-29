@@ -140,7 +140,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
 .side-browser-search[hidden]{display:none}
 .side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:2px 12px 8px}
-.side-browser-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-browser-tool{display:inline-grid;place-items:center;flex:none;width:var(--compact-h);height:var(--compact-h);border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-browser-tool svg{width:16px;height:16px}
 .side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
 .side-browser-tool:disabled{opacity:.4;cursor:default}
@@ -187,7 +187,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 @container side-panel (width < 380px){
   .side-browser-bar{flex-wrap:wrap;gap:4px 2px}
   .side-browser-address{order:-1;flex-basis:100%;margin:0}
-  .side-browser-tool{flex:1 1 24px;max-width:34px;padding-inline:0}
+  .side-browser-tool{flex:1 1 24px;max-width:var(--compact-h);padding-inline:0}
   .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
 }
 @media(pointer:coarse){
@@ -285,7 +285,7 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
 .side-computer-controls{margin-inline-start:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
-.side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
+.side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:var(--compact-h);padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
 .side-computer-btn[hidden]{display:none}
 .side-computer-btn[data-computer-action="stop"]{color:var(--red)}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
@@ -367,7 +367,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-filter svg{width:14px;height:14px;flex:none}
 .side-files-filter input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none}
 .side-files-filter:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
-.side-files-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-files-tool{display:inline-grid;place-items:center;flex:none;width:var(--compact-h);height:var(--compact-h);border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-files-tool svg{width:16px;height:16px}
 .side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
 .side-files-tool:focus-visible,.side-files-row:focus-visible,.side-files-body:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}

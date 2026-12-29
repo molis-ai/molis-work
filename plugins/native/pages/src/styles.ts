@@ -1016,7 +1016,7 @@ const PAGES_COMMENT_STYLES = `
       label { display: grid; gap: 10px; }
       textarea { width: 100%; min-height: 4.6em; --fit-max: 16em; font-size: 13px; line-height: 1.6; }
       footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-      .mw-btn { font-size: 12px; min-height: 30px; }
+      .mw-btn { font-size: 12px; }
     }
   }
   @container page-comments (width < 300px) {

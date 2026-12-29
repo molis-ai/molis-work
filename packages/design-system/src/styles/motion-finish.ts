@@ -236,8 +236,8 @@ export const SUBTASK_CONVERSATION_STYLES = `
   .mw-subtask__composer textarea { min-height: 56px; max-height: 110px; }
   .mw-subtask :is(button, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse), (max-width: 600px) {
-    .mw-subtask .mw-btn, .mw-subtask__detail > summary { min-height: 44px; }
-    .mw-subtask__head > .mw-btn { width: 44px; min-width: 44px; }
+    .mw-subtask .mw-btn, .mw-subtask__detail > summary { min-height: var(--compact-h); }
+    .mw-subtask__head > .mw-btn { width: var(--compact-h); min-width: var(--compact-h); }
     .mw-subtask__context { flex-wrap: wrap; }
   }
 `;
@@ -294,20 +294,28 @@ export const FILE_LIST_STYLES = `
   .mw-file-group__x { opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
   .mw-file-group__head:hover .mw-file-group__x, .mw-file-group__head:focus-within .mw-file-group__x, .mw-file-group__x:focus-visible { opacity: 1; } @media (hover: none) { .mw-file-group__x { opacity: 1; } }
   .mw-file-group__note { margin: 0; padding: 4px 0 0 40px; color: var(--faint); font-size: 12px; }
-  .mw-file-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0 0 0 40px; list-style: none; }
-  .mw-file-row { display: grid; grid-template-columns: minmax(6em, 1fr) auto auto; align-items: center; gap: 12px; min-height: 36px; padding: 2px 4px 2px 8px; margin-left: -8px; border-radius: var(--r-row, 10px); transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
+  /* Choice, kind, name, size, state and remove. Unused tracks take no space. */
+  .mw-file-list { container: mw-files / inline-size; display: grid; grid-template-columns: auto auto minmax(0, 1fr) fit-content(32%) auto auto; row-gap: 1px; margin: 0; padding: 0 0 0 40px; list-style: none; }
+  .mw-file-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-width: 0; min-height: 36px; padding: 2px 4px 2px 8px; margin-left: -8px; border-radius: var(--r-row, 10px); transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
   .mw-file-row:hover { background: var(--nav-hover); }
-  .mw-file-row__label { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: inherit; }
+  .mw-file-row__label { display: grid; grid-template-columns: subgrid; grid-column: 1 / 4; align-items: center; min-width: 0; cursor: inherit; }
   label.mw-file-row__label { cursor: pointer; }
-  .mw-file-row__label > .mw-check { margin: 0; }
-  .mw-file-row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink); }
+  .mw-file-row__label > .mw-check { grid-column: 1; margin: 0 10px 0 0; }
+  .mw-file-row__label > .mw-file-kind { grid-column: 2; margin-inline-end: 10px; }
+  .mw-file-row__name { grid-column: 3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink); }
   .mw-file-row__name.is-off { color: var(--muted); }
   .mw-file-row__size, .mw-file-row__state { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* A size is short; a receipt's detail (why a file was not read) may be long. It gives way with an ellipsis, and its title carries the whole of it. */
-  .mw-file-row__size { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
-  .mw-file-row__x { opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
-  .mw-file-row:hover .mw-file-row__x, .mw-file-row:focus-within .mw-file-row__x, .mw-file-row__x:focus-visible { opacity: 1; } @media (hover: none) { .mw-file-row__x { opacity: 1; } }
-  .mw-file-row.is-todo { grid-template-columns: minmax(0, 1fr) auto; }
+  .mw-file-row > :not(.mw-file-row__label) { grid-column: 5; margin-inline-start: 12px; justify-self: end; }
+  /* A receipt detail can be longer than a size. Its title carries the full explanation. */
+  .mw-file-row > .mw-file-row__size { grid-column: 4; min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
+  .mw-file-row > .mw-file-row__x { grid-column: 6; opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
+  .mw-file-row:hover .mw-file-row__x, .mw-file-row:focus-within .mw-file-row__x, .mw-file-row__x:focus-visible { opacity: 1; } @media (hover: none) { .mw-file-row > .mw-file-row__x { opacity: 1; } }
+  @container mw-files (max-width: 320px) {
+    .mw-file-row__label { grid-column: 1 / 6; }
+    .mw-file-row__name { grid-column: 3 / -1; white-space: normal; overflow-wrap: anywhere; }
+    .mw-file-row > .mw-file-row__size { grid-column: 3 / 5; grid-row: 2; justify-self: start; margin-inline-start: 0; }
+    .mw-file-row > .mw-file-row__x { grid-row: 1 / 3; }
+  }
   .mw-file-list.is-receipts { padding-left: 0; margin-top: 12px; }
   .mw-file-kind { display: inline-grid; place-items: center; flex: none; min-width: 34px; height: 18px; padding: 0 5px; border-radius: 6px; font-size: 11px; font-weight: var(--weight-title, 600); letter-spacing: .02em; background: color-mix(in srgb, var(--mark-slate, var(--ink-soft)) 12%, transparent); color: var(--mark-slate, var(--ink-soft)); }
   .mw-file-kind--pdf { background: color-mix(in srgb, var(--mark-clay, var(--red)) 12%, transparent); color: var(--mark-clay, var(--red)); }

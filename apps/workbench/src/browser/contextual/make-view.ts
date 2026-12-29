@@ -41,7 +41,7 @@ export const MAKE_STYLES = `
   .mw-make__targets .mw-menu__item > small { flex: none; color: var(--muted); }
   .mw-make > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-start: 12px; }
   .mw-make > footer:empty { display: none; }
-  @media (pointer: coarse), (max-width: 760px) { .mw-make .mw-btn, .mw-make .mw-input, .mw-make .mw-toggle { min-block-size: 44px; } .mw-make .mw-input, .mw-make__lead { font-size: 16px; } }
+  @media (pointer: coarse), (max-width: 760px) { .mw-make .mw-btn, .mw-make .mw-toggle { min-block-size: var(--compact-h); } .mw-make .mw-input { min-block-size: 44px; } .mw-make .mw-input, .mw-make__lead { font-size: 16px; } }
   @media (prefers-reduced-motion: reduce) { .mw-make { animation: none; } }
 `;
 

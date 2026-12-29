@@ -132,7 +132,7 @@ const MODEL_SETTINGS_BODY = `
 @media (max-width:760px), (pointer:coarse) {
   /* The shared switch extends its touch target 4px past either side of the track. */
   .model-row .mw-switch { margin-inline-end:4px; }
-  .model-row > .mw-btn,.model-row-id { min-height:44px; }
+  .model-row > .mw-btn,.model-row-id { min-height:var(--compact-h); }
 }
 @container model-list (max-width:429px) {
   .model-row { gap:4px; }
@@ -223,7 +223,7 @@ const CONNECTOR_EXPERIENCE_BODY_0 = /* @__PURE__ */ (() => `
   .mcp-permissions .mw-well { padding: 12px; border-radius: var(--r-row); }
   [data-connectors-settings] [hidden] { display: none !important; }
   [data-connectors-settings] .mw-input { min-width: 0; width: 100%; min-height: 42px; }
-  [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn) { min-height: 40px; max-width: 100%; white-space: normal; }
+  [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn) { min-height: var(--compact-h); max-width: 100%; white-space: normal; }
   [data-connectors-settings] a { text-underline-offset: 3px; }
   [data-connectors-settings] :is(button, a, input, select, textarea, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   [data-connectors-settings] .settings-state { line-height: 1.5; }
@@ -334,7 +334,7 @@ const CONNECTOR_EXPERIENCE_BODY_1 = /* @__PURE__ */ (() => `  .settings-connecto
   [data-connectors-settings] .settings-connection-result:focus { outline: none; }
   [data-connectors-settings] .settings-connection-row__actions { border-top: 0; padding-top: 4px; }
   @media (max-width: 760px) {
-    [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn), [data-connectors-settings] summary { min-height: 44px; }
+    [data-connectors-settings] summary { min-height: var(--compact-h); }
     .settings-connector-copy { align-items: start; flex-direction: column; }
     .settings-connector-copy--line { align-items: center; flex-direction: row; }
     .settings-connector-alternative > summary small { display: block; margin: 4px 0 8px 16px; }
@@ -428,14 +428,16 @@ export const CAPABILITIES_STYLES = `
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
   .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
-    :is(.settings-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
-    .mcp-access-row :is(summary,button) { min-height: 44px; }
+    :is(.settings-page, .settings-stage) .mcp-access input { min-height: 44px; }
+    :is(.settings-page, .settings-stage) .mcp-access button { min-height: var(--compact-h); }
+    .mcp-access-row :is(summary,button) { min-height: var(--compact-h); }
 
     .capabilities-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }
-    .capability-filters :is(input, select, button) { min-height: 44px; max-width: none; }
-    .capability-back { min-height: 44px; }
+    .capability-filters :is(input, select) { min-height: 44px; max-width: none; }
+    .capability-filters button { min-height: var(--compact-h); max-width: none; }
+    .capability-back { min-height: var(--compact-h); }
     .capability-contract summary { min-height: 44px; }
   }
 `;

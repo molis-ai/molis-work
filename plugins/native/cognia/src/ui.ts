@@ -16,9 +16,9 @@ export const COGNIA_STYLES = `
 .cognia-filters {
   display: flex; flex: none; align-items: center; gap: 4px;
   .mw-select-picker { width: auto; }
-  .mw-select-picker__trigger, > .mw-btn { min-height: 36px; border-color: transparent; background-color: transparent; box-shadow: none; &:hover, &[aria-expanded="true"] { background-color: var(--nav-hover); color: var(--ink); } }
+  .mw-select-picker__trigger, > .mw-btn { min-height: var(--compact-h); border-color: transparent; background-color: transparent; box-shadow: none; &:hover, &[aria-expanded="true"] { background-color: var(--nav-hover); color: var(--ink); } }
   .mw-select-picker__trigger { width: auto; max-width: 11rem; padding-left: 10px; color: var(--ink-soft); }
-  > .mw-btn { width: 36px; color: var(--muted); }
+  > .mw-btn { width: var(--compact-h); color: var(--muted); }
 }
 .cognia-ask {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin-top: 8px; padding: 8px 12px;
@@ -247,7 +247,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 @container plugin-stage (max-width: 639px) {
   .cognia-find { flex-wrap: wrap; }
   .cognia-search { flex-basis: 100%; > textarea { min-height: 44px; padding-block: 11px; line-height: 20px; } > svg { top: 14px; } }
-  .cognia-filters { width: 100%; .mw-select-picker__trigger.mw-select { font-size: 13px; } > .mw-btn { width: 44px; margin-left: auto; } }
+  .cognia-filters { width: 100%; .mw-select-picker__trigger.mw-select { font-size: 13px; } > .mw-btn { margin-left: auto; } }
   .cognia-ask > kbd { display: none; }
   .cognia-recheck { grid-template-columns: 16px minmax(0, 1fr); > .cognia-recheck-does { grid-column: 2; justify-content: flex-start; } }
   body.immersive-workbench .plugin-stage-shell .cognia-list .cognia-row {

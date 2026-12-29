@@ -25,7 +25,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-line.is-needed .connection-line__words { color: var(--ink); }
   .connection-line__side { display: flex; align-items: center; gap: 6px; height: 22px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* On a line a button is one of its words' height; the page's 40px floor is for the forms in the dialogs. */
-  .connection-page .connection-line__side .mw-btn.mw-btn--sm, .connection-page .connection-line__side .connection-line__more.mw-btn { min-height: 30px; height: 30px; }
+  .connection-page .connection-line__side .mw-btn.mw-btn--sm, .connection-page .connection-line__side .connection-line__more.mw-btn { min-height: var(--compact-h); height: var(--compact-h); }
   .connection-line[aria-busy="true"] .connection-line__words { opacity: .6; }
 
   /* Placed under its button by the anchored menu program, which sets where it starts and how tall it may be. */
@@ -126,9 +126,6 @@ export const CONNECTION_PAGE_STYLES = `
   @container connections (max-width: 310px) {
     .settings-plugin-slot .mw-object-row__action { grid-area: 2 / 1 / 3 / -1; max-width: 100%; justify-content: flex-start; margin: 0; padding-block: 0 8px; }
     .connection-box .mw-list-toolbar__search { flex-basis: 100%; }
-  }
-  @media (pointer: coarse) {
-    .connection-page .connection-line__side .mw-btn.mw-btn--sm, .connection-page .connection-line__side .connection-line__more.mw-btn { min-height: 44px; height: 44px; }
   }
   @media (pointer: coarse) and (max-width: 720px) { .connection-line.is-needed .connection-line__words { margin-top: 14px; } }
   @media (max-width: 480px) { .connection-box__header { flex-direction: column; } }

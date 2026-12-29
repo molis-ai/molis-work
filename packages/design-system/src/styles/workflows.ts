@@ -28,18 +28,18 @@ const SCROLL_SEAM_STYLES = `
 
 export const STAGE_DETAIL_BAR_STYLES = `
   .plugin-stage-back {
-    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+    display: grid; place-items: center; width: var(--compact-h); height: var(--compact-h); padding: 0; flex: none; margin-left: -6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
     &:hover { background: var(--nav-hover); color: var(--ink); }
     svg { width: 16px; height: 16px; transform: rotate(180deg); }
   }
   .plugin-stage-detail-bar {
     &, > .mw-detail-kicker, > .plugin-stage-about { display: flex; align-items: center; gap: 8px; }
-    flex: none; min-height: 48px; padding: 8px 16px 8px 24px;
+    --control-h: var(--compact-h); flex: none; min-height: 48px; padding: 8px 16px 8px 24px;
     > .mw-detail-kicker { margin: 0; flex: 1; min-width: 0; flex-wrap: wrap; }
     /* What is open and how it stands (title, status, place). It takes the same share of the bar whatever is in it, so a status word
        changing or the place arriving late never moves or wraps the buttons after it. */
     > .plugin-stage-about { container: stage-about / inline-size; flex: 1 1 14rem; min-height: 26px; }
-    h1 { margin: 0; flex: 1; font-size: 13px; font-weight: var(--weight-title, 600); line-height: 1.3; }
+    h1 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: var(--weight-title, 600); line-height: 1.3; }
     > .plugin-stage-about > h1 { min-width: 5em; }
     > span { flex: none; }
     > span, > .plugin-stage-about > span { color: var(--muted); font-size: 12px; }
@@ -50,11 +50,10 @@ export const STAGE_DETAIL_BAR_STYLES = `
       &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
     }
     &[data-stage-back-only] { position: absolute; inset: 0 0 auto; z-index: 4; min-height: 32px; height: 32px; pointer-events: none; background: transparent; .plugin-stage-back { pointer-events: auto; } }
+    > [data-stage-discard-new] { display: none; }
+    [data-stage-new] & > [data-stage-discard-new] { display: inline-flex; }
+    @container plugin-stage (max-width: 560px) { padding: 8px 12px 8px 16px; gap: 6px; }
   }
-  .plugin-stage-detail-bar > [data-stage-discard-new] { display: none; }
-  [data-stage-new] .plugin-stage-detail-bar > [data-stage-discard-new] { display: inline-flex; }
-  .plugin-stage-detail-bar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @container plugin-stage (max-width: 560px) { .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; } }
   ${SCROLL_SEAM_STYLES}
 `;
 
@@ -386,16 +385,16 @@ export const SKILL_PACK_STYLES = `
     .mw-list-detail__detail.is-entering { animation: none; }
     .mw-item__pick { transition: none; }
   }
-  /* A phone or a finger: each of these is a 44px target, the link by its padding (it sits in a sentence). */
+  /* A narrow layout keeps the choice together. Touch targets also include the padded inline link. */
   @media (max-width: 600px), (pointer: coarse) {
     /* On a phone the choice takes the row from the glyph's edge and its three settings share it equally, so a longer word in
        another language narrows the others instead of running past the row. */
     .mw-item > .mw-item__under { padding-left: 0; }
     .mw-item__under > .mw-toggle-group { display: flex; flex: 1 1 100%; min-width: 0; }
-    .mw-item__under .mw-toggle { flex: 1 1 0; min-width: 0; min-height: 44px; padding-inline: 6px; }
-    .mw-item__more > summary { min-height: 44px; padding-block: 0; }
+    .mw-item__under .mw-toggle { flex: 1 1 0; min-width: 0; min-height: var(--compact-h); padding-inline: 6px; }
+    .mw-item__more > summary { min-height: var(--compact-h); padding-block: 0; }
     .mw-status-line > .mw-btn--link { --reach: 12px; }
-    .mw-alert__actions .mw-btn, .mw-list-detail__back { min-height: 44px; }
+    .mw-alert__actions .mw-btn, .mw-list-detail__back { min-height: var(--compact-h); }
   }
 `;
 

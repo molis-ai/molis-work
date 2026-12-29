@@ -1,9 +1,8 @@
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, conversationOf, ownerOf, type ReviewDecision, roundAfterParkedAnswer, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { assistantWords, assistantErrors } from "./assistant-errors.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { queuedAnswerFor, AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";

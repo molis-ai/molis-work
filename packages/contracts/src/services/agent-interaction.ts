@@ -1,4 +1,5 @@
 import type { InteractionQuestionView } from "../platform/ui-surface-types.js";
+import type { AgentQueuedInput } from "./agent-inputs.js";
 
 /** The kinds of question. A question that names no type is a choice question. */
 /** The identifier syntax accepted by the Agent runtime (QUESTION_ID_PATTERN). */
@@ -146,6 +147,13 @@ export interface AgentPendingQuestion {
   /** The owner's explanation when a plugin supplies its own question. */
   unavailable_reason?: string;
   unavailable_code?: typeof AGENT_QUESTION_UNAVAILABLE_CODES[number];
+}
+
+/** The receipt for one unanswered carry. A stale id, applied answer or ambiguous queue cannot start a new round. */
+export function queuedAnswerFor(inputs: readonly AgentQueuedInput[] | undefined, runId: string, pendingId: string): AgentQueuedInput | undefined {
+  if (!runId || !pendingId) return undefined;
+  const matches = inputs?.filter(input => input.key === `answer.${pendingId}` && input.left_by?.run_id === runId && input.left_by.applied === false);
+  return matches?.length === 1 && matches[0]!.input_id ? matches[0] : undefined;
 }
 
 /** The phase a round has while its question takes an answer: pure Q&A never enters reconcile-required, even when parked at a restart. */

@@ -1,6 +1,5 @@
 import { agentHostNoticeText, type AgentSubagentConversation, type AgentSubagentRequestResult, isAgentHostNotice, isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { answerablePhase, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { queuedAnswerFor, answerablePhase, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantPendingReview, AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";

@@ -1,5 +1,5 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";

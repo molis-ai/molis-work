@@ -1,10 +1,9 @@
 import { refusalWords } from "./prologue-refusals.js";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { queuedAnswerFor, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type {
   AgentMcpLibrary,
   AgentCommandOutput,

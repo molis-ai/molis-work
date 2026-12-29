@@ -1,7 +1,7 @@
 import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";

@@ -1,6 +1,6 @@
 // Stage 1 of specs/ai-input-receipts (§3.3, §11): the run view says what the runtime's ledger says about each supplement.
 // The ledgers here are ones the runtime writes: a read always follows the supplement's applied (the SDK reads only applied ones).
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";

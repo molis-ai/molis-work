@@ -77,7 +77,7 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
         if (here()) show(draft);
         else host.showToast?.(uiText.text("form.ai.asks-elsewhere", { title }));
       } else {
-        if (here()) hide();
+        if (here()) { hide(); note("", false); }
         else if (draft.text === body.prompt) drafts.delete(id);
         await done(payload.form, body.prompt);
         if (payload.truncated && here()) note(uiText.text("common.model.answer-truncated"), false);

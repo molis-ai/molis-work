@@ -177,6 +177,15 @@ test("a conversation moved to the right column stays there while its list opens 
   await side.waitFor("document.querySelector('[data-coding-home-open]')?.checkVisibility()", 30_000);
   // The page takes the column's width: the one it had in the main area would leave most of it cut off.
   assert.equal(await side.evaluate("innerWidth"), await page.evaluate(`document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]').parentElement.clientWidth`));
+  const box = "document.querySelector('[data-coding-input] .mw-composer__input')";
+  await side.waitFor(`${box}?.checkVisibility() && !${box}.disabled && document.querySelector('[data-coding-prompt]:enabled')`, 30_000);
+  assert.equal(await side.evaluate("document.querySelector('[data-coding-title]').checkVisibility()"), false);
+  assert.ok(await side.evaluate(`${box}.clientWidth >= 200 && ${box}.clientHeight >= 60`), "the editor has its own line above the tools");
+  assert.equal(await side.evaluate("document.querySelector('[data-coding-prompt]').offsetHeight"), 28);
+  await side.click('[data-coding-prompt-way="discuss"]');
+  await side.waitFor(`${box}.value.length > 0`);
+  assert.equal(await side.evaluate("document.querySelectorAll('[data-coding-turns] [data-run]').length"), 0);
+  const draft = await side.evaluate<string>(`${box}.value`);
   await side.evaluate("document.querySelector('[data-coding-home-open]').click()");
   // The list is the plugin's own page: it opens in the main area, and the conversation beside it stays.
   await frame.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 30_000);
@@ -187,6 +196,9 @@ test("a conversation moved to the right column stays there while its list opens 
   await frame.waitFor("document.querySelector('[data-coding-open-beside]')", 60_000);
   await frame.evaluate("document.querySelector('[data-coding-open-beside]').click()");
   await page.wait("document.querySelectorAll('[data-tab-pane]').length===2", { timeoutMs: 30_000 });
+  assert.equal(await side.evaluate(`${box}.value`), draft);
+  await page.click("[data-side-to-main]");
+  await page.wait(`${CODING_OPEN} && document.querySelector('${CODING_BOX}').value === ${JSON.stringify(draft)}`, { timeoutMs: 30_000 });
 });
 
 test("Coding lets the person accept a retried helper on both sides of the conversation window", { timeout: 150_000 }, async t => {

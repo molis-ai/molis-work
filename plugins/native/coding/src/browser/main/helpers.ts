@@ -8,7 +8,6 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { spokenSince } from "../../shown-round.js";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReceiptActions } from "../input-receipts.js";
 
@@ -581,11 +580,10 @@ export type ClickRule = readonly [selector: string, run: ClickRun];
 /** What a session was given of the person's memories and noted: the platform's block beside it (「本次会话记忆」). */
 export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", session: { kind: "coding", id, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } });
 /** The place right under the latest answer, once it is over: there the platform says what it kept from this conversation since the person last spoke. */
-export function keptPlace({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
-  const since = over && s.current ? spokenSince(all) : undefined;
+export function keptPlace({ host, s, turns }: Page, block?: HTMLElement, since?: string): HTMLElement[] {
   let place = turns.querySelector<HTMLElement>("[data-coding-kept]");
   if (place && (!since || place.parentElement !== block)) { host.showKept(place, null); place.remove(); place = null; }
-  if (!since) return [];
+  if (!block || !since) return [];
   if (!place) { place = el("div", "", "coding-kept"); place.dataset.codingKept = ""; block.append(place); }
   host.showKept(place, { session_id: s.current, scene: "coding", since });
   return [place];

@@ -123,7 +123,7 @@ test("the same child id on a different run or session owns its own pending state
 const selection = codingModule("main/select"), reader = codingModule("main/read"), clicks = codingModule("main/click");
 function switching() {
   const page = view(), { ctx, panel, lifetime, q, words: translate, root, input, turns } = page;
-  const reads: string[] = [], failures: unknown[] = [];
+  const reads: string[] = [], failures: unknown[] = [], kept: unknown[][] = [];
   const block = Promise.withResolvers<object>(), earlier = Promise.withResolvers<object>();
   const writes: { path: string; method: string; body: Record<string, unknown>; reply: PromiseWithResolvers<object> }[] = [];
   ctx.molisWorkRequest = Object.assign((url: string, { method, body }: { method: string; body: Record<string, unknown> }) => {
@@ -149,7 +149,7 @@ function switching() {
   });
   const scope = {
     s, q, root, lifetime, turns, input, readText: translate,
-    host: { messages: { send: noop }, projectId: () => "p", pluginRoute: (url: string) => url, showNetwork: noop },
+    host: { messages: { send: noop }, projectId: () => "p", pluginRoute: (url: string) => url, showNetwork: noop, showKept: (...args: unknown[]) => kept.push(args) },
     refs: {
       subagents: panel, changeReview: { active: () => false, close: noop }, drawHome: noop, composerModels: { controls: noop },
       draft: { flush: async () => {}, release: noop, choicesAsOf: noop, owns: () => false },
@@ -173,7 +173,7 @@ function switching() {
     await pressControl("[data-coding-results-open]");
     assert.equal(scope.root.dataset.codingResults, "true");
   };
-  return { ...page, scope, pressControl, s, startNext, results, reads, failures, writes, queued, stop, earlier,
+  return { ...page, scope, kept, pressControl, s, startNext, results, reads, failures, writes, queued, stop, earlier,
     back: (): Promise<void> => openCodingItem(scope, "s"),
     refresh: (): Promise<string> => readCurrent(scope) };
 }
@@ -181,8 +181,15 @@ function switching() {
 test("opening results while the new session loads or after it fails never offers the old decisions", async () => {
   const page = switching();
   const accept = page.button();
+  const slot = page.document.createElement("div");
+  slot.dataset.codingKept = "";
+  page.turns.append(slot);
   page.edit("The old draft");
   const failRead = page.startNext();
+  assert.equal(page.kept.length, 1, "release the previous memory controls before the new session loads");
+  assert.equal(page.kept[0]![0], slot);
+  assert.equal(page.kept[0]![1], null);
+  assert.equal(page.turns.querySelector("[data-coding-kept]"), null);
   await page.results();
   assert.equal(page.region.querySelectorAll("button").length, 0);
   assert.equal(page.queued.querySelectorAll("button").length, 0);
@@ -196,6 +203,7 @@ test("opening results while the new session loads or after it fails never offers
   assert.equal(page.writes.length, 0);
   await failRead();
   assert.ok(page.failures.length);
+  assert.equal(page.turns.querySelector("[data-coding-kept]"), null);
   assert.equal(page.region.querySelectorAll("button").length, 0);
   assert.equal(page.queued.querySelectorAll("button").length, 0);
   page.show("next");

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import type { HomePiece } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { renderComposerNotice } from "@molis-ai/molis-work-design-system";
+import { renderComposerNotice, type HomeDrawAsk, type HomeDrawing } from "@molis-ai/molis-work-design-system";
 import { homeController } from "./fixtures/home-controller.js";
 
 const page = (id: string): HomePiece => ({
@@ -24,4 +25,129 @@ for (const locale of ["zh", "en", "ja"]) test("the cost notice follows the web b
   view.click("layout:done");
   assert.equal(view.receiver(), undefined);
   assert.deepEqual(view.calls, []);
+});
+
+const request = "Keep  these words\n元の文";
+const answer = { name: "Result", html: "<p>Result</p>", css: "", js: "" };
+
+async function drawing(t: TestContext, locale = "en") {
+  const view = await homeController(t, locale, layout("before"), [page("before"), page("updated")]);
+  const reply = Promise.withResolvers<HomeDrawing>(), sent: string[] = [];
+  const field = view.receiver()!, draft = field.draft.adapter;
+  view.source.draw = async (body, signal) => {
+    sent.push(body.request);
+    assert.ok(!signal.aborted);
+    assert.equal(body.current?.html, "<p>before</p>");
+    return reply.promise;
+  };
+  await field.submit({ text: request });
+  await setImmediate();
+  assert.deepEqual(sent, [request]);
+  return { ...view, reply, sent, draft, field };
+}
+
+for (const action of ["stop", "remove"]) for (const success of [true, false]) {
+  test(action + " retires the request and restores its text even with a late " + (success ? "success" : "failure"), async t => {
+    const view = await drawing(t);
+    if (action === "stop") view.click("ask:stop:web");
+    else { view.click("cell:remove:web"); await setImmediate(); view.click("layout:undo"); }
+    await setImmediate();
+    assert.equal(await view.draft.read(), request);
+    if (success) view.reply.resolve(answer);
+    else view.reply.reject(new Error("Offline"));
+    await setImmediate();
+    assert.equal(await view.draft.read(), request);
+    assert.deepEqual(view.piece("web"), page("before").content);
+    assert.deepEqual(view.calls, action === "stop" ? [] : ["save", "undo"]);
+    assert.deepEqual(view.sent, [request]);
+    assert.ok(!view.html().includes(view.word("workbench.home.ask.failed")));
+  });
+}
+
+test("stopping a queued answer cannot replace a newer draft", async t => {
+  const view = await drawing(t), waiting = Promise.withResolvers<void>();
+  view.source.save = () => waiting.promise;
+  view.write("web", "Edited by me", { title: true });
+  await view.draft.write("Later  words");
+  view.reply.resolve(answer); await setImmediate();
+  view.click("ask:stop:web");
+  waiting.resolve(); await setImmediate();
+  assert.deepEqual(view.calls, ["save"]);
+  assert.deepEqual(view.piece("web"), page("before").content);
+  assert.equal(await view.draft.read(), "Later  words");
+});
+
+test("a title edit while the reply is waiting does not prevent an otherwise unchanged block from receiving it", async t => {
+  const view = await drawing(t), waiting = Promise.withResolvers<void>();
+  view.source.save = () => waiting.promise;
+  view.write("web", "My title", { title: true });
+  view.reply.resolve(answer); await setImmediate();
+  waiting.resolve(); await setImmediate();
+  assert.deepEqual(view.calls, ["save", "save"]);
+  assert.equal(view.saves.at(-1)?.blocks.find(b => b.id === "web")?.name, "My title");
+  const kept = view.piece("web");
+  assert.ok(kept?.kind === "page");
+  assert.equal(kept.html, answer.html);
+  assert.equal(kept.asked, request);
+});
+
+for (const locale of ["zh", "en", "ja"]) test("a newer web page keeps its content and explains why the request came back in " + locale, async t => {
+  const view = await drawing(t, locale);
+  await view.field.submit({ text: "Then  this", delivery: "after-run" });
+  view.away(layout("updated"));
+  await view.refresh();
+  view.reply.resolve(answer); await setImmediate();
+  assert.deepEqual(view.piece("web"), page("updated").content);
+  assert.deepEqual(view.sent, [request]);
+  assert.deepEqual(view.calls, []);
+  assert.equal(await view.draft.read(), request + "\nThen  this");
+  assert.ok(view.html().includes(view.word("workbench.home.draw.changed")));
+});
+
+test("a queued drawing waits for a confirmed save and sees each preceding result in order", async t => {
+  const view = await drawing(t), pending = Promise.withResolvers<void>();
+  const seen: HomeDrawAsk[] = [];
+  view.source.save = () => pending.promise;
+  view.source.draw = async next => { seen.push(next); return { ...answer, html: "<p>" + next.request + "</p>" }; };
+  await view.field.submit({ text: "Blue", delivery: "after-run" });
+  await view.field.submit({ text: "Bigger", delivery: "after-run" });
+  assert.deepEqual(seen, []);
+  view.reply.resolve(answer); await setImmediate();
+  assert.deepEqual([view.calls, seen.length], [["save"], 0]);
+  pending.resolve(); await setImmediate();
+  assert.deepEqual(seen.map(ask => [ask.request, ask.current?.html, ask.previous_requests]), [["Blue", answer.html, undefined], ["Bigger", "<p>Blue</p>", undefined]]);
+  assert.deepEqual(view.calls, ["save", "save", "save"]);
+  assert.equal(await view.draft.read(), "");
+});
+
+test("interrupt carries unfinished instructions, leaves the queue intact and ignores a superseded result", async t => {
+  const view = await drawing(t), pending = Promise.withResolvers<HomeDrawing>();
+  const seen: HomeDrawAsk[] = [];
+  view.source.draw = async next => { seen.push(next); return seen.length === 1 ? pending.promise : { ...answer, html: "<p>Later</p>" }; };
+  assert.equal(view.field.delivery?.().interrupt.available, true);
+  assert.equal(view.field.delivery?.()["after-run"].available, true);
+  await view.field.submit({ text: "Last", delivery: "after-run" });
+  await view.field.submit({ text: "Now  please\n蓝色", delivery: "interrupt" });
+  assert.equal(seen.length, 1);
+  assert.deepEqual([seen[0]!.request, ...(seen[0]!.previous_requests ?? []), seen[0]!.current?.html], ["Now  please\n蓝色", request, "<p>before</p>"]);
+  view.reply.resolve(answer); await setImmediate();
+  assert.deepEqual(view.calls, []);
+  pending.resolve({ ...answer, html: "<p>Blue</p>" }); await setImmediate();
+  assert.deepEqual(seen.map(ask => [ask.request, ask.current?.html]), [["Now  please\n蓝色", "<p>before</p>"], ["Last", "<p>Blue</p>"]]);
+  assert.deepEqual(view.calls, ["save", "save"]);
+  const kept = view.piece("web");
+  assert.ok(kept?.kind === "page" && kept.html === "<p>Later</p>");
+});
+
+test("a failed save leaves the drawing to retry and returns unsent words without another model call", async t => {
+  const view = await drawing(t);
+  view.source.save = async () => { throw new Error("offline"); };
+  await view.field.submit({ text: "One  more", delivery: "next-boundary" });
+  view.reply.resolve(answer); await setImmediate();
+  assert.deepEqual([view.calls, view.sent, await view.draft.read()], [["save"], [request], "One  more"]);
+  view.source.save = async () => {};
+  view.click("layout:retry"); await setImmediate();
+  assert.deepEqual(view.sent, [request]);
+  const kept = view.piece("web");
+  assert.ok(kept?.kind === "page" && kept.html === answer.html);
 });

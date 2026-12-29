@@ -520,6 +520,7 @@ export function mountHome(host: HomeHost) {
   }
   function paint(result: SurfaceHomeDisplay, refresh = false) {
     if (asking.take()) queueMicrotask(showProposal);
+    asking.reconcileDrawings();
     readFigures(refresh ? () => true : undefined);
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
@@ -851,7 +852,7 @@ export function mountHome(host: HomeHost) {
     root, visible,
     words: key => requests.get(key) ?? "",
     keep(key, words) { if (words) requests.set(key, words); else requests.delete(key); },
-    send(key, words) { requests.delete(key); if (key === "arrange") void asking.arrange(words); else void asking.draw(key.slice("draw:".length), words); },
+    send(key, words, mode) { requests.delete(key); if (key === "arrange") void asking.arrange(words, mode); else void asking.draw(key.slice("draw:".length), words, mode); },
     stop: key => asking.stop(key === "arrange" ? undefined : key.slice("draw:".length)),
     target(): AskingTarget | null {
       if (!editing || !shared[0]) return null;
@@ -878,7 +879,15 @@ export function mountHome(host: HomeHost) {
     read: (body, signal, changes) => host.read("", body, signal, !changes), here: () => shared[0] !== null, blocks,
     places: () => placesOf(standings(), offered(), id => { const read = figures.values.get(id); return read?.state === "ok" ? read.looks : undefined; }), data: () => homePageData(shared[0]), redraw: () => redraw(),
     content: id => { const block = blocks().find(held => held.id === id); return block?.kind === "piece" ? shared[0]?.pieces?.[block.piece_id]?.content : undefined; },
-    put(id, content, name) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
+    put(id, content, name, accept, settled) {
+      const piece_id = crypto.randomUUID();
+      edit({ kind: "piece", id, piece_id, name }, undefined, () => {
+        if (!accept(piece_id)) return;
+        // Wait for the actual write, even if edit itself waited for another change or for the page to return.
+        void inTurn(() => settled(!unsaved && !needsCheck));
+        return [{ piece_id, content }];
+      });
+    },
     save: next => edit({ kind: "all", blocks: next }, '[data-home-control="layout:undo"]'),
     reason: error => why(error, "workbench.home.ask.failed"), fault: faultOf,
     proposed: showProposal,

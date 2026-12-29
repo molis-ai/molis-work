@@ -28,6 +28,21 @@ test("an arrangement holds only what the page listed, in one place each, with th
   assert.deepEqual(model.dispatched, ["asked"], "the person's authority is checked before anything is sent");
 });
 
+test("the model receives the latest message separately from the unfinished ones on the same block or layout", async t => {
+  const block = assist(t, { name: "活动", html: "<p>日曜</p>", css: "", js: "" });
+  const layout = assist(t, { blocks: [], in_order: false, away: ["b2"], why: "裏へ" });
+  const previous_requests = ["Keep  this\nline", "字を大きく"];
+  for (const [target, request] of [[block, "换成蓝色"], [layout, "第二个移到后面"]] as const) {
+    if (target === block) await block.draw({ request, previous_requests }, [], block.call);
+    else await layout.arrange({ request, previous_requests, places }, layout.call);
+    assert.equal(target.asked.length, 1);
+    assert.ok(target.asked[0]!.includes(JSON.stringify(request)));
+    assert.ok(target.asked[0]!.includes(JSON.stringify(JSON.stringify(previous_requests))));
+  }
+  await block.draw({ request: "其他区块" }, [], block.call);
+  assert.ok(!block.asked[1]!.includes(previous_requests[1]!));
+});
+
 test("C-09 an answer of the wrong shape, one withdrawn while it was made, and a home with no model leave the page as it was", async t => {
   const shape = assist(t, { blocks: [{ ref: "b1", width: "3" }], in_order: true, away: [], why: "" });
   await assert.rejects(shape.arrange({ request: "x", places }, shape.call), { text_key: "workbench.home.ask.unusable" });

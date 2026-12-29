@@ -1,3 +1,4 @@
+import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { barReceivers } from "../plugin-frame/bar-receivers.js";
@@ -24,7 +25,7 @@ export interface AskingBoxPort {
   /** The words not sent yet, kept by the page: they outlast a turn to another tab. */
   words(key: string): string;
   keep(key: string, words: string): void;
-  send(key: string, words: string): void;
+  send(key: string, words: string, mode: AgentSteerMode): void;
   stop(key: string): void;
 }
 
@@ -53,8 +54,12 @@ export function createAskingBox(port: AskingBoxPort) {
       suggestions: () => now?.ideas ?? [],
       draft: { adapter: { read: async () => port.words(key), write: async words => port.keep(key, words) } },
       receiver: () => now && { label: now.name, icon: now.icon },
+      delivery: () => ({
+        "next-boundary": { available: true }, interrupt: { available: true },
+        "after-run": now?.running ? { available: true } : { available: false, reason: homeWord("common.conversation.input.unsupported") },
+      }),
       stop: async () => port.stop(key),
-      submit: async sent => { port.send(key, sent.text.trim()); return { state: "sent" }; },
+      submit: async sent => { port.send(key, sent.text.trim(), sent.delivery ?? "next-boundary"); return { state: "sent" }; },
     };
   }
   /** What is mounted follows the page: the words around the field, the ideas, and whether it can be stopped. */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { HomeBlock, HomeCardItem, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeArrangeAsk } from "@molis-ai/molis-work-design-system";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createAsking, type AskingPort } from "../apps/workbench/src/browser/home/asking.js";
 import { strokeNear } from "../apps/workbench/src/browser/home/ink.js";
@@ -141,6 +142,29 @@ test("an arrangement that arrives while the page is away waits for it; words giv
   const slow = asking(() => new Promise(() => {}), { returned: request => { back.push(request); } });
   void slow.arrange("还在排的"); slow.drop();
   assert.equal(back.at(-1), "还在排的");
+});
+
+test("interrupting a layout passes the earlier request and the queue continues from the preview without saving it", async () => {
+  const blocks: HomeBlock[] = [{ id: "a", kind: "text", body: "" }, { id: "b", kind: "text", body: "" }];
+  const pending = Promise.withResolvers<unknown>(), seen: HomeArrangeAsk[] = [], saves: HomeBlock[][] = [];
+  let shown = blocks;
+  const asks = asking(async ({ arrange }) => {
+    seen.push(arrange as HomeArrangeAsk);
+    if (seen.length === 1) return pending.promise;
+    return { blocks: [{ ref: seen.length === 2 ? "b2" : "b1", width: 3 }], in_order: false, away: [], why: "两列" };
+  }, { blocks: () => blocks, save: next => { saves.push(next); }, redraw: () => { shown = asks.proposal()?.blocks ?? blocks; },
+    places: () => placesOf(shown.map(block => ({ block, title: block.id, holds: "", empty: false })), []) });
+  const first = asks.arrange("第二块窄一些");
+  await asks.arrange("第一块也一样", "after-run");
+  assert.equal(seen.length, 1);
+  await asks.arrange("用一半宽", "interrupt");
+  pending.resolve({ blocks: [], in_order: false, away: ["b1"], why: "旧结果" });
+  await first; await turn();
+  assert.deepEqual(seen.map(item => [item.request, item.previous_requests, item.places[1]!.width]),
+    [["第二块窄一些", undefined, 6], ["用一半宽", ["第二块窄一些"], 6], ["第一块也一样", undefined, 3]]);
+  assert.equal(saves.length, 0);
+  asks.agree();
+  assert.deepEqual(saves.map(next => next.map(block => [block.width, !!block.hidden])), [[[3, false], [3, false]]]);
 });
 
 test("the looks the assistant is told for a figure on the page are those its own controls offer", () => {

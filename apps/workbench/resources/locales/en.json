@@ -8274,6 +8274,7 @@
     "workbench.home.draw.change": "Changes to this block",
     "workbench.home.draw.change-hint": "Describe what you want to change",
     "workbench.home.draw.making": "Generating block…",
+    "workbench.home.draw.changed": "This block changed elsewhere, so the generated content wasn’t applied. Check the latest version before sending your request again.",
     "workbench.home.draw.broke": "This block stopped working.",
     "workbench.home.draw.fix": "Ask the assistant to fix it",
     "workbench.home.add.waiting": "{names} will appear automatically when there’s content to show.",

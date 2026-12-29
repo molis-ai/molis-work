@@ -12,6 +12,56 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 // Asking on the page itself (decision 132). The model's answers are given here in place of the Host's, so what is checked is what the page
 // does with them: a suggestion saves nothing until it is agreed to, and what a drawn block asks for runs only on the person's own press.
 
+test("the home input can queue a change or interrupt a drawing without forgetting the earlier instructions", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;
+  const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
+  const client = typedActionClient(b.localHost!.actionClient(ref)), me = await b.localHost!.localPersonContext(ref);
+  await client.invoke(me, todoActions.create, { title: "准备周末活动" });
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  await b.waitFor(`document.querySelector('[data-home-row]') && !document.querySelector('[data-home-control="adjust"]').hidden`, 25_000);
+  await b.evaluate(`(() => {
+    const original = globalThis.fetch;
+    globalThis.draws = []; globalThis.saves = [];
+    globalThis.fetch = async (url, init) => {
+      const body = typeof init?.body === "string" && String(url).includes("surface-home") ? JSON.parse(init.body) : {};
+      if (body.draw) {
+        const number = globalThis.draws.push(body.draw);
+        if (number === 1) await new Promise(resolve => { globalThis.firstAnswer = resolve; });
+        return Response.json({ name: "活动", html: "<p>" + number + "</p>", css: "", js: "" });
+      }
+      const saved = await original(url, init);
+      if (saved.ok && body.layout?.change === "save") {
+        for (const piece of body.layout.pieces ?? []) if (piece.content.kind === "page" && piece.content.html) globalThis.saves.push(piece.content.html);
+      }
+      return saved;
+    };
+  })()`);
+  await b.click('[data-home-control="adjust"]');
+  await b.click('[data-home-control="add:page"]');
+  const block = pageText("zh")("workbench.home.draw.this");
+  const send = async (text: string, mode?: "after-run" | "interrupt") => {
+    await sayBelow(b, block, text);
+    if (mode) {
+      await b.click(`${BAR} [data-compose-menu-toggle]`);
+      await b.click(`${BAR} [data-composer-delivery=${mode}]`);
+    }
+    await sendBelow(b);
+    await b.waitFor(`document.querySelector('${BAR_FIELD}').value === ""`);
+  };
+  await send("显示活动倒计时");
+  await b.waitFor("!!globalThis.firstAnswer");
+  await send("字再大些", "after-run");
+  assert.equal(await b.evaluate("globalThis.draws.length"), 1);
+  await send("改成蓝色", "interrupt");
+  await b.waitFor("globalThis.saves.length === 2");
+  await b.evaluate("globalThis.firstAnswer()");
+  await b.waitFor(`!document.querySelector('${BAR} [data-composer-stop]')`);
+  assert.deepEqual(await b.evaluate("globalThis.draws.map(d => [d.request, d.previous_requests ?? [], d.current?.html ?? null])"), [
+    ["显示活动倒计时", [], null], ["改成蓝色", ["显示活动倒计时"], null], ["字再大些", [], "<p>2</p>"],
+  ]);
+  assert.deepEqual(await b.evaluate("globalThis.saves"), ["<p>2</p>", "<p>3</p>"]);
+});
+
 test("a suggestion stands on the page before it is saved, one change can be left out, and a drawn block changes a to-do only after the person agrees", { timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;
   const project = b.projectId!, todo = builtinPluginUuid("todo"), endpoint = `/projects/${project}/api/host/surface-home`;

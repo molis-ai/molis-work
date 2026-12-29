@@ -4,8 +4,9 @@ import { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { HomeBlock, HomeLayout, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import type { HomeDrawAsk, HomeDrawing, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { pageTextForPacks, shippedPagePack } from "./page-text-packs.js";
 
 const bundle = buildSync({
@@ -71,7 +72,8 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   }) as {
     barReceivers: { front(): { options: {
       notice?(): { text: string; tone: "info" | "readonly" } | null;
-      submit(input: { text: string }): Promise<unknown>;
+      submit(input: { text: string; delivery?: AgentSteerMode }): Promise<unknown>;
+      delivery?(): Record<AgentSteerMode, { available: boolean }>;
       draft: { adapter: { read(): Promise<string>; write(words: string): Promise<void> } };
     } } | null };
     installLanguageText(locale: string, packs: readonly unknown[]): void;
@@ -86,6 +88,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const requests: string[] = [], saves: HomeLayout[] = [];
   const source = {
     save: async () => {}, wait: async () => {},
+    draw: async (_ask: HomeDrawAsk, _signal: AbortSignal): Promise<HomeDrawing> => { throw new Error("Unexpected draw"); },
     decode: async (_file: File) => {},
     keep: async (file: File, _signal: AbortSignal): Promise<HomePictureKept> => ({ asset: file.name, media_type: file.type }),
     read: async (choice: string): Promise<SurfaceBlockResult> => choice === "rows" ? figure(31) : figure(728, choice),
@@ -93,7 +96,8 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const handle = home.mountHome({
     root, shown: () => true, projectKey: "p", words: async () => {}, offers: () => ({ refresh() {}, clear() {} }),
     keepPicture: (file: File, signal: AbortSignal) => source.keep(file, signal), receipt: (message: string) => receipts.push(message),
-    read: async (_suffix: string, body: { available?: boolean; layout?: { change: string; layout: HomeLayout; pieces?: Omit<HomePiece, "created_at">[] }; figures?: { id: string; block: SurfaceBlockRequest }[] }) => {
+    read: async (_suffix: string, body: { draw?: HomeDrawAsk; available?: boolean; layout?: { change: string; layout: HomeLayout; pieces?: Omit<HomePiece, "created_at">[] }; figures?: { id: string; block: SurfaceBlockRequest }[] }, signal: AbortSignal) => {
+      if (body.draw) return source.draw(body.draw, signal);
       if (body.available) return { blocks: [] };
       if (body.layout) {
         calls.push(body.layout.change);
@@ -135,9 +139,12 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     const field = new Input(); field.value = value; field.dataset.homeCellCaption = id;
     elements.get("[data-home-groups]")!.send("change", field);
   };
-  const picture = (id: string) => {
+  const piece = (id: string) => {
     const block = layout.blocks.find(entry => entry.id === id);
-    const content = block?.kind === "piece" && pieces[block.piece_id]?.content;
+    return block?.kind === "piece" ? pieces[block.piece_id]?.content : undefined;
+  };
+  const picture = (id: string) => {
+    const content = piece(id);
     assert.ok(content && content.kind === "picture");
     return { asset: content.asset, alt: content.alt };
   };
@@ -160,7 +167,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   if (!rows) { click("adjust"); await setImmediate(); click("cell:open:" + (text?.blocks[0]?.id ?? "fig")); }
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
-    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
+    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };
 }

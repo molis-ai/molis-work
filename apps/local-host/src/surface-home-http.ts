@@ -389,6 +389,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "arrange") || Object.hasOwn(body, "draw")) {
     const ask = body.arrange ?? body.draw;
     if (Object.keys(body).length !== 1 || !isRecord(ask) || typeof ask.request !== "string" || !ask.request.trim()) throw invalidHome();
+    if (ask.previous_requests !== undefined && (!Array.isArray(ask.previous_requests) || !ask.previous_requests.every(message => typeof message === "string" && message.trim()))) throw invalidHome();
     if (body.draw) {
       const page = ask.page_data;
       if (page !== undefined && !(isRecord(page) && Array.isArray(page.items) && page.items.every(item => isRecord(item) && typeof item.kind === "string" && typeof item.id === "string"))) throw invalidHome();

@@ -7596,6 +7596,7 @@
     "workbench.home.draw.change": "変更内容",
     "workbench.home.draw.change-hint": "変更したい内容や機能を入力",
     "workbench.home.draw.making": "ブロックを生成しています…",
+    "workbench.home.draw.changed": "このブロックは別の場所で変更されたため、生成した内容を反映しませんでした。最新の内容を確認してから、もう一度依頼してください。",
     "workbench.home.draw.broke": "このブロックでエラーが発生しました。",
     "workbench.home.draw.fix": "アシスタントに修正を依頼",
     "workbench.home.add.waiting": "{names}は内容が追加されると自動で表示されます。",

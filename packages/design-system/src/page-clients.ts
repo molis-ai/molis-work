@@ -147,13 +147,15 @@ export type HomeLayoutAnswer = HomeLayoutState & Pick<SurfaceHomeDisplay, "piece
 /** One thing the page can show, as a model is told of it; `ref` is this one question's own. */
 /** `about`: the object whose name is in this place's own, so one the person keeps from AI is not named to a model. */
 export interface HomePlace { ref: string; name: string; kind: string; stands: boolean; width: number; looks?: string[]; look?: string; count?: number; holds?: string; about?: { kind: string; id: string } }
-export interface HomeArrangeAsk { request: string; places: HomePlace[] }
+/** Earlier instructions interrupted before they could take effect, for this target alone. */
+interface HomeRequest { request: string; previous_requests?: string[] }
+export interface HomeArrangeAsk extends HomeRequest { places: HomePlace[] }
 /** An arrangement as a proposal, in the refs of the question: what is named in neither list stays as it is. */
 export interface HomeArrangement { blocks: { ref: string; width?: HomeBlockWidth; look?: string; count?: number }[]; in_order: boolean; away: string[]; why: string }
 export interface HomePageSource { html: string; css: string; js: string }
 /** What a drawn block reads of the page: every object on it, by the names its plugin gives the values. */
 export interface HomePageData { items: { plugin: string; plugin_id: string; kind: string; id: string; title: string; values: Record<string, unknown> }[] }
-export interface HomeDrawAsk { request: string; current?: HomePageSource; problem?: string; page_data?: HomePageData }
+export interface HomeDrawAsk extends HomeRequest { current?: HomePageSource; problem?: string; page_data?: HomePageData }
 export interface HomeDrawing extends HomePageSource { name: string }
 /** What the Host showed. A drawn block runs `input` directly. A kept card sends `preview` for comparison with its current action. */
 export interface HomeActionCard { html: string; reference: Required<ActionReference>; input: unknown; preview?: string }

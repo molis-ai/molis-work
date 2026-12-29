@@ -7641,6 +7641,7 @@
     "workbench.home.draw.change": "修改要求",
     "workbench.home.draw.change-hint": "描述希望调整的内容或功能",
     "workbench.home.draw.making": "正在生成区块…",
+    "workbench.home.draw.changed": "这个区块已在别处修改，生成的内容没有应用。请核对最新内容后再发送要求。",
     "workbench.home.draw.broke": "此区块运行出错。",
     "workbench.home.draw.fix": "请助理修复",
     "workbench.home.add.waiting": "有内容后，{names}会自动显示。",

@@ -7005,6 +7005,8 @@
     "workbench.arrange.source.page-done": "このテキストを追加",
     "workbench.arrange.source.chat-note": "書き出したファイル",
     "workbench.arrange.source.sessions": "このプロジェクトの外部 AI セッション",
+    "workbench.arrange.source.sessions-failed": "セッション数を確認できません",
+    "workbench.arrange.source.sessions-retry": "セッション数を再確認",
     "workbench.arrange.source.sessions-note": "先にプロジェクトの AI にこれらのセッションの読み取り許可が必要です",
     "workbench.setups.plugins": {
       "plural_arg": "n",

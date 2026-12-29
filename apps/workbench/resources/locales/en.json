@@ -7637,6 +7637,8 @@
     "workbench.arrange.source.page-done": "Add this text",
     "workbench.arrange.source.chat-note": "An exported file",
     "workbench.arrange.source.sessions": "External AI sessions in this project",
+    "workbench.arrange.source.sessions-failed": "Session count unavailable",
+    "workbench.arrange.source.sessions-retry": "Check session count again",
     "workbench.arrange.source.sessions-note": "Requires allowing this project’s AI to read these sessions",
     "workbench.setups.plugins": {
       "plural_arg": "n",

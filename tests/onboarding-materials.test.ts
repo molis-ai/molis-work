@@ -5,7 +5,7 @@ import { bindActions } from "../apps/workbench/src/browser/onboarding/actions.js
 import { askView } from "../apps/workbench/src/browser/onboarding/ask.js";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { groupsOf, materialsView } from "../apps/workbench/src/browser/onboarding/materials.js";
-import { createSelection, included } from "../apps/workbench/src/browser/onboarding/selection.js";
+import { createSelection, createSessions, included } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Source } from "../apps/workbench/src/browser/onboarding/state.js";
 import { createUploadStore, createUploads } from "../apps/workbench/src/browser/onboarding/uploads.js";
 import { installPageClientText, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -19,15 +19,20 @@ function round(t: TestContext, locale = "en") {
   t.after(installPageClientText(locale, packs));
   const frame = new EventTarget(), selection = new Selection(), progress = new Progress(), page = new Page(), saves = createSaves(selection);
   selection.journey = { id: "round", project_id: "p", existing: true, project_title: "Example", phase: "selecting", summary: null, error: null, model: null,
-    sources: (["files", "chat", "directory"] as const).map(kind => ({ kind, selected: false })) };
+    sources: (["files", "chat", "directory", "sessions"] as const).map(kind => ({ kind, selected: false })) };
   selection.config.ai_available = true;
   const saved: Source[][] = [], staged: [string, string][] = [], starts: Source[][] = [];
-  const api = { save: async () => {}, upload: async (_path: string) => {} };
+  const counts: string[] = [];
+  const api = { save: async () => {}, upload: async (_path: string) => {}, count: async () => 3 };
   const globals = {
     document: { body: { dataset: { onboardingMode: "new-project" } }, addEventListener() {}, hidden: false },
     window: { addEventListener() {}, setTimeout: () => 1_000_001 },
     location: { search: "?journey=round&project=p" },
     molisWorkRequest: Object.assign(async (path: string, { body, file }: { body: { sources: Source[] }; file: File }) => {
+      if (path.includes("/api/sessions/")) {
+        counts.push(path); assert.equal(body, undefined);
+        return { project_ai_reads: [{ current: true, allowed: true, counts: { ai_readable: await api.count() } }] };
+      }
       if (path.endsWith("/selection")) {
         await api.save(); saved.push(body.sources); return { ...selection.journey, sources: body.sources };
       }
@@ -54,7 +59,7 @@ function round(t: TestContext, locale = "en") {
   }
   const uploads = createUploads(selection, progress, page, render, saves.save, store);
   const base = { selection, page, progress, saves, requests: journeyRequests(selection), choices: new Choices(),
-    sources: createSelection(selection, false), render, firstRun: false, installWords: async () => false, store, sessions: {}, directories: {} };
+    sources: createSelection(selection, false), render, firstRun: false, installWords: async () => false, store, sessions: createSessions(selection), directories: {} };
   const flow = createFlow(base as unknown as Parameters<typeof createFlow>[0]);
   const host = { ...base, ...flow, frame, app: frame, flow, welcome: { endTyping: () => false }, uploads };
   bindActions(host as unknown as Parameters<typeof bindActions>[0]);
@@ -73,7 +78,7 @@ function round(t: TestContext, locale = "en") {
     assert.equal(page.error, "");
   };
   return {
-    selection, page, api, staged, saved, starts, word, press,
+    selection, page, api, staged, saved, starts, word, press, counts, sessions: base.sessions,
     click: (action: string) => press({ action }),
     take: (kind: Kind, ...files: File[]) => emit("change", { dataset: { upload: kind }, files }),
     toggle: (kind: Kind, path: string, checked = false) => emit("change", { dataset: { file: kind, path }, id: "file", checked }),
@@ -275,4 +280,61 @@ test("ONB-35 a restored local list cannot add a pending file to a selection the 
   assert.deepEqual(r.kept("files"), ["new.txt"]);
   await r.click("begin"); await r.click("read");
   assert.deepEqual(r.staged, [["new.txt", "new.txt"]]);
+});
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("external sessions explain a failed count, then an empty count, without changing access in " + locale, async t => {
+    const r = round(t, locale);
+    const none = r.word("workbench.context-onboarding.sessions-none"), permit = r.word("workbench.arrange.source.sessions-note");
+    const original = r.word("workbench.context-onboarding.request-failed-try-again");
+    r.api.count = async () => { throw new Error(original); };
+    await r.sessions.refresh(); await r.press({ bring: "sessions" });
+    assert.ok(r.ask().includes(original));
+    assert.ok(!r.ask().includes(none) && !r.ask().includes(permit));
+    assert.ok(r.ask().includes(r.word("workbench.arrange.source.sessions-retry")));
+    const saved = r.saved.length;
+    r.api.count = async () => 0;
+    await r.click("sessions-refresh");
+    assert.ok(r.ask().includes(none) && !r.ask().includes(original));
+    const wait = Promise.withResolvers<number>();
+    r.api.count = () => wait.promise;
+    await r.click("sessions-refresh"); await r.click("sessions-refresh");
+    wait.resolve(2); await setImmediate();
+    await r.click("sessions-refresh");
+    assert.equal(r.saved.length, saved);
+    assert.equal(r.starts.length, 0);
+    assert.deepEqual(r.counts, Array<string>(3).fill("/projects/p/api/sessions/scope?counts=1"));
+    assert.ok(!r.ask().includes(none) && !r.ask().includes(permit));
+    await r.click("begin");
+    assert.equal(r.groups()[0]!.label, r.word("workbench.context-onboarding.sessions-n", { n: 2 }));
+    await r.click("read");
+    assert.deepEqual(r.starts.map(sources => sources.map(source => source.kind)), [["sessions"]]);
+  });
+
+  test("external sessions show the existing permit action only when needed in " + locale, async t => {
+    const r = round(t, locale);
+    r.selection.sessions = { allowed: false, readable: 0 };
+    await r.press({ bring: "sessions" });
+    assert.ok(r.ask().includes(r.word("workbench.context-onboarding.sessions-permit-allow")));
+    assert.ok(!r.ask().includes(r.word("workbench.context-onboarding.sessions-none")));
+    assert.deepEqual(r.counts, []); assert.deepEqual(r.starts, []);
+  });
+}
+
+test("a session count failure in the materials list is not zero and leaves other material available", async t => {
+  const r = round(t), failure = r.word("workbench.context-onboarding.request-failed-try-again");
+  r.api.count = async () => { throw new Error(failure); };
+  await r.sessions.refresh(); await r.press({ bring: "sessions" });
+  await r.take("files", file("a.txt")); await r.click("begin");
+  assert.ok(r.view().left.includes(failure) && r.view().actions!.includes("disabled"));
+  assert.notEqual(r.groups().find(group => group.key === "source:sessions")!.label, r.word("workbench.context-onboarding.sessions-n", { n: 0 }));
+  await r.click("sessions-refresh");
+  assert.ok(r.view().left.includes(failure));
+  await r.press({ group: "source:sessions" });
+  assert.ok(!r.view().left.includes(failure) && !r.view().actions!.includes("disabled"));
+  await r.click("sessions-refresh");
+  assert.equal(r.counts.length, 2);
+  await r.click("read");
+  assert.deepEqual(r.staged, [["a.txt", "a.txt"]]);
+  assert.deepEqual(r.starts.map(sources => sources.map(source => source.kind)), [["files"]]);
 });

@@ -45,6 +45,24 @@ function broughtChip(host: AskHost, source: Source): string {
   return chip({ label, html, icon: sourceIcons[source.kind], remove: { label: say("workbench.context-onboarding.remove-source", { name: label }), attrs: { "data-remove": source.kind } } });
 }
 
+export function sessionsNote(selection: Selection): string {
+  const counts = selection.sessions;
+  if (counts?.error) return say("workbench.arrange.source.sessions-failed");
+  return counts?.allowed ? say("workbench.context-onboarding.sessions-n", { n: counts.readable }) : say("workbench.arrange.source.sessions-note");
+}
+
+/** Querying the count again does not change the project's permission or select a source. */
+export function sessionCountIssue({ selection, sources }: AskHost) {
+  const source = selection.source("sessions"), counts = selection.sessions;
+  return source?.selected && counts && !sources.ready(source) && (counts.error || counts.allowed) ? counts : null;
+}
+
+export function sessionNotice(counts: ReturnType<typeof sessionCountIssue>): string {
+  if (!counts) return "";
+  const status = counts.error ? errorLine(failureText(counts.error)) : `<p role="status">${esc(say("workbench.context-onboarding.sessions-none"))}</p>`;
+  return `<div class="ob-page-text">${status}${btn({ label: say("workbench.arrange.source.sessions-retry"), size: "sm", attrs: { "data-action": "sessions-refresh" } })}</div>`;
+}
+
 function sourceMenu({ selection, sources }: AskHost): string {
   const mail = selection.source("mail"), connected = sources.mailConnections(mail).length > 0;
   const folders = native ? directories.map(kind => layerRow({
@@ -57,8 +75,7 @@ function sourceMenu({ selection, sources }: AskHost): string {
       attrs: { "data-bring": "mail", disabled: !connected && !sources.mailConfigured(mail) } }),
     layerRow({ icon: "globe", label: say("workbench.arrange.source.page"), note: say("workbench.arrange.source.page-note"), attrs: { "data-bring": "browser" } }),
     layerRow({ icon: "message", label: say("workbench.context-onboarding.chat-history"), note: say("workbench.arrange.source.chat-note"), attrs: { "data-choose": "chat" } }),
-    ...(selection.existing() ? [layerRow({ icon: "history", label: say("workbench.arrange.source.sessions"), note: selection.sessions?.allowed
-      ? say("workbench.context-onboarding.sessions-n", { n: selection.sessions.readable }) : say("workbench.arrange.source.sessions-note"), attrs: { "data-bring": "sessions" } })] : []),
+    ...(selection.existing() ? [layerRow({ icon: "history", label: say("workbench.arrange.source.sessions"), note: sessionsNote(selection), attrs: { "data-bring": "sessions" } })] : []),
   ];
   return layer("ob-sources", say("workbench.arrange.bring"),
     layerRow({ icon: "file", label: say("workbench.arrange.source.files"), attrs: { "data-choose": "files" } }) + folders.join("") + layerHead(say("workbench.arrange.source.more")) + more.join(""));
@@ -98,7 +115,7 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
     tidy ? "" : `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-slot="button" aria-label="${esc(say("workbench.arrange.bring"))}" title="${esc(say("workbench.arrange.bring"))}"${Object.entries(opens("ob-sources")).map(([key, value]) => value === true ? " " + key : ` ${key}="${value}"`).join("")}>${glyph("plus")}</button>${
       brought.length ? "" : `<span class="ob-quiet ob-hint">${esc(say("workbench.arrange.ask.hint"))}</span>`}`}<span class="ob-grow"></span>${
     primary(say("workbench.arrange.start"), "begin", { disabled: !ready || page.busy || !!progress.counting })}</div></div>`;
-  const side = page.adding === "browser" && browser ? pageField(browser) : selection.sessions && !selection.sessions.allowed && !selection.sessions.error && selection.source("sessions")?.selected ? sessionsPermit() : "";
+  const side = page.adding === "browser" && browser ? pageField(browser) : selection.sessions && !selection.sessions.allowed && !selection.sessions.error && selection.source("sessions")?.selected ? sessionsPermit() : sessionNotice(sessionCountIssue(host));
   const pending = journey.oauth_status === "pending" ? `<div class="ob-notice" role="status"><span>${esc(say("workbench.context-onboarding.finish-mail-authorization-browser", { provider: sources.mailAccountTitle(selection.source("mail")) }))}</span>${
     btn({ label: say("workbench.arrange.source.mail-skip"), size: "sm", attrs: { "data-action": "skip-auth" } })}</div>` : "";
   const resume = selection.config.resume && selection.config.resume.id !== journey.id && !wish && !brought.length ? `<p class="ob-resume">${glyph("history")}<span>${esc(selection.config.resume.title

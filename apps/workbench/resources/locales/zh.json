@@ -7050,6 +7050,8 @@
     "workbench.arrange.source.page-done": "添加这段内容",
     "workbench.arrange.source.chat-note": "导出的文件",
     "workbench.arrange.source.sessions": "本项目的外部 AI 会话",
+    "workbench.arrange.source.sessions-failed": "暂时查不到会话数量",
+    "workbench.arrange.source.sessions-retry": "重新查看会话数量",
     "workbench.arrange.source.sessions-note": "需先授权项目 AI 读取这些会话",
     "workbench.setups.plugins": {
       "plural_arg": "n",

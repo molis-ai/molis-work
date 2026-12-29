@@ -1,4 +1,4 @@
-import type { AskHost } from "./ask.js";
+import { sessionCountIssue, type AskHost } from "./ask.js";
 import type { Flow } from "./flow.js";
 import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
@@ -127,6 +127,9 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "setups-sort": () => flow.setups.sort(),
     "to-packs": () => run(async () => { page.at = "ask"; }),
     "page-done": () => run(async () => { page.adding = null; source("browser").selected = Boolean(source("browser").text?.trim()); await saves.save(); }, "ob-wish"),
+    "sessions-refresh": () => run(async () => {
+      if (selection.existing() && sessionCountIssue(host)) await host.sessions.refresh();
+    }),
     "sessions-permit": () => run(async () => { await host.sessions.allow(); source("sessions").selected = Boolean(selection.sessions?.allowed); await saves.save(); }),
     "skip-auth": () => run(() => flow.skipMail()),
     "model-settings": () => run(async () => { await saves.flush(); location.assign("/settings/models"); }),

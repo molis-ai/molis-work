@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { t as text } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as text } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { webGoalReviews } from "./fixtures/project-review-entry.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { goalParts, readGoalsStage, type GoalStagePage } from "./fixtures/goals-stage.js";
+import { goalParts, goalsFirstPaint, readGoalsStage, type GoalStagePage } from "./fixtures/goals-stage.js";
 import { withGoalLocale } from "./goals-page-mount.js";
 
 async function projectOf(t: Parameters<typeof openTestHome>[0]) {
@@ -118,4 +119,55 @@ test("GREV-06 child progress counts only completed goals and keeps cancelled and
   }
   await actions.invoke(goalsActions.resume, { goal_id: "PROOF", reason: "Revise the print", idempotency_key: "revise" });
   await verify(0, ["POSTER"]);
+});
+
+test("GREV-07 the plan shows each undecided goal's own requirements even when the first goal has none", async t => {
+  const served = await openTestHome(t);
+  const { reference, project_id } = await served.createProject("Print run", [GOALS_PLUGIN_ID]);
+  const actions = bindActionClient(served.host.actionClient(reference), () => ({
+    project_id, actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session",
+    audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"],
+  }));
+  const goal = (id: string, title: string, requirements: { statement: string; human_decision_required?: boolean }[] = []) =>
+    ({ item_id: id, kind: "goal" as const, operation: "create" as const, payload: { goal_id: id, title, requirements }, reason: "Print run", confidence: 1 });
+  const setup = goal("SETUP", "Prepare paper");
+  const proof = goal("PROOF", "Proof & sign", [
+    { statement: "Check the text" }, { statement: "Sign the <proof>", human_decision_required: true },
+  ]);
+  const print = goal("PRINT", "Print edition", [{ statement: "Deliver 50 copies" }]);
+  const { proposal } = await actions.invoke(goalsActions.treeSubmit, {
+    summary: "Prepare the run", items: [setup, proof, print], idempotency_key: "submit-print-run",
+  });
+  const read = () => readGoalsStage(served.origin + "/projects/" + project_id, { collection: "current" });
+  const verify = (page: GoalStagePage, remaining: typeof proof[]) => {
+    for (const locale of ["zh", "en", "ja"]) withGoalLocale(locale, () => {
+      const first = goalsFirstPaint(page, project_id, "Print run", locale).html;
+      const refreshed = goalParts(page, project_id, "Print run", locale).refresh();
+      for (const html of [first, refreshed]) {
+        const form = section(html, 'data-goal-tree-proposal-id="' + proposal.proposal_id + '"', "</form>");
+        const reading = section(form, text("goals.proposal-ui.view-completion-requirements"), "</details>");
+        const groups = reading.split('class="goal-tree-proposal-acceptance"').slice(1);
+        assert.equal(groups.length, remaining.length);
+        for (const [index, item] of remaining.entries()) {
+          const group = groups[index]!;
+          assert.ok(section(group, "<h4>", "</h4>").includes(escapeHtml(item.payload.title)));
+          const rows = group.split("<li>").slice(1);
+          assert.equal(rows.length, item.payload.requirements.length);
+          for (const [i, requirement] of item.payload.requirements.entries()) {
+            assert.ok(rows[i]!.includes(escapeHtml(requirement.statement)));
+            assert.equal(rows[i]!.includes(text("goals.proposal-ui.needs-user-acceptance")), requirement.human_decision_required === true);
+          }
+        }
+      }
+    });
+  };
+  verify(await read(), [proof, print]);
+  assert.deepEqual((await actions.invoke(goalsActions.collection, {})).goals, []);
+  const review = webGoalReviews(served.web, project_id);
+  await review.submit(await review.prepare(goalsActions.treeDecide, {
+    proposal_id: proposal.proposal_id, decisions: [{ item_id: proof.item_id, decision: "confirm" }], idempotency_key: "confirm-proof",
+  }));
+  const partial = await read();
+  assert.deepEqual(partial.data!.collection.goals.map(item => item.goal.goal_id), [proof.payload.goal_id]);
+  verify(partial, [print]);
 });

@@ -50,9 +50,13 @@ test('ASR-04 first installation page stays inert until registration, while its r
     await browser.command('Network.setCookie',{name:'molis-work-session',value:f.cookie.slice(f.cookie.indexOf('=')+1),url:f.origin},browser.sessionId);
     const holdRegistration = await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`{
       const original=window.fetch.bind(window);
-      window.registrationProbe={held:false};
+      window.registrationProbe={held:false,homeReads:0};
       window.fetch=(input,init)=>{
         const url=new URL(String(input),location.href),probe=window.registrationProbe;
+        if(url.pathname.endsWith('/api/host/surface-home')){
+          probe.homeReads++;
+          return original(input,init).then(reply=>{probe.homeStatus=reply.status;return reply;});
+        }
         if(url.pathname==='/api/personal/status' && url.searchParams.has('page') && !probe.held){
           probe.held=true;
           return new Promise((resolve,reject)=>{probe.release=()=>original(input,init).then(resolve,reject);});
@@ -60,6 +64,14 @@ test('ASR-04 first installation page stays inert until registration, while its r
         return original(input,init);
       };
     }`},browser.sessionId) as {identifier:string};
+    await t.test('project overview yields to initial account registration and reads automatically when it completes', async () => {
+      await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+'/projects/'+PERSONAL_SPACE_PROJECT_ID+'/'},browser.sessionId));
+      await browser.waitFor("window.registrationProbe?.held && document.readyState === 'complete' && document.querySelector('[data-work-surface=home]')?.checkVisibility()");
+      assert.equal(await browser.evaluate('document.body.inert && window.registrationProbe.homeReads === 0'),true);
+      await browser.evaluate('window.registrationProbe.release()');
+      await browser.waitFor('!document.body.inert && window.registrationProbe.homeStatus !== undefined');
+      assert.equal(await browser.evaluate('window.registrationProbe.homeStatus'),200);
+    });
     const child = await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
     await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+cogniaPage},browser.sessionId));
     await browser.waitFor('window.registrationProbe?.held && document.body.inert');
@@ -167,12 +179,18 @@ test('ASR-04 first installation page stays inert until registration, while its r
       const retry = "document.querySelector('dialog[open] [data-account-registration-retry]')";
       await openUnanswered(9);
       await browser.waitFor(`window.busyProbe?.asked === 4 && ${retry}`);
+      const status = "document.querySelector('dialog[open] [role=status]')?.innerText";
+      const failure = await browser.evaluate(status);
+      assert.ok(failure, 'the modal explains why the page is still locked');
       assert.deepEqual(await browser.evaluate(`(() => {
         const button = ${retry};
         button.click(); button.click();
         return [button.disabled, document.body.inert];
       })()`), [true, true]);
+      const checking = await browser.evaluate(status);
+      assert.ok(checking && checking !== failure, 'the status changes while retrying instead of continuing to report failure');
       await browser.waitFor(`window.busyProbe.asked === 8 && ${retry} && !${retry}.disabled`);
+      assert.equal(await browser.evaluate(status), failure, 'the failure returns with the retry button');
       assert.deepEqual(await browser.evaluate("[window.busyProbe.dialogs,document.body.inert]"), [1, true]);
       await browser.evaluate(`${retry}.click()`);
       await browser.waitFor(`${registered} && !${retry}`);

@@ -83,7 +83,7 @@ export interface Journey {
   /** What the person wrote before the conversation, and the ready-made scene they picked instead. */
   wish?: string;
   /** `answer`: what they said to the one thing the scene asks; null once they left it, absent while it is still to be asked. */
-  pick?: { scene_id: string; answer?: AgentQuestionAnswer | null };
+  pick?: { scene_id: string; answer?: AgentQuestionAnswer | null; title?: string; first_task?: string; personal?: boolean };
   arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: { change_id: string } };
   /** The folder the person chose for the code. */
   code_folder?: string;
@@ -272,7 +272,7 @@ export function createSaves(selection: Selection) {
     const journey = selection.journey!, { id, wish, pick } = journey;
     if (journey.phase !== "selecting") return queue;
     const sources = journey.sources.map(({ references, issues, error, skipped, held_secrets, reused_references, reading, ...source }) => structuredClone(source));
-    const body = { sources, auto_start: journey.auto_start === true, previewed: journey.previewed === true, ...(wish ? { wish } : {}), ...(pick ? { pick } : {}) };
+    const body = { sources, auto_start: journey.auto_start === true, previewed: journey.previewed === true, ...(wish ? { wish } : {}), ...(pick ? { pick: { ...pick } } : {}) };
     const next = queue.catch(() => {}).then(async () => {
       const saved = await api<Journey>(contextPath + "/" + id + "/selection", body);
       if (selection.journey?.id !== id) return saved;

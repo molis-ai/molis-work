@@ -6,6 +6,7 @@ import type {
   FeedMaterialRecord,
   IngestFeedItemInput,
 } from "../contract/feed.js";
+import { isHandInSource } from "../constants.js";
 import { feedSourceUiKind, journalReason } from "../helpers.js";
 import { mapFeedItem, mapFeedMaterial, type FeedAttentionPort, type Row } from "./items-model.js";
 import type { FeedRecords } from "./items-records.js";
@@ -63,6 +64,7 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
   const createdAt = timestamp(input.source_created_at === undefined ? input.occurred_at : input.source_created_at);
   const updatedAt = timestamp(input.source_updated_at === undefined ? input.occurred_at : input.source_updated_at);
   const provider = input.provider ?? feedSourceUiKind({ kind: input.source_kind });
+  const tags = input.tags ?? (input.source_kind === "web_query" || isHandInSource(input.source_id) ? [] : [input.source_kind]);
   return db.transaction(() => {
     const existingRow = db.get("SELECT * FROM feed_items WHERE source_id = ? AND external_id = ?", input.source_id, input.external_id) as Row | undefined;
     const attention = input.attention === false ? null : input.attention ?? null;
@@ -78,7 +80,7 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
             source_kind = ?, source_label = ?, provider = ?, url = ?, priority = ?, tags_json = ?, author = ?,
             revision = revision + 1, source_created_at = COALESCE(source_created_at, ?), source_updated_at = COALESCE(?, source_updated_at), updated_at = ?
           WHERE item_id = ?
-        `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.body_omitted ? 1 : 0, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, existing.item_id);
+        `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.body_omitted ? 1 : 0, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(tags), input.author ?? null, createdAt, updatedAt, at, existing.item_id);
         writeFeedAttachments(db, existing.item_id, input.attachments ?? []);
         records.appendEvent(
           input.project_id, existing.item_id, "feed_item.updated", "feed_item.updated",
@@ -108,7 +110,7 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
         read_at, revision, source_created_at, source_updated_at,
         imported_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, 'inbox', NULL, 1, ?, ?, ?, ?)
-    `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.body_omitted ? 1 : 0, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, at);
+    `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.body_omitted ? 1 : 0, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(tags), input.author ?? null, createdAt, updatedAt, at, at);
     if (input.attachments?.length) writeFeedAttachments(db, itemId, input.attachments);
     if (input.material) {
       upsertFeedMaterial(records, { ...input.material, project_id: input.project_id, item_id: itemId, imported_at: at, updated_at: at });

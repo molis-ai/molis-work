@@ -263,7 +263,8 @@ test("RAC-506 a Runtime Feed's content action commits the source, the item and t
   assert.equal(count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_OBJECT}' AND object_id = ? AND actor_id = ?`, written.item_id, HOST_ACTOR), 0);
   const snapshot = await client.invoke(caller(BODIES).context, feedQueryActions.snapshot, {}) as unknown as { items: Array<{ item_id: string }> };
   assert.ok(snapshot.items.some(item => item.item_id === written.item_id), "the read answers from the same tables");
-  const read = await client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { item_id: string; revision: number } };
+  const read = await client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { item_id: string; revision: number; tags: string[] } };
+  assert.deepEqual(read.item.tags, [], "handing in an item does not add an internal source tag");
   const marked = await client.invoke(caller(WRITE).context, feedItemActions.read, { item_id: written.item_id }) as { item: { item_id: string } };
   assert.equal(marked.item.item_id, read.item.item_id);
 });

@@ -1,6 +1,6 @@
 {
-  "revision": "42905ad99bd402aee5be3ee3b821f34a57e4f3c0",
-  "generatedAt": "2026-12-29T00:44:02Z",
+  "revision": "47c68e4c1ac1b36efb606fa9ed73f5f6bc66407d",
+  "generatedAt": "2026-12-29T00:48:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8980,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/42905ad99bd402aee5be3ee3b821f34a57e4f3c0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/47c68e4c1ac1b36efb606fa9ed73f5f6bc66407d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10138,10 +10138,6 @@
     {
       "number": 4530,
       "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
-    },
-    {
-      "number": 4534,
-      "title": "允许在首次编辑前确认放弃新建文档"
     },
     {
       "number": 4535,

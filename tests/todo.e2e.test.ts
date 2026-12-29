@@ -168,8 +168,9 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   // Who is being waited for is asked at once: the block arrives and the caret is in it.
   await waitFor("!document.querySelector('[data-todo-waiting]').hidden && document.activeElement?.matches(\"[data-todo-field='waiting.who']\")");
   assert.equal(await evaluate("document.querySelector('[data-todo-pop=status]').hidden"), true, "a choice closes the menu");
-  await type("[data-todo-field='waiting.who']", "王总");
-  await type("[data-todo-field='waiting.what']", "回电时间");
+  const who = "采购\n王总", what = "回电时间\n\n再确认  文件";
+  await type("[data-todo-field='waiting.who']", who);
+  await type("[data-todo-field='waiting.what']", what);
   const contact = "[data-todo-field='waiting.address']";
   await type(contact, "wrong@");
   await click("[data-todo-back]");
@@ -192,7 +193,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你修改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你修改了')");
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), false, "the history is one line until opened");
   assert.equal(waiting.status, "waiting");
-  assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
+  assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], [who, what]);
   assert.equal(waiting.notes, "先确认方案版本");
   assert.equal(waiting.waiting?.contact?.address, "wang@example.org");
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));

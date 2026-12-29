@@ -260,10 +260,16 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
  */
 const addressPatch = (field: HTMLInputElement, saved: string) => field.value.trim() !== saved ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
 
+// A textarea exposes CRLF as LF. A date or address edit must not rename the person or rewrite the wait.
+function waitingText(page: TodoPage, name: "who" | "what"): string {
+  const saved = page.state.selected?.waiting?.[name] ?? "", value = page.field("waiting." + name).value;
+  return value === saved.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? saved : value.trim();
+}
+
 function patchFromEditor(page: TodoPage): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const name of page.state.dirtyKeys) {
-    if (name === "waiting") patch.waiting = { who: page.field("waiting.who").value.trim(), what: page.field("waiting.what").value.trim(), follow_up_on: page.field("waiting.follow_up_on").value || null,
+    if (name === "waiting") patch.waiting = { who: waitingText(page, "who"), what: waitingText(page, "what"), follow_up_on: page.field("waiting.follow_up_on").value || null,
       ...addressPatch(page.field("waiting.address") as HTMLInputElement, page.state.selected?.waiting?.contact?.address ?? ""), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
     else if (name === "important") patch.important = (page.field("important") as HTMLInputElement).checked;
     else if (name === "remind_at") patch.remind_at = fromLocalInput(page.field("remind_at").value);
@@ -401,6 +407,7 @@ export function installDetail(page: TodoPage): void {
     titleError(false); fitArea(title); fitArea(notes);
     if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; }
     renderSources(page, item); renderLinks(page, item); renderHistory(page); paintOtherEdits(page); renderWorks(page);
+    if (item.status === "waiting") { fitArea(page.field("waiting.who")); fitArea(page.field("waiting.what")); }
     page.detailHint(""); page.paintSave();
     el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach(row => row.classList.toggle("is-current", row.dataset.todoRow === item.id));
   };
@@ -419,7 +426,8 @@ export function installDetail(page: TodoPage): void {
   };
   page.openDetail = async (id, keepEdits) => {
     const payload = await readForOpen(id);
-    if (!payload) return;
+    // An autosave can finish while this read of the same editor is still in flight.
+    if (!payload || (state.selected?.id === id && payload.item.revision < state.selected.revision)) return;
     if (state.selected && (state.dirtyKeys.size || state.saving)) {
       if (keepEdits && state.selected.id === id) state.selected = adoptDetail(payload);
       page.paintSave();

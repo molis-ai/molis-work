@@ -25,6 +25,8 @@ import {
   todoOrganizeActions,
   todoNudgeActions,
   type TodoCreateInput,
+  type TodoFields,
+  type TodoItem,
 } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
@@ -106,78 +108,48 @@ test("Todo status history and notifications use the actor, title and status in t
   }
 });
 
-test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when post-save readItem fails", async () => {
-  const script = buildSync({
-    stdin: { contents: 'export { installDetail } from "./detail.ts";', resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
-    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
-  }).outputFiles[0]!.text;
-  const word = pageText("zh", "todo");
-  const node = (value = "") => {
-    const el = {
-      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false, validity: { valid: true },
-      dataset: {} as Record<string, string>, style: {} as Record<string, string>, selectionStart: 0, selectionEnd: 0,
-      ownerDocument: { createElement: () => node() },
-      setSelectionRange() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
-      classList: { toggle() {}, add() {}, remove() {} },
-      append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
-    };
-    return el;
-  };
-  const titleEl = node("新标题"), notesEl = node("详细说明"), headingEl = node("旧标题");
-  const fields: Record<string, ReturnType<typeof node>> = { title: titleEl, notes: notesEl };
-  const savedItem = {
-    id: "t1", title: "新标题", notes: "详细说明", status: "todo", revision: 2,
-    important: false, planned_date: null, due_date: null, remind_at: null,
-    waiting_for: null, reminder_acknowledged_at: null, sources: [], links: [], notes_marks: [],
-  };
+test("Wave 2C Todo keeps a confirmed save when history fails and an earlier detail arrives late", async t => {
+  const { page, state, el } = todoBrowserPage(), { store, access } = todoLibrary(t);
+  const who = "采购\r\n王总", what = "回电时间\r\n\r\n再确认  文件";
+  const { item } = store.create({ title: "旧标题", status: "waiting", waiting: {
+    who, what, contact: { channel: "email", address: "wang@example.org" }, follow_up_on: null,
+  } }, access);
+  const detail = { item, history: { items: [], next_cursor: null }, related: [], backlinks: [] };
+  page.request = async () => detail;
+  await page.openDetail(item.id);
+  const stale = Promise.withResolvers<typeof detail>();
+  page.request = () => stale.promise;
+  const opening = page.openDetail(item.id);
   let posts = 0;
-  let hints: Array<[string, boolean | undefined]> = [];
-  const page = {
-    el: { workspace: node(), rowsEl: node(), heading: headingEl, bench: node(), saveStatus: { ...node(), dataset: {} as Record<string, string> } },
-    field: (name: string) => fields[name] ?? node(),
-    $: () => node(),
-    state: {
-      selected: { ...savedItem, title: "旧标题", revision: 1 },
-      read: { revision: 1, title: "旧标题", notes: "" },
-      dirtyKeys: new Set(["title", "notes"]),
-      saveTimer: 0,
-      saving: null as Promise<void> | null,
-      history: { items: [], next_cursor: null },
-      backlinks: [],
-      works: [],
-      detailTicket: 1,
-    },
-    post: async () => { posts += 1; return { item: savedItem }; },
-    request: async () => { throw new Error("Transient GET detail failure"); },
-    load: async () => {},
-    paintDraft() {},
-    paintSave() {},
-    detailHint(text: string, isError?: boolean) { hints.push([text, isError]); },
-    closePop() {},
-    publishContext() {},
-    statusName: (v: string) => v,
-    timeLabel: (v: string) => v,
-    flush: async () => assert.fail("flush not installed"),
+  page.post = async (target: TodoItem, _tail: string, patch: TodoFields) => {
+    posts++;
+    return store.update(target.id, patch, access);
   };
-  const detail = runInNewContext(script + "\ndetail", {
-    t: { text: word },
-    window: { addEventListener() {}, setTimeout() {} },
-    document: { createElement: () => node() },
-    clearTimeout,
-  });
-  detail.installDetail(page);
-
+  page.request = async () => { throw new Error("Transient GET detail failure"); };
+  page.detailHint("Previous failure");
+  page.field("title").value = "新标题";
+  page.field("notes").value = "详细说明";
+  // Textareas expose CRLF as LF. Only the follow-up day was changed.
+  page.field("waiting.who").value = "采购\n王总";
+  page.field("waiting.what").value = "回电时间\n\n再确认  文件";
+  page.field("waiting.follow_up_on").value = "2026-12-24";
+  for (const key of ["title", "notes", "waiting"]) page.queueSave(key);
   await page.flush();
   assert.equal(posts, 1);
-  assert.equal(page.state.dirtyKeys.size, 0, "confirmed save must not re-add sent keys to dirtyKeys when post-save readItem fails");
-  assert.equal(page.state.selected.revision, 2);
-  assert.equal(page.state.read.revision, 2);
-  assert.equal(page.state.read.title, "新标题");
-  assert.equal(headingEl.textContent, "新标题");
-  assert.deepEqual(hints.at(-1), ["", undefined], "detailHint clears error instead of reporting save failure");
-  // A subsequent flush must be a no-op (no duplicate resend).
+  assert.equal((state.dirtyKeys as Set<string>).size, 0);
+  assert.equal(el.detailNote.hidden, true, "a failed reread must not report the save as failed");
+  assert.equal((state.selected as TodoItem).revision, 2);
+  stale.resolve(detail);
+  await opening;
+  assert.equal((state.selected as TodoItem).revision, 2);
+  const read = state.read as TodoItem;
+  assert.deepEqual([read.revision, read.title, read.notes], [2, "新标题", "详细说明"]);
+  assert.equal(el.heading.textContent, "新标题");
+  assert.equal(page.field("title").value, "新标题");
+  const saved = store.get(item.id, access);
+  assert.deepEqual(saved.waiting, { ...item.waiting, follow_up_on: "2026-12-24" });
   await page.flush();
-  assert.equal(posts, 1);
+  assert.equal(posts, 1, "the confirmed edit must not be resent");
 });
 
 test("RAC-134 Todo renders its own words even when the global dictionary overrides them", () => {
@@ -500,7 +472,13 @@ test("TDF-04 publishing keeps private follow-up fields out of the fixed version,
   assert.equal((await publish("todo_item", item.id)).version_uuid, version_uuid);
 });
 
-test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async t => {
+function todoLibrary(t: test.TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "todo-editor-")), store = openTodoStore(home);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  return { store, access: { actor: "user", actorId: "test" } as const };
+}
+
+function todoBrowserPage() {
   const script = buildSync({
     stdin: {
       resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
@@ -527,6 +505,9 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
 
   class NodeStub {
     value = ""; textContent = ""; innerHTML = ""; className = ""; hidden = true; disabled = false; checked = false;
+    readonly validity = { valid: true };
+    readonly ownerDocument = { createElement: (): NodeStub => new NodeStub() };
+    setSelectionRange() {}
     dataset: Record<string, string> = {};
     attrs: Record<string, string> = {};
     style: Record<string, string> = {};
@@ -566,7 +547,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   const todoBrowser = runInNewContext(script + "\ntodoBrowser", {
     t: { text: word },
     format: { list: { text: (parts: string[]) => parts.join(", ") } },
-    CSS: { escape: cssEscape },
+    CSS: { escape: cssEscape }, HTMLTextAreaElement: NodeStub, Element: NodeStub,
     AbortController, CustomEvent, Event, crypto, URLSearchParams,
     clearTimeout: fakeClearTimeout,
     document: { createElement: () => new NodeStub() },
@@ -583,7 +564,10 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
       toast(_el: unknown, error: unknown) { shownFailures.push(error); },
     },
   }) as {
-    todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown>;
+    todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown> & {
+      field(name: string): NodeStub; flush(): Promise<void>; queueSave(name: string): void;
+      openDetail(id: string): Promise<void>; detailHint(text: string): void;
+    };
     listen: (page: Record<string, unknown>) => void;
     installDetail: (page: Record<string, unknown>) => void;
     installQuick: (page: Record<string, unknown>) => void;
@@ -594,7 +578,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   const host = {
     root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
     route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
-    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
+    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({ works: [] }),
     scope: { alive: true, signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
     onRefresh: () => () => {}, onOpenRecord: () => () => {},
   };
@@ -606,14 +590,18 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   page.renderBatch = () => {};
   page.renderReminders = () => {};
   page.loadReminders = async () => {};
-  page.loadWorks = async () => {};
   todoBrowser.installReview(page);
   todoBrowser.installDetail(page);
   todoBrowser.installQuick(page);
   todoBrowser.listen(page);
 
+  return { page, el: page.el as Record<string, NodeStub>, state: page.state as Record<string, unknown>,
+    todoBrowser, NodeStub, host, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads: () => loads };
+}
+
+test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async t => {
+  const { page, state, el, todoBrowser, NodeStub, host, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads } = todoBrowserPage();
   // 1. AbortError must never reveal note / detailNote or add .is-error.
-  const el = page.el as Record<string, NodeStub>;
   const abortError = new DOMException("aborted", "AbortError");
   (page.showFailure as (err: unknown) => void)(abortError);
   (page.detailFailure as (err: unknown) => void)(abortError);
@@ -645,7 +633,6 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   // 3. CSS.escape on dynamic selectors in commands.ts, detail.ts, quick.ts and review.ts.
   const trickyId = 'item"1]';
   const trickyBatch = 'batch"9]';
-  const state = page.state as Record<string, unknown>;
   state.focusBatch = trickyBatch;
   state.batches = [{ batch_id: trickyBatch, title: "Batch", notes: [], materials: [], candidates: [], created_at: "2026-01-01T00:00:00Z", status: "pending", reference_only: [] }];
   queried.length = 0;
@@ -673,9 +660,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
     "window beforeunload listener must bind with host.scope.signal");
 
   // The first add committed but lost its receipt. Another failed add must not make a retry create it twice.
-  const home = mkdtempSync(join(tmpdir(), "todo-quick-")), store = openTodoStore(home);
-  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
-  const access = { actor: "user", actorId: "test" } as const;
+  const { store, access } = todoLibrary(t);
   const lost = Object.assign(new Error("Interrupted"), { recovery: "check_result" }), refused = new Error("Refused");
   let first: ReturnType<typeof store.create> | undefined;
   page.load = async () => { throw realError; };
@@ -782,7 +767,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   page.load = () => { leaving.resolve(); return late.promise; };
   const closing = todoBrowser.runCommand(page, archive);
   await leaving.promise;
-  const loadsBefore = loads;
+  const loadsBefore = loads();
   host.scope.alive = false;
   controller.abort();
   for (const fn of cleanups) fn();
@@ -792,7 +777,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal(el.noteText.textContent, "saved");
   assert.equal(state.undo, null);
   assert.equal(timers.size, 0, "scope.own cleanup must clear active noteTimer, toastTimer and searchTimer");
-  assert.equal(loads, loadsBefore);
+  assert.equal(loads(), loadsBefore);
 });
 
 test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForMotion/load and selection bar clears with focus return", async t => {

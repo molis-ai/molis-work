@@ -111,8 +111,8 @@ const detailPaneHtml = () => `
             <section class="todo-now" data-kind="hold" data-todo-waiting aria-label="${uiText("todo.status.waiting")}" hidden>
               <div class="todo-now-head"><span class="mw-status mw-status--hold" data-mw-state="waiting"><span>${uiText("todo.wait.label")}</span></span><span class="todo-fact todo-fact--quiet">${uiText("todo.wait.hint")}</span></div>
               <div class="todo-wait">
-                <input class="mw-input" data-todo-field="waiting.who" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}">
-                <input class="mw-input" data-todo-field="waiting.what" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}">
+                <textarea class="mw-textarea" data-fit rows="1" data-todo-field="waiting.who" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}"></textarea>
+                <textarea class="mw-textarea" data-fit rows="1" data-todo-field="waiting.what" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}"></textarea>
                 <input class="mw-input" type="email" data-todo-field="waiting.address" spellcheck="false" autocomplete="off" aria-label="${uiText("todo.field.address")}" placeholder="${uiText("todo.wait.address-placeholder")}">
                 <span class="todo-wait-days"><button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="since" aria-expanded="false">${icon("clock")}<span data-todo-since-label></span></button>
                 <button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="follow" aria-expanded="false">${icon("calendar")}<span data-todo-follow-label></span></button></span>

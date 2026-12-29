@@ -1,8 +1,8 @@
-import { objectSchema as object, skillRefSchema, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
+import { objectSchema as object, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
 import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
+import { PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
 import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/characters.js";
 import type { SkillSelection } from "./agent-definitions.js";
 
@@ -126,7 +126,6 @@ export interface SkillPick {
  * plugin's own Agent round with no scene (`agent`). BL-b44-coding-scene-enum: the platform names no plugin.
  */
 export type SkillPickConsumer = string;
-export const isSkillPickConsumer = (value: unknown): value is SkillPickConsumer => value === "assistant" || value === "agent" || isPluginSceneName(value);
 
 /**
  * One active plugin scene a Skill can be bound to in the caller's scope (BL-skill-settings-installed-plugin-scenes): built-in plugins
@@ -532,7 +531,6 @@ const scope = { enum: [...SKILL_SCOPES] } as const;
 const role = { enum: Object.keys(SKILL_RESOURCE_FOLDERS) };
 
 /** Persistent identity and the scoped snapshot issued by the catalog for reads and delegation. */
-export const SKILL_REF_SCHEMA: ActionSchema = skillRefSchema;
 export const SKILL_SELECTION_SCHEMA: ActionSchema = skillSelection;
 const resourceSummary = object({ path: text, role, bytes: count });
 const sourceRef = object({ install_id: text, plugin_id: text, skill_id: text, name: text });

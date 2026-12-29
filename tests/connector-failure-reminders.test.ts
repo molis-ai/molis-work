@@ -101,7 +101,7 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   await r.send("/500");
   const [notice, ...more] = r.notices();
   assert.equal(more.length, 0);
-  assert.deepEqual([notice!.channel_id, notice!.work_id, notice!.settings_path], ["upkeep", undefined, "/settings/connectors?connector=github"]);
+  assert.deepEqual([notice!.channel_id, notice!.work_id, notice!.settings_path], ["upkeep", undefined, "/settings/connections?connector=github"]);
   assert.equal("work_id" in notice!, false, "a connection notice is about no conversation");
   assert.ok("key" in notice!.text);
   assert.equal(notice!.text.key, "workbench.assistant-connection.unavailable");
@@ -244,11 +244,11 @@ test("ASC-58 the Host writes a notice's settings address only when it is a path 
   const r = await rig(t);
   const raise = (settings_path: string, failing_since: string) => raiseConnectionNotice(r.home, { connection_id: r.connection.connection_id, revision: r.connection.updated_at,
     failure_class: "denied", failing_since, name: "Work GitHub", settings_path });
-  const refused = ["https://evil.example/settings/connectors", "//evil.example/settings/connectors", "/projects/p1/", "/settings/../projects", "/settings/connectors#x",
-    "/settings/connectors?connector=a b", "javascript:alert(1)", "/settings\\connectors", "settings/connectors"];
+  const refused = ["https://evil.example/settings/connections", "//evil.example/settings/connections", "/projects/p1/", "/settings/../projects", "/settings/connections#x",
+    "/settings/connections?connector=a b", "javascript:alert(1)", "/settings\\connections", "settings/connections"];
   refused.forEach((path, index) => assert.equal(raise(path, `2026-11-06T00:00:0${index}.000Z`), true, "the notice itself is still raised"));
-  assert.equal(raise("/settings/connectors?connector=github", "2026-11-06T00:01:00.000Z"), true);
+  assert.equal(raise("/settings/connections?connector=github", "2026-11-06T00:01:00.000Z"), true);
   const paths = r.notices().map(notice => notice.settings_path ?? null);
-  assert.deepEqual(paths.filter(path => path !== null), ["/settings/connectors?connector=github"]);
+  assert.deepEqual(paths.filter(path => path !== null), ["/settings/connections?connector=github"]);
   assert.equal(paths.filter(path => path === null).length, refused.length, "a refused address is not written; the notice offers no way to open it");
 });

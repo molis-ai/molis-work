@@ -5,7 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
-import { moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
+import { moveTabToSide, openSideTool, pressSideTool } from "./fixtures/workbench-bar.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
@@ -502,6 +502,75 @@ test("settings line up with the assistant input and leave room for the directory
   await aligned(general);
   await b.setViewport(390, 850);
   await aligned(general);
+});
+
+test("narrow settings leave the page clear but still open the requested side tool", sandboxTimeout, async t => {
+  const b = await open(t, 390, 840);
+  if (!b) return;
+  const panel = "document.querySelector('[data-side-panel]')";
+  const files = "document.querySelector('[data-side-block=files]')";
+  for (const surface of ["settings", "project-settings"]) {
+    if (surface === "settings") {
+      await b.click("[data-bar-you]");
+      await b.click('#mw-account-menu [data-directory-open="settings"]');
+    } else {
+      await b.setViewport(1440, 900);
+      await openSideTool(b, "discussion");
+      await b.waitFor("document.querySelector('[data-side-block=discussion]')?.checkVisibility()");
+      await b.setViewport(390, 840);
+      await b.settle();
+      await b.click('[data-bar-menu="projects"]');
+      await b.click('[data-project-panel] [data-directory-open="project-settings"]');
+    }
+    await b.waitFor(`document.querySelector('[data-tab-workspace]')?.dataset.exclusive === '${surface}'`);
+    await b.settle();
+    assert.equal(await b.evaluate(`${panel}.hidden`), true, surface);
+    if (await b.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'over'")) {
+      await b.key("Escape");
+      await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+    }
+    const current = "document.querySelector('[data-tab-workspace]').dataset.exclusive";
+    assert.equal(await b.evaluate(current), surface, "Escape dismisses only the directory");
+    await pressSideTool(b, "files");
+    await b.settle();
+    assert.equal(await b.evaluate(current), surface, "opening a tool keeps the settings behind it");
+    assert.equal(await b.evaluate(`${files}?.checkVisibility() && document.querySelector('[data-side-tool=files]').ariaPressed === 'true'`), true, surface);
+    await b.setViewport(412, 800);
+    await b.settle();
+    assert.equal(await b.evaluate(`${files}.checkVisibility()`), true, surface);
+    await b.click("[data-side-block=files] [data-side-close]");
+    await b.waitFor(`${panel}.hidden`);
+    assert.equal(await b.evaluate(current), surface, "closing the tool returns to the same settings");
+    await b.setViewport(390, 840);
+  }
+  await b.setViewport(1440, 900);
+  await b.waitFor("document.querySelector('[data-side-block=discussion]')?.checkVisibility()");
+});
+
+test("a restored tool never covers the main editor on a narrow screen until explicitly opened", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  const tool = "files";
+  const visible = "document.querySelector('[data-side-block=files]')?.checkVisibility()";
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click('[data-bar-menu="plugins"]');
+  await b.key("Escape");
+  await b.setViewport(390, 840);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await b.setViewport(1440, 900);
+  await b.waitFor(visible);
+  await b.setViewport(390, 840);
+  await b.reloadPage();
+  await b.waitFor(`document.querySelector('[data-work-surface="${PAGES}"]')?.checkVisibility()`);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click("[data-side-block=files] [data-side-close]");
+  await b.waitFor("document.querySelector('[data-side-panel]').hidden");
 });
 
 test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {

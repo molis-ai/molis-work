@@ -15,6 +15,7 @@ interface ActionHost extends AskHost, PlanHost, TalkHost {
   app: HTMLElement;
   render: Render;
   flow: Flow;
+  skip: ReturnType<Flow["skipAction"]>;
   welcome: Welcome;
   directories: Directories;
   uploads: Uploads;
@@ -108,8 +109,8 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "undo-tidy": () => run(() => flow.undoTidy()),
     land: () => flow.land(),
     // While the space is being set up nothing else can be pressed, but this can: it is said on that very step.
-    skip: () => flow.underway() ? flow.leave() : run(() => flow.skip()),
-    "empty-project": () => run(() => flow.skip()),
+    skip: () => host.skip.duringSetup ? host.skip.run() : run(host.skip.run),
+    "empty-project": () => run(flow.skipAction().run),
     "no-folder": () => run(() => flow.withoutFolder()),
     back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("appearance"), render()) : run(() => flow.back()),
     "setups-sort": () => flow.setups.sort(),

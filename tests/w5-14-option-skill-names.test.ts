@@ -16,7 +16,6 @@ import * as pluginAgent from "@molis-ai/molis-work-contracts/platform/plugin-age
 
 const REPOSITORY = fileURLToPath(new URL("..", import.meta.url));
 const OPTION_IDS = {
-  HOME_CONTINUE_OPTION_ID: "home.continue", HOME_ASK_OPTION_ID: "home.ask",
   INBOX_DONE_OPTION_ID: "inbox.done", INBOX_DISMISS_OPTION_ID: "inbox.dismiss", INBOX_COMPOSE_OPTION_ID: "inbox.compose",
   INBOX_VERIFY_OPTION_ID: "inbox.verify", INBOX_ADMIT_OPTION_ID: "inbox.admit",
   FEED_REAUTH_OPTION_ID: "feed.reauth", FEED_OPEN_OPTION_ID: "feed.open", FEED_SAVE_OPTION_ID: "feed.save",
@@ -42,7 +41,7 @@ function typeErrors(source: string): string[] {
 }
 const EXACT = "type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;";
 
-test("RAC-1755: the judgment-rule editor's options are Options: twelve *_OPTION_ID constants with the old values, and no *_BEHAVIOR_ID", () => {
+test("RAC-1755: the judgment-rule editor's options are Options: ten *_OPTION_ID constants with the old values, and no *_BEHAVIOR_ID", () => {
   // M9: Feed's and Inbox's options moved to the plugins that declare their scenes; the names and values are the same.
   const exported = { ...feedPlugin, ...inboxPlugin, ...functions } as Record<string, unknown>;
   for (const [name, value] of Object.entries(OPTION_IDS)) assert.equal(exported[name], value, name);

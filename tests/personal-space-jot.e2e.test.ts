@@ -50,7 +50,7 @@ test("personal home stays aligned with the composer when a failed read recovers 
   const browser = await openGoalBrowser(t, "empty", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, click, setViewport } = browser;
-  const check = async (width: number, sources: "beside" | "below" | "missing") => {
+  const check = async (width: number, sources: "below" | "missing") => {
     await setViewport(width, 900, width <= 760);
     const result = await evaluate<{ edges: number[]; overflow: number; sources: string }>(`(() => {
       const box = sel => document.querySelector(sel)?.getBoundingClientRect();
@@ -61,7 +61,7 @@ test("personal home stays aligned with the composer when a failed read recovers 
         return [r.left - line.left, r.right - line.right];
       });
       return { edges, overflow: scroll.scrollWidth - scroll.clientWidth,
-        sources: !note ? 'missing' : note.left >= body.right ? 'beside' : note.top >= body.bottom ? 'below' : 'overlap' };
+        sources: !note ? 'missing' : note.top >= body.bottom ? 'below' : 'overlap' };
     })()`);
     assert.ok(result.edges.every(d => Math.abs(d) < 1), `home vs composer at ${width}px: ${result.edges}`);
     assert.equal(result.overflow, 0);
@@ -75,8 +75,8 @@ test("personal home stays aligned with the composer when a failed read recovers 
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   await click("[data-home-status] button");
   await waitFor("document.querySelector('[data-home-sources]')?.checkVisibility() && !document.querySelector('[data-home-status] button')");
-  await check(1440, "beside");
-  for (const width of [1112, 820, 390]) await check(width, "below");
+  // One line at the foot of the page at every width (decision 132): the page's own column takes no room from it and gives it none beside.
+  for (const width of [1440, 1112, 820, 390]) await check(width, "below");
 });
 
 test("a fresh Home opens in the personal space: one card, put off for good, and a sentence that is in the to-dos", { timeout: 180_000 }, async t => {

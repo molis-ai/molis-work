@@ -221,10 +221,18 @@ function createFlowActions(
   afterReading: () => Promise<void>,
 ) {
   const { selection, page, choices, saves, requests } = host;
-  async function skip() {
-    if (selection.existing()) { location.assign(inProject(journeyOf().project_id) + "/"); return; }
-    if (host.firstRun || !selection.journey) { await Promise.resolve(saves.flush()).catch(() => {}); location.assign(inProject(PERSONAL_SPACE_PROJECT_ID) + "/"); return; }
-    if (adoption.adopting().state !== "idle") return adoption.land();
+  function skipAction() {
+    if (adoption.underway()) return { label: say("workbench.arrange.skip-wait"), run: adoption.leave, duringSetup: true };
+    const short = say("workbench.arrange.skip");
+    if (selection.existing()) return { label: say("workbench.arrange.skip-project"), short, run: () => location.assign(inProject(journeyOf().project_id) + "/") };
+    if (host.firstRun || !selection.journey) return { label: say("workbench.arrange.skip-first"), short, run: async () => {
+      await Promise.resolve(saves.flush()).catch(() => {});
+      location.assign(inProject(PERSONAL_SPACE_PROJECT_ID) + "/");
+    } };
+    if (adoption.adopting().state !== "idle") return { label: say("workbench.arrange.adopt.enter"), run: adoption.land };
+    return { label: say("workbench.arrange.skip-new"), short: say("workbench.arrange.new-empty"), run: createBlank };
+  }
+  async function createBlank() {
     await saves.flush();
     const made = await api<Journey>(requests.endpoint("adopt"), { blank: true, title: choices.title?.trim() || page.title || say("workbench.context-onboarding.new-project") });
     if (made.phase !== "complete") throw new Error(made.error ?? say("workbench.context-onboarding.saving-didn-t-finish-try-again"));
@@ -248,7 +256,7 @@ function createFlowActions(
     selection.journey = { ...await api<Journey>(requests.endpoint("secret"), { key, decision }), project_title: journeyOf().project_title };
     if (journeyOf().phase === "reading") { page.at = "talk"; watch(400); } else await afterReading();
   };
-  return { skip, back, connectMail, skipMail, chooseFolder, decideSecret };
+  return { skipAction, back, connectMail, skipMail, chooseFolder, decideSecret };
 }
 
 /**
@@ -368,8 +376,7 @@ export function createFlow(host: FlowHost) {
   return {
     load, start, begin: conv.begin, onward: conv.onward, choosePack: conv.choosePack, toMaterials: conv.toMaterials, withoutFolder: conv.withoutFolder,
     reopen: conv.reopen, answer: conv.answer, tell: conv.tell, openPlan: adoption.openPlan, showPlan: adoption.showPlan, adopt: adoption.adopt,
-    undoTidy: adoption.undoTidy, land: adoption.land, leave: adoption.leave, modelChanged, ...actions,
-    underway: adoption.underway,
+    undoTidy: adoption.undoTidy, land: adoption.land, modelChanged, ...actions,
     again: () => state.unsent ? conv.tell(state.unsent) : state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward(),
     readAgain: conv.read,
     decide: async () => { page.decide = true; await conv.settle(journeyOf().phase); },

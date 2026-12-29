@@ -4,7 +4,6 @@ import type { UiIconDeclaration, TextRef } from "./ui-surface-types.js";
 export type ConnectorAuthKind = "oauth" | "token" | "none";
 /** R8 catalog data. Headings and order for the directory’s presentation kinds and ordinary service groups. */
 export const CONNECTOR_DISPLAY_GROUPS = [
-  { id: "models", title: "workbench.settings-connectors.models", directory: [] },
   { id: "code", title: "workbench.settings-connectors.code-projects", directory: ["code", "work"] },
   { id: "mail", title: "workbench.settings-connectors.mail-calendar", directory: ["mail"] },
   { id: "docs", title: "workbench.settings-connectors.documents-notes", directory: ["files"] },

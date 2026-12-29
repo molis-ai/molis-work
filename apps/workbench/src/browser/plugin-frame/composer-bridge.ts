@@ -42,6 +42,8 @@ export interface ComposerSnapshot {
   commandMenu: { groups: { label: string; empty?: string }[]; note?: string } | null;
   /** The command chip, without its function: its × comes back as `composer-act` `chip`. */
   chip: { name: string; source: string; remove: { label: string }; prompt?: { label: string; text: string } } | null;
+  /** What the person could say, sent with one press as if they had written it. */
+  suggestions: string[];
   mentions: boolean;
   newDraftOnSend?: ComposerCommonOptions["newDraftOnSend"];
   attachments: { accept?: string; release?: boolean; pictures?: { label: string; open: string; close: string } } | null;

@@ -213,7 +213,7 @@ export const GOALS_BASE_STYLES = `
   [data-goal-view] .child-progress header p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
   [data-goal-view] .child-progress-rule { max-width: 720px; display: grid; gap: 4px; }
   [data-goal-view] .child-progress-rule strong { color: var(--ink); font-size: 12px; }
-  [data-goal-view] .child-progress--needs_confirmation .child-progress-rule strong { color: var(--blue); }
+  [data-goal-view] .child-progress--needs_confirmation .child-progress-rule strong { color: var(--accent-strong); }
   [data-goal-view] .child-progress--conflict .child-progress-rule strong { color: var(--red); }
   [data-goal-view] .child-progress > header > strong { color: var(--muted); font-variant-numeric: tabular-nums; }
   [data-goal-view] .child-progress ul { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -249,7 +249,7 @@ export const GOALS_BASE_STYLES = `
   .archive-empty svg { width: 30px; height: 30px; margin-bottom: 12px; color: var(--faint); }
   .archive-empty h1 { margin: 0 0 4px; color: var(--ink); font-size: 20px; }
   .archive-empty p { margin: 0 0 16px; }
-  .archive-empty a { color: var(--blue); text-decoration: none; }
+  .archive-empty a { color: var(--accent-strong); text-decoration: none; }
   .placement-linked-material.goal-input-waiting:has(> .goal-input-answer) { grid-template-columns: minmax(0, 1fr) auto auto; }
   .goal-input-mode { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: var(--r-tag); background: var(--surface-soft); color: var(--muted); font-size: 11px; }
   .goal-status--clarifying, .goal-status--executing, .goal-status--reviewing, .goal-status--revalidating,

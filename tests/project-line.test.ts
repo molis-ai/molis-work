@@ -13,6 +13,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { PROJECT_ARRIVAL_RELATIVE_PATH, readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
 import { projectLinesFor } from "../apps/local-host/dist/project-lines.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // The line of matters at the right of the project list (docs/design/whole-product, 项目入口): what is kept of a project while it is open,
@@ -79,7 +80,7 @@ test("nothing to show is said in one line, and never as nothing left when someth
   assert.match(drawn({ line: line() }), /还没有事项。/);
   assert.match(drawn({ line: line({ about: "长期说明" }) }), /<span>长期说明<\/span>/);
   assert.match(drawn({ line: line({ about: "长期说明" }), description: "创建时认可的一句" }), /<span>创建时认可的一句<\/span>/);
-  assert.match(drawn({}), /它的事项还没存过/);
+  assert.ok(drawn({}).includes(pageText("zh")("workbench.project-line.not-kept")));
   assert.match(drawn({ personal: true }), /存放不属于任何项目的资料/);
   assert.match(drawn({ live: true }), /aria-busy="true"/, "open and not read yet");
   assert.match(drawn({ live: true }, true), /未能读取项目近况[\s\S]*data-act="retry-line"/, "open, and reading it came to nothing");
@@ -98,7 +99,7 @@ test("the list shows what was kept while a project was open, and neither reading
   const open = () => home.host.projects().map(project => project.project_id);
 
   assert.match((await lineOf(used.project_id)).html, /data-stop="now"[\s\S]*上周该交的表/);
-  assert.match((await lineOf(never.project_id)).html, /它的事项还没存过/);
+  assert.ok((await lineOf(never.project_id)).html.includes(pageText("zh")("workbench.project-line.not-kept")));
   assert.ok(!open().includes(never.project_id), "reading the list opened nothing");
 
   // Looking at the list again and again does not keep it awake.

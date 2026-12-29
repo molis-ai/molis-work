@@ -204,7 +204,9 @@ fn tray_words() {
     }
     code.push_str("}\n");
     let resources = Path::new(&workspace).join("../../../packages/design-system/resources");
-    let skin = design_resource(&resources, "skins/pure-studio.json");
+    let spec = design_resource(&resources, "ui-spec.json");
+    let baseline = spec["baseline_skin"]["id"].as_str().expect("baseline skin");
+    let skin = design_resource(&resources, &format!("skins/{baseline}.json"));
     let font = design_resource(&resources, "fonts/system-sans.json");
     let families = font["roles"]["body"]["families"]
         .as_array()
@@ -232,20 +234,50 @@ fn tray_words() {
             })
             .collect::<String>()
     };
-    // What the shell draws itself (the edge wheel) wears the default skin too.
-    for (name, mode) in [("LIGHT_TONES", "light"), ("DARK_TONES", "dark")] {
-        let tone = |role: &str| {
-            let hex = skin[mode][role].as_str().expect("native skin role");
-            let digits = hex.strip_prefix('#').filter(|digits| digits.len() == 6);
-            digits.expect("a native skin role is #rrggbb").to_owned()
-        };
-        code.push_str(&format!(
-            "#[cfg(target_os = \"macos\")]\nconst {name}: Tones = Tones {{ paper: 0x{}, ink: 0x{}, ink_soft: 0x{} }};\n",
-            tone("paper"),
-            tone("ink"),
-            tone("ink-soft")
+    // Native drawing accepts only a registered skin identifier from the webview. Entry zero is
+    // also used before it opens, and when a newer resource isn't in this version of the shell.
+    let registry = design_resource(&resources, "registry.json");
+    let mut skins = vec![skin.clone()];
+    for row in registry["resources"].as_array().expect("UI resources") {
+        if row["kind"] != "skin" || row["id"] == format!("skin.{baseline}") {
+            continue;
+        }
+        let path = row["path"].as_str().expect("skin path");
+        skins.push(design_resource(
+            &resources,
+            path.strip_prefix("resources/")
+                .expect("registered skin file"),
         ));
     }
+    code.push_str(
+        "#[cfg(target_os = \"macos\")]\nstatic NATIVE_SKINS: &[(&str, Tones, Tones)] = &[\n",
+    );
+    for definition in &skins {
+        let id = definition["id"].as_str().expect("skin identifier");
+        let revision = definition["revision"].as_u64().expect("skin revision");
+        code.push_str(&format!("({:?},", format!("{id}@{revision}")));
+        for mode in ["light", "dark"] {
+            let tone = |role: &str| {
+                let hex = definition[mode][role]
+                    .as_str()
+                    .or_else(|| skin[mode][role].as_str())
+                    .expect("native skin role");
+                let rgb = hex.strip_prefix('#').expect("native skin role is #rrggbb");
+                assert_eq!(rgb.len(), 6);
+                u32::from_str_radix(rgb, 16).expect("native skin colour")
+            };
+            code.push_str(&format!(
+                "Tones {{ paper: {}, ink: {}, ink_soft: {}, line: {}, dark: {} }},",
+                tone("paper"),
+                tone("ink"),
+                tone("ink-soft"),
+                tone("line"),
+                mode == "dark"
+            ));
+        }
+        code.push_str("),\n");
+    }
+    code.push_str("];\n");
     let light_rule = format!(":root{{--font:{families};{}}}", colors("light"));
     let dark_rule = format!(
         "@media(prefers-color-scheme: dark){{:root{{{}}}}}",

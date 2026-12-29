@@ -59,6 +59,7 @@ const TAB_WORKSPACE_HEAD = /* @__PURE__ */ (() => `
   body.immersive-workbench .tab-scroll { display: flex; align-items: center; flex: 1 1 0%; min-width: 0; gap: 4px; overflow-x: auto; overflow-y: hidden; overflow-clip-margin: 0; position: relative; }
   body.immersive-workbench [data-tab-scroll-pad] { flex: none; width: 0; height: 1px; overflow: hidden; pointer-events: none; }
   body.immersive-workbench .tab-group { --group-color: var(--muted); position: relative; gap: 4px; height: 36px; border: 0; }
+  body.immersive-workbench .tab-group[data-tab-group] { --group-color: var(--category-mark); --category-label: var(--text); }
   body.immersive-workbench .tab-group[data-tab-group]::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--group-color); pointer-events: none; }
   body.immersive-workbench .tab-group[data-pinned-group]::after { display: none; }
   body.immersive-workbench .tab-group:not([data-tab-group="home"]) { border-left: 0; padding-left: 0; }
@@ -216,13 +217,9 @@ const TAB_WORKSPACE_TAIL = `  html[data-native-desktop="true"] body.immersive-wo
   @media(prefers-reduced-motion:reduce) { .workspace-tab-menu:popover-open { animation: none; } }
   .workspace-layout-menu > strong { display:block; padding:12px 12px 8px; font-size:12px; font-weight: var(--weight-control, 500); color:var(--muted); }
   .workspace-tab-menu input { display:block; width:calc(100% - 20px); margin:4px 12px 8px; min-height:32px; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--paper); color:var(--ink); font:inherit; font-size:13px; }
-  .workspace-tab-menu-colors { --swatch: 32px; display:grid; grid-template-columns:repeat(4, var(--swatch)); padding:4px 5px 12px; }
-  .workspace-tab-menu-colors button { position:relative; width:var(--swatch); height:var(--swatch); min-width:var(--swatch); min-height:var(--swatch); padding:0; border:0; border-radius:50%; background:transparent; }
-  .workspace-tab-menu-colors button::before { content:""; position:absolute; inset:calc((var(--swatch) - 18px) / 2); border-radius:50%; background:var(--group-color); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
-  .workspace-tab-menu-colors button[aria-current]::before { box-shadow:inset 0 0 0 2px var(--ink); }
+  .workspace-tab-menu-colors { margin: 4px auto 10px; }
   @media(max-width:760px),(pointer:coarse) {
     .workspace-layout-menu .mw-menu__item, .workspace-tab-menu input { min-height:44px; }
-    .workspace-tab-menu-colors { --swatch: 44px; }
   }
 `;
 export const TAB_WORKSPACE_STYLES = /* @__PURE__ */ (() => TAB_WORKSPACE_HEAD + TAB_WORKSPACE_TAIL)();
@@ -241,7 +238,7 @@ const GROUP = `${WORKBENCH} .tab-strip ${GROUP_IN}`;
   ${WORKBENCH} .tab-strip .tab-item[data-tab-kind="plugin"]:not([data-pinned]) { width: max-content; flex-shrink: 0; }
   ${GROUP} .tab-group-count {
     flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 6px; padding: 0 4px;
-    border-radius: var(--r-tag, 6px); background: var(--group-color); color: var(--paper); font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+    border-radius: var(--r-tag, 6px); background: var(--category-bg, var(--group-color)); color: var(--category-label, var(--paper)); font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
   }
   ${GROUP}[data-collapsed="true"] .tab-item[data-tab-kind="plugin"] { display: inline-flex; }
 
@@ -251,16 +248,16 @@ const GROUP = `${WORKBENCH} .tab-strip ${GROUP_IN}`;
     height: 28px; max-width: none; border-radius: 10px;
   }
 
-  /* A person's group is named by a small solid label in its colour; unnamed, it is a dot. */
+  /* Named groups use a tint, unnamed groups keep a dot. */
   ${GROUP} .tab-group-label, ${GROUP}[data-active="true"] .tab-group-label {
     height: 20px; min-width: 20px; margin: 0 2px; padding: 0 7px; gap: 0; border-radius: var(--r-tag, 6px);
-    background: var(--group-color); color: var(--paper); font-size: 11px; font-weight: 600;
+    background: var(--category-bg, var(--group-color)); color: var(--category-label, var(--paper)); font-size: 11px; font-weight: 600;
   }
   ${GROUP} .tab-group-label::before { display: none; }
   ${GROUP} .tab-group-label:has(.tab-group-name:empty) { min-width: 20px; padding: 0; background: transparent; }
   ${GROUP} .tab-group-label:has(.tab-group-name:empty)::before { display: block; width: 8px; height: 8px; margin: auto; border-radius: 50%; background: var(--group-color); }
   ${GROUP} .tab-group-label:has(.tab-group-name:empty):hover { background: color-mix(in srgb, var(--group-color) 14%, transparent); }
-  ${GROUP} .tab-group-label:not(:has(.tab-group-name:empty)):hover { background: color-mix(in srgb, var(--group-color) 86%, var(--ink)); }
+  ${GROUP} .tab-group-label:not(:has(.tab-group-name:empty)):hover { box-shadow: inset 0 0 0 1px var(--group-color); }
 
   /* The way back after closing a group, for a few seconds at the end of the strip. */
   ${WORKBENCH} .tab-undo-chip {

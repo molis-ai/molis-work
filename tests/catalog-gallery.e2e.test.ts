@@ -138,13 +138,23 @@ test("the gallery keeps references reachable and previews edits without changing
   const before = await evaluate(font);
   await click("[data-choice=serif]");
   assert.notEqual(await evaluate(font), before);
+  const tag = "getComputedStyle(document.querySelector('.mw-paper-preview > div span + span')).backgroundColor";
+  const initialTag = await evaluate(tag);
+  await click("[data-choice=green]");
+  assert.notEqual(await evaluate(tag), initialTag);
+  await click("[data-choice=ink]");
+  assert.equal(await evaluate(tag), initialTag);
+  assert.notEqual(await evaluate(font), before, "resetting emphasis keeps the chosen typeface");
   await open("chapter=controls#button");
   const radius = "getComputedStyle(document.querySelector('.mw-button-preview .mw-btn')).borderRadius";
   const oldRadius = await evaluate(radius);
   const ink = "getComputedStyle(document.querySelector('.mw-button-preview .mw-btn')).backgroundColor";
+  const systemInk = "getComputedStyle(document.querySelector('#button .mw-catalog__specimens .mw-btn--primary')).backgroundColor";
   const oldInk = await evaluate(ink);
-  await click("[data-choice=indigo]");
+  assert.equal(oldInk, await evaluate(systemInk));
+  await click("[data-choice=blueberry]");
   assert.notEqual(await evaluate(ink), oldInk);
+  assert.equal(await evaluate(systemInk), oldInk, "trying a color leaves the standard buttons alone");
   await click("[data-choice='24']");
   assert.equal(await evaluate(radius), "24px");
   await click("[data-local-reset]");
@@ -261,4 +271,41 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.ok(await evaluate(`${last}.disabled && ${last}.getBoundingClientRect().bottom <= ${dialog}.getBoundingClientRect().bottom`),
     "disconnected tasks are readable through the end of the list even when the information column wraps below the thread");
   assert.ok(await evaluate(`${doc}.scrollingElement.scrollWidth <= ${doc}.scrollingElement.clientWidth`));
+});
+
+test("the collaboration gallery keeps decision and context text readable on its tinted backgrounds", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { navigate, command, sessionId, origin, evaluate, waitFor, click } = b;
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=platform&lang=zh#collab` }, sessionId));
+  await waitFor("document.querySelector('#collab .mw-example-nav select')?.checkVisibility()");
+  for (const mode of ["light", "dark"]) {
+    await click("[popovertarget=board-colors]");
+    await click(`#board-colors [data-theme-option=${mode}]`);
+    await waitFor(`document.documentElement.dataset.resolvedTheme === '${mode}'`);
+    await click("[popovertarget=board-colors]");
+    for (const target of [".mw-decision", ".mw-brought__note"]) {
+      const ratio = await evaluate<number>(`(() => {
+        const el = document.querySelector('#collab ${target}');
+        const select = document.querySelector('#collab .mw-example-nav select');
+        select.value = el.closest('[data-example]').dataset.example;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        if (!el.checkVisibility() || !el.innerText.trim()) throw new Error('Missing collaboration sample');
+        const { color, backgroundColor } = getComputedStyle(el);
+        const ctx = document.createElement('canvas').getContext('2d');
+        const light = paint => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = paint;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+          if (alpha !== 255) throw new Error('Measure against the composited backdrop');
+          const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          return 0.2126 * linear(r / 255) + 0.7152 * linear(g / 255) + 0.0722 * linear(b / 255);
+        };
+        const a = light(color), b = light(backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      })()`);
+      assert.ok(ratio >= 4.5, `${mode} ${target}: ${ratio}`);
+    }
+  }
 });

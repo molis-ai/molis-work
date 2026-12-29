@@ -20,21 +20,16 @@ body.immersive-workbench.mw-wls-page {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  --wl-ground: color-mix(in srgb, var(--ink) 3.3%, var(--paper));
-  --wl-fill: color-mix(in srgb, var(--ink) 5%, var(--paper));
-  --wl-line: color-mix(in srgb, var(--ink) 9%, transparent);
-  --wl-low: color-mix(in srgb, var(--ink) 61%, var(--paper));
-  --wl-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent), 0 2px 4px -2px rgb(0 0 0 / 8%), 0 12px 32px -14px rgb(0 0 0 / 16%);
-  --wl-run: light-dark(#4369c5, #94afff);
-  --wl-wait: light-dark(#97550b, #f2b76b);
-  --wl-bad: light-dark(#bf4147, #fa9294);
-  --wl-ok: light-dark(#308267, #7aceab);
+  --wl-ground: var(--surface-soft);
+  --wl-fill: var(--control-fill);
+  --wl-line: var(--hairline);
+  --wl-low: var(--ink-soft);
+  --wl-shadow: var(--lift-2);
+  --wl-run: var(--tone-progress);
+  --wl-wait: var(--tone-attention);
+  --wl-bad: var(--tone-blocked);
+  --wl-ok: var(--tone-done);
   --wl-edge: clamp(12px, 3.6vw, 36px);
-}
-html[data-resolved-theme=dark] body.immersive-workbench.mw-wls-page {
-  --wl-ground: color-mix(in srgb, var(--ink) 3.8%, var(--paper));
-  --wl-fill: color-mix(in srgb, var(--ink) 8%, var(--paper));
-  --wl-shadow: 0 0 0 1px var(--wl-line), 0 10px 26px -10px rgb(0 0 0 / 45%);
 }
 body.immersive-workbench.mw-wls-page .mw-wls {
   gap: clamp(34px, 5.4vw, 60px);
@@ -44,7 +39,7 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   font-size: 14px;
   line-height: 1.5;
   & [hidden] { display: none; }
-  & :focus-visible { outline: 2px solid var(--wl-run); outline-offset: 2px; }
+  & :focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   & .mw-wls__item { gap: 18px; align-content: start; grid-template-columns: minmax(0,1fr); scroll-margin-top: 12px; }
   & .mw-wls__stage { padding: 0; border-radius: 0; background: none; gap: 22px; grid-template-columns: minmax(0,1fr); }
   & .mw-wls__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; min-height: 33px; }
@@ -57,7 +52,7 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   }
   & .mw-wls__choices button:hover { color: var(--ink); }
   & .mw-wls__choices button[aria-pressed=true] {
-    color: var(--ink); font-weight: 550; background: var(--popover); box-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 0 0 1px rgb(0 0 0 / 3%);
+    color: var(--ink); font-weight: 550; background: var(--popover); box-shadow: var(--lift-1);
   }
   & [data-wl-example] { min-width: 0; scroll-margin-top: 16px; }
   & [data-wl-example] > h3 { font-size: 13px; color: var(--wl-low); font-weight: 500; margin: 0 0 10px; grid-column: 1/-1; }
@@ -73,7 +68,7 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   & .mw-btn[data-place-change] { padding: 3px 7px; min-height: 24px; font-size: 12px; }
   & .mw-btn:not(:disabled, [data-wl-page] *):hover { background: color-mix(in srgb, var(--ink) 9%, var(--paper)); color: var(--ink); }
   & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled, [data-wl-page] *) {
-    background: var(--ink); color: var(--paper); box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(0 0 0 / 12%);
+    background: var(--ink); color: var(--paper); box-shadow: var(--lift-1);
   }
   & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled, [data-wl-page] *):hover {
     background: color-mix(in srgb, var(--ink) 85%, var(--paper));
@@ -309,7 +304,7 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   & .assistant-main .assistant-head { box-shadow: none; }
   & .info-tabs { background: transparent; padding: 0; gap: 2px; }
   & .info-tab { padding: 6px; min-height: 30px; gap: 5px; color: var(--wl-low); font-size: 12px; border: 0; box-shadow: none; }
-  & .info-tab[aria-selected=true] { background: var(--popover); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+  & .info-tab[aria-selected=true] { background: var(--popover); color: var(--ink); box-shadow: var(--lift-1); }
   & .info-tab .work-dg { width: 11px; height: 11px; }
   & .work-place-counts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 14px 0 24px; }
   & .work-place-n { gap: 7px; background: none; padding: 6px; justify-content: flex-start; min-height: 32px; }
@@ -693,6 +688,7 @@ export function renderMolisWorkLineSpecimen(htmlLang: string, appearance?: Workb
   <style>${FRAME_STYLES}${studio.css}${WORK_LINE_FRAME_STYLES}${CATALOG_FRAME_SCROLL}</style>
 </head>
 <body class="immersive-workbench mw-wls-page" data-ui-skin="${studio.scope}">
+  <script>${studio.script}</script>
   ${renderIconSprite()}
   <main class="mw-wls" data-wl-board>${renderWorkLineSpecimens(htmlLang)}</main>
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${FRAME_SCRIPT}</script>

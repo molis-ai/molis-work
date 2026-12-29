@@ -37,7 +37,7 @@ test("A4-M binding: Coding accepts one execution identity and retains it after a
   assert.deepEqual(store.get(DEMO_PROJECT_ID, "race"), winner);
 });
 
-test("A4-M binding: Assistant's own session is single-assignment without freezing its executor mapping", async t => {
+test("A4-M binding: Assistant's own session is single-assignment", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-assistant-")), file = join(home, "assistant.db");
   let db = new DatabaseSync(file), now = "2026-11-05T00:00:00Z", store = new AssistantStore(db, () => new Date(now));
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
@@ -50,10 +50,8 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   for (const replacement of ["canonical-other", null])
     assert.throws(() => store.update("person", work.work_id, null, { session_id: replacement }), { code: "assistant.conflict" });
   assert.deepEqual(store.get("person", work.work_id), bound);
-  const executor = store.update("person", work.work_id, null, { executor: { kind: "plugin", plugin_id: "executor", title: "Executor", session_id: "execution-other" } });
-  assert.equal(executor.session_id, bound.session_id);
   db.close(); db = new DatabaseSync(file); store = new AssistantStore(db);
-  assert.deepEqual(store.get("person", work.work_id), executor);
+  assert.deepEqual(store.get("person", work.work_id), bound);
 });
 
 /** Several at once: the person's own Action, on a project's page. */

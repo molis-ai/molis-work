@@ -12892,6 +12892,9 @@
     },
     "workbench.settings-work-records.st-kept": "Retention period sufficient",
     "workbench.settings-work-records.st-will-lose": "Retention period too short",
+    "workbench.settings-work-records.period-warning": "Keeping only the last {days} days may delete older records.",
+    "workbench.settings-work-records.period-cancel": "Keep current setting",
+    "workbench.settings-work-records.period-apply": "Change to {days} days",
     "workbench.settings-work-records.clean-done-title": {
       "plural_arg": "count",
       "forms": {

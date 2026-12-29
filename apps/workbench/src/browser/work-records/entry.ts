@@ -19,6 +19,7 @@ import {
   btnHtml,
   cleanupScopePayload,
   confirmedCleanupScope,
+  needsRetentionConfirmation,
   renderCleanTab,
   renderCleanupDialog,
   renderGapsTab,
@@ -190,6 +191,13 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const act = target.closest<HTMLElement>("[data-wr-act]")?.dataset.wrAct;
     if (!act) return;
     if (act === "reload") { void loadAll(); return; }
+    if (act === "cancelPeriod") {
+      S.periodDraft = undefined;
+      render();
+      root.querySelector<HTMLElement>("[data-wr-period]")?.focus();
+      return;
+    }
+    if (act === "applyPeriod" && S.periodDraft) { void updateSettings({ retention_mode: S.periodDraft }); return; }
     if (act === "pause") { void updateSettings({ paused: true }, readText("workbench.settings-work-records.paused-alert-title")); return; }
     if (act === "resume") { void updateSettings({ paused: false }, readText("workbench.settings-work-records.st-recording")); return; }
     if (act === "openDlg") { S.dlgOpen = true; S.preview = null; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
@@ -230,7 +238,16 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const t = e.target;
     if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
     if (t instanceof HTMLInputElement && t.dataset.wrUse) { void updateSettings({ uses: { [t.dataset.wrUse]: t.checked } }); return; }
-    if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period")) { void updateSettings({ retention_mode: t.value as ObservationRetentionMode }); return; }
+    if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period") && S.settings && !S.busy) {
+      const next = t.value as ObservationRetentionMode;
+      const current = S.settings.retention;
+      S.periodDraft = needsRetentionConfirmation(current, next) ? next : undefined;
+      if (S.periodDraft || next === current.mode) {
+        render();
+        root.querySelector<HTMLElement>("[data-wr-act=cancelPeriod]")?.focus();
+      } else void updateSettings({ retention_mode: next });
+      return;
+    }
     if (t instanceof HTMLInputElement && t.dataset.wrAct === "remToggle") {
       if (t.checked) { S.editingRem = true; S.remDraftGb = 2; render(); } else void updateSettings({ space_reminder_bytes: null });
       return;
@@ -292,6 +309,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   };
 
   const render = () => {
+    if (S.tab !== "clean") S.periodDraft = undefined;
     root.querySelectorAll<HTMLElement>("[data-wr-tab]").forEach((btn) => {
       const active = btn.dataset.wrTab === S.tab;
       btn.classList.toggle("is-active", active);
@@ -349,6 +367,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       ]);
       if (!root.isConnected) return;
       for (const preference of preferences.values) revisions.set(preference.key, preference.revision);
+      S.periodDraft = undefined;
       S.settings = settings; S.space = space;
       render();
     } catch (err) { if (root.isConnected) showError(err); }
@@ -371,6 +390,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
         const saved = await postObservation<SettingsValues>("preferences/write", pending, readText("workbench.settings-work-records.save-failed"));
         for (const setting of saved.values) revisions.set(setting.key, setting.revision);
         pending = undefined;
+        if (patch.retention_mode !== undefined) S.periodDraft = undefined;
         S.settings = await postObservation<ObservationSettingsView>("settings");
       } else {
         try { S.settings = await postObservation<ObservationSettingsView>("settings/set", patch, readText("workbench.settings-work-records.save-failed")); }

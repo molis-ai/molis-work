@@ -1,11 +1,11 @@
 {
   "revision": "a1e62b1de350aa98b1dfe924683e5956074d965d",
-  "generatedAt": "2026-12-29T19:08:27Z",
+  "generatedAt": "2026-12-29T19:10:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 3,
-    "ready": 3,
+    "active": 4,
+    "next": 6,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,16 +14,19 @@
     "active": [
       "114-2",
       "115-3",
-      "116-4"
+      "116-4",
+      "117-4"
     ],
     "next": [
       "114-4",
       "115-4",
-      "116-5"
+      "115-12",
+      "116-5",
+      "117-5",
+      "118-5"
     ],
     "ready": [
       "114-3",
-      "117-4",
       "122-3"
     ],
     "design": [],
@@ -6878,15 +6881,19 @@
       "batch": "117",
       "title": "每日简报、调度与中断恢复",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4649"
+      ],
+      "openPrs": [
+        "4649"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4649 lane/117-4-scheduled-brief",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8579,7 +8586,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-4",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8621,7 +8628,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-4",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8642,7 +8649,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-4",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -10142,6 +10149,10 @@
     {
       "number": 4648,
       "title": "统一同页视图切换的选中样式，校正窄窗搜索框"
+    },
+    {
+      "number": 4650,
+      "title": "117-2 审查整改：核对过才说「已办到」，排队的说清在等什么"
     }
   ]
 }

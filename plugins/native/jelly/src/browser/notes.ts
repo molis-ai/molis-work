@@ -235,10 +235,10 @@ async function saveNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
   }
 }
 
-async function openNote(ctx: NotesCtx, id: string): Promise<boolean> {
+async function openNote(ctx: NotesCtx, id: string, selected?: () => boolean): Promise<boolean> {
   const { state, host } = ctx;
   const request = ++ctx.openSeq, previous = state.note, tab = state.tab;
-  const current = () => !host.scope.signal.aborted && request === ctx.openSeq && previous === state.note && state.tab === tab;
+  const current = () => !host.scope.signal.aborted && request === ctx.openSeq && previous === state.note && state.tab === tab && selected?.() !== false;
   await saveNote(ctx, previous);
   if (!current() || previous.conflict || previous.dirty || previous.saving) return false;
   const before = previous.body, day = previous.day;
@@ -290,7 +290,7 @@ export function createNotesController(deps: NotesDeps) {
     },
     queueSave: (editor: NoteEditor) => queueNoteSave(ctx, editor),
     saveNote: (editor: NoteEditor) => saveNote(ctx, editor),
-    openNote: (id: string) => openNote(ctx, id),
+    openNote: (id: string, selected?: () => boolean) => openNote(ctx, id, selected),
     deleteNote: (editor: NoteEditor) => deleteNote(ctx, editor),
   };
 }

@@ -62,10 +62,12 @@ export function jellyWorkEvents(store: JellyStore, window: { now: string; to: st
       if (seen.has(id)) return [];
       seen.add(id);
       const title = entry.title.trim() || t.text("jelly.item.untitled");
+      // The line tracks the series. Its link opens the particular occurrence shown, even if a note has the same ID.
+      const open = { kind: "item", surface: JELLY_PLUGIN_ID, id: entry.id, view: "calendar", title, label: t.text("jelly.work-event.open") } as const;
       return [{ event_id: "jelly:" + entry.id, subject: { kind: JELLY_ITEM_SUBJECT_KIND, id }, title,
         summary: entry.start_time === null ? t.text("jelly.work-event.all-day") : t.text("jelly.work-event.starts", { time: { kind: "date", at, style: "time" } }),
         content: entry.notes, facts: [], category: "personal", placement: "today", occurred_at: at, scheduled_at: at, needs_attention: false,
-        open: { kind: "item", surface: JELLY_PLUGIN_ID, id, title, label: t.text("jelly.work-event.open") } }];
+        open }];
     });
 }
 

@@ -277,15 +277,16 @@ async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
 export function createEntryOpener(state: Pick<JellyState, "occurrences" | "selected" | "draft" | "tab">,
   signal: AbortSignal, read: (id: string) => Promise<{ series?: JellySeries }>) {
   let opening = 0;
-  async function openEntry(id: string): Promise<void> {
+  async function openEntry(id: string, target?: { series: JellySeries | undefined; current(): boolean }): Promise<void> {
     const request = ++opening;
     const entry = state.occurrences.find(occurrence => occurrence.id === id);
     if (!entry || state.draft) return;
     const draft = buildDraft(entry, state.selected);
     if (entry.series_id) {
       // An empty rule on a saved series means the person chose to stop it. Never publish a draft while its rule is still unknown.
-      const { series } = await read(entry.series_id);
-      if (request !== opening || signal.aborted || state.tab !== "calendar" || state.draft) return;
+      const series = target?.series?.id === entry.series_id && target.series.revision === entry.revision
+        ? target.series : (await read(entry.series_id)).series;
+      if (request !== opening || signal.aborted || state.tab !== "calendar" || state.draft || target?.current() === false) return;
       if (!series) throw new Error(uiText.text("jelly.error.series-missing"));
       draft.series = series;
       draft.rule = series.rule;
@@ -620,21 +621,24 @@ function createEntryOps(deps: Omit<EntryCtx, "calendarSeq" | "adding" | "pending
   };
 }
 
-function bindSelectItem(host: JellyHost, state: JellyState, deps: {
+export function bindSelectItem(host: JellyHost, state: JellyState, deps: {
   run: (work: () => Promise<unknown> | unknown) => void;
   show: (change: () => void) => Promise<void>;
   paint: () => void;
-  openNote: (id: string) => Promise<boolean>;
+  openNote: (id: string, selected?: () => boolean) => Promise<boolean>;
   loadNotes: () => Promise<void>;
-  openEntry: (id: string) => Promise<void>;
+  openEntry: ReturnType<typeof createEntryOpener>["openEntry"];
 }): void {
   const { root } = host;
+  let selection = 0;
   root.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; directory?: DirectoryPageQuery } | null>).detail;
+    const request = ++selection, current = () => request === selection && !host.scope.signal.aborted;
+    const detail = (event as CustomEvent<{ itemId?: unknown; view?: unknown; quiet?: unknown; directory?: DirectoryPageQuery } | null>).detail;
     if (detail?.directory) {
       event.preventDefault();
       const query = detail.directory.search ?? "";
       deps.run(() => deps.show(() => {
+        if (!current()) return;
         state.tab = "notes";
         state.note = blankNote();
         state.noteQuery = query;
@@ -648,35 +652,55 @@ function bindSelectItem(host: JellyHost, state: JellyState, deps: {
       // A refused read is said as the platform says it, never as gone (VUX-12).
       let refused = false, reason: unknown;
       const settle = (error: unknown): null => {
+        if (!current()) return null;
         const failure = error as Failure | null;
         reason = error;
         refused = Boolean(host.readRefusal(failure?.status ?? 0, failure?.code));
         if (refused || failure?.status === 404 || failure?.code === "jelly.not_found") return null;
         throw error;
       };
-      try {
-        if (!await deps.openNote(id)) return;
-        await deps.loadNotes();
-        const selected = state.note.note;
-        if (selected && !state.noteQuery && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
-        state.tab = "notes";
-        deps.paint();
-        return;
-      } catch (error) {
-        settle(error); /* not a note: an entry */
+      const calendar = detail?.view === "calendar";
+      if (!calendar) {
+        try {
+          if (!await deps.openNote(id, current) || !current()) return;
+          await deps.loadNotes();
+          if (!current()) return;
+          const selected = state.note.note;
+          if (selected && !state.noteQuery && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
+          state.notice = null;
+          state.tab = "notes";
+          deps.paint();
+          return;
+        } catch (error) {
+          if (!current()) return;
+          settle(error); /* not a note: an entry */
+        }
       }
       const found = refused ? null : await call<{ item?: JellyItem; series?: JellySeries }>(host, "jelly.item.get", { id }).catch(settle);
-      const entry = found?.item ?? found?.series;
-      if (!entry) {
+      if (!current()) return;
+      const unreadable = () => {
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
         if (!quiet || refused) { state.notice = { error: reason }; deps.paint(); }
-        return;
-      }
-      // One day of a repeating entry is named by it, `<series>@<day>`, as a reminder does; it may have been moved to another since.
+      };
+      const entry = found?.item ?? found?.series;
+      if (!entry) return unreadable();
+      // The original day identifies an occurrence even after it moves. Never replace a deleted target with another day.
       const named = found?.series && id.split("@")[1], today = localDate();
+      if (calendar && found?.series && (!named || found.series.exceptions[named]?.deleted)) return unreadable();
       const day = found?.item ? entry.start_date : named ? found.series!.exceptions[named]?.patch?.start_date ?? named : entry.start_date > today ? entry.start_date : today;
-      await deps.show(() => { state.tab = "calendar"; state.anchor = day; state.selected = day; });
-      if (found?.item || named) { await deps.openEntry(named ? id : entry.id); deps.paint(); }
+      let shown = false;
+      await deps.show(() => {
+        if (!current() || state.draft) return;
+        shown = true;
+        state.notice = null;
+        state.tab = "calendar";
+        state.anchor = state.selected = day;
+      });
+      const selected = () => current() && state.tab === "calendar" && state.selected === day;
+      if (!shown || !selected() || state.load !== "ready" || state.draft || !(found?.item || named)) return;
+      if (!state.occurrences.some(row => row.id === id)) return unreadable();
+      await deps.openEntry(id, { series: found?.series, current: selected });
+      if (selected()) deps.paint();
     });
   });
 }

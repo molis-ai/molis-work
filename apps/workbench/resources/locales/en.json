@@ -10595,7 +10595,7 @@
     "workbench.settings-memory.choose-valid-expiry-time": "Choose a valid expiry time",
     "workbench.settings-memory.edit": "Edit",
     "workbench.settings-memory.export": "Export",
-    "workbench.settings-memory.exported": "Exported",
+    "workbench.settings-memory.exported": "Download started. Check that the file was saved.",
     "workbench.settings-memory.file-not-memory-package": "This file isn’t a memory export.",
     "workbench.settings-memory.imported-n": {
       "plural_arg": "count",
@@ -10618,7 +10618,7 @@
         "other": "{count} memories weren’t imported (need approval or can’t be saved)"
       }
     },
-    "workbench.settings-memory.unread": "Couldn’t load memory settings right now. Your settings are still intact.",
+    "workbench.settings-memory.unread": "Couldn’t load the latest memory settings.",
     "workbench.settings-memory.incomplete-history-only-text-can-adopted": "Incomplete history; only the text can be adopted",
     "workbench.settings-memory.loading": "Loading…",
     "workbench.settings-memory.memory": "Memory",
@@ -16850,7 +16850,7 @@
     "workbench.settings-memory.tidy-hint": "Automatically merge duplicate memories when idle. You can undo a merge. Turn this off to review each pair first. Your own text stays unchanged.",
     "workbench.settings-memory.follow": "Custom settings for this project",
     "workbench.settings-memory.follow-hint": "The options above use this project’s settings.",
-    "workbench.settings-memory.follow-again": "Use Personal Space settings",
+    "workbench.settings-memory.follow-again": "Restore project defaults",
     "workbench.settings-memory.who": "Who can access your memories",
     "workbench.settings-memory.who-note": "If a plugin reads another plugin’s categories, it tells you at install. You can turn access off here anytime.",
     "workbench.settings-memory.opens-all": "Every category",

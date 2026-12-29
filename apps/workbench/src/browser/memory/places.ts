@@ -31,7 +31,7 @@ export function spacesPicker(options: { value: readonly string[]; projects: Read
     paint();
     node.querySelector<HTMLElement>(tick ? `[data-memory-tick="${CSS.escape(tick)}"]` : `[data-memory-arg="${arg}"]`)?.focus();
     const next = mode && mode !== "projects" ? spacesOf(mode) : tick && !options.confirm ? [...ticked] : [];
-    if (next.length && !samePlaces(next, chosen)) options.choose(chosen = next);
+    if (next.length && (options.confirm || !samePlaces(next, chosen))) options.choose(chosen = next);
   });
   paint();
   return node;

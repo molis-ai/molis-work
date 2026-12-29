@@ -12023,6 +12023,7 @@
     "workbench.side-panel-files.keyword": "Keyword",
     "workbench.side-panel-files.format-unavailable": "Preview is unavailable for {format} files.",
     "workbench.side-panel-files.load-more": "Load more",
+    "workbench.side-panel-files.search-next-page": "Search the next page",
     "workbench.side-panel-files.loading-materials": "Loading materials…",
     "workbench.side-panel-files.local-file": "Local files",
     "workbench.side-panel-files.new-suggestion": "New suggestion",

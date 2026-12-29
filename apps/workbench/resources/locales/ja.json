@@ -10971,6 +10971,7 @@
     "workbench.side-panel-files.keyword": "キーワード",
     "workbench.side-panel-files.format-unavailable": "ここでは {format} ファイルをプレビューできません。",
     "workbench.side-panel-files.load-more": "さらに読み込む",
+    "workbench.side-panel-files.search-next-page": "次のページも検索",
     "workbench.side-panel-files.loading-materials": "資料を読み込み中…",
     "workbench.side-panel-files.local-file": "ローカルファイル",
     "workbench.side-panel-files.new-suggestion": "新しい提案",

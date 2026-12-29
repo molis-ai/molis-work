@@ -57,7 +57,7 @@ export function paintFileList(
       const items = held.items.filter(
         (item) => !match || (item.title + " " + item.folder.join("/")).toLowerCase().includes(match),
       );
-      if (!items.length && !held.error) return "";
+      if (!items.length && !held.error && !held.next) return "";
       const byFolder = new Map<string, FileEntry[]>();
       for (const item of items) {
         const key = item.folder.join(" / ");
@@ -110,11 +110,13 @@ export function paintFileList(
         "</h3>" +
         (held.error ? '<p class="side-files-note" data-source-error="' + esc(source.id) + '"></p>' : "") +
         rows +
-        (held.next && !query
+        (held.next
           ? '<button class="mw-btn mw-btn--ghost mw-btn--sm side-files-more" type="button" data-side-files-more="' +
             esc(source.id) +
             '">' +
-            esc(globalThis.t.text("workbench.side-panel-files.load-more")) +
+            esc(query
+              ? globalThis.t.text("workbench.side-panel-files.search-next-page")
+              : globalThis.t.text("workbench.side-panel-files.load-more")) +
             "</button>"
           : "") +
         "</section>"

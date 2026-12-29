@@ -11101,6 +11101,7 @@
     "workbench.side-panel-files.keyword": "关键词",
     "workbench.side-panel-files.format-unavailable": "这里暂时无法预览 {format} 文件。",
     "workbench.side-panel-files.load-more": "加载更多",
+    "workbench.side-panel-files.search-next-page": "在下一页查找",
     "workbench.side-panel-files.loading-materials": "正在读取资料…",
     "workbench.side-panel-files.local-file": "本地文件",
     "workbench.side-panel-files.new-suggestion": "有新建议",

@@ -2584,6 +2584,16 @@ test("MLN-06 a switch waits for drafts, stays on failure and keeps the last choi
   assert.equal(calls.length, 1);
 });
 
+test("MLN-29 this window keeps the confirmed item or home when another window switches before the list returns", async () => {
+  const menu = mainlinePanel().mount();
+  requestHandler = async (path, init) => launchView(path === "/api/mainline/switch" ? (init!.body as { item_id: string | null }).item_id : "i2");
+  await menu.refresh(false);
+  for (const target of ["i1", null]) {
+    await menu.switchTo(target);
+    assert.equal(menu.current(), target);
+  }
+});
+
 for (const delay of ["initial", "switch", "read"]) test("MLN-06 edits made during a delayed " + delay + " are not disposed", async () => {
   const gate = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
   let dirty = false, current: string | null = delay === "initial" ? "i1" : null;

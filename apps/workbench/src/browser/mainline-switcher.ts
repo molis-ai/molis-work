@@ -358,6 +358,10 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   // Several choices can wait on the same draft save. Only the last one may switch.
   let saving: Promise<boolean> | undefined;
   const saveBeforeSwitch = () => saving ??= host.beforeSwitch?.()?.finally(() => { saving = undefined; });
+  // The project-wide selection can change between a confirmed switch and reading the list.
+  const forWindow = (next: MainlineViewResponse, current: string | null | undefined) =>
+    current === undefined || current === next.mainline.current || (current !== null && !next.mainline.groups.some(group => group.items.some(entry => entry.item_id === current)))
+      ? next : { ...next, mainline: { ...next.mainline, current } };
   /** This window stays with the matter in hand, so nothing moves away from under the person. */
   const readView = async (emit: boolean): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
@@ -366,7 +370,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     try {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
-      if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
+      next = forWindow(next, lastCurrent);
       const firstRead = !hydrated, prev = (firstRead ? host.itemAtOpen : lastCurrent) ?? null, stood = view;
       if (prev !== next.mainline.current) {
         const ready = saveBeforeSwitch();
@@ -408,9 +412,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const ready = saveBeforeSwitch();
       if (ready && (!await ready || switchToken !== switchGeneration || prev !== view.mainline.current)) return;
       const firstEntry = Boolean(itemId && !visited.has(itemId));
-      await api("/api/mainline/switch", { item_id: itemId });
+      const { mainline } = await api<MainlineResult>("/api/mainline/switch", { item_id: itemId });
       if (switchToken !== switchGeneration) return;
-      const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
+      const next = forWindow(await api<MainlineViewResponse>("/api/mainline/items/view", {}), mainline.current);
       // Only a later switch puts this one off. Reads of the matters come and go beside it (the switch itself sets one going) and give way to it.
       if (switchToken !== switchGeneration) return;
       // Pages are editable while both requests run. Include later typing and newly opened pages before changing the layout.

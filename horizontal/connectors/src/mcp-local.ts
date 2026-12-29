@@ -133,6 +133,13 @@ export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
   } catch { throw localMcpInvalid(); }
 }
 
+/** A prepared or saved launch must still resolve to the exact paths shown to the person. */
+export function pinnedLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
+  const launch = validateLocalMcpLaunch(input);
+  if (launch.executable !== input.executable || launch.cwd !== input.cwd) throw localMcpInvalid();
+  return launch;
+}
+
 /** Values are accepted only by the protected form and kept in the existing secret owner. */
 export function localMcpEnvironment(launch: LocalMcpLaunch, values: Record<string, string>): Record<string, string> {
   if (Object.keys(values).length !== launch.environment_names.length || launch.environment_names.some(name => typeof values[name] !== "string" || !values[name] || values[name].includes("\0") || values[name].length > 65536)) throw localMcpInvalid();
@@ -155,8 +162,7 @@ export async function openMcpProgram(home: string, program: Omit<McpLocalProgram
 
 export async function openLocalMcpSession(home: string, config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
   events: Pick<McpLocalProgram, "signal" | "onNotification" | "onEnded"> = {}): Promise<McpSession> {
-  const launch = validateLocalMcpLaunch(config.launch);
-  if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw localMcpInvalid();
+  const launch = pinnedLocalMcpLaunch(config.launch);
   const values = localMcpEnvironment(launch, environment);
   events.signal?.throwIfAborted();
   requireSynchronous(current().assertCurrent?.());
@@ -224,7 +230,8 @@ export async function connectLocalMcp(home: string, input: { displayName: string
   environment: Record<string, string>; connectionId?: string; expectedRevision?: string; setupId?: string },
   options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void>; submission?: ReturnType<typeof startConnectorSetupSubmission> }) {
   if (!input.displayName.trim()) throw connectorErrors["connector.mcp.configuration"]("Missing connection name", { key: "workbench.connectors.error.name-required" });
-  const launch = validateLocalMcpLaunch(input.launch), environment = localMcpEnvironment(launch, input.environment);
+  const launch = options.submission || input.setupId ? pinnedLocalMcpLaunch(input.launch) : validateLocalMcpLaunch(input.launch);
+  const environment = localMcpEnvironment(launch, input.environment);
   const id = input.connectionId ?? randomUUID();
   const previous = withConnectorConnections(home, store => store.get(id), true);
   if (previous?.updated_at !== input.expectedRevision || Boolean(input.connectionId) !== Boolean(previous) || previous && (previous.service_id !== CUSTOM_MCP_SERVICE || previous.auth_method !== "mcp")) throw connectorErrors["connector.connection.invalid"]("Original connection changed during local MCP setup", { key: "workbench.connectors.error.setup-changed" });

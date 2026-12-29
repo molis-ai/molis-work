@@ -26,7 +26,7 @@ import {
 import { hostLog, readWorkbenchText, resolveActionErrorText, runProgram, untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import type { RegisteredConnectionService } from "./integration-declarations.js";
-import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-local.js";
+import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, pinnedLocalMcpLaunch } from "./mcp-local.js";
 import {
   activateConnectorConnection, cancelConnectorAuthorization, type ConnectorActivation, connectorAuthorizationStatus, type ConnectorSetupPlan,
   prepareConnectorAuthorization, reopenFailedCliAuthorization, requireConnectorInitiator, setupInitiatorOf, startConnectorSetupSubmission,
@@ -560,7 +560,7 @@ export async function submitLocalMcpSetup(home: string, id: string, environment:
   if (!setup || !plan || request?.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
   if (environment === undefined && plan.environment_names.length) return { status: "needs_person" as const, authorization_id: id, url: `/settings/connections?setup=${id}` };
   const launch = { executable: plan.source.executable, args: plan.args, cwd: plan.cwd, environment_names: plan.environment_names, ...(isolated ? {} : { isolation: "off" as const }) };
-  validateLocalMcpLaunch(launch);
+  pinnedLocalMcpLaunch(launch);
   const values = localMcpEnvironment(launch, environment ?? {});
   await control.beforeEffect(); control.signal?.throwIfAborted();
   const pending = startConnectorSetupSubmission(home, id, setup)!;

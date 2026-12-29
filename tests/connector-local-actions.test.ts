@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectorLocalActions } from "@molis-ai/molis-work-service-connectors/testing";
-import { connectorManagementActions, listConnectorConnectionViews, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorManagementActions, listConnectorConnectionViews, submitLocalMcpSetup, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
@@ -45,6 +45,33 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }), { code: "actions.connection_unavailable" });
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 2);
 });
+test("S-36 a prepared local program keeps the exact working directory the person reviewed", { skip: process.platform === "win32" }, async t => {
+  const home = await openTestHome(t), actions = home.host.homeActionClient();
+  for (const when of ["before", "during"] as const) {
+    const folder = join(realpathSync(home.home), when);
+    mkdirSync(folder);
+    const prepared = await actions.invoke(caller, connectorLocalActions.prepare, {
+      display_name: "Local fixture", source: { kind: "executable", executable: realpathSync(process.execPath) },
+      args: [], cwd: folder, environment_names: [],
+    }) as { authorization_id: string };
+    // Only empty test directories. The second guard stops the operation before any process could start.
+    const move = () => {
+      renameSync(folder, folder + "-moved");
+      symlinkSync(folder + "-moved", folder);
+    };
+    let checks = 0;
+    if (when === "before") move();
+    await assert.rejects(submitLocalMcpSetup(home.home, prepared.authorization_id, {}, () => assert.fail("unexpected discovery"), {
+      beforeEffect() {
+        if (++checks > 1) assert.fail("the changed directory reached dispatch");
+        if (when === "during") move();
+      },
+    }), { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.local-invalid" });
+    assert.equal(checks, when === "before" ? 0 : 1);
+    assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
+  }
+});
+
 test("S-36 ASC-08 ASC-14: only the protected local form supplies environment values and cannot substitute a prepared launch", async t => {
   const home = await openTestHome(t), input = plan(home.home, true), actions = home.host.homeActionClient();
   const prepared = await actions.invoke(caller, connectorLocalActions.prepare, input) as { authorization_id: string; url: string };

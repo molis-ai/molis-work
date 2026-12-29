@@ -149,9 +149,12 @@ function createUsageLoader(box: HTMLElement) {
       }
     });
   const rereadUsages = (item: HTMLElement) => {
-    usagesRead.clear();
     if (!item) return;
-    item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => delete node.dataset.loaded);
+    // Other services can still be waiting for their first read.
+    item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => {
+      usagesRead.delete(node.dataset.connectionUsages!);
+      delete node.dataset.loaded;
+    });
     loadUsages(item);
   };
   return { usagesOf, displayUsages, loadUsages, rereadUsages, forgetUsages };

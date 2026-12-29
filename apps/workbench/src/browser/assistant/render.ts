@@ -179,56 +179,71 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   }));
 }
 
-/** The original belongs only to the person's management view, not the shared work or its model context. */
-function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCandidate, target: string, project: string): HTMLElement {
-  const { kit, readText, session, api, reload, host } = options;
-  let card = kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: candidate.text, sub: readText("workbench.memory-page.reading") });
+function memoryCard(options: SidePathOptions, candidate: AssistantMemoryCandidate, project: string, key: string): HTMLElement {
+  const { kit, readText, session, api, reload, host } = options, target = candidate.supersedes;
+  let card: HTMLElement;
   const here = () => card.isConnected && !session.signal.aborted && session.curId === candidate.work_id;
   const address = (path: string) => workRoute(project, session, host.route, path);
-  let deciding = false;
+  const lock = (on: boolean) => card.querySelectorAll("button").forEach(button => { button.disabled = on; });
   const decide = (accept: boolean, version?: number) => async () => {
-    if (deciding || !here()) return;
-    deciding = true;
+    if (card.dataset.memoryDecision || !here()) return;
+    card.dataset.memoryDecision = key;
+    lock(true);
     const path = "/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + (accept ? "/accept" : "/discard");
     try {
-      await api(path, "POST", { expected_version: candidate.version, ...(accept ? { expected_target_version: version } : {}) }, address("/api/assistant" + path));
+      await api(path, "POST", { expected_version: candidate.version, ...(version !== undefined ? { expected_target_version: version } : {}) }, target ? address("/api/assistant" + path) : undefined);
     } catch (error) {
       if (!here()) return;
-      try { await reload(); }
-      finally { deciding = false; if (here()) await readOriginal(); }
+      try { if (target) await reload(); }
+      finally {
+        delete card.dataset.memoryDecision;
+        if (target && here()) await readOriginal(target);
+        else lock(false);
+      }
       if (here()) throw error;
       return;
     }
     if (!here()) return;
-    if (accept) host.showToast?.(readText("workbench.memory-page.saved"));
+    if (accept) host.showToast?.(readText(target ? "workbench.memory-page.saved" : "workbench.memory-page.kept-now"));
     try { await reload(); }
     finally {
       // The answer was saved even if the refreshed view never arrived. Retry the read only.
       if (here()) {
         const done = kit.card({ icon: "sparkles", tone: "suggest", title: readText("workbench.memory-page.refresh-failed"),
           actions: [kit.sideAct(readText("workbench.memory-page.read-again"), candidate.text, reload, false, "secondary")] });
+        done.dataset.memoryDecision = key;
         card.replaceWith(done);
       }
     }
   };
-  async function readOriginal() {
+  const decline = () => kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, decide(false), false, "secondary");
+  if (!target) {
+    card = kit.card({ icon: "sparkles", tone: "suggest", ask: true,
+      title: readText(candidate.held ? "workbench.assistant-island.not-kept-as-yours" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryPlace(candidate.spaces),
+      actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, decide(true), false, "primary"), decline()] });
+    return card;
+  }
+
+  // The original belongs only to the person's management view, not the shared work or its model context.
+  async function readOriginal(target: string) {
     const before = card;
     let old: MemoryItem | undefined, failure = "";
     try { ({ item: old } = await molisWorkRequest<{ item: MemoryItem }>(address("/api/memory/items/" + encodeURIComponent(target)), { signal: session.signal })); }
     catch (error) { failure = molisWorkRequest.text(error); }
-    if (card !== before || !here() || deciding) return;
+    if (card !== before || !here() || card.dataset.memoryDecision) return;
     const review = old && correctionWords(readText, candidate, old), actions: HTMLElement[] = [];
-    if (!old) actions.push(kit.sideAct(readText("workbench.memory-page.read-again"), candidate.text, readOriginal, false, "secondary"));
+    if (!old) actions.push(kit.sideAct(readText("workbench.memory-page.read-again"), candidate.text, () => readOriginal(target), false, "secondary"));
     else if (review?.canUpdate) actions.push(kit.sideAct(readText("workbench.memory-page.ask-yes-replace"), candidate.text, decide(true, old.version), false, "primary"));
     else actions.push(kit.sideAct(readText("workbench.memory-page.did-look"), candidate.text, () => openMemory({ view: "one", id: target }), false, "secondary"));
-    actions.push(kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, decide(false), false, "secondary"));
+    actions.push(decline());
     card = kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: review?.title ?? candidate.text, actions,
       sub: [failure || review?.note, candidate.held ?? candidate.why, memoryPlace(candidate.spaces)].filter(Boolean).join(" · ") });
     const title = card.querySelector<HTMLElement>(".assistant-item-title");
     if (title) { title.translate = false; title.style.whiteSpace = "pre-wrap"; }
     before.replaceWith(card);
   }
-  void readOriginal();
+  card = kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: candidate.text, sub: readText("workbench.memory-page.reading") });
+  void readOriginal(target);
   return card;
 }
 
@@ -252,11 +267,12 @@ export function createSidePath(options: SidePathOptions) {
         cards.push(kit.card({ icon: "alert", tone: object.state === "missing" || object.state === "unavailable" ? "blocked" : "attention", ask: true, title: kit.objectTitle(object), sub: object.state === "changed" ? readText("workbench.assistant-island.changed-since-was-used") + " · " + kit.objectDetail(object) : kit.objectState(object), actions: open ? [kit.sideAct(readText("workbench.assistant-island.open"), object.title, open, false, "secondary")] : [] }));
       });
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"), actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
-      suggestions.forEach((candidate) => {
-        if (candidate.supersedes) { cards.push(correctionCard(options, candidate, candidate.supersedes, work!.scope.project_id)); return; }
-        const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); await reload(); if (path === "/accept") host.showToast?.(readText("workbench.memory-page.kept-now")); };
-        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.not-kept-as-yours" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryPlace(candidate.spaces), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
-      });
+      // Repainting a sibling must not offer a second choice while a decision or its refresh is pending.
+      const held = new Map([...node.querySelectorAll<HTMLElement>("[data-memory-decision]")].map(item => [item.dataset.memoryDecision, item]));
+      for (const candidate of suggestions) {
+        const key = JSON.stringify([candidate.work_id, candidate.candidate_id, candidate.version]);
+        cards.push(held.get(key) ?? memoryCard(options, candidate, work!.scope.project_id, key));
+      }
       kit.paintBlock(node, readText("workbench.assistant-island.still-waiting"), "bell", cards.length ? kit.stack(cards) : null, suggestionsUnavailable ? "" : String(cards.length), true, true);
     });
   };

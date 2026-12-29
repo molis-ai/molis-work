@@ -6,6 +6,7 @@ import type { MemoryBoard, MemoryItem, MemoryWriteResult } from "@molis-ai/molis
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -62,7 +63,7 @@ test("the memory board asks again for each change of the same original and leave
   assert.deepEqual((await f.board()).rows.map(row => [row.memory_id, row.text, row.version]), [[f.first.memory_id, suggestion, 4]]);
 });
 
-test("the Assistant compares only the selected correction again, leaves a disabled memory off and handles an unavailable original", async t => {
+test("the Assistant compares only the selected correction, leaves a disabled memory off and only retries reads after either suggestion is saved", async t => {
   const f = await fixture(t), text = pageText("zh");
   const candidates = () => f.web.get<{ candidates: AssistantMemoryCandidate[] }>("/api/assistant/memory-candidates").then(reply => reply.candidates);
   const project = "/projects/" + f.project_id, session = { curId: "one", signal: new AbortController().signal,
@@ -79,58 +80,92 @@ test("the Assistant compares only the selected correction again, leaves a disabl
     if (offline) throw new Error("offline");
     return f.web.get<{ item: MemoryItem }>(path);
   };
-  const realm = { t: { text }, molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }) };
-  const { createSidePath } = browserModule("assistant/render", realm) as typeof import("../apps/workbench/src/browser/assistant/render.js");
-  type Action = { label: string; run(): Promise<void> };
-  const cards: Card[] = [];
-  class Card {
-    constructor(readonly shown: { title: string; sub: string; actions: Action[] }) {}
-    get isConnected() { return cards.includes(this); }
-    querySelector() { return null; }
-    replaceWith(next: Card) { cards[cards.indexOf(this)] = next; ready.resolve(); }
+  const notices: unknown[] = [], wait = Promise.withResolvers<void>(), refused = new Error("offline");
+  const attention = new MiniElement("body"), host = { showToast: (notice: unknown) => notices.push(notice) };
+  class Item extends MiniElement {
+    replaceWith(next: MiniElement) { this.parentElement!.insertBefore(next, this); this.remove(); ready.resolve(); }
   }
-  const kit = {
-    keepFocus: (_root: unknown, run: () => void) => run(),
-    card: (shown: Card["shown"]) => new Card(shown),
-    sideAct: (label: string, _name: string, run: Action["run"]) => ({ label, run }),
-    stack: (nodes: Card[]) => nodes,
-    paintBlock: (_root: unknown, _label: string, _icon: string, nodes: Card[]) => cards.splice(0, cards.length, ...nodes),
-  };
+  const realm = { t: { text }, window: {}, document: { createElement: (tag: string) => new Item(tag), createTextNode: String, getElementById: () => null },
+    molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }) };
+  const { createSidePath } = browserModule("assistant/render", realm) as typeof import("../apps/workbench/src/browser/assistant/render.js");
+  const kit = browserModule("assistant/side-kit", realm).createSideKit({ island: attention, host, store: { get: () => null } });
   let missNextRead = false;
   const work = { work_id: "one", scope: { project_id: f.project_id } } as Parameters<ReturnType<typeof createSidePath>["renderAttention"]>[0];
-  const panel = createSidePath({ session, kit, readText: text, blocks: { attention: { dataset: {} } }, host: {},
-    api: (path: string, method: string, body: object, route: string) => {
-      assert.equal(method, "POST"); assert.equal(route, project + "/api/assistant" + path); calls.push(path); return f.web.post(route, body);
+  const normal = "/memory-candidates/" + f.other.candidate_id;
+  const panel = createSidePath({ session, kit, readText: text, blocks: { attention }, host,
+    api: async (path: string, method: string, body: object, route?: string) => {
+      assert.equal(method, "POST");
+      calls.push(path);
+      if (path.startsWith(normal + "/")) {
+        assert.equal(route, undefined);
+        assert.deepEqual(structuredClone(body), { expected_version: f.other.version });
+        if (path.endsWith("/discard")) throw refused;
+        await wait.promise;
+      } else assert.equal(route, project + "/api/assistant" + path);
+      return f.web.post(route ?? "/api/assistant" + path, body);
     },
     reload: async () => { if (missNextRead) { missNextRead = false; return; } session.view.memory_candidates = await candidates(); panel.renderAttention(work); },
   } as unknown as Parameters<typeof createSidePath>[0]);
   panel.renderAttention(work);
   await ready.promise;
-  const current = () => cards.find(item => item.shown.title.includes(suggestion))!.shown;
-  const press = (key: string) => current().actions.find(button => button.label === text(key))!.run();
-  assert.ok(current().sub.includes("offline"));
-  const other = cards.find(card => card.shown.title.includes(f.other.text));
-  assert.ok(other);
+  const card = (name: string) => {
+    const item = attention.querySelectorAll(".assistant-item").find(node => node.querySelector(".assistant-item-title")!.textContent.includes(name));
+    assert.ok(item, "expected a card for " + name);
+    return item;
+  };
+  const line = (part: "title" | "sub") => card(suggestion).querySelector(".assistant-item-" + part)!.textContent;
+  const action = (node: MiniElement, key: string) => node.querySelectorAll("button").find(button => button.textContent === text(key))!;
+  const press = (node: MiniElement, key: string) => {
+    const button = action(node, key);
+    assert.ok(!button.disabled, key);
+    return Promise.all(button.listeners.get("click")!.map(fn => fn({ stopPropagation() {} })));
+  };
+  const read = "workbench.memory-page.read-again", update = "workbench.memory-page.ask-yes-replace", missed = text("workbench.memory-page.refresh-failed");
+  assert.ok(line("sub").includes("offline"));
+  const other = card(f.other.text);
   offline = false;
-  await press("workbench.memory-page.read-again");
+  await press(card(suggestion), read);
   assert.equal(calls.length, 2);
-  assert.ok(current().title.includes(original));
-  const update = "workbench.memory-page.ask-yes-replace";
+  assert.ok(line("title").includes(original));
   await f.edit(later);
-  await assert.rejects(press(update), { code: "memory.conflict" });
-  assert.ok(current().title.includes(later));
+  await press(card(suggestion), update);
+  assert.equal((notices.pop() as Error & { code: string }).code, "memory.conflict");
+  assert.ok(line("title").includes(later));
   await f.web.post("/api/memory/change", { action: "disable", memory_id: f.first.memory_id });
-  await assert.rejects(press(update), { code: "memory.conflict" });
-  assert.ok(current().sub.includes(text("workbench.memory-page.correction-away")));
+  await press(card(suggestion), update);
+  assert.equal((notices.pop() as Error & { code: string }).code, "memory.conflict");
+  assert.ok(line("sub").includes(text("workbench.memory-page.correction-away")));
   assert.ok(other.isConnected, "a new comparison does not replace the next card");
+
+  const choices = () => card(f.other.text).querySelectorAll("button").map(button => button.disabled);
+  const discarding = press(other, "workbench.assistant-island.no-thanks");
+  assert.deepEqual(choices(), [true, true]);
+  await discarding;
+  assert.equal(notices.pop(), refused);
+  assert.deepEqual(choices(), [false, false]);
+  const saving = press(other, "workbench.assistant-island.keep");
+  assert.deepEqual(choices(), [true, true]);
+  assert.ok(!action(card(suggestion), update).disabled);
   missNextRead = true;
-  await press(update);
-  const saved = cards.find(item => item.shown.title === text("workbench.memory-page.refresh-failed"))!;
-  assert.deepEqual(Array.from(saved.shown.actions, button => button.label), [text("workbench.memory-page.read-again")]);
-  await saved.shown.actions[0]!.run();
+  await press(card(suggestion), update);
+  const retry = async () => {
+    const saved = card(missed);
+    assert.deepEqual(saved.querySelectorAll("button").map(button => button.textContent), [text(read)]);
+    await press(saved, read);
+  };
+  await retry();
   assert.deepEqual((await f.board()).rows.map(row => [row.text, row.state]), [[suggestion, "disabled"]]);
   assert.deepEqual(session.view.memory_candidates.map(one => one.candidate_id), [f.other.candidate_id]);
-  assert.equal(calls.filter(path => path.endsWith("/accept")).length, 3);
+  assert.equal(calls.filter(path => path.endsWith("/accept") && !path.startsWith(normal)).length, 3);
+  assert.deepEqual(choices(), [true, true]);
+  missNextRead = true;
+  wait.resolve();
+  await saving;
+  assert.ok(notices.includes(text("workbench.memory-page.kept-now")));
+  await retry();
+  assert.deepEqual(calls.filter(path => path.startsWith(normal)), [normal + "/discard", normal + "/accept"]);
+  assert.deepEqual(session.view.memory_candidates, []);
+  assert.equal((await f.board()).rows.filter(row => row.text === f.other.text).length, 1);
 });
 
 test("turning off project memory blocks the confirmation and dismissing it later changes no original", async t => {

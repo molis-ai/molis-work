@@ -98,16 +98,49 @@ for (const [what, request] of [["the directory", {}], ["its card", { card_id: BE
   await assert.rejects(f.service.recall(outside, request, { beforeEffect: forget }), { code: "memory.conflict" });
 });
 
+type Kept = Pick<MemoryItem, "memory_id" | "text">;
+/** Two found to contradict each other, which the person has not settled. */
+const contradict = (f: Awaited<ReturnType<typeof home>>, a: Kept, b: Kept) => f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, { pair_id: `${a.memory_id} ${b.memory_id}`, kind: "conflict", spaces: ["*"], why: "说法不一", created_at: "2026-12-01T00:10:00.000Z", state: "pending",
+  a: { memory_id: a.memory_id, text: a.text, source: "manual" }, b: { memory_id: b.memory_id, text: b.text, source: "manual" } });
+const conflicts = (...left: Kept[]) => left.map(({ memory_id }) => ({ memory_id, reason: "conflict" }));
+
 test("two that contradict each other on different cards: the one that does not hold is given by neither, and is said to be left out", { timeout: 60_000 }, async t => {
-  const f = await home(t), older = await f.keep("晚上做", { card_id: WORKING }), newer = await f.keep("早上做", { card_id: NOTICES });
-  f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, { pair_id: "pair", kind: "conflict", spaces: ["*"], why: "一早一晚", created_at: "2026-12-01T00:10:00.000Z", state: "pending",
-    a: { memory_id: older.memory_id, text: older.text, source: "manual" }, b: { memory_id: newer.memory_id, text: newer.text, source: "manual" } });
-  const left = [{ memory_id: older.memory_id, reason: "conflict" }];
-  for (const request of [{ card_id: WORKING }, { situation: at("1") }]) { const { items, omitted } = await f.service.recall(outside, request); assert.deepEqual([items, omitted], [[], left], JSON.stringify(request)); }
+  const f = await home(t), older = await f.keep("晚上做", { card_id: WORKING, kind: "preference" }), newer = await f.keep("早上做", { card_id: NOTICES });
+  contradict(f, older, newer);
+  for (const request of [{ card_id: WORKING }, { card_id: WORKING, kinds: ["preference" as const] }, { situation: at("1") }]) {
+    const { items, omitted } = await f.service.recall(outside, request);
+    assert.deepEqual([items, omitted], [[], conflicts(older)], JSON.stringify(request));
+  }
   assert.deepEqual([await f.texts({ card_id: NOTICES }), (await f.service.recall(outside, {})).directory!.cards.map(card => card.card_id)], [["早上做"], [NOTICES]]);
 });
 
-test("a plugin's own AI is in that plugin wherever it asks from: what is kept for the plugin is there for it, and another plugin's never by saying so", { timeout: 60_000 }, async t => {
+test("of two that contradict each other, what is kept for the very place holds there over what is general, however new; elsewhere the general one does", { timeout: 60_000 }, async t => {
+  const f = await home(t), here = await f.keep("这里晚上浇", { applies: { plugin_ids: [GARDEN] } }), general = await f.keep("一律早上浇", { card_id: WORKING });
+  contradict(f, here, general);
+  const { items, omitted } = await f.service.recall(outside, { situation: at("1") });
+  assert.deepEqual([items.map(one => one.text), omitted], [["这里晚上浇"], conflicts(general)]);
+  assert.deepEqual(await f.texts({ situation: { plugin_id: TABLES } }), ["一律早上浇"]);
+});
+
+test("one gives way only to one that holds, whichever contradiction was found first", { timeout: 60_000 }, async t => {
+  for (const found of [[0, 1], [1, 0]]) {
+    const f = await home(t), [c, b, a] = [await f.keep("丙", { card_id: BEDS }), await f.keep("乙", { card_id: BEDS }), await f.keep("甲", { card_id: BEDS })], pairs = [[c, b], [b, a]] as const;
+    for (const at of found) contradict(f, ...pairs[at]!);
+    const { items, omitted } = await f.service.recall(outside, { card_id: BEDS });
+    assert.deepEqual([items.map(one => one.text), omitted], [["甲", "丙"], conflicts(b)]);
+  }
+});
+
+test("a contradiction the person is no longer asked about, since the two are used in different places, keeps neither back and is told of neither", { timeout: 60_000 }, async t => {
+  const f = await home(t), older = await f.keep("晚上做", { card_id: BEDS }), newer = await f.keep("早上做", { card_id: BEDS });
+  contradict(f, older, newer);
+  const listed = async () => (await f.service.list({ ...outside, consumer: "assistant", spaces: ["*", "here"] }, { card_id: BEDS })).items.map(one => one.conflicts_with?.length ?? 0);
+  assert.deepEqual([(await f.service.pairs(person())).length, await f.texts({ card_id: BEDS }), await listed()], [1, ["早上做"], [1, 1]]);
+  await f.service.change(person(), { memory_id: newer.memory_id, action: "spaces", spaces: ["here"] });
+  assert.deepEqual([(await f.service.pairs(person())).length, (await f.texts({ card_id: BEDS })).sort(), await listed()], [0, ["早上做", "晚上做"].sort(), [0, 0]]);
+});
+
+test("a plugin's own AI is in that plugin wherever it asks from: what is kept for the plugin is there for it, and naming another plugin as the place changes nothing", { timeout: 60_000 }, async t => {
   const f = await home(t), own: MemoryCaller = { ...outside, consumer: "agent", plugin_id: GARDEN, current_scene: "common" };
   await f.keep("只给它的", { card_id: BEDS, applies: { plugin_ids: [GARDEN] } }); await f.keep("只给另一个的", { card_id: SHEET, applies: { plugin_ids: [TABLES] } });
   assert.deepEqual([(await f.service.recall(own, {})).directory!.cards.map(card => card.card_id), await f.texts({ card_id: BEDS }, own), await f.texts({ situation: { plugin_id: TABLES } }, own)], [[BEDS], ["只给它的"], ["只给它的"]]);

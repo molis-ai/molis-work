@@ -302,7 +302,7 @@ export interface MemoryRecallResponse {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number };
   /** What is kept for the object itself first, then this project's own, the latest used or changed of each before the others. */
   items: MemoryRecalled[];
-  /** `conflict`: it contradicts another this reader may use, on whichever card, that wins (newer, and the person's own words over automatic ones). */
+  /** `conflict`: it contradicts another this reader may use, on whichever card, that holds: what is kept for this plugin, kind or object alone before what is general, the person's own words before automatic ones, then the newer. */
   omitted: Array<{ memory_id: string; reason: "budget" | "limit" | "conflict" }>;
   /** Names this answer; nothing is recorded under it. */
   receipt_id: string;

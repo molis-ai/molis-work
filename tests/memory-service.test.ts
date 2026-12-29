@@ -390,7 +390,7 @@ test("automatic writes follow the gate table, show in recent changes with their 
   assert.equal(undone.change.state, "undone");
   assert.equal(undone.change.text, "");
   assert.ok(!(await memory.list(person())).items.some(item => item.text.includes("风险放最前面")));
-  assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 0);
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 0);
   assert.deepEqual(env.ledger().revisions(auto.memory!.memory_id), []);
   // Only the person undoes.
   await assert.rejects(memory.undo(assistant(), change!.change_id), { code: "memory.forbidden" });
@@ -422,7 +422,7 @@ test("what an AI would change without the person's words behind it waits across 
     ["convention", "发布前先检查告警"], ["experience", "缓存预热通常能减少发布告警"],
   ]);
   await assert.rejects(reopened.undo(person(), automatic.change_id!), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
-  assert.ok((await reopened.recall(assistant(), { query: "缓存预热 发布告警" })).items.some(item => item.memory_id === accepted.memory!.memory_id));
+  assert.ok((await reopened.recall(assistant(), { card_id: "unfiled" })).items.some(item => item.memory_id === accepted.memory!.memory_id));
 
   await env.close();
   const final = await env.open();
@@ -447,53 +447,50 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   now = new Date("2026-01-02T00:00:00.000Z");
 
   // Project A sees both; project B only the one used everywhere; no other project's memory ever.
-  const inA = await memory.recall(assistant(), { query: "要点列表：NSM 这周怎么样" });
+  const inA = await memory.recall(assistant(), { card_id: "unfiled" });
   assert.deepEqual(inA.items.map(item => item.text).sort(), ["NSM 指北极星指标", "回答用要点列表"].sort());
-  assert.equal(inA.method, "full-text");
-  const inB = await memory.recall(assistant("project-b"), { query: "要点列表：NSM 这周怎么样" });
+  const inB = await memory.recall(assistant("project-b"), { card_id: "unfiled" });
   assert.deepEqual(inB.items.map(item => item.text), ["回答用要点列表"]);
-  // Unrelated material is not a full-text match.
-  assert.ok(!(await memory.recall(assistant(), { query: "写一封邮件" })).items.some(item => item.memory_id === nsm.memory_id));
   // Limited to a plugin: only there. Expired: never.
   assert.ok(!inA.items.some(item => item.memory_id === pages.memory_id));
-  assert.ok((await memory.recall(assistant(), { query: "起个标题", situation: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } })).items.some(item => item.memory_id === pages.memory_id));
-  assert.ok(!(await memory.recall(assistant(), { query: "周报发给王总" })).items.some(item => item.memory_id === old.memory_id));
+  assert.ok((await memory.recall(assistant(), { card_id: "unfiled", situation: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } })).items.some(item => item.memory_id === pages.memory_id));
+  assert.ok(!(await memory.recall(assistant(), { card_id: "unfiled" })).items.some(item => item.memory_id === old.memory_id));
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === old.memory_id)!.state, "disabled", "an expired one is shown as off");
-  // The task a memory applies to is a relevance hint, not a filter: a request worded differently still recalls it.
+  // The task a memory applies to is not a filter.
   const weekly = (await memory.write(person(), { kind: "fact", text: "GMV 口径按含税统计", applies: { task: "写月度经营分析时" } })).memory!;
-  assert.ok((await memory.recall(assistant(), { query: "这周 GMV 怎么算" })).items.some(item => item.memory_id === weekly.memory_id));
+  assert.ok((await memory.recall(assistant(), { card_id: "unfiled" })).items.some(item => item.memory_id === weekly.memory_id));
 
   // Switched off: not recalled; on again: recalled.
   await memory.change(person(), { memory_id: style.memory_id, action: "disable" });
-  assert.ok(!(await memory.recall(assistant(), { query: "总结" })).items.some(item => item.memory_id === style.memory_id));
+  assert.ok(!(await memory.recall(assistant(), { card_id: "unfiled" })).items.some(item => item.memory_id === style.memory_id));
   await memory.change(person(), { memory_id: style.memory_id, action: "enable" });
 
   // A reader switched off (谁能用) gets nothing (and is told); others still do.
   env.closed.push((_space, who) => who.consumer === "ui");
-  const ui = await memory.recall({ ...person(), consumer: "ui", person: false }, { query: "总结" });
+  const ui = await memory.recall({ ...person(), consumer: "ui", person: false }, { card_id: "unfiled" });
   assert.equal(ui.state, "off");
   assert.match(ui.reason!, /Interface suggestions/);
-  assert.equal((await memory.recall(assistant(), { query: "总结" })).state, "ok");
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).state, "ok");
   // Plugins read only the kinds they are allowed: preferences and conventions, and in a project that project's
   // facts (user 2026-11-12, BL-1073); never a personal fact.
   const personalFact = (await memory.write(person(), { spaces: ["*"], kind: "fact", text: "NSM 北极星是我个人在跟的指标" })).memory!;
-  assert.ok((await memory.recall(assistant(), { query: "NSM 北极星" })).items.some(item => item.memory_id === personalFact.memory_id), "the personal fact itself is recallable");
+  assert.ok((await memory.recall(assistant(), { card_id: "unfiled" })).items.some(item => item.memory_id === personalFact.memory_id), "the personal fact itself is recallable");
   const approved = (await memory.write(person(), { kind: "fact", text: "NSM 每周一按北极星指标更新" })).memory!;
-  const plugin = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { query: "NSM 北极星" });
+  const plugin = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { card_id: "unfiled" });
   assert.ok(plugin.items.some(item => item.memory_id === approved.memory_id), "a plugin reads the project's approved fact");
   assert.ok(!plugin.items.some(item => item.memory_id === nsm.memory_id), "one kept for the Assistant's own scene stays there, as in a Run");
   assert.ok(!plugin.items.some(item => item.memory_id === personalFact.memory_id), "a plugin never reads a personal fact");
   await memory.change(person(), { memory_id: personalFact.memory_id, action: "remove" });
   env.closed.push((space, who) => space === "project-a" && who.plugin_id === "36c0caec-8f06-4e7a-b6a8-e3842d06334e");
-  assert.ok(!(await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { query: "NSM" })).items.some(item => item.spaces.includes("project-a")));
+  assert.ok(!(await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { card_id: "unfiled" })).items.some(item => item.spaces.includes("project-a")));
   // External clients never read the person's own memories unless the person allows it.
   env.closed.push((space, who) => who.consumer === "mcp" && space === PERSONAL_SPACE_PROJECT_ID);
-  const mcp = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "mcp" }, { query: "NSM 北极星 要点" });
+  const mcp = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "mcp" }, { card_id: "unfiled" });
   assert.ok(mcp.items.every(item => item.spaces.join() === "project-a"));
 
   // Budget: what does not fit is listed as omitted, never silently dropped.
   for (let index = 0; index < 6; index += 1) await memory.write(person(), { spaces: ["*"], text: `写作偏好第 ${index} 条：${"很长的说明".repeat(12)}` });
-  const tight = await memory.recall(assistant(), { query: "写作", budget_chars: 300 });
+  const tight = await memory.recall(assistant(), { card_id: "unfiled", budget_chars: 300 });
   assert.ok(tight.omitted.some(item => item.reason === "budget"));
   // Returning a recall result is not proof that it entered a model request.
   const listed = (await memory.list(person())).items.find(item => item.memory_id === tight.items[0]!.memory_id)!;
@@ -514,7 +511,7 @@ test("deleting a memory leaves nothing behind: not in the store, the ledger, rec
   await env.close();
   memory = await env.open();
   assert.equal((await memory.list(person())).items.length, 0, "not back after a restart");
-  assert.equal((await memory.recall(assistant(), { query: "周会 周三" })).items.length, 0);
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 0);
 });
 
 test("decision 61: erasing a passage keeps the memory without it, and leaves the passage nowhere: not in the text, its versions, recent changes, recall, the Prologue store, or after a restart", { timeout: 60_000 }, async t => {
@@ -547,7 +544,7 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
     assert.deepEqual(env.ledger().revisions(kept.memory_id), [], `${label}: no ledger revision of the old one`);
     assert.deepEqual(memoryUses(env.home, { memory_id: kept.memory_id }), [], `${label}: no use of the old one`);
     assert.ok((await memory.changes(person())).every(change => !change.text.includes(passage)), `${label}: not in recent changes`);
-    assert.ok((await memory.recall(assistant(), { query: `路由器 ${passage}` })).items.every(item => !item.text.includes(passage)), `${label}: not recalled`);
+    assert.ok((await memory.recall(assistant(), { card_id: "unfiled" })).items.every(item => !item.text.includes(passage)), `${label}: not recalled`);
     assert.ok((await env.raw().list()).every(item => !item.text.includes(passage) && !item.origin.includes(passage)), `${label}: not in the Prologue store`);
   };
   await nowhere("erased");
@@ -736,8 +733,8 @@ test("a recall cancelled before the call's own effect check hands nothing out", 
   const memory = await env.open();
   await memory.write(person(), { text: "回答用要点列表" });
   const cancelled = new Error("cancelled while waiting");
-  await assert.rejects(memory.recall(assistant(), { query: "用要点列表总结一下" }, { beforeEffect: async () => { throw cancelled; } }), error => error === cancelled);
-  const recalled = await memory.recall(assistant(), { query: "用要点列表总结一下" }, { beforeEffect: async () => undefined });
+  await assert.rejects(memory.recall(assistant(), { card_id: "unfiled" }, { beforeEffect: async () => { throw cancelled; } }), error => error === cancelled);
+  const recalled = await memory.recall(assistant(), { card_id: "unfiled" }, { beforeEffect: async () => undefined });
   assert.equal(recalled.items.length, 1);
 });
 
@@ -755,18 +752,18 @@ test("the Assistant can only switch a memory off, recorded as its own and takeab
   assert.equal(off.change.undoable, true);
   assert.deepEqual(off.change.work, { work_id: "work-1", title: "季度复盘" });
   assert.equal(off.memory!.state, "disabled");
-  assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 0, "switched off: no longer used");
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 0, "switched off: no longer used");
   assert.equal((await memory.list(person())).items.length, 1, "but still the person's to switch on again or delete");
 
   const undone = await memory.undo(person(), off.change.change_id);
   assert.equal(undone.change.state, "undone");
-  assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 1);
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 1);
 
   // The person’s one-step switch-off can be reversed from its receipt.
   const own = await memory.change(person(), { memory_id: kept.memory_id, action: "disable" });
   assert.deepEqual([own.change.by, own.change.undoable], ["person", true]);
   assert.equal((await memory.undo(person(), own.change.change_id)).change.state, "undone");
-  assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 1);
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 1);
 });
 
 test("the gate judges the text against the messages the Host saved when it gives them, and the model's quote is only a pointer: a ban cut off, a ban or an exception after the words, a project's name put in are never dropped, because what is kept is the message whole or nothing", { timeout: 120_000 }, async t => {
@@ -1153,10 +1150,10 @@ test("MEM-10 MEM-11 generic applies.objects filters recall and forRun for both n
   await memory.write(person(), { text: "架构文档用 Mermaid 画图", kind: "convention", applies: { objects: [docObj] } });
   await memory.write(person(), { text: "Q4 目标周报附里程碑表", kind: "convention", applies: { objects: [goalObj] } });
 
-  const docRecall = await memory.recall(assistant(), { query: "架构文档里程碑", situation: { objects: [docObj] } });
+  const docRecall = await memory.recall(assistant(), { card_id: "unfiled", situation: { objects: [docObj] } });
   assert.deepEqual(docRecall.items.map(item => item.text), ["架构文档用 Mermaid 画图"]);
 
-  const goalRecall = await memory.recall(assistant(), { query: "架构文档里程碑", situation: { objects: [goalObj] } });
+  const goalRecall = await memory.recall(assistant(), { card_id: "unfiled", situation: { objects: [goalObj] } });
   assert.deepEqual(goalRecall.items.map(item => item.text), ["Q4 目标周报附里程碑表"]);
 
   const recipe = await memory.forRun(assistant(), { situation: { objects: [docObj] } });

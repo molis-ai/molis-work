@@ -95,8 +95,7 @@ test("unknown timestamps stay unknown during search and cannot establish ninety 
   assert.equal(report.pairs, 1, "the duplicate is offered for review");
   assert.equal(report.unused, 0); assert.equal(report.merged, 0, "unknown creation order is not invented for automatic merge");
   assert.equal((await service.list(caller("after"))).items.find(item => item.memory_id === old.memory_id)!.state, "active");
-  const recall = await service.recall(caller("recall"), { query: "publication convention current" }, { readMode: "explicit" });
-  assert.equal(recall.method, "full-text");
+  const recall = await service.recall(caller("recall"), { card_id: "unfiled" }, { readMode: "explicit" });
   assert.equal(recall.items[0]!.memory_id, known.memory_id);
   assert.deepEqual(recall.items.map(item => item.memory_id).sort(), [old.memory_id, known.memory_id].sort());
 });

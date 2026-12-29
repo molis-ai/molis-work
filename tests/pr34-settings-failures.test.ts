@@ -1027,40 +1027,6 @@ test("a confirmed retention change survives a failed refresh and ignores an earl
   assert.equal(writes.length, 1, "retrying after the receipt only reloads the page");
 });
 
-test("the saved space reminder stays on screen if the follow-up request fails", async t => {
-  const { root, mount, provide } = await recordsSettings(t, "space");
-  const writes: unknown[] = [];
-  const value = { key: "observation.space_reminder", state: "ok", value: {}, revision: "1" };
-  requestHandler = async (url, init) => {
-    if (url.endsWith("/settings")) {
-      if (writes.length) throw makeError("Could not reload settings");
-      return { retention: { mode: "90" }, recording: {}, space_reminder_bytes: null };
-    }
-    if (url.endsWith("/preferences/write")) {
-      const { change } = init!.body as { change: { set: { bytes: number } } };
-      writes.push(change);
-      return { values: [{ ...value, value: change.set, revision: "2" }] };
-    }
-    if (url.endsWith("/preferences/read")) return { values: [value] };
-    if (url.endsWith("/space")) return { by_kind: [], by_project: [], total_bytes: 1000 };
-    if (url.endsWith("/coverage")) return {};
-    assert.fail(url);
-  };
-  await mount();
-  const toggle = root.querySelector("[data-wr-act=remToggle]")!;
-  toggle.checked = true;
-  toggle.dispatchEvent(new FakeEvent("change"));
-  const field = root.querySelector("[data-wr-rem-input]")!;
-  field.value = "3.5";
-  provide(field, { reportValidity: () => true });
-  await clickAndWait(root.querySelector("[data-wr-act=remSave]")!);
-  assert.deepEqual(writes, [{ set: { bytes: 3_500_000_000 } }]);
-  assert.equal(root.querySelector("[data-wr-error]")!.hidden, false);
-  assert.equal(root.querySelector("[data-wr-act=remSave]"), null);
-  assert.equal(root.querySelector("[data-wr-rem-input]")!.value, "3.5");
-  assert.equal(root.querySelector("meter")!.getAttribute("max"), "3500000000");
-});
-
 for (const [change, older, latest, expected] of [
   ["filter", "entry", "plugin", "rows-plugin-all"], ["version", "A", "B", "rows-all-B"],
 ] as const) {
@@ -1115,17 +1081,18 @@ for (const [change, older, latest, expected] of [
   });
 }
 
-for (const timing of ["during write", "during refresh", "after a failed refresh", "after a refused write"]) {
-  test("space reminder keeps later input " + timing + " until the person saves it", async t => {
+for (const timing of ["first save", "during write", "during refresh", "after a failed refresh", "after a refused write"]) {
+  test("space reminder keeps the receipt and any later input: " + timing, async t => {
     const { root, mount, provide } = await recordsSettings(t, "space");
     const key = "observation.space_reminder";
     const gate = Promise.withResolvers<void>();
-    let stored = 2e9, reads = 0;
+    const first = timing === "first save";
+    let stored: number | null = first ? null : 2e9, reads = 0;
     const writes: { change: { set: { bytes: number } }; expected_revision: string }[] = [];
     requestHandler = async (url, init) => {
       if (url.endsWith("/settings")) {
         if (++reads === 2 && timing === "during refresh") await gate.promise;
-        if (reads === 2 && timing === "after a failed refresh") throw makeError("Reload failed");
+        if (reads === 2 && (first || timing === "after a failed refresh")) throw makeError("Reload failed");
         return { retention: { mode: "90" }, recording: {}, space_reminder_bytes: stored };
       }
       if (url.endsWith("/preferences/write")) {
@@ -1134,7 +1101,7 @@ for (const timing of ["during write", "during refresh", "after a failed refresh"
         if (writes.length === 1 && timing === "after a refused write") throw makeError("Not saved");
         stored = writes.at(-1)!.change.set.bytes;
       }
-      if (url.includes("/preferences/")) return { values: [{ key, state: "ok", value: { bytes: stored }, revision: String(stored) }] };
+      if (url.includes("/preferences/")) return { values: [{ key, state: "ok", value: stored ? { bytes: stored } : {}, revision: String(stored ?? 1) }] };
       if (url.endsWith("/space")) return { by_kind: [], by_project: [], total_bytes: 1000 };
       if (url.endsWith("/coverage")) return {};
       assert.fail(url);
@@ -1143,8 +1110,22 @@ for (const timing of ["during write", "during refresh", "after a failed refresh"
     await mount();
     const field = () => root.querySelector("[data-wr-rem-input]")!;
     const save = () => root.querySelector("[data-wr-act=remSave]");
-    setField(field(), "3", "change");
+    if (first) {
+      const toggle = root.querySelector("[data-wr-act=remToggle]")!;
+      toggle.checked = true;
+      toggle.dispatchEvent(new FakeEvent("change"));
+      field().value = "3.5";
+    } else setField(field(), "3", "change");
     await clickAndWait(save()!);
+    if (first) {
+      await respond(gate, undefined);
+      assert.deepEqual(writes.map(w => w.change), [{ set: { bytes: 3_500_000_000 } }]);
+      assert.equal(root.querySelector("[data-wr-error]")!.hidden, false);
+      assert.equal(save(), null);
+      assert.equal(field().value, "3.5");
+      assert.equal(root.querySelector("meter")!.getAttribute("max"), "3500000000");
+      return;
+    }
     assert.equal(field().disabled, false);
     setField(field(), "5.0");
     const step = timing === "during write", same = timing === "during refresh";
@@ -4199,6 +4180,7 @@ test("Scene review keeps later edits through an update, a rejection and a second
   assert.equal(ui.error().textContent, "offline");
   assert.equal(ui.field().value, "A  + B and C");
   await ui.click("Update preview");
+  ui.snapshot();
   await ui.resolve("A  + B and C");
   assert.equal(ui.field().value, "A  + B and C");
   await ui.click("Apply 2 selected");
@@ -4256,17 +4238,6 @@ test("Scene review keeps the original request when adoption is confirmed during 
   assert.equal(doc.querySelector("[data-scene-main] h2")!.textContent, "Results");
   await ui.click("Continue unfinished steps");
   assert.deepEqual(ui.applies, [accepted]);
-});
-
-test("Scene review accepts an updated preview after receiving the same draft snapshot", async t => {
-  const ui = await sceneDraftPage(t);
-  ui.type("New  value");
-  await ui.click("Update preview");
-  ui.snapshot();
-  await ui.resolve("New  value");
-  assert.equal(ui.field().value, "New  value");
-  await ui.click("Apply 2 selected");
-  assert.equal(ui.applies[0]!.preview_id, "preview2");
 });
 
 test("Scene review leaves a malformed value in the editor until it can be previewed", async t => {

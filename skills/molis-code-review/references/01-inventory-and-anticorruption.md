@@ -23,7 +23,7 @@
    - **特别检查冷门分支**：只有安装后、只有某个平台（如仅 macOS 或仅 Linux）、只有失败回滚或进程退出时才运行的代码。
 4. **生成物与受控外部依赖边界**：
    - 对构建产物（如 `preinstalled.json`、`bundled-plugins/`、`system-skills/`）核对生成器、输入、产物及实际消费者。
-   - **上游 SDK 换包与跨仓接缝（`vendor/prologue-sdk/`、`search-evidence-layer`）**：核对锁定版本、`.sha256`、`.provenance.json`（确认 `source.dirty === false` 与完整 40 位 `source.commit`）及 `patch-history.json`；**跨仓比对上游源码一律按 `.provenance.json` 的精确 `source.commit` 只读查证（不凭可能滞后的本地上游工作树推断）**，核查工具参数、结构化输出、压缩/交接与上限是否与本仓决定漂移，且上游不渗入消费端业务名词。上游已补齐原生能力时，核查本仓原有的通道劫持（monkey-patch）、平行重试/截断胶水或双入口能否同 PR 退役并守住原不变量（账号租约、分轨隔离与取消语义）；共享规则跨基础包时以 SDK 消费层契约测试锁双表一致；触及存储、文件句柄、子进程或沙箱的换包，须核查真实 Host/OS 资源释放而非仅凭内存替身绿灯定论。
+   - **上游 SDK 换包与跨仓接缝（`vendor/prologue-sdk/`、`search-evidence-layer`）**：核对锁定版本、`*.sha256`、`*.provenance.json`（确认 `source.dirty === false` 与完整 40 位 `source.commit`）及 `patch-history.json`；**跨仓比对上游源码一律按 `*.provenance.json` 的精确 `source.commit` 只读查证（不凭可能滞后的本地上游工作树推断）**，核查工具参数、结构化输出、压缩/交接与上限是否与本仓决定漂移，且上游不渗入消费端业务名词。上游已补齐原生能力时，核查本仓原有的通道劫持（monkey-patch）、平行重试/截断胶水或双入口能否同 PR 退役并守住原不变量（账号租约、分轨隔离与取消语义）；共享规则跨基础包时以 SDK 消费层契约测试锁双表一致；触及存储、文件句柄、子进程或沙箱的换包，须核查真实 Host/OS 资源释放而非仅凭内存替身绿灯定论。
    - 纯二进制、媒体和历史归档材料可按类别说明去向；有手写补丁、被运行时加载或仍参与构建的内容按实际作用审查。文件名含 `generated`、`legacy`、`compat`、`backfill`、`fixture` 或位于 `examples/` 的文件，都要先核实真实用途。
 5. **分批销账与续审锚点**：
    - 按包或目录分批推进，每个应审文件记录为「已通读」「仅检索」「待读」之一，另列排除项和理由。**跨角色文件只计一次，保留它的不同用途。**

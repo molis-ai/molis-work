@@ -34,7 +34,7 @@ description: 在明确要求审查 Molis Work 源码、PR 回归、设计实现�
 
 - **安全底线与取消零写**：任何 `C-01..C-12` 破口、`C-09` 四条封闭例外之外的取消/撤权后写盘（含撤权后重授权的原在途运行与事务内漏复核），以及 in-flight 去重或懒启动加载后未按等待调用方重核权限（细则见[第三分册 §4–§5](references/03-data-concurrency-and-security.md)与[第六分册 §6](references/06-ui-craft-and-gui-operations.md)）。
 - **权限脱管绕过 UPS**：生产路径上可选 UPS 静默裸奔、私建平行权限表/TTL/快照、手写本人判断绕过权威谓词（`isDirectHuman` / `isDirectLocalPerson` / `isDirectPerson`）、非动作旁路漏过 UPS，或 `scope_default` 下越界 `U-01`/`U-03`（核对表与七大破窗点见[第三分册 §2](references/03-data-concurrency-and-security.md)）。
-- **主链破窗与防腐铁律**：绕过五大唯一主链、跨包直写他表、残留预 1.0 兼容迁移、违决定 90/91/95/97/`R3`，或为过测试/评测堆砌工程控制与应试补丁（细则见[第一分册 §3](references/01-inventory-and-anticorruption.md)与[第四分册 §1.3](references/04-agent-os-and-working-pa.md)）。
+- **主链破窗与防腐铁律**：绕过五大唯一主链、跨包直写他表、残留预 1.0 兼容迁移、违决定 90/91/95/97/`R3`，或为过测试/评测堆砌工程控制与应试补丁（细则见[第一分册 §3](references/01-inventory-and-anticorruption.md)、[第三分册 §1/§3](references/03-data-concurrency-and-security.md)与[第四分册 §1.3](references/04-agent-os-and-working-pa.md)）。
 - **国际消费级产品文案与三语本地化失格**：严守「用户没有义务学习我们为了描述产品而创造的词汇。好的产品文案，应该让用户把注意力放在自己想完成的事情上。」——真实用户路径中误导操作预期或状态边界、三语语义分叉或母语失格，以及硬编码/手拼列表/回执映射绕过词典（决定 97），均按实锤产品文案缺陷（P1/P2）检出（方法与七维标准见[第六分册 §2.1](references/06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)）。
 - **横向逻辑分叉、绕开平台能力另起炉灶与过测套壳**：同一产品或运行时能力跨模块/入口（含上游 SDK 原生入口）、跨调用主体或跨执行阶段分裂为多套平行逻辑，或另造平台/同侪已有轮子、堆砌过测薄壳与翻译胶水，必须收口为唯一主链（核查矩阵见[第一分册 §4](references/01-inventory-and-anticorruption.md#4-横向方案对比逻辑分叉矩阵与冗余套壳收敛抓真分叉忌过度抽象)）。
 - **越权替人拍板、过度防御与严重体验阻断**：未过「三问准入」的运行期硬拦截/死墙钟/非安全 `fail-closed`、单人 409 CAS 挡本机保存（`D6`）、丢弃已付费正文、授权卡截断遮蔽（决定 92 ④）、多候选暗中代选、低频入口反向污染高频工作面（见[第二分册 §4](references/02-deprivilege-platformize-and-ux-sovereignty.md#4-减少用户操作与理解操作步骤minimize-steps--cognitive-load)）、吞草稿/IME/焦点、报错装空态、削弱安全拒绝断言或给 `S-*` 安全测试配重试（`D15`）。

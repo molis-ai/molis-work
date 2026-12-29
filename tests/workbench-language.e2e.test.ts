@@ -266,31 +266,54 @@ test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the
 
 test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language without saving a Home preference", { timeout: 120_000 }, async t => {
   const problemsBefore = new Set(hostTextProblems());
-  const b = await openBoardBrowser(t, "seeded", undefined, null); if (!b) return;
+  const b = await openBoardBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const { command, sessionId, origin, waitFor, evaluate } = b;
   let writes = 0;
   const observe = (request: IncomingMessage) => { if (request.method === "POST" && request.url === "/api/ui/locale") writes += 1; };
   b.server.on("request", observe);
   t.after(() => { b.server.off("request", observe); });
-  await b.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/__ui/catalog?chapter=all&lang=zh")}` }, sessionId));
-  await waitFor("document.readyState === 'complete' && document.querySelector('[data-board-lang=en]') && document.querySelector('[data-look-fade-to]')");
-  assert.equal(await evaluate("document.documentElement.lang"), "zh-CN");
-  await evaluate("document.querySelector('[data-look-fade-to]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '当前使用：暖色草稿' && document.querySelector('[data-catalog-media-zoom]').textContent === '适应窗口'");
-  const switchTo = async (tag: "zh" | "en" | "ja") => {
-    await b.navigate(() => evaluate(`window.catalogBefore = true; document.querySelector('[data-board-lang=${tag}]').click()`));
-    await waitFor(`document.readyState === 'complete' && !window.catalogBefore && document.documentElement.lang === ${JSON.stringify(tag === "zh" ? "zh-CN" : tag)}
-      && document.querySelector('[data-board-lang=${tag}]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-look-fade-to]')`);
-    assert.equal(new URL(await evaluate<string>("location.href")).pathname, "/__ui/catalog", "the catalog loads again at its own address");
+  // The browser opens only the two chapters whose controls are pressed here. The whole board is 32,000 elements: laying it out for each
+  // language took most of this test's time, and its words are checked below without a browser.
+  const openChapter = async (chapter: "language" | "motion", control: string) => {
+    await b.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/__ui/catalog?chapter=${chapter}&lang=zh`)}` }, sessionId));
+    await waitFor(`document.readyState === 'complete' && document.querySelector('[data-board-lang=en]') && document.querySelector('${control}')`);
+    assert.equal(await evaluate("document.documentElement.lang"), "zh-CN");
+    return async (tag: "zh" | "en" | "ja") => {
+      await b.navigate(() => evaluate(`window.catalogBefore = true; document.querySelector('[data-board-lang=${tag}]').click()`));
+      await waitFor(`document.readyState === 'complete' && !window.catalogBefore && document.documentElement.lang === ${JSON.stringify(tag === "zh" ? "zh-CN" : tag)}
+        && document.querySelector('[data-board-lang=${tag}]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${control}')`);
+      const address = new URL(await evaluate<string>("location.href"));
+      assert.deepEqual([address.pathname, address.searchParams.get("chapter")], ["/__ui/catalog", chapter], "the catalog loads again at its own address");
+    };
   };
+  const zoomTo = async (label: string) => {
+    await evaluate("document.querySelector('[data-catalog-media-zoom]').click()");
+    await waitFor(`document.querySelector('[data-catalog-media-zoom]').textContent === ${JSON.stringify(label)}`);
+  };
+  // A chapter shows one example at a time; the picture has no size to zoom until its examples are expanded.
+  const showPicture = async () => {
+    await evaluate("document.querySelector('[data-expand-gallery]').click()");
+    await waitFor("document.querySelector('[data-catalog-media]').clientWidth > 0 && document.querySelector('[data-catalog-media] img').naturalWidth > 0");
+  };
+  const motionTo = await openChapter("motion", "[data-catalog-media-zoom]");
+  await showPicture();
+  await zoomTo("适应窗口");
+  await motionTo("en");
+  await showPicture();
+  await zoomTo("Fit to window");
+  await zoomTo("Actual size");
+
+  const switchTo = await openChapter("language", "[data-look-fade-to]");
+  await evaluate("document.querySelector('[data-look-fade-to]').click()");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '当前使用：暖色草稿'");
   await switchTo("en");
-  await evaluate("document.querySelector('[data-look-fade-to]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Warm draft' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Fit to window'");
+  await evaluate("document.querySelector('[data-look-fade-to]').click()");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Warm draft'");
   assert.deepEqual(await evaluate(`[document.querySelector('h1').textContent.trim(), document.querySelector('#typeface h2').textContent,
     document.querySelector('[data-catalog-index] a[href="#typeface"]').textContent, document.documentElement.dataset.look]`),
     ["Molis Work Component catalog", "Font", "Font", "warm"]);
-  await evaluate("document.querySelector('[data-look-fade-back]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Garden & Pottery' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
+  await evaluate("document.querySelector('[data-look-fade-back]').click()");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Garden & Pottery'");
   await switchTo("ja");
   await waitFor("document.querySelector('[data-look-fade-now]').textContent === '庭と陶器 を使用中'");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
@@ -301,6 +324,12 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   assert.match(await evaluate<string>("document.cookie"), /molis_work_locale=zh/u);
   assert.equal(writes, 0, "the catalog keeps its language in the address, not in the Home preference");
 
+  // Every chapter and the conditions frame, drawn by the same Host in each language.
+  for (const tag of ["zh", "en", "ja"] as const) for (const path of [`?chapter=all&lang=${tag}`, `/conditions?lang=${tag}&text=zh&kind=code&font=system&copy=ok`]) {
+    const response = await fetch(`${origin}/__ui/catalog${path}`), html = await response.text();
+    assert.deepEqual([response.status, /<html[^>]* lang="([^"]+)"/u.exec(html)?.[1]], [200, tag === "zh" ? "zh-CN" : tag], path);
+    if (path.includes("chapter=all")) assert.ok(html.includes('data-catalog-page="all"'), path);
+  }
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real catalog rendered its words from the exact packs");
 });
 

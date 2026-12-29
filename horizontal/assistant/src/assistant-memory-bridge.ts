@@ -115,13 +115,13 @@ export class AssistantMemoryBridge {
     this.store.update(this.actorId, workId, null, { remembering: id ? undefined : next }, false);
   }
 
-  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
+  /** The round's memory tools: the look-up alone in a conversation that arranges a space, none without a memory service. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
-    const memory = work.arrangement ? undefined : this.ports.memory?.();
+    const memory = this.ports.memory?.();
     if (!memory) return undefined;
     const projectId = workPartition(work), recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
-    return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
+    const tools = assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
       current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
@@ -130,14 +130,14 @@ export class AssistantMemoryBridge {
         const current = whenThere(() => this.store.get(this.actorId, work.work_id));
         return memoryInputSnapshots(this.actorId, (current ? await Promise.resolve().then(() => this.link.assistantPart(current)).catch(() => null) : null)?.sourceViews ?? []);
       } });
+    return tools && work.arrangement ? { list: tools.list } : tools;
   }
 
   /**
-   * The memories this round is given (specs/archive/memory-system §7.2): the platform recall for the Assistant, handed to the
-   * runtime as exact entries it re-reads and injects as data. Chosen once as the round is prepared (so its materials can
-   * say what did not fit); the Agent Host asks for the same choice while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
+   * What this round may read of memory, the cards it may open and what its conversation opened before (specs/memory-redesign §7.2).
+   * Settled once as the round is prepared, so its materials can say what is off; the Agent Host asks for the same while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
    */
-  async memoryForRound(work: StoredWork, task: string, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
+  async memoryForRound(work: StoredWork, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
     const prepared = this.chosenMemory.get(work.work_id);
     if (prepared !== undefined) return prepared ? structuredClone(prepared) : null;
     const memory = this.ports.memory?.();
@@ -151,15 +151,15 @@ export class AssistantMemoryBridge {
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
     // A part that is called back is at what the work it belongs to is at now.
     const for_plugin = answersPlugin(this.store, work.delegated_by && !from && this.link.delegations.parentOf(work) || work, from);
-    const chosen = await memory.forRun({ ...this.memoryCaller(work, null), ...(for_plugin ? { for_plugin } : {}) }, { query: task === work.title ? task : `${task} ${work.title}`,
-      ...(Object.keys(situation).length ? { situation } : {}) })
-      .catch((error: unknown) => { hostLog.warn("assistant", "memory_unread", error, { work_id: work.work_id }); this.unread.add(work.work_id); return null; });
-    if (chosen) this.unread.delete(work.work_id);
+    this.unread.delete(work.work_id);
+    const unread = (error: unknown) => { hostLog.warn("assistant", "memory_unread", error, { work_id: work.work_id }); this.unread.add(work.work_id); };
+    const chosen = await memory.forRun({ ...this.memoryCaller(work, null), ...(for_plugin ? { for_plugin } : {}) }, Object.keys(situation).length ? { situation } : {}, unread)
+      .catch((error: unknown) => { unread(error); return null; });
     this.chosenMemory.set(work.work_id, chosen);
     return chosen && structuredClone(chosen);
   }
 
-  /** Whether the memory of the round being prepared could not be read. */
+  /** Whether nothing of memory could be settled for the round being prepared. Where only the cards could not be read, the Agent Host says so (`AgentRecalledMemory.unread`). */
   memoryUnread(work: StoredWork): boolean { return this.chosenMemory.get(work.work_id) === null && this.unread.has(work.work_id); }
 
   /** The plugin whose reader reads `kind` in the work's scope, preferring the page's own plugin when multiple plugins declare `kind`. */

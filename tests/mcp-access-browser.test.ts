@@ -158,7 +158,16 @@ test("MCP access UI turns a client on per space and single actions off and on, d
     await evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}));document.querySelector('.settings-content').scrollTop=0;window.scrollTo(0,0);document.activeElement?.blur();document.fonts.ready`);
     await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `no horizontal overflow at ${width}/${theme}`);
-    if (width === 390) assert.equal(await evaluate("Array.from(document.querySelectorAll('.mcp-access button')).filter(x=>x.getBoundingClientRect().height>0).every(x=>x.getBoundingClientRect().height>=44)"), true, "narrow-screen action controls must retain touch target size");
+    if (width === 390) {
+      assert.equal(await evaluate("document.querySelector('[data-mcp-access-search] button[type=submit]').getBoundingClientRect().height"), 28, "a desktop split keeps the update action compact");
+      try {
+        await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, sessionId);
+        await waitFor("matchMedia('(pointer: coarse)').matches");
+        assert.equal(await evaluate("Array.from(document.querySelectorAll('.mcp-access button')).filter(x=>x.getBoundingClientRect().height>0).every(x=>x.getBoundingClientRect().height>=44)"), true, "narrow-screen action controls must retain touch target size");
+      } finally {
+        await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+      }
+    }
     const capture = await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, sessionId);
     await writeFile(`${artifacts}/access-${width}-${theme}.png`, Buffer.from(capture.data, "base64"));
   }

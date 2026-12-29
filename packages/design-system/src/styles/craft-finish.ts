@@ -246,303 +246,305 @@ const CRAFT_BAR_STYLES = `
 
 /** The finish layer, second part: the resident Assistant panel (overview, steps, materials, the conversation, its choosers) up to the phone bar. */
 const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, where it belongs, who carries it, and what can be done to it now. */
-  ${ASSIST} .assistant-summary { display: flex; flex-direction: column; gap: 2px; }
-  ${ASSIST} .assistant-summary-state { margin: 0; }
-  ${ASSIST} .assistant-summary-state:has(.assistant-state:empty) { display: none; }
-  ${ASSIST} .assistant-summary-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  ${ASSIST} .assistant-summary-now { margin: 2px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-summary-now[hidden] { display: none; }
-  ${ASSIST} .assistant-summary-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 10px; margin: 10px 0 0; }
-  ${ASSIST} .assistant-summary-meta:empty { display: none; }
-  ${ASSIST} .assistant-summary-meta dt { color: var(--muted); }
-  ${ASSIST} .assistant-summary-meta dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-summary-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; margin-bottom: 2px; }
-  ${ASSIST} .assistant-summary-top:not(:has(.assistant-state:not(:empty), .assistant-control:not([hidden]))) { display: none; }
-  ${ASSIST} .assistant-summary-controls { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
-  ${ASSIST} .assistant-control { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
-    transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  ${ASSIST} .assistant-control[hidden] { display: none; }
-  ${ASSIST} .assistant-control:hover { background: var(--nav-hover); color: var(--ink); }
-  ${ASSIST} .assistant-control--stop:hover { color: var(--danger); }
-  ${ASSIST} .assistant-control[data-assistant-control="resume"] { background: var(--ink); color: var(--paper); }
-  ${ASSIST} .assistant-control:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  /* The work's state retains its label beside the shared ring. */
-  ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 7px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
-  ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state:is([data-state="waiting-input"], [data-state="waiting-review"], [data-state="needs-check"]) { background: color-mix(in srgb, var(--tone-attention) 13%, transparent); color: var(--ink); }
-  /* One row of equal parts, however many choices: five Coding modes fit the side pane without wrapping. */
-  ${ASSIST} .assistant-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--wash); }
-  ${ASSIST} .assistant-segment { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-  ${ASSIST} .assistant-segment:hover:not(:disabled) { color: var(--ink); }
-  ${ASSIST} .assistant-segment[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
-  ${ASSIST} .assistant-segment:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  ${ASSIST} .assistant-summary-meta .mw-select-picker { width: 100%; min-width: 0; }
-  ${ASSIST} .assistant-summary-meta :is(select.mw-select, .mw-select-picker__trigger) { width: 100%; min-width: 0; height: 28px; min-height: 28px; font-size: 12px; }
-  /* 路径 · 材料 · 成果: each a heading, small groups, and one line per thing with what can be done to it. */
-  ${ASSIST} .assistant-block[hidden] { display: none; }
-  ${ASSIST} .assistant-block-head { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0; padding: 12px 0 4px; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 1px 0 var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-  ${ASSIST} .assistant-block-head:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  ${ASSIST} .assistant-block-chevron { flex: none; display: inline-grid; place-items: center; width: 12px; height: 12px; color: var(--muted); }
-  ${ASSIST} .assistant-block-chevron::before { content: "›"; font-size: 13px; line-height: 1; transform: rotate(90deg); transition: transform var(--dur-move) var(--ease-quint); }
-  ${ASSIST} .assistant-block-head[aria-expanded="false"] .assistant-block-chevron::before { transform: none; }
-  ${ASSIST} .assistant-block-head:hover .assistant-block-chevron { color: var(--ink); }
-  ${ASSIST} .assistant-block:not([hidden], .assistant-block--usage) { display: block; }
-  ${ASSIST} .assistant-block > .mw-collapsible { padding-top: 0; }
-  ${ASSIST} .assistant-block-head { list-style: none; }
-  ${ASSIST} .assistant-block-head::-webkit-details-marker { display: none; }
-  ${ASSIST} .assistant-block-title { color: var(--ink); font-size: 12px; font-weight: 600; }
-  ${ASSIST} .assistant-block-sub { margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
-  /* The name opens what it names, and its target is the whole row; the row's own actions sit above it. */
-  ${ASSIST} .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent, var(--ink)); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
-  ${ASSIST} .assistant-side-action:hover:not(:disabled) { background: var(--nav-active); }
-  ${ASSIST} .assistant-side-action { transition: background-color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  ${ASSIST} .assistant-side-action[aria-busy="true"] { color: var(--muted); cursor: progress; }
-  /* Stop, take back and cancel wait for the pointer or keyboard to reach the row; touch screens always show them. */
-  ${ASSIST} .assistant-side-action.is-quiet { opacity: 0; }
-  ${ASSIST} :is(.assistant-item, .assistant-subtask):is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
-  @media (hover: none) { ${ASSIST} .assistant-side-action.is-quiet { opacity: 1; } }
-  ${ASSIST} .assistant-side-action:disabled { color: var(--muted); cursor: default; }
-  ${ASSIST} .assistant-side-action:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  ${ASSIST} .assistant-block--usage[hidden] { display: none; }
-  ${ASSIST} .assistant-usage > summary { display: flex; align-items: center; gap: 6px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); color: var(--muted); list-style: none; cursor: pointer; }
-  ${ASSIST} .assistant-usage > summary::-webkit-details-marker { display: none; }
-  ${ASSIST} .assistant-usage > summary::before { content: "›"; display: inline-grid; place-items: center; width: 12px; font-size: 13px; line-height: 1; transition: transform var(--dur-move) var(--ease-quint); }
-  ${ASSIST} .assistant-usage[open] > summary::before { transform: rotate(90deg); }
-  ${ASSIST} .assistant-usage > summary:hover { color: var(--ink); }
-  ${ASSIST} .assistant-usage > summary:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  ${ASSIST} .assistant-round-executor { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
+  ${ASSIST} {
+    & .assistant-summary { display: flex; flex-direction: column; gap: 2px; }
+    & .assistant-summary-state { margin: 0; }
+    & .assistant-summary-state:has(.assistant-state:empty) { display: none; }
+    & .assistant-summary-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    & .assistant-summary-now { margin: 2px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+    & .assistant-summary-now[hidden] { display: none; }
+    & .assistant-summary-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 10px; margin: 10px 0 0; }
+    & .assistant-summary-meta:empty { display: none; }
+    & .assistant-summary-meta dt { color: var(--muted); }
+    & .assistant-summary-meta dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+    & .assistant-summary-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; margin-bottom: 2px; }
+    & .assistant-summary-top:not(:has(.assistant-state:not(:empty), .assistant-control:not([hidden]))) { display: none; }
+    & .assistant-summary-controls { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
+    & .assistant-control { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+      transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & .assistant-control[hidden] { display: none; }
+    & .assistant-control:hover { background: var(--nav-hover); color: var(--ink); }
+    & .assistant-control--stop:hover { color: var(--danger); }
+    & .assistant-control[data-assistant-control="resume"] { background: var(--ink); color: var(--paper); }
+    & .assistant-control:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+    /* The work's state retains its label beside the shared ring. */
+    & :is(.assistant-summary, .assistant-strip) .assistant-state { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 7px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
+    & :is(.assistant-summary, .assistant-strip) .assistant-state:is([data-state="waiting-input"], [data-state="waiting-review"], [data-state="needs-check"]) { background: color-mix(in srgb, var(--tone-attention) 13%, transparent); color: var(--ink); }
+    /* One row of equal parts, however many choices: five Coding modes fit the side pane without wrapping. */
+    & .assistant-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--wash); }
+    & .assistant-segment { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+    & .assistant-segment:hover:not(:disabled) { color: var(--ink); }
+    & .assistant-segment[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+    & .assistant-segment:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-summary-meta .mw-select-picker { width: 100%; min-width: 0; }
+    & .assistant-summary-meta :is(select.mw-select, .mw-select-picker__trigger) { width: 100%; min-width: 0; height: 28px; min-height: 28px; font-size: 12px; }
+    /* 路径 · 材料 · 成果: each a heading, small groups, and one line per thing with what can be done to it. */
+    & .assistant-block[hidden] { display: none; }
+    & .assistant-block-head { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0; padding: 12px 0 4px; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 1px 0 var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+    & .assistant-block-head:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    & .assistant-block-chevron { flex: none; display: inline-grid; place-items: center; width: 12px; height: 12px; color: var(--muted); }
+    & .assistant-block-chevron::before { content: "›"; font-size: 13px; line-height: 1; transform: rotate(90deg); transition: transform var(--dur-move) var(--ease-quint); }
+    & .assistant-block-head[aria-expanded="false"] .assistant-block-chevron::before { transform: none; }
+    & .assistant-block-head:hover .assistant-block-chevron { color: var(--ink); }
+    & .assistant-block:not([hidden], .assistant-block--usage) { display: block; }
+    & .assistant-block > .mw-collapsible { padding-top: 0; }
+    & .assistant-block-head { list-style: none; }
+    & .assistant-block-head::-webkit-details-marker { display: none; }
+    & .assistant-block-title { color: var(--ink); font-size: 12px; font-weight: 600; }
+    & .assistant-block-sub { margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
+    /* The name opens what it names, and its target is the whole row; the row's own actions sit above it. */
+    & .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent, var(--ink)); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+    & .assistant-side-action:hover:not(:disabled) { background: var(--nav-active); }
+    & .assistant-side-action { transition: background-color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & .assistant-side-action[aria-busy="true"] { color: var(--muted); cursor: progress; }
+    /* Stop, take back and cancel wait for the pointer or keyboard to reach the row; touch screens always show them. */
+    & .assistant-side-action.is-quiet { opacity: 0; }
+    & :is(.assistant-item, .assistant-subtask):is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
+    @media (hover: none) { & .assistant-side-action.is-quiet { opacity: 1; } }
+    & .assistant-side-action:disabled { color: var(--muted); cursor: default; }
+    & .assistant-side-action:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-block--usage[hidden] { display: none; }
+    & .assistant-usage > summary { display: flex; align-items: center; gap: 6px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); color: var(--muted); list-style: none; cursor: pointer; }
+    & .assistant-usage > summary::-webkit-details-marker { display: none; }
+    & .assistant-usage > summary::before { content: "›"; display: inline-grid; place-items: center; width: 12px; font-size: 13px; line-height: 1; transition: transform var(--dur-move) var(--ease-quint); }
+    & .assistant-usage[open] > summary::before { transform: rotate(90deg); }
+    & .assistant-usage > summary:hover { color: var(--ink); }
+    & .assistant-usage > summary:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    & .assistant-round-executor { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
 
-  /* The side pane speaks in shapes, not only lines: the overview is a card toned by the state; what waits on you are
-     cards with their buttons; the path is a line with markers; materials drop into a zone and sit as tiles; results are
-     cards you open or take back. Colour only says state: amber waits on you, green is done, copper is a suggestion. */
-  ${ASSIST} .assistant-summary { padding: 12px; border-radius: 12px; background: var(--wash); transition: background-color var(--dur-move) var(--ease-quint); }
-  ${ASSIST} .assistant-summary[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention) 11%, var(--paper)); }
-  ${ASSIST} .assistant-summary[data-tone="running"] { background: color-mix(in srgb, var(--tone-done) 8%, var(--paper)); }
-  ${ASSIST} .assistant-summary[data-tone="failed"] { background: color-mix(in srgb, var(--tone-blocked) 8%, var(--paper)); }
-  ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state { background: var(--paper); }
-  ${ASSIST} .assistant-summary .assistant-summary-meta { margin-top: 12px; padding-top: 10px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent); }
-  ${ASSIST} .assistant-glyph-icon { display: inline-grid; place-items: center; flex: none; }
-  ${ASSIST} .assistant-glyph-icon svg { width: 15px; height: 15px; }
-  ${ASSIST} .assistant-glyph { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
-  ${ASSIST} .assistant-glyph.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
-  ${ASSIST} .assistant-glyph.is-done { background: color-mix(in srgb, var(--tone-done) 14%, transparent); color: var(--tone-done); }
-  ${ASSIST} .assistant-glyph.is-suggest { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-  ${ASSIST} .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked) 12%, transparent); color: var(--tone-blocked); }
-  /* Block headings carry a glyph and a badge; the one that waits on you does not fold. */
-  ${ASSIST} .assistant-block-head .assistant-glyph-icon { color: var(--muted); }
-  ${ASSIST} .assistant-block-head.is-fixed { cursor: default; }
-  ${ASSIST} .assistant-block-head.is-fixed .assistant-glyph-icon { color: var(--tone-attention); }
-  ${ASSIST} .assistant-block-badge { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 11px; font-weight: 400; line-height: 18px; white-space: nowrap; }
-  ${ASSIST} .assistant-block-badge.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
-  ${ASSIST} .assistant-block--attention .assistant-block-head { box-shadow: none; padding-top: 2px; }
-  /* The fold is a grid item and a grid: min-width 0 and a minmax(0, 1fr) column keep one long unwrapped card title from widening it past the side panel, where its actions slid under the thread. */
-  ${ASSIST} .assistant-block-body { min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: clip; overflow-clip-margin: 6px; } ${ASSIST} .assistant-block-body::before { /* the space under the head is content, so the row clips it as it folds; nothing but the row moves */ content: ""; display: block; height: 6px; }
-  ${ASSIST} .assistant-group-list { display: flex; flex-direction: column; gap: 10px; }
-  ${ASSIST} .assistant-group > .assistant-block-sub { margin: 0 0 6px; }
-  /* Cards: glyph, title and one line; the title opens it and the whole card is its target; actions sit above that. */
-  ${ASSIST} .assistant-stack { display: flex; flex-direction: column; gap: 6px; }
-  ${ASSIST} .assistant-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line);
-    transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
-  ${ASSIST} .assistant-item.is-openable:hover { background: var(--nav-hover); box-shadow: 0 0 0 1px var(--line-strong); }
-  ${ASSIST} .assistant-item.is-openable:active { background: var(--nav-active); }
-  ${ASSIST} .assistant-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  ${ASSIST} .assistant-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.45; }
-  ${ASSIST} button.assistant-item-title { padding: 0; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
-  ${ASSIST} button.assistant-item-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-  ${ASSIST} button.assistant-item-title:focus-visible { outline: none; }
-  ${ASSIST} :is(.assistant-item, .assistant-tile):has(> button.assistant-item-title:focus-visible, .assistant-item-text > button.assistant-item-title:focus-visible) { outline: var(--focus-stroke); outline-offset: 1px; }
-  /* A result that can be picked up (W3-A3b): the card picks it, only its title opens it; picked, it is in hand. */
-  ${ASSIST} .assistant-item[role="group"] { cursor: pointer; }
-  ${ASSIST} .assistant-item[role="group"] button.assistant-item-title::after { content: none; }
-  ${ASSIST} .assistant-item[role="group"] button.assistant-item-title:hover { text-decoration: underline; }
-  ${ASSIST} .assistant-item[role="group"]:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  ${ASSIST} .assistant-item[aria-current="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
-  ${ASSIST} .assistant-item-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-item-sub.is-attention { color: var(--tone-attention); }
-  ${ASSIST} .assistant-item-sub.is-blocked { color: var(--tone-blocked, var(--danger)); }
-  ${ASSIST} .assistant-item-actions { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; }
-  ${ASSIST} .assistant-item.is-done .assistant-item-title { color: var(--muted); font-weight: 400; text-decoration: line-through; }
-  ${ASSIST} .assistant-item.is-done .assistant-glyph { opacity: .6; }
-  /* A card that waits on you: its words wrap, its buttons sit under them, and its edge is amber. */
-  ${ASSIST} .assistant-item--ask { flex-wrap: wrap; align-items: flex-start; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
-  ${ASSIST} .assistant-item--ask:has(.assistant-glyph.is-suggest) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--line)); }
-  ${ASSIST} .assistant-item--ask :is(.assistant-item-title, .assistant-item-sub) { white-space: normal; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-item--ask .assistant-item-actions { flex-basis: 100%; padding-left: 38px; }
-  /* Buttons on cards: primary is graphite, secondary a quiet outline, both with the shared press. */
-  ${ASSIST} .assistant-side-action { display: inline-flex; align-items: center; gap: 4px; }
-  ${ASSIST} .assistant-side-action .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  ${ASSIST} .assistant-side-action:is(.is-primary, .is-secondary) { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
-  ${ASSIST} .assistant-side-action.is-primary { background: var(--ink); color: var(--paper); }
-  ${ASSIST} .assistant-side-action.is-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
-  ${ASSIST} .assistant-side-action.is-secondary { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
-  ${ASSIST} .assistant-side-action.is-secondary:hover:not(:disabled) { background: var(--nav-hover); }
-  /* 路径: a vertical line; each step a marker on it — a glyph, or how many sub-tasks are done. */
-  ${ASSIST} .assistant-timeline { position: relative; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0 0 0 28px; list-style: none; }
-  ${ASSIST} .assistant-timeline::before { content: ""; position: absolute; left: 10px; top: 12px; bottom: 12px; width: 1.5px; border-radius: 1px; background: var(--line-strong); }
-  ${ASSIST} .assistant-step { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  ${ASSIST} .assistant-step-marker { position: absolute; left: -28px; top: -1px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--paper);
-    box-shadow: 0 0 0 1.5px var(--line-strong); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-  ${ASSIST} .assistant-step-marker .assistant-glyph-icon svg { width: 12px; height: 12px; }
-  ${ASSIST} .assistant-step-marker.is-attention { box-shadow: 0 0 0 1.5px var(--tone-attention); color: var(--tone-attention); }
-  ${ASSIST} .assistant-step-marker.is-done { background: var(--tone-done); box-shadow: none; color: var(--paper); }
-  ${ASSIST} .assistant-step-marker.is-later { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
-  ${ASSIST} .assistant-step-label { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 18px; }
-  ${ASSIST} .assistant-progress { display: block; height: 4px; border-radius: 2px; background: var(--wash); overflow: hidden; }
-  ${ASSIST} .assistant-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--tone-done); }
-  ${ASSIST} .assistant-subtask { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 -6px; padding: 2px 6px; border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint); }
-  ${ASSIST} .assistant-subtask:hover { background: var(--nav-hover); }
-  ${ASSIST} .assistant-subtask.is-attention { background: color-mix(in srgb, var(--tone-attention) 9%, transparent); }
-  ${ASSIST} .assistant-subtask-mark { flex: none; display: inline-grid; place-items: center; width: 16px; color: var(--muted); }
-  ${ASSIST} .assistant-subtask-mark.is-done { color: var(--tone-done); }
-  ${ASSIST} .assistant-subtask-mark.is-attention { color: var(--tone-attention); }
-  ${ASSIST} .assistant-subtask-mark.is-blocked { color: var(--tone-blocked); }
-  ${ASSIST} .assistant-subtask-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-  ${ASSIST} .assistant-subtask-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-  ${ASSIST} .assistant-subtask-name:focus-visible { outline: none; }
-  ${ASSIST} .assistant-subtask:has(> .assistant-subtask-name:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  ${ASSIST} .assistant-subtask-state { flex: none; color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-subtask.is-attention .assistant-subtask-state { color: var(--tone-attention); }
-  ${ASSIST} .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
-  /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
-  ${ASSIST} span.assistant-subtask-name { cursor: default; }
-  /* The memories an answer was given, folded under it like its steps. */
-  ${ASSIST} .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
-  ${ASSIST} .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }
-  ${ASSIST} .assistant-memory-open { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-  ${ASSIST} .assistant-memory-open:hover { text-decoration: underline; text-underline-offset: 3px; }
-  ${ASSIST} .assistant-memory-omitted { margin: 6px 0 0 12px; color: var(--faint); font-size: 11px; }
-  ${ASSIST} .assistant-subtask:is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
-  /* 材料: the next Send's things in a zone files can be dropped on; what was used, as tiles two to a row. */
-  ${ASSIST} .assistant-drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 10px;
-    transition: border-color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
-  ${ASSIST} .assistant-drop[data-dropping] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
-  ${ASSIST} .assistant-drop-label { margin: 0; color: var(--faint); font-size: 11px; }
-  ${ASSIST} .assistant-drop-hint { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-drop-hint > span:not(.assistant-glyph-icon) { flex: 1; min-width: 0; }
-  ${ASSIST} .assistant-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  ${ASSIST} .assistant-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line);
-    transition: background-color var(--dur-hover) var(--ease-quint); }
-  ${ASSIST} .assistant-tile > :is(.assistant-item-title, .assistant-item-sub) { max-width: 100%; }
-  ${ASSIST} .assistant-tile.is-openable:hover { background: var(--nav-hover); }
-  ${ASSIST} .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
-  /* The conversation reads like a document: headings, lists (nested, checklists), tables, quotes, rules and links from
-     Markdown, code with its language, length, colours and a copy button. Nothing a model wrote becomes markup. */
-  ${ASSIST} .assistant-rich :is(h3, h4, h5) { margin: 14px 0 6px; color: var(--ink); line-height: 1.4; }
-  ${ASSIST} .assistant-rich > :first-child { margin-top: 0; }
-  ${ASSIST} .assistant-rich h3 { font-size: 15px; font-weight: 600; }
-  ${ASSIST} .assistant-rich h4 { font-size: 13px; font-weight: 600; }
-  ${ASSIST} .assistant-rich h5 { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
-  ${ASSIST} .assistant-rich :is(ul, ol) :is(ul, ol) { margin: 2px 0 2px; }
-  ${ASSIST} .assistant-rich li + li { margin-top: 2px; }
-  ${ASSIST} .assistant-rich li::marker { color: var(--muted); }
-  ${ASSIST} .assistant-rich .assistant-task { position: relative; list-style: none; margin-left: -18px; padding-left: 20px; }
-  ${ASSIST} .assistant-task-box { position: absolute; left: 0; top: 0.36em; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
-  ${ASSIST} .assistant-task.is-done { color: var(--muted); }
-  ${ASSIST} .assistant-task.is-done .assistant-task-box { background: var(--tone-done); box-shadow: none; }
-  ${ASSIST} .assistant-task.is-done .assistant-task-box::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-  ${ASSIST} .assistant-task > ul, ${ASSIST} .assistant-task > ol { color: var(--ink); }
-  ${ASSIST} .assistant-rich blockquote { margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
-  ${ASSIST} .assistant-rich blockquote > :last-child { margin-bottom: 0; }
-  ${ASSIST} .assistant-rich hr { height: 1px; margin: 12px 0; border: 0; background: var(--line); }
-  ${ASSIST} .assistant-rich s { color: var(--muted); }
-  ${ASSIST} .assistant-link { color: var(--accent-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-link:hover { text-decoration-color: currentColor; }
-  ${ASSIST} .assistant-inline-object { display: inline-flex; align-items: center; gap: 4px; margin: 0 1px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--wash); color: var(--ink); font: inherit;
-    line-height: 1.5; vertical-align: baseline; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
-  ${ASSIST} .assistant-inline-object:hover { background: var(--nav-active); }
-  ${ASSIST} .assistant-inline-object:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  ${ASSIST} .assistant-inline-object svg { width: 13px; height: 13px; color: var(--muted); }
-  ${ASSIST} .assistant-table { max-width: 100%; margin: 0 0 10px; overflow-x: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
-  ${ASSIST} .assistant-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  ${ASSIST} .assistant-table :is(th, td) { padding: 6px 10px; text-align: left; vertical-align: top; box-shadow: inset 0 -1px 0 var(--line); }
-  ${ASSIST} .assistant-table th { background: var(--wash); color: var(--ink); font-weight: 600; white-space: nowrap; }
-  ${ASSIST} .assistant-table tr:last-child td { box-shadow: none; }
-  ${ASSIST} .assistant-code { position: relative; margin: 0 0 10px; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); background: var(--wash); }
-  ${ASSIST} .assistant-code-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 12px; box-shadow: inset 0 -1px 0 var(--line); color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-code-lang { color: var(--ink-soft); font-weight: 500; }
-  ${ASSIST} .assistant-code-lines { margin-right: auto; }
-  ${ASSIST} .assistant-code-copy, ${ASSIST} .assistant-code-more { position: relative; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
-    transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  ${ASSIST} :is(.assistant-code-copy, .assistant-code-more):hover { background: var(--nav-hover); color: var(--ink); }
-  ${ASSIST} .assistant-code-copy[data-copy=done] { color: var(--tone-done); }
-  ${ASSIST} .assistant-rich .assistant-code pre, ${ASSIST} .assistant-code pre { margin: 0; padding: 10px 12px; border-radius: 0; background: transparent; overflow: auto; font-size: 12px; line-height: 1.55; tab-size: var(--code-tab, 4); }
-  ${ASSIST} .assistant-code[data-folded] pre { max-height: 300px; overflow: hidden; }
-  ${ASSIST} .assistant-code-more { display: block; width: 100%; height: 28px; border-radius: 0; box-shadow: inset 0 1px 0 var(--line); }
-  /* Cards: one shape for every moment that asks something of you — a kicker saying what kind, a badge saying what act,
-     the title, the body, the buttons, and a line on what happens when you press them. */
-  ${ASSIST} .assistant-card { gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper); }
-  ${ASSIST} .assistant-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  ${ASSIST} .assistant-card-kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
-  ${ASSIST} .assistant-card-kicker .assistant-glyph-icon svg { width: 14px; height: 14px; }
-  ${ASSIST} .assistant-card-kicker.is-attention { color: var(--tone-attention); }
-  ${ASSIST} .assistant-card-kicker.is-blocked { color: var(--tone-blocked, var(--danger)); }
-  ${ASSIST} .assistant-card-badge { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 20px; white-space: nowrap; }
-  ${ASSIST} .assistant-card-badge .assistant-glyph-icon svg { width: 12px; height: 12px; }
-  ${ASSIST} .assistant-card .assistant-card-title { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
-  ${ASSIST} .assistant-card-hint { margin: -2px 0 0; color: var(--faint); font-size: 11px; }
-  ${ASSIST} .assistant-card:has(.assistant-card-kicker.is-attention) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, var(--line)); }
-  ${ASSIST} .assistant-field-label { margin: 0 0 4px; color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-field-code .assistant-code { margin: 0; }
-  ${ASSIST} .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
-  /* What a message carried: chips with their kind; an object opens where it lives. */
-  ${ASSIST} .assistant-side[data-handoff] > :not(.assistant-handoff) { display: none; }
-  ${ASSIST} .assistant-handoff-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
-  ${ASSIST} :is(.assistant-handoff, .assistant-handoff-carried, .assistant-handoff-checks) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
-  ${ASSIST} .assistant-side > .assistant-handoff { display: flex; flex-direction: column; min-height: 0; gap: 8px; padding: 4px; background: transparent; }
-  ${ASSIST} .assistant-side .assistant-handoff-choices { overflow-y: auto; overscroll-behavior: contain; }
-  ${ASSIST} .assistant-side .assistant-handoff-fixed { margin-block: 8px; padding-bottom: 8px; }
-  ${ASSIST} .assistant-side .assistant-handoff-rows { margin: 0; }
-  ${ASSIST} .assistant-handoff-checks[data-pending] { background: color-mix(in srgb, var(--tone-attention) 10%, var(--paper)); }
-  ${ASSIST} .assistant-handoff-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-handoff-operation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-top: 10px; }
-  ${ASSIST} .assistant-handoff-operation small { grid-column: 1 / -1; }
-  ${ASSIST} .assistant-handoff-operation small:empty { display: none; }
-  ${ASSIST} .assistant-handoff-result { font-size: 12px; color: var(--muted); }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-handoff-operation button { min-height: 44px; }
-  ${ASSIST} .assistant-handoff-fixed { display: grid; gap: 6px; margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-  ${ASSIST} .assistant-handoff-rows { margin: 12px 0; }
-  ${ASSIST} .assistant-handoff-rows label { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; }
-  ${ASSIST} .assistant-handoff-rows label:has(:not(:checked).mw-check) { color: var(--muted); }
-  ${ASSIST} .assistant-handoff-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-handoff-text small { color: var(--muted); margin-inline-end: 8px; font-size: 12px; }
-  ${ASSIST} .assistant-handoff-carried summary { cursor: pointer; font-weight: 600; }
-  ${ASSIST} .assistant-handoff-carried .assistant-handoff-text { margin-top: 6px; }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-handoff-rows label { min-height: 44px; }
-  ${ASSIST} .assistant-folder-form, ${ASSIST} .assistant-folder-list { display: grid; gap: 8px; min-width: 0; }
-  /* Show a few rows without pushing the question or its actions out of a phone-sized conversation. */
-  ${ASSIST} .assistant-folder-list { max-height: min(180px, 24dvh); overflow-y: auto; overscroll-behavior: contain; gap: 2px; }
-  ${ASSIST} .assistant-folder-list input { flex: none; }
-  ${ASSIST} .assistant-folder-form { align-self: stretch; }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-handoff-end:has(.assistant-handoff) { padding-bottom: 24px; }
-  ${ASSIST} .assistant-folder-list label { display: flex; min-height: 40px; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
-  ${ASSIST} .assistant-folder-list label:has(:checked) { background: var(--nav-active); }
-  ${ASSIST} .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
-  ${ASSIST} .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-folder-list small, ${ASSIST} .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  ${ASSIST} .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
-  ${ASSIST} [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
-  ${ASSIST} .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
-  ${ASSIST} button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
-  ${ASSIST} button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
-  ${ASSIST} .assistant-attachment .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  ${ASSIST} .assistant-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* What became of it, after its name: the name gives way first. */
-  ${ASSIST} .assistant-attachment[data-use] { max-width: min(320px, 100%); }
-  ${ASSIST} .assistant-attachment-use { flex: none; padding-left: 6px; border-left: 1px solid var(--line); color: var(--muted); }
-  ${ASSIST} .assistant-attachment[data-use="unopened"] .assistant-attachment-use { color: var(--ink-soft); font-weight: 500; }
-  ${ASSIST} .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-  ${ASSIST} .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
-  ${ASSIST} .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
-  ${ASSIST} .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, transparent); }
-  ${ASSIST} .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
-  /* Each step of the process with the glyph of what it did; one still running turns. */
-  ${ASSIST} .assistant-activity { display: flex; align-items: center; gap: 6px; }
-  ${ASSIST} .assistant-activity .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
-  ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
-  ${ASSIST} .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
-  ${ASSIST} .info-tab:active { transform: scale(.98); }
-  ${ASSIST} .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    /* The side pane speaks in shapes, not only lines: the overview is a card toned by the state; what waits on you are
+       cards with their buttons; the path is a line with markers; materials drop into a zone and sit as tiles; results are
+       cards you open or take back. Colour only says state: amber waits on you, green is done, copper is a suggestion. */
+    & .assistant-summary { padding: 12px; border-radius: 12px; background: var(--wash); transition: background-color var(--dur-move) var(--ease-quint); }
+    & .assistant-summary[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention) 11%, var(--paper)); }
+    & .assistant-summary[data-tone="running"] { background: color-mix(in srgb, var(--tone-done) 8%, var(--paper)); }
+    & .assistant-summary[data-tone="failed"] { background: color-mix(in srgb, var(--tone-blocked) 8%, var(--paper)); }
+    & :is(.assistant-summary, .assistant-strip) .assistant-state { background: var(--paper); }
+    & .assistant-summary .assistant-summary-meta { margin-top: 12px; padding-top: 10px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent); }
+    & .assistant-glyph-icon { display: inline-grid; place-items: center; flex: none; }
+    & .assistant-glyph-icon svg { width: 15px; height: 15px; }
+    & .assistant-glyph { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
+    & .assistant-glyph.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
+    & .assistant-glyph.is-done { background: color-mix(in srgb, var(--tone-done) 14%, transparent); color: var(--tone-done); }
+    & .assistant-glyph.is-suggest { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+    & .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked) 12%, transparent); color: var(--tone-blocked); }
+    /* Block headings carry a glyph and a badge; the one that waits on you does not fold. */
+    & .assistant-block-head .assistant-glyph-icon { color: var(--muted); }
+    & .assistant-block-head.is-fixed { cursor: default; }
+    & .assistant-block-head.is-fixed .assistant-glyph-icon { color: var(--tone-attention); }
+    & .assistant-block-badge { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 11px; font-weight: 400; line-height: 18px; white-space: nowrap; }
+    & .assistant-block-badge.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
+    & .assistant-block--attention .assistant-block-head { box-shadow: none; padding-top: 2px; }
+    /* The fold is a grid item and a grid: min-width 0 and a minmax(0, 1fr) column keep one long unwrapped card title from widening it past the side panel, where its actions slid under the thread. */
+    & .assistant-block-body { min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: clip; overflow-clip-margin: 6px; } & .assistant-block-body::before { /* the space under the head is content, so the row clips it as it folds; nothing but the row moves */ content: ""; display: block; height: 6px; }
+    & .assistant-group-list { display: flex; flex-direction: column; gap: 10px; }
+    & .assistant-group > .assistant-block-sub { margin: 0 0 6px; }
+    /* Cards: glyph, title and one line; the title opens it and the whole card is its target; actions sit above that. */
+    & .assistant-stack { display: flex; flex-direction: column; gap: 6px; }
+    & .assistant-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line);
+      transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
+    & .assistant-item.is-openable:hover { background: var(--nav-hover); box-shadow: 0 0 0 1px var(--line-strong); }
+    & .assistant-item.is-openable:active { background: var(--nav-active); }
+    & .assistant-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    & .assistant-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.45; }
+    & button.assistant-item-title { padding: 0; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
+    & button.assistant-item-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+    & button.assistant-item-title:focus-visible { outline: none; }
+    & :is(.assistant-item, .assistant-tile):has(> button.assistant-item-title:focus-visible, .assistant-item-text > button.assistant-item-title:focus-visible) { outline: var(--focus-stroke); outline-offset: 1px; }
+    /* A result that can be picked up (W3-A3b): the card picks it, only its title opens it; picked, it is in hand. */
+    & .assistant-item[role="group"] { cursor: pointer; }
+    & .assistant-item[role="group"] button.assistant-item-title::after { content: none; }
+    & .assistant-item[role="group"] button.assistant-item-title:hover { text-decoration: underline; }
+    & .assistant-item[role="group"]:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+    & .assistant-item[aria-current="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+    & .assistant-item-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+    & .assistant-item-sub.is-attention { color: var(--tone-attention); }
+    & .assistant-item-sub.is-blocked { color: var(--tone-blocked, var(--danger)); }
+    & .assistant-item-actions { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; }
+    & .assistant-item.is-done .assistant-item-title { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+    & .assistant-item.is-done .assistant-glyph { opacity: .6; }
+    /* A card that waits on you: its words wrap, its buttons sit under them, and its edge is amber. */
+    & .assistant-item--ask { flex-wrap: wrap; align-items: flex-start; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
+    & .assistant-item--ask:has(.assistant-glyph.is-suggest) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--line)); }
+    & .assistant-item--ask :is(.assistant-item-title, .assistant-item-sub) { white-space: normal; overflow-wrap: anywhere; }
+    & .assistant-item--ask .assistant-item-actions { flex-basis: 100%; padding-left: 38px; }
+    /* Buttons on cards: primary is graphite, secondary a quiet outline, both with the shared press. */
+    & .assistant-side-action { display: inline-flex; align-items: center; gap: 4px; }
+    & .assistant-side-action .assistant-glyph-icon svg { width: 13px; height: 13px; }
+    & .assistant-side-action:is(.is-primary, .is-secondary) { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
+    & .assistant-side-action.is-primary { background: var(--ink); color: var(--paper); }
+    & .assistant-side-action.is-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
+    & .assistant-side-action.is-secondary { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+    & .assistant-side-action.is-secondary:hover:not(:disabled) { background: var(--nav-hover); }
+    /* 路径: a vertical line; each step a marker on it — a glyph, or how many sub-tasks are done. */
+    & .assistant-timeline { position: relative; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0 0 0 28px; list-style: none; }
+    & .assistant-timeline::before { content: ""; position: absolute; left: 10px; top: 12px; bottom: 12px; width: 1.5px; border-radius: 1px; background: var(--line-strong); }
+    & .assistant-step { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    & .assistant-step-marker { position: absolute; left: -28px; top: -1px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--paper);
+      box-shadow: 0 0 0 1.5px var(--line-strong); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    & .assistant-step-marker .assistant-glyph-icon svg { width: 12px; height: 12px; }
+    & .assistant-step-marker.is-attention { box-shadow: 0 0 0 1.5px var(--tone-attention); color: var(--tone-attention); }
+    & .assistant-step-marker.is-done { background: var(--tone-done); box-shadow: none; color: var(--paper); }
+    & .assistant-step-marker.is-later { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
+    & .assistant-step-label { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 18px; }
+    & .assistant-progress { display: block; height: 4px; border-radius: 2px; background: var(--wash); overflow: hidden; }
+    & .assistant-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--tone-done); }
+    & .assistant-subtask { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 -6px; padding: 2px 6px; border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-subtask:hover { background: var(--nav-hover); }
+    & .assistant-subtask.is-attention { background: color-mix(in srgb, var(--tone-attention) 9%, transparent); }
+    & .assistant-subtask-mark { flex: none; display: inline-grid; place-items: center; width: 16px; color: var(--muted); }
+    & .assistant-subtask-mark.is-done { color: var(--tone-done); }
+    & .assistant-subtask-mark.is-attention { color: var(--tone-attention); }
+    & .assistant-subtask-mark.is-blocked { color: var(--tone-blocked); }
+    & .assistant-subtask-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+    & .assistant-subtask-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+    & .assistant-subtask-name:focus-visible { outline: none; }
+    & .assistant-subtask:has(> .assistant-subtask-name:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-subtask-state { flex: none; color: var(--muted); font-size: 11px; }
+    & .assistant-subtask.is-attention .assistant-subtask-state { color: var(--tone-attention); }
+    & .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
+    /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
+    & span.assistant-subtask-name { cursor: default; }
+    /* The memories an answer was given, folded under it like its steps. */
+    & .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
+    & .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }
+    & .assistant-memory-open { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+    & .assistant-memory-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+    & .assistant-memory-omitted { margin: 6px 0 0 12px; color: var(--faint); font-size: 11px; }
+    & .assistant-subtask:is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
+    /* 材料: the next Send's things in a zone files can be dropped on; what was used, as tiles two to a row. */
+    & .assistant-drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 10px;
+      transition: border-color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-drop[data-dropping] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+    & .assistant-drop-label { margin: 0; color: var(--faint); font-size: 11px; }
+    & .assistant-drop-hint { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+    & .assistant-drop-hint > span:not(.assistant-glyph-icon) { flex: 1; min-width: 0; }
+    & .assistant-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    & .assistant-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line);
+      transition: background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-tile > :is(.assistant-item-title, .assistant-item-sub) { max-width: 100%; }
+    & .assistant-tile.is-openable:hover { background: var(--nav-hover); }
+    & .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
+    /* The conversation reads like a document: headings, lists (nested, checklists), tables, quotes, rules and links from
+       Markdown, code with its language, length, colours and a copy button. Nothing a model wrote becomes markup. */
+    & .assistant-rich :is(h3, h4, h5) { margin: 14px 0 6px; color: var(--ink); line-height: 1.4; }
+    & .assistant-rich > :first-child { margin-top: 0; }
+    & .assistant-rich h3 { font-size: 15px; font-weight: 600; }
+    & .assistant-rich h4 { font-size: 13px; font-weight: 600; }
+    & .assistant-rich h5 { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
+    & .assistant-rich :is(ul, ol) :is(ul, ol) { margin: 2px 0 2px; }
+    & .assistant-rich li + li { margin-top: 2px; }
+    & .assistant-rich li::marker { color: var(--muted); }
+    & .assistant-rich .assistant-task { position: relative; list-style: none; margin-left: -18px; padding-left: 20px; }
+    & .assistant-task-box { position: absolute; left: 0; top: 0.36em; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+    & .assistant-task.is-done { color: var(--muted); }
+    & .assistant-task.is-done .assistant-task-box { background: var(--tone-done); box-shadow: none; }
+    & .assistant-task.is-done .assistant-task-box::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+    & .assistant-task > ul, & .assistant-task > ol { color: var(--ink); }
+    & .assistant-rich blockquote { margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
+    & .assistant-rich blockquote > :last-child { margin-bottom: 0; }
+    & .assistant-rich hr { height: 1px; margin: 12px 0; border: 0; background: var(--line); }
+    & .assistant-rich s { color: var(--muted); }
+    & .assistant-link { color: var(--accent-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+    & .assistant-link:hover { text-decoration-color: currentColor; }
+    & .assistant-inline-object { display: inline-flex; align-items: center; gap: 4px; margin: 0 1px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--wash); color: var(--ink); font: inherit;
+      line-height: 1.5; vertical-align: baseline; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-inline-object:hover { background: var(--nav-active); }
+    & .assistant-inline-object:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+    & .assistant-inline-object svg { width: 13px; height: 13px; color: var(--muted); }
+    & .assistant-table { max-width: 100%; margin: 0 0 10px; overflow-x: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+    & .assistant-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    & .assistant-table :is(th, td) { padding: 6px 10px; text-align: left; vertical-align: top; box-shadow: inset 0 -1px 0 var(--line); }
+    & .assistant-table th { background: var(--wash); color: var(--ink); font-weight: 600; white-space: nowrap; }
+    & .assistant-table tr:last-child td { box-shadow: none; }
+    & .assistant-code { position: relative; margin: 0 0 10px; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); background: var(--wash); }
+    & .assistant-code-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 12px; box-shadow: inset 0 -1px 0 var(--line); color: var(--muted); font-size: 11px; }
+    & .assistant-code-lang { color: var(--ink-soft); font-weight: 500; }
+    & .assistant-code-lines { margin-right: auto; }
+    & .assistant-code-copy, & .assistant-code-more { position: relative; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
+      transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & :is(.assistant-code-copy, .assistant-code-more):hover { background: var(--nav-hover); color: var(--ink); }
+    & .assistant-code-copy[data-copy=done] { color: var(--tone-done); }
+    & .assistant-rich .assistant-code pre, & .assistant-code pre { margin: 0; padding: 10px 12px; border-radius: 0; background: transparent; overflow: auto; font-size: 12px; line-height: 1.55; tab-size: var(--code-tab, 4); }
+    & .assistant-code[data-folded] pre { max-height: 300px; overflow: hidden; }
+    & .assistant-code-more { display: block; width: 100%; height: 28px; border-radius: 0; box-shadow: inset 0 1px 0 var(--line); }
+    /* Cards: one shape for every moment that asks something of you — a kicker saying what kind, a badge saying what act,
+       the title, the body, the buttons, and a line on what happens when you press them. */
+    & .assistant-card { gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper); }
+    & .assistant-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    & .assistant-card-kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
+    & .assistant-card-kicker .assistant-glyph-icon svg { width: 14px; height: 14px; }
+    & .assistant-card-kicker.is-attention { color: var(--tone-attention); }
+    & .assistant-card-kicker.is-blocked { color: var(--tone-blocked, var(--danger)); }
+    & .assistant-card-badge { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 20px; white-space: nowrap; }
+    & .assistant-card-badge .assistant-glyph-icon svg { width: 12px; height: 12px; }
+    & .assistant-card .assistant-card-title { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
+    & .assistant-card-hint { margin: -2px 0 0; color: var(--faint); font-size: 11px; }
+    & .assistant-card:has(.assistant-card-kicker.is-attention) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, var(--line)); }
+    & .assistant-field-label { margin: 0 0 4px; color: var(--muted); font-size: 11px; }
+    & .assistant-field-code .assistant-code { margin: 0; }
+    & .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
+    /* What a message carried: chips with their kind; an object opens where it lives. */
+    & .assistant-side[data-handoff] > :not(.assistant-handoff) { display: none; }
+    & .assistant-handoff-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+    & :is(.assistant-handoff, .assistant-handoff-carried, .assistant-handoff-checks) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
+    & .assistant-side > .assistant-handoff { display: flex; flex-direction: column; min-height: 0; gap: 8px; padding: 4px; background: transparent; }
+    & .assistant-side .assistant-handoff-choices { overflow-y: auto; overscroll-behavior: contain; }
+    & .assistant-side .assistant-handoff-fixed { margin-block: 8px; padding-bottom: 8px; }
+    & .assistant-side .assistant-handoff-rows { margin: 0; }
+    & .assistant-handoff-checks[data-pending] { background: color-mix(in srgb, var(--tone-attention) 10%, var(--paper)); }
+    & .assistant-handoff-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+    & .assistant-handoff-operation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-top: 10px; }
+    & .assistant-handoff-operation small { grid-column: 1 / -1; }
+    & .assistant-handoff-operation small:empty { display: none; }
+    & .assistant-handoff-result { font-size: 12px; color: var(--muted); }
+    & .assistant-panel[data-layout="drawer"] .assistant-handoff-operation button { min-height: var(--compact-h); }
+    & .assistant-handoff-fixed { display: grid; gap: 6px; margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+    & .assistant-handoff-rows { margin: 12px 0; }
+    & .assistant-handoff-rows label { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; }
+    & .assistant-handoff-rows label:has(:not(:checked).mw-check) { color: var(--muted); }
+    & .assistant-handoff-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+    & .assistant-handoff-text small { color: var(--muted); margin-inline-end: 8px; font-size: 12px; }
+    & .assistant-handoff-carried summary { cursor: pointer; font-weight: 600; }
+    & .assistant-handoff-carried .assistant-handoff-text { margin-top: 6px; }
+    & .assistant-panel[data-layout="drawer"] .assistant-handoff-rows label { min-height: 44px; }
+    & .assistant-folder-form, & .assistant-folder-list { display: grid; gap: 8px; min-width: 0; }
+    /* Show a few rows without pushing the question or its actions out of a phone-sized conversation. */
+    & .assistant-folder-list { max-height: min(180px, 24dvh); overflow-y: auto; overscroll-behavior: contain; gap: 2px; }
+    & .assistant-folder-list input { flex: none; }
+    & .assistant-folder-form { align-self: stretch; }
+    & .assistant-panel[data-layout="drawer"] .assistant-handoff-end:has(.assistant-handoff) { padding-bottom: 24px; }
+    & .assistant-folder-list label { display: flex; min-height: 40px; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+    & .assistant-folder-list label:has(:checked) { background: var(--nav-active); }
+    & .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
+    & .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
+    & .assistant-folder-list small, & .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    & .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    & .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
+    & [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
+    & .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
+    & button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
+    & button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
+    & .assistant-attachment .assistant-glyph-icon svg { width: 13px; height: 13px; }
+    & .assistant-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* What became of it, after its name: the name gives way first. */
+    & .assistant-attachment[data-use] { max-width: min(320px, 100%); }
+    & .assistant-attachment-use { flex: none; padding-left: 6px; border-left: 1px solid var(--line); color: var(--muted); }
+    & .assistant-attachment[data-use="unopened"] .assistant-attachment-use { color: var(--ink-soft); font-weight: 500; }
+    & .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+    & .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
+    & .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
+    & .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, transparent); }
+    & .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
+    /* Each step of the process with the glyph of what it did; one still running turns. */
+    & .assistant-activity { display: flex; align-items: center; gap: 6px; }
+    & .assistant-activity .assistant-glyph-icon svg { width: 13px; height: 13px; }
+    /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
+    & :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
+    & .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
+    & .info-tab:active { transform: scale(.98); }
+    & .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+  }
   /* Moving between works: the new work's content arrives; a drawer slides from its edge; the list grows from its button. */
   ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { animation: assistant-drawer var(--dur-move) var(--ease-quint); }
   @keyframes assistant-drawer { from { opacity: .6; transform: translateX(16px); } to { opacity: 1; transform: none; } }
@@ -553,100 +555,102 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   @keyframes assistant-flash { 0%, 45% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
   @keyframes assistant-bump { 0% { transform: scale(.82); } 60% { transform: scale(1.08); } 100% { transform: none; } }
   /* Keep the way back below the scrollport. A receipt at the bottom must remain clickable. */
-  ${ASSIST} .assistant-jump { flex: none; align-self: center; margin-bottom: 12px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
-    font: inherit; font-size: 12px; cursor: pointer; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); transition: transform var(--dur-press) var(--ease-quint); }
-  ${ASSIST} .assistant-jump[hidden] { display: none; }
-  ${ASSIST} .assistant-jump:active { transform: scale(.95); }
-  ${ASSIST} .assistant-jump:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  /* A new work starts from this page's starting points or goes back to a recent work. */
-  ${ASSIST} .assistant-empty-list { display: flex; flex-direction: column; gap: 4px; max-width: 520px; margin-top: 14px; }
-  ${ASSIST} .assistant-empty-list:empty { display: none; }
-  ${ASSIST} .assistant-event-hint { margin: 0; color: var(--ink-soft); }
-  ${ASSIST} .assistant-event-hint[hidden] { display: none; }
-  ${ASSIST} .assistant-empty-title { margin: 10px 0 2px; color: var(--faint); font-size: 11px; }
-  ${ASSIST} .assistant-empty-title:first-child { margin-top: 0; }
-  ${ASSIST} .assistant-start { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
-    transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  ${ASSIST} .assistant-start:hover { background: var(--nav-active); }
-  ${ASSIST} .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  ${ASSIST} .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  ${ASSIST} .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
-  ${ASSIST} .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
-    animation: craft-rise var(--dur-move) var(--ease-quint) both;
-    &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
-    &:nth-child(3 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 2); }
-    &:nth-child(4 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 3); }
+  ${ASSIST} {
+    & .assistant-jump { flex: none; align-self: center; margin-bottom: 12px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
+      font: inherit; font-size: 12px; cursor: pointer; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); transition: transform var(--dur-press) var(--ease-quint); }
+    & .assistant-jump[hidden] { display: none; }
+    & .assistant-jump:active { transform: scale(.95); }
+    & .assistant-jump:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    /* A new work starts from this page's starting points or goes back to a recent work. */
+    & .assistant-empty-list { display: flex; flex-direction: column; gap: 4px; max-width: 520px; margin-top: 14px; }
+    & .assistant-empty-list:empty { display: none; }
+    & .assistant-event-hint { margin: 0; color: var(--ink-soft); }
+    & .assistant-event-hint[hidden] { display: none; }
+    & .assistant-empty-title { margin: 10px 0 2px; color: var(--faint); font-size: 11px; }
+    & .assistant-empty-title:first-child { margin-top: 0; }
+    & .assistant-start { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+      transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & .assistant-start:hover { background: var(--nav-active); }
+    & .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    & .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
+    & .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
+      animation: craft-rise var(--dur-move) var(--ease-quint) both;
+      &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
+      &:nth-child(3 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 2); }
+      &:nth-child(4 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 3); }
+    }
+    & .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
+    /* The reply copy action: shown on hover or keyboard focus, always visible on touch. */
+    & .assistant-copy { color: var(--muted);
+      opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
+    & :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
+    & .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
+    & .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
+    & .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
+    & .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
+    & .assistant-reply-keys { display: flex; gap: 4px; }
+    @media (hover: none) { & .assistant-copy { opacity: 1; } }
+    /* A later round opens with when it began. */
+    & .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
+    & .assistant-round-time::before, & .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
+    & .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 22px 20px; font-size: var(--type-body-size); line-height: 1.7; overscroll-behavior: contain; }
+    /* A short conversation rests on the input. With a board, both columns start
+       under their own heading (whole-product .cv.tbd). A paused reader's lead wins. */
+    & .assistant-panel[data-with-board] { --reading-lead: 0px; }
+    & .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
+    & .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
+    & .assistant-empty[hidden] { display: none; }
+    /* Keep the reply actions (or the board's single copy key) beside the text. */
+    & .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+    & .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
+    & .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
+    & .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
+    & .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
+    & .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
+    & .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
+    & .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
+    & .assistant-msg--user { justify-self: end; max-width: 84%; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); color: var(--ink); white-space: pre-wrap; }
+    & .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
+    & .assistant-msg--note { font-size: 12px; color: var(--muted); }
+    & .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
+    & .assistant-rich > :last-child { margin-bottom: 0; }
+    & .assistant-rich p { margin: 0 0 8px; }
+    & .assistant-rich :is(ul, ol) { margin: 0 0 8px; padding-left: 24px; list-style: revert; }
+    & .assistant-rich .assistant-rich-heading { font-weight: 600; }
+    & .assistant-rich pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--wash); overflow: auto; font-size: 12px; }
+    & .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
+    & .assistant-rich pre code { padding: 0; background: none; }
+    & :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } & .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
+    & .assistant-round-status[hidden] { display: none; } & .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
+    & .assistant-round-status[data-phase="failed"] { color: var(--danger); }
+    /* What needs the person: a question to answer, or an exact effect to allow. */
+    & .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
+    & .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
+    & .assistant-card p { margin: 0; }
+    & .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    @media (hover: hover) { & .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } & .assistant-card-actions { counter-reset: assistant-answer; } }
+    & .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
+    & .assistant-fields dt { color: var(--muted); }
+    & .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    & .assistant-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 12px; border-radius: 10px; background: var(--wash); }
+    & .assistant-problem p { margin: 0; }
+    & .assistant-popover {
+      position: absolute; z-index: 60; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 4px; width: min(420px, 100%);
+      max-height: 50dvh; overflow: auto; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-3); font-size: 13px;
+    }
+    & .assistant-popover[hidden] { display: none; }
+    /* News alone is a quiet bell; a number means something waits for the person. */
+    /* The work's own menu: where it belongs, who carries it, handing over, usage. */
+    /* Only history folds, at the measured CUI-03 height. */
+    & .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
+    & [data-fold-tail][hidden="until-found"] { display: block; }
+    & .assistant-msg-more { justify-self: end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+    & .assistant-msg-more:hover { color: var(--ink); }
+    & .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
-  ${ASSIST} .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
-  /* The reply copy action: shown on hover or keyboard focus, always visible on touch. */
-  ${ASSIST} .assistant-copy { color: var(--muted);
-    opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
-  ${ASSIST} :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
-  ${ASSIST} .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
-  ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
-  ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
-  ${ASSIST} .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
-  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; }
-  @media (hover: none) { ${ASSIST} .assistant-copy { opacity: 1; } }
-  /* A later round opens with when it began. */
-  ${ASSIST} .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
-  ${ASSIST} .assistant-round-time::before, ${ASSIST} .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-  /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
-  ${ASSIST} .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 22px 20px; font-size: var(--type-body-size); line-height: 1.7; overscroll-behavior: contain; }
-  /* A short conversation rests on the input. With a board, both columns start
-     under their own heading (whole-product .cv.tbd). A paused reader's lead wins. */
-  ${ASSIST} .assistant-panel[data-with-board] { --reading-lead: 0px; }
-  ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
-  ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
-  ${ASSIST} .assistant-empty[hidden] { display: none; }
-  /* Keep the reply actions (or the board's single copy key) beside the text. */
-  ${ASSIST} .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  ${ASSIST} .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
-  ${ASSIST} .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
-  ${ASSIST} .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
-  ${ASSIST} .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
-  ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
-  ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
-  ${ASSIST} .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-msg--user { justify-self: end; max-width: 84%; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); color: var(--ink); white-space: pre-wrap; }
-  ${ASSIST} .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
-  ${ASSIST} .assistant-msg--note { font-size: 12px; color: var(--muted); }
-  ${ASSIST} .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
-  ${ASSIST} .assistant-rich > :last-child { margin-bottom: 0; }
-  ${ASSIST} .assistant-rich p { margin: 0 0 8px; }
-  ${ASSIST} .assistant-rich :is(ul, ol) { margin: 0 0 8px; padding-left: 24px; list-style: revert; }
-  ${ASSIST} .assistant-rich .assistant-rich-heading { font-weight: 600; }
-  ${ASSIST} .assistant-rich pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--wash); overflow: auto; font-size: 12px; }
-  ${ASSIST} .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
-  ${ASSIST} .assistant-rich pre code { padding: 0; background: none; }
-  ${ASSIST} :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } ${ASSIST} .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
-  ${ASSIST} .assistant-round-status[hidden] { display: none; } ${ASSIST} .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
-  ${ASSIST} .assistant-round-status[data-phase="failed"] { color: var(--danger); }
-  /* What needs the person: a question to answer, or an exact effect to allow. */
-  ${ASSIST} .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
-  ${ASSIST} .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
-  ${ASSIST} .assistant-card p { margin: 0; }
-  ${ASSIST} .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  @media (hover: hover) { ${ASSIST} .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } ${ASSIST} .assistant-card-actions { counter-reset: assistant-answer; } }
-  ${ASSIST} .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
-  ${ASSIST} .assistant-fields dt { color: var(--muted); }
-  ${ASSIST} .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 12px; border-radius: 10px; background: var(--wash); }
-  ${ASSIST} .assistant-problem p { margin: 0; }
-  ${ASSIST} .assistant-popover {
-    position: absolute; z-index: 60; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 4px; width: min(420px, 100%);
-    max-height: 50dvh; overflow: auto; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-3); font-size: 13px;
-  }
-  ${ASSIST} .assistant-popover[hidden] { display: none; }
-  /* News alone is a quiet bell; a number means something waits for the person. */
-  /* The work's own menu: where it belongs, who carries it, handing over, usage. */
-  /* Only history folds, at the measured CUI-03 height. */
-  ${ASSIST} .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
-  ${ASSIST} [data-fold-tail][hidden="until-found"] { display: block; }
-  ${ASSIST} .assistant-msg-more { justify-self: end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-  ${ASSIST} .assistant-msg-more:hover { color: var(--ink); }
-  ${ASSIST} .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   /* A plugin's own floating bars and menus stay inside its stage, under the bottom bar and its menus. */
   ${SHELL} .immersive-plugin-stage { isolation: isolate; }
   /* What the next Send carries, then the next steps: rows of the input itself, over the words (capsule-composer.ts). A chip each; the object on show, not added, is dashed with + to add it. */
@@ -661,7 +665,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} button.assistant-strip-label:is(:hover,[aria-expanded=true]) { color: var(--accent-strong); }
   ${ASSIST} button.assistant-strip-label:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset,-1px); }
   ${ASSIST} .assistant-strip-note{color:var(--faint);white-space:nowrap}
-  ${ASSIST} .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
+  ${ASSIST} .assistant-strip-act{flex:none;width:var(--compact-h);height:var(--compact-h);padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
   ${ASSIST} :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}
   ${ASSIST} :is(.assistant-strip-act,.is-work):focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
   ${ASSIST} .assistant-notices { left: auto; right: 0; gap: 8px; }

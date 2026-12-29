@@ -276,7 +276,6 @@ ${BUTTON_STYLES}
   .mw-form__body { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 12px; padding: 16px 24px; }
   .mw-form__footer {
     align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 24px 24px;
-    .mw-btn:not(.mw-btn--icon-only) { min-height: 36px; }
     :is(.mw-btn--secondary:first-child, button[data-dialog-close]:not(.mw-btn--icon-only)) { margin-right: auto; }
   }
 
@@ -415,7 +414,7 @@ export const PRIMITIVE_PLUGIN_MENU = `
 export const PRIMITIVE_PLUGIN_CONTROLS = `
   .mw-tabs__list { display: flex; gap: 4px; }
   .mw-tabs__tab, .mw-dir-row { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
-  .mw-tabs__tab, .mw-toggle, .mw-toggle-group > :is(button, a) {
+  .mw-tabs__tab, .mw-toggle, body .mw-toggle-group > :is(button, a) {
     padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit;
   }
   .mw-tabs__tab { min-height: 30px; }
@@ -423,7 +422,7 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
   .mw-tabs__list--underline { gap: 16px; .mw-tabs__tab { min-height: 36px; padding-inline: 2px; } }
   .mw-toolbar { flex-wrap: wrap; }
   .mw-toggle-group { display: inline-flex; gap: 3px; padding: 3px; border: 0; border-radius: 11px; background: var(--control-fill); box-shadow: inset 0 0 0 1px var(--line); }
-  .mw-toggle, .mw-toggle-group > :is(button, a) {
+  .mw-toggle, body .mw-toggle-group > :is(button, a) {
     min-height: 26px; font-size: 12px; font-weight: var(--weight-control); box-shadow: none;
     transition: color var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
     &:hover:not(:disabled, .is-current, [data-view-switch] > *) { color: var(--ink); background: var(--nav-hover); }
@@ -432,8 +431,7 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
       background: var(--paper); color: var(--ink); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
     }
     &:not(.mw-toggle-group *) {
-      min-height: 28px; font-size: 13px; color: var(--ink-soft);
-      @media (pointer: coarse) { min-height: 44px; }
+      min-height: var(--compact-h); font-size: 13px; color: var(--ink-soft);
       &.is-current { background: var(--nav-active); color: var(--ink); box-shadow: none; }
     }
   }
@@ -687,17 +685,16 @@ export const PRIMITIVE_PLUGIN_MEDIA = `
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(button.mw-btn:not(.mw-btn--link), summary.mw-btn, button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
+    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
-  }
-  @media (max-width: 760px), (pointer: coarse) {
-    .mw-form__footer .mw-btn:not(.mw-btn--icon-only), .mw-btn--lg, .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
+    .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }
-    .mw-btn--sm { min-height: var(--control-h); }
     /* A 44 × 44 touch target round the 36 × 22 switch; callers must leave >= 11px vertical and >= 4px horizontal clearance to adjacent controls. */
     .mw-switch input { inset: -11px -4px; }
     .mw-input, .mw-textarea, .mw-select { font-size: 16px; }
     .mw-input-group svg { width: 16px; height: 16px; }
+  }
+  @media (max-width: 760px), (pointer: coarse) {
     dialog.mw-sheet { inset: 0; width: 100vw; height: 100dvh; }
     dialog.mw-dialog--form { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); > .mw-form { max-height: inherit; } }
   }

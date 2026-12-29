@@ -23,6 +23,7 @@ import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-co
 import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+import { memoryDirectoryText } from "./adapters/prologue-memory-values.js";
 import { childInformation, type ChildInformation } from "./delegation-facts.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { byPerson, roundOfPart, workOfRounds } from "./dispatch/parts.js";
@@ -38,6 +39,7 @@ import {
   ASSIGNMENT,
   CHARACTER_IMPORT,
   CONTINUATION_RESUME,
+  MEMORY_DIRECTORY,
   PARKED_ANSWER,
   REASK_QUESTION,
   ROLE_SKILLS_PROMPT,
@@ -59,6 +61,7 @@ import {
   frozenGateway,
   frozenMcp,
   frozenSubagents,
+  lookUpAlone,
   projectLayer,
   runDirectoriesOf,
   selectStartCharacter,
@@ -281,9 +284,9 @@ async function freezeStartCapabilities(
     }
   }
   assertMaySuggest(characterTools, execution);
-  // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
-  const memory = authority.memory ? await authority.memory(task, { session_id: session.session.session_id, ...(character ? { character: { character_id: character.character_id, title: character.title } } : {}) })
-    .catch(() => { resolvedTextMaterials.push(unreadMaterial("memory", "Memory")); return null; }) : null;
+  // What of the person's memory this run may read, and the cards it may open. One that cannot be read runs without memory, never stops the run.
+  const memory = authority.memory ? await authority.memory({ session_id: session.session.session_id, ...(character ? { character: { character_id: character.character_id, title: character.title } } : {}) })
+    .catch(() => { resolvedTextMaterials.push(unreadMaterial(HOST_MATERIALS.memory, "Memory cards")); return null; }) : null;
   // What the round's own tool calls to `system.skills` read as: the frozen consumer and named list (§2.3). Only the Host's calls carry it,
   // and only where the composition asks for `system.skills`; a tool call into any other plugin's action never does (§2.6, S-skill-delegation).
   const skillRound: ActionSkillRound = { consumer: skillConsumer, named: structuredClone(authority.skillCatalog?.named ?? []),
@@ -299,13 +302,17 @@ async function freezeStartCapabilities(
   const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),
     known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
   if (gateway && catalogue) {
-    const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null) : undefined;
+    const kept = memory ? gateway.client.memory ?? await roundMemory(gateway.client, session.owner.project_id || null) : undefined;
     gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
     resolvedTextMaterials.unshift(...catalogue.materials);
   }
   const lookups = roundLookups(memory ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory.spaces, ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}), ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, ids) : undefined,
     ids => authority.openedMemories?.({ session_id: session.session.session_id }, ids));
   if (gateway?.client.memory) gateway = { ...gateway, client: { ...gateway.client, memory: lookups.through(gateway.client.memory) } };
+  // A round opens the cards itself, so one without the gateway (an Agent whose tools are fixed) is given the look-up alone.
+  if (memory?.unread) resolvedTextMaterials.push(unreadMaterial(HOST_MATERIALS.memory, "Memory cards"));
+  const alone = !gateway && (memory?.directory || memory?.unread) ? await lookUpAlone(source, character, session.owner.project_id || null) : undefined, memoryLookup = alone && lookups.through(alone);
+  if (memory?.directory && (gateway ? gateway.client.memory : memoryLookup)) resolvedTextMaterials.push(planTextMaterial({ material_id: HOST_MATERIALS.memory, title: "Memory cards", ...led(MEMORY_DIRECTORY, { text: memoryDirectoryText(memory.directory) }, HOST_MATERIALS.memory) }));
   const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => ctx.host.mcpLibrary(runtimeId, authority));
   // What the plugin gives each round to read, asked under the round's own grant. A failure costs the round that and says so, as with its catalogue; it stops nothing.
   const { conversation: rules } = authority.manifest;
@@ -320,7 +327,7 @@ async function freezeStartCapabilities(
     .catch(() => [unreadMaterial(HOST_MATERIALS.plugin, "Materials from the plugin")]));
   const compaction = frozenCompaction(adapter, promptAuthority);
   const { subagents, hostTools } = frozenSubagents(adapter, role, execution, request, { ...promptAuthority, folder_for_round_only: authority.folder_for_round_only }, characterTools);
-  return { skills, actionRefs, roleSkills, memory, context, source, actions, gateway, catalogue, lookups, mcp, sources, compaction, subagents, hostTools };
+  return { skills, actionRefs, roleSkills, memory, context, source, actions, gateway, memoryLookup, catalogue, lookups, mcp, sources, compaction, subagents, hostTools };
 }
 
 type FrozenCapabilities = Awaited<ReturnType<typeof freezeStartCapabilities>>;
@@ -396,7 +403,7 @@ export async function launchAgentRun(
     const caps = await freezeStartCapabilities(ctx, runtimeId, prep, bound, authority);
     const { state: { request }, dispatch, resolvedTextMaterials, saw_pick } = prep;
     const { adapter, role, place, session, handouts, delegation, childSlot, character, execution, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
-    const { skills, actionRefs, memory, context, source, actions, gateway, lookups, mcp, sources, compaction, subagents, hostTools } = caps;
+    const { skills, actionRefs, memory, context, source, actions, gateway, memoryLookup, lookups, mcp, sources, compaction, subagents, hostTools } = caps;
     const { session_id } = session.session, { conversation: rules } = authority.manifest;
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(item => [item.child_run.run_id, item]));
     const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes("dispatch-subagent")
@@ -432,7 +439,7 @@ export async function launchAgentRun(
         ...(hostTools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: structuredClone(role.result_schema) } : {}),
         execution,
         ...(actions ? { actions } : {}),
-        ...(gateway ? { action_gateway: gateway } : {}),
+        ...(gateway ? { action_gateway: gateway } : {}), ...(memoryLookup ? { memory_lookup: memoryLookup } : {}),
         ...(subagents ? { subagents } : {}),
         ...(directories ? { directories } : {}),
         // The person confirmed the default directory's instruction files (batch12-design §3.3): a round there, or in one of the Host's

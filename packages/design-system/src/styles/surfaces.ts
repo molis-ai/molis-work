@@ -204,7 +204,6 @@ export const PAGE_HEAD_STYLES = `
     /* A narrow desktop pane still uses the desktop search size. Keep the views under the tools on one baseline. */
     @media (pointer: fine) {
       &:has(+ .mw-page-head__views) {
-        --control-h: 28px;
         .mw-page-head__search {
           padding-inline: 8px;
           .mw-input { font-size: 13px; }
@@ -213,7 +212,9 @@ export const PAGE_HEAD_STYLES = `
       }
     }
     > .mw-btn--primary { margin-inline-start: 4px; }
-    @media (pointer: coarse) { --control-h: 44px; > .mw-btn--icon-only { min-inline-size: 44px; } }
+    --control-h: var(--compact-h);
+    .mw-btn:not(.mw-btn--link) { min-height: var(--compact-h); }
+    @media (pointer: coarse) { > .mw-btn--icon-only { min-inline-size: 44px; } }
   }
   .mw-page-head__search { inline-size: 170px; }
   .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }

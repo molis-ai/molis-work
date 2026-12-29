@@ -281,7 +281,8 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
     source_class: source, subjects: JSON.stringify(subjects), conditions: JSON.stringify(conditions), detail: JSON.stringify(detail.value),
   };
   return { row, evidence, coverage: { owner: ownerName(owner), fact: input.fact, entry, project_id: projectId ?? "" }, cut: detail.cut,
-    ...(call.coalesce_key ? { coalesce_key: replayId ? JSON.stringify([replayId, call.coalesce_key]) : call.coalesce_key } : {}) };
+    // One operation may ask several partitions for the same thing. Only reads with the same ownership and source can share a row.
+    ...(call.coalesce_key ? { coalesce_key: JSON.stringify([projectId, row.install_id, entry, source, replayId ?? null, call.coalesce_key]) } : {}) };
 }
 
 /** The action as the kernel described it to its exit: identity, provider and operation (the kernel's `CallDescription`). */

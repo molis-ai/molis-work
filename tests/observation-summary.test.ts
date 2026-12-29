@@ -118,6 +118,26 @@ test("63-1: a delivery is its owner's, once: repeats, references, undoing and th
   assert.deepEqual([after.completed, after.completed_then_undone, after.undone], [3, 1, 0], "the window the work was delivered in knows it was undone later");
 });
 
+test("OCL-10: equal answers in one operation keep each project's reads and separate system checks", async t => {
+  const home = observationHome(t), call_id = randomUUID();
+  const tasks = { capability_id: "assistant.background.tasks", provider_id: "system.assistant.rules", operation: "query" };
+  // One Home attention request asks the same system provider in every open project. Empty lists are identical.
+  const read = (project_id: string) => home.layer.observed(person({ project_id, call_id }), tasks, done({ input: {}, result: { tasks: [] } }));
+  read("p1"); read("p2"); read("p1");
+  await withObservationSource("system_check", async () => read("p2"));
+  const rows = await home.records({ call_id, all_projects: true, include_simulated: true });
+  assert.deepEqual(rows.map(row => [row.project_id, row.source_class, row.coalesced?.count ?? 1]), [
+    ["p1", "real", 2], ["p2", "real", 1], ["p2", "system_check", 1],
+  ]);
+  for (const [project_id, count] of [["p1", 2], ["p2", 1]] as const) {
+    const summary = await home.summary({ project_id, call_id });
+    assert.deepEqual(summary.totals.records, { rows: 1, facts: count });
+    assert.equal(summary.totals.actions.queries, count);
+  }
+  home.layer.clearProject("p1");
+  assert.equal((await home.summary({ project_id: "p2", call_id })).totals.actions.queries, 1);
+});
+
 test("63-1: folded reads, paused recording and replays keep the count and the rows saying the same", async t => {
   const home = observationHome(t);
   for (let n = 0; n < 3; n++) home.layer.observed(agent(), list, done());

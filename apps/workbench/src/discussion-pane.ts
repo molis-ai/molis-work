@@ -73,8 +73,8 @@ export function renderDiscussionPane(glyph: Glyph): string {
 
 export const DISCUSSION_STYLES = String.raw`
 .mw-disc{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--ink)}
-.mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{flex:none}
-.mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:4px}
+.mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{flex:0 0 auto;max-width:48%}
+.mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:0}
 .mw-side-block .mw-btn.mw-disc-now{min-width:0;gap:4px;margin-inline-end:auto;border-color:transparent;background:none;box-shadow:none;color:var(--ink-soft)}
 .mw-side-block .mw-btn.mw-disc-now:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
 .mw-disc-now>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -84,10 +84,9 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-people-key>.mw-avatar+.mw-avatar{margin-inline-start:-6px}
 .mw-disc-people-key>.mw-avatar{width:22px;height:22px;font-size:11px;box-shadow:0 0 0 2px var(--paper)}
 .mw-side-block[data-side-block=discussion]{container:discussion/inline-size}
-@container discussion (width < 288px){
+@container discussion (width < 308px){
   .mw-side-block[data-side-block=discussion]>header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:46px;gap:0 4px;height:auto;padding-inline:8px}
   .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{grid-area:2/1/3/-1;margin:0;padding-bottom:4px}
-  .mw-side-block[data-side-block=discussion][data-folded]>header>.mw-side-block__tools{display:none}
   .mw-side-block .mw-btn.mw-disc-now{flex:1;min-width:0;padding-inline:4px}
 }
 .mw-disc-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;margin:2px 12px 8px;padding:8px;border-radius:var(--r-card,12px);background:var(--control-fill);animation:mw-disc-late var(--dur-move) var(--ease-quint)}
@@ -108,7 +107,7 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-source-bar>.mw-btn{flex:none}
 .mw-disc-source-copy{min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-scroll:focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
-.mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:8px 0 12px;display:flex;flex-direction:column}
+.mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:0 0 12px;display:flex;flex-direction:column}
 .mw-disc-empty{margin:auto 0;padding:24px;text-align:center;color:var(--muted);font-size:var(--type-control-size,13px)}
 .mw-disc-empty>strong{display:block;margin-bottom:6px;color:var(--ink);font-size:var(--type-title-size,17px);font-weight:600}
 .mw-disc-empty[hidden]{display:none}
@@ -116,22 +115,21 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-waiting,.mw-disc-scroll[aria-busy=true]::before{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px);animation:mw-disc-late var(--dur-move) var(--ease-quint) var(--dur-arrive) both}
 .mw-disc-scroll[aria-busy=true]::before{content:attr(data-reading)}
 @keyframes mw-disc-late{from{opacity:0}}
-.mw-disc-msg{position:relative;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;padding:3px 12px 3px 50px;transition:background-color var(--dur-hover) var(--ease-out)}
-.mw-disc-msg:not([data-same]){padding-top:10px}
-.mw-disc-msg:is(:hover,:focus-within){background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.mw-disc-msg{flex:none;position:relative;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;margin:0 8px;padding:8px 10px;border-radius:var(--r-row,8px);transition:background-color var(--dur-hover) var(--ease-out)}
+.mw-disc-msg+.mw-disc-msg:not([data-same]){margin-top:4px}
+.mw-disc-msg:is(:hover,:focus-within){background:var(--nav-hover)}
 .mw-disc-msg[data-highlight="true"]{background:var(--accent-soft)}
-.mw-disc-msg>.mw-avatar{position:absolute;top:11px;left:12px;width:28px;height:28px;font-size:12px}
-/* The same person going on: who it is stands once, above. What is read out keeps it. */
-.mw-disc-msg[data-same]>.mw-avatar{display:none}
-.mw-disc-msg[data-same]>.mw-disc-msg-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.mw-disc-msg[data-same]>.mw-disc-msg-head:has(.mw-disc-tick){position:static;width:auto;height:auto;overflow:visible;clip-path:none}
-.mw-disc-msg-head{display:flex;align-items:baseline;gap:8px;min-width:0}
-.mw-disc-msg-author{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-disc-msg-time,.mw-disc-edited{font-size:var(--type-note-size,12px);color:var(--muted);font-variant-numeric:tabular-nums}
-/* They come over the corner of the message, not in it: what is not in view takes no line of its own from every message. */
-.mw-disc-msg-acts{position:absolute;top:-6px;right:10px;z-index:1;display:inline-flex;padding:2px;border-radius:var(--r-row,8px);background:var(--paper);box-shadow:var(--lift-1,var(--shadow));opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
-.mw-disc-msg:is(:hover,:focus-within) .mw-disc-msg-acts,.mw-disc-msg-acts:has([aria-expanded=true]){opacity:1;pointer-events:auto}
-@media (hover:none),(pointer:coarse){.mw-disc-msg .mw-disc-msg-acts{position:static;align-self:flex-end;order:9;background:none;box-shadow:none;opacity:1;pointer-events:auto}}
+.mw-disc-msg-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0;min-height:26px}
+.mw-disc-msg-head>.mw-avatar{flex:none;width:22px;height:22px;font-size:11px}
+.mw-disc-msg:is([data-solo],[data-same])>.mw-disc-msg-head>:is(.mw-avatar,.mw-disc-msg-author){display:none}
+.mw-disc-msg-author{flex:1 1 48px;min-width:0;font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-disc-msg-time,.mw-disc-edited,.mw-disc-context{font-size:var(--type-note-size,12px);color:var(--muted);font-variant-numeric:tabular-nums}
+.mw-disc-msg-time{white-space:nowrap}
+.mw-disc-msg-acts{display:inline-flex;flex:none;margin-inline-start:auto}
+.mw-disc-msg-acts>.mw-btn{color:var(--muted)}
+.mw-disc-msg-acts>.mw-btn:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--ink)}
+@media(pointer:fine){.mw-disc-msg-acts>.mw-btn{width:26px;height:26px;min-height:26px}}
+@container discussion (width < 268px){.mw-disc-msg{margin-inline:4px;padding-inline:8px}}
 .mw-disc-edit{display:flex;flex-direction:column;gap:6px}
 .mw-disc-edit>textarea{min-height:52px;max-height:220px;resize:none}
 .mw-disc-gone{color:var(--muted);font-size:var(--type-note-size,12px)}
@@ -179,7 +177,7 @@ export const DISCUSSION_STYLES = String.raw`
 /* On a phone what goes along stands in one line, and what was settled makes room while something does. */
 @media(max-width:760px){.mw-disc-subjects-bar{flex-wrap:nowrap;overflow:auto hidden}.mw-disc-chip{flex:none;max-width:72%}.mw-disc:has(:is([data-discussion-quote],[data-im-draft-objects],[data-discussion-excerpts]):not([hidden]))>.mw-disc-decisions{display:none}}
 .mw-disc-composer{display:flex;flex-direction:column;gap:6px;padding:8px 12px 12px;flex:none}
-.mw-disc-write{display:flex;align-items:flex-end;gap:2px;padding:4px 5px 4px 6px;border-radius:22px;background:var(--paper);box-shadow:var(--lift-2,var(--shadow))}
+.mw-disc-write{display:flex;align-items:flex-end;gap:2px;padding:4px 5px 4px 6px;border-radius:16px;background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--line)}
 .mw-disc-write:focus-within{outline:var(--focus-stroke);outline-offset:-1px}
 .mw-disc-write>.mw-btn{width:34px;height:34px;border-radius:50%}
 .mw-disc-write>.mw-disc-input{flex:1 1 auto;min-width:0;min-height:34px;max-height:120px;padding:7px 8px;border:0;background:none;box-shadow:none;outline:0;resize:none;font-size:var(--type-body-size,14px);line-height:20px}
@@ -237,7 +235,7 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
 .mw-disc-conclusion-kind[data-open]>svg{color:inherit}
 .mw-disc-conclusion-sources{font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-conclusion-sources>summary{width:fit-content;padding:2px 0;cursor:pointer}
-.mw-disc-conclusion-sources>.mw-disc-source-line{margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-disc-conclusion-sources>.mw-disc-source-line{margin-top:4px;line-height:1.6}
 .mw-disc-conclusion-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .mw-disc-conclusion-next[hidden]{display:none}
 .mw-disc-conclusion-lead{padding:2px 0;border:0;background:none;color:var(--accent-strong);font:inherit;font-size:var(--type-note-size,12px);text-align:left;cursor:pointer;flex-basis:100%}
@@ -259,7 +257,7 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
   .mw-disc-note{gap:4px}
 }
 /* A notice passes over the foot of the page. One with a button takes the clicks under it: over the box it stands above instead. */
-body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussion]:not([hidden],[data-folded]))~:is(.toast,.mw-toast--host):has(button){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussion]:not([hidden]))~:is(.toast,.mw-toast--host):has(button){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
 .mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
 .mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-step-field textarea{resize:vertical;min-height:88px}
@@ -273,20 +271,35 @@ body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussi
 .mw-disc-members>li{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 6px;font-size:var(--type-control-size,13px);color:var(--ink)}
 .mw-disc-members>li>.mw-avatar{width:24px;height:24px;font-size:11px}
 /* What is not settled yet, then what is, above the talk it came from. */
-.mw-disc-decisions{flex:none;max-height:45%;overflow:auto;margin:2px 10px 6px;border-radius:var(--r-card,12px);background:var(--control-fill)}
-.mw-disc-decisions[hidden],:is([data-recording],[data-stepping])>.mw-disc-decisions,.mw-disc:has(>.mw-disc-drawer:not([hidden]))>.mw-disc-decisions{display:none}
-.mw-disc-decisions>ul{list-style:none;margin:0;padding:4px;display:flex;flex-direction:column}
-.mw-disc-decision>button{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 8px;border:0;border-radius:var(--r-row,8px);background:none;color:var(--ink);font:inherit;font-size:var(--type-control-size,13px);text-align:left;cursor:pointer}
-.mw-disc-decision>button:hover{background:var(--nav-hover)}
-.mw-disc-decision>button>svg{flex:none;width:15px;height:15px;color:var(--muted)}
-.mw-disc-decision:not([data-open])>button>svg{color:var(--green,var(--muted))}
-.mw-disc-decision[data-open]>button>svg{color:var(--amber,var(--accent))}
-.mw-disc-decision:has(>[aria-expanded=true]){border-radius:9px;background:var(--paper);box-shadow:var(--lift-1,var(--shadow))}
-.mw-disc-decision>button>span:first-of-type{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-disc-decision>button[aria-expanded=true]>span:first-of-type{white-space:normal;overflow-wrap:anywhere}
-.mw-disc-decision-open{flex:none;color:var(--amber,var(--accent));font-size:var(--type-note-size,12px)}
-.mw-disc-decision-more>.mw-disc-step-acts{justify-content:flex-start}
-.mw-disc-decision-more{display:flex;flex-direction:column;gap:6px;padding:2px 8px 8px 31px;animation:mw-disc-late var(--dur-move) var(--ease-quint)}
+.mw-disc-decisions{
+  flex:none;max-height:40%;overflow:auto;margin:2px 12px 6px;border-radius:12px;background:var(--control-fill);overflow-wrap:anywhere;
+  &:has([data-featured]){background:color-mix(in srgb,var(--green) 8%,var(--paper))}
+  &:has([data-featured][data-open]){background:var(--amber-soft)}
+  >ul{list-style:none;margin:0;padding:4px}
+}
+.mw-disc-decisions[hidden],:is([data-recording],[data-stepping])>.mw-disc-decisions,.mw-disc:has(>:is(.mw-disc-drawer,.mw-disc-back):not([hidden]))>.mw-disc-decisions{display:none}
+/* Keep a measurable anchor in chronological order. Reveal the original for a jump or when the pin gives way. */
+.mw-disc:not([data-recording]):not(:has(:is(.mw-disc-drawer,.mw-disc-back,.mw-disc-quote-bar,.mw-disc-subjects-bar,.mw-disc-excerpts):not([hidden]))) .mw-disc-msg[data-pinned]:not([data-highlight=true],:focus-within){height:0;min-height:0;padding:0;margin:0;overflow:hidden;visibility:hidden}
+.mw-disc-decision{
+  &[data-open]>button>svg,.mw-disc-decision-open{color:var(--amber)}
+  &:has(>[aria-expanded=true]){border-radius:9px;background:var(--paper)}
+  >button[aria-expanded]{
+    display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;
+    &:hover{background:var(--nav-hover)}
+    >svg{flex:none;width:15px;height:15px;color:var(--green)}
+    >span:first-of-type{flex:1;min-width:0;white-space:pre-wrap}
+  }
+  &:not([data-featured])>button[aria-expanded=false]>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  &[data-featured]{
+    padding:4px 8px;
+    &:not([data-open]) .mw-disc-conclusion-kind{color:var(--green);font-weight:600}
+    >button[aria-expanded]{padding:4px 0;align-items:flex-start;font:500 14px/1.6 var(--font);>svg{margin-top:4px;color:var(--muted)}}
+    >button[aria-expanded=true]>svg{rotate:180deg}
+    >.mw-btn{margin-inline-start:-8px;font-size:12px;color:var(--ink-soft)}
+    >.mw-disc-decision-more{padding:4px 0}
+  }
+}
+.mw-disc-decision-more{display:flex;flex-direction:column;gap:6px;padding:2px 8px 8px 31px;>.mw-disc-step-acts{justify-content:flex-start}}
 @media(pointer:coarse){
   :is(.mw-disc,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-quote-copy,.mw-disc-reference,.mw-disc-topic-item,.mw-disc-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row,.mw-disc-excerpt-from>button){min-height:44px;min-width:44px}
   .mw-disc-excerpt-from[data-discussion-excerpt]{min-height:44px}

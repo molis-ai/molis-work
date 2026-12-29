@@ -13865,7 +13865,7 @@
     "workbench.discussion.add-object": "オブジェクトを挿入",
     "workbench.discussion.empty-title": "検討中のことをここに書き留める",
     "workbench.discussion.decisions": "未決事項と決定事項",
-    "workbench.discussion.decisions-more": "ほか {count} 件",
+    "workbench.discussion.decisions-more": "全 {count} 件",
     "workbench.discussion.decisions-fewer": "閉じる",
     "workbench.discussion.settle": "結論を確定",
     "workbench.discussion.ask-assistant": "アシスタントに聞く",

@@ -15169,8 +15169,8 @@
     "workbench.discussion.decisions-more": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} more",
-        "other": "{count} more"
+        "one": "All {count}",
+        "other": "All {count}"
       }
     },
     "workbench.discussion.decisions-fewer": "Show less",
@@ -15250,7 +15250,7 @@
     "workbench.discussion.conclusion-saved": "Decision saved.",
     "workbench.discussion.back-place": "Back to previous position",
     "workbench.discussion.back-results": "Back to results",
-    "workbench.discussion.view-original": "View original message",
+    "workbench.discussion.view-original": "View original",
     "workbench.discussion.objects-only": "This message contains only attached objects",
     "workbench.discussion.objects-unread": "Couldn’t load the objects attached to these messages.",
     "workbench.discussion.no-files": "Discussions support text and objects only. The file wasn’t added.",

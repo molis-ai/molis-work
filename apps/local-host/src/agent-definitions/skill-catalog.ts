@@ -1,4 +1,4 @@
-import type { WorkAccounts } from "../assistant/assistant-work-connections.js";
+import type { WorkAccounts } from "@molis-ai/molis-work-service-assistant";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";

@@ -13,7 +13,7 @@ import {
   type PartitionLibrary, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "./assistant/assistant-store.js";
+import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "@molis-ai/molis-work-service-assistant";
 import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
 import { homeBinding, insertedText } from "@molis-ai/molis-work-host-base";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";

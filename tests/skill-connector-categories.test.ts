@@ -19,7 +19,7 @@ import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js"
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
-import { assistantWorkConnections, prepareWorkConnectionAnswer, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
+import { assistantWorkConnections, prepareWorkConnectionAnswer, workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-connections.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7; ASC-38～40). The services

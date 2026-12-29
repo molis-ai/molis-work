@@ -4,7 +4,7 @@ import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-age
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "./agent-definitions/system-prompts.js";
-import type { AssistantWorkTitler } from "./assistant/assistant-send.js";
+import type { AssistantWorkTitler } from "@molis-ai/molis-work-service-assistant";
 
 /** The one structured answer the `assistant.work-title` instruction asks for (CODE-QUALITY §8 R3): the title as its own field. */
 const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } satisfies PrologueStructuredRequest["schema"];

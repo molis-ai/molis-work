@@ -9,8 +9,8 @@ import { pickedTextMaterial, type AgentPickText } from "@molis-ai/molis-work-ser
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createIsolatedPluginHarness, type IsolatedPluginRuntime } from "@molis-ai/molis-work-test-kit";
 import { turnContext } from "../horizontal/agent-host/dist/turn-context.js";
-import { assistantTurnContext } from "../apps/local-host/dist/assistant/assistant-turn-context.js";
-import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { assistantTurnContext } from "../horizontal/assistant/dist/assistant-turn-context.js";
+import type { StoredWork } from "../horizontal/assistant/dist/assistant-store.js";
 
 const ref = (run_id: string) => ({ session_id: "s", run_id });
 /** A session with `said` rounds before the one being started; the runtime would already list the running one when a plugin asks. */

@@ -37,6 +37,7 @@ interface PromptEditorHooks {
 }
 
 const pageHost = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
+const promptEditing = new WeakMap<HTMLElement, () => boolean>();
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -83,6 +84,7 @@ export function mountKitPromptEditor(
     resetBtn.type = "button";
     resetBtn.hidden = prompt.effective !== "user";
     actions.append(saveBtn, resetBtn);
+    promptEditing.set(form, () => saveBtn.disabled || text.value !== prompt.body);
 
     const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastMessage: string, undo?: PromptUndoState): Promise<void> => {
       if (btn.disabled || !container.contains(form)) return;
@@ -354,7 +356,21 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     root, project, view, fail, kit: () => rt.kit, load: () => rt.load(), draw: focus => rt.draw(focus), say,
     show(entry) { view.query = ""; search.value = ""; view.kind = "all"; kindSelect.value = "all"; view.group = "all"; groupSelect.value = "all"; rt.open(entry.pack, entry.key); },
   });
-  page?.retain({ dispose() { rt.disposed = true; setSkillScenes([]); } });
+  page?.retain({
+    dispose() { rt.disposed = true; setSkillScenes([]); },
+    async beforeReplace() {
+      const form = body.querySelector<HTMLElement>(".kit-prompt-form");
+      if (!rt.writing.editing() && !(form && promptEditing.get(form)?.()) && !view.importing && $("local-import").hidden) return true;
+      if (notice.hidden) notice.replaceChildren();
+      notice.hidden = false;
+      if (!notice.querySelector("[data-kit-kept]")) {
+        const kept = el("p", "settings-muted", readText("workbench.kit.finish-editing"));
+        kept.dataset.kitKept = "";
+        notice.append(kept);
+      }
+      return false;
+    },
+  });
 
   let leaveInFlight = false;
   root.addEventListener("click", event => {

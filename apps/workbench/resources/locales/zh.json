@@ -8073,6 +8073,7 @@
     "workbench.kit.read-failed": "未能读取能力包",
     "workbench.kit.prompt-saved-earlier": "{result} · 后续修改还没保存。",
     "workbench.kit.prompt-saved-refresh-failed": "提示词已更新，未能刷新能力包列表。",
+    "workbench.kit.finish-editing": "已保留当前输入。请先完成编辑，再打开链接。",
     "workbench.kit.reading": "正在读取能力包…",
     "workbench.kit.recent-days": {
       "plural_arg": "n",

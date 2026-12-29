@@ -249,6 +249,23 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   }
   const request = { section, path: requestKey };
   panel.loading = request;
+  // A linked Skill replaces the cached kit even though it belongs to the same settings section.
+  if (cached && options.kind === "project-settings" && section === "kit" && !load.fresh && !staleStamp) {
+    const lifetime = env.retained.get(cached);
+    if (lifetime) {
+      const replace = await lifetime.beforeReplace();
+      if (panel.loading !== request) return;
+      if (!replace) {
+        panel.loading = null;
+        const previous = cached.dataset.settingsAddress;
+        env.host.noteCover?.(options.kind, section + (previous ? " " + previous : ""));
+        panel.showNode(cached, dir);
+        panel.active = section;
+        panel.markNav(section);
+        return;
+      }
+    }
+  }
   env.host.noteCover?.(options.kind, place);
   const status = document.createElement("p");
   status.dataset.settingsLoading = "1";

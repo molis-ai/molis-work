@@ -12,6 +12,8 @@
 
 能力包详情中的技能正文、使用设置、撤销与当前目录使用同一范围。个人空间对应 `/projects/personal`，全局设置没有分区前缀。技能的安装来源和本次设置的适用范围分别说明。导入、安装、导入后选用与管理连接仍按原合同。用 `tests/settings-skills-client.test.ts` 覆盖个人空间、普通项目、全局的正文与开关请求、撤销和导入回归。
 
+同一分区按链接打开能力包若会替换现有草稿，沿用能力包已有的编辑状态和设置页面替换前检查。未保存的技能、示例、提示词和正在提交的内容留在原页，提示先处理当前编辑，不替本人保存或丢弃；原地址、选中项和标题仍与当前编辑相符。改回原值或完成处理后可再点链接。其他设置页、切换分区及关闭规则不变。
+
 ### 第 113 批 X 线 · 目录与安装身份
 
 > **2026-12-08 架构校准（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 88 补充 A3](../slimming-and-unified-permissions/spec.md#ruling-28-supplement)）**：第 `113-5` 与 `113.3` 已彻底移除运行期签名、插件版本号与 Skill 整数 `version` 字段；下文提及的 Manifest `id`/`version`/签名与按精确版本冻结均属历史记录，现行 Skill 永远只留最新版、保存即生效，修改权归 `UnifiedPermissionService`（`asset:edit:skill:<id>`）。

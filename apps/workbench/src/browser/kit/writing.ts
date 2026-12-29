@@ -53,7 +53,7 @@ export type FieldName = Exclude<keyof Fields, "applies_to">;
 /** The settings shell owns the loaded page's address and the lifetime of its cached page. */
 export interface KitSettingsPage {
   address(): URL;
-  retain(lifetime: { dispose(): void }): void;
+  retain(lifetime: { dispose(): void; beforeReplace(): Promise<boolean> }): void;
 }
 
 export interface WritingPage {
@@ -531,6 +531,11 @@ export function skillWriting(page: WritingPage) {
 
   return {
     run, leaving, decorate: skill.decorate,
+    editing() {
+      const { asking, workshop: w } = view;
+      return Boolean(asking && (asking.busy || hasText(asking.intent))
+        || w && (w.saving || w.savingCase || w.asking || w.running || workshopDirty(w)));
+    },
     focus(body: HTMLElement, where?: string) {
       const alert = (selector: string, failure?: KitFailure) => {
         const box = failure && body.querySelector(selector);

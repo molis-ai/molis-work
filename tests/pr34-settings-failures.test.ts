@@ -3765,3 +3765,140 @@ for (const swap of [true, false]) test("Skill picks redo just this turn without 
     [{ ref: { ...personalReview, install_id: "shared", skill_id: "compare" }, name: "Compare" }] : [] }]);
   assert.deepEqual(page.writes, []);
 });
+
+async function linkedSkillDirectory(t: import("node:test").TestContext, project = "p", duplicate = false) {
+  const { provide } = mockMatterDom(t);
+  const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
+  const origin = "http://localhost";
+  const base = "/projects/" + project;
+  const kit = base + "/settings/kit";
+  const address = kit + "?install=shared&skill=review";
+  const receipts: string[] = [], pages: string[] = [], selected: unknown[] = [];
+  const here = { origin, href: origin + base, pathname: base, search: "", hash: "", assign: (url: string) => assert.fail(url) };
+  provide(globalThis, { location: here });
+  provide(FakeElement.prototype, {
+    getClientRects: () => [],
+    replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
+  });
+  doc.body.innerHTML = '<section data-directory-panel="project-settings"><nav data-settings-directory-nav><button data-settings-section="kit">AI kit</button></nav></section>' +
+    '<main data-work-surface="project-settings"><section data-settings-panel="general"></section></main>';
+  const common = { where: [], availability: { available: true }, usage: { kind: "none" }, scope: "home", description: "Sample" };
+  const ref = { ...personalReview, install_id: "shared" }, plugin_id = ref.source.plugin_id;
+  const source = { kind: "plugin", title: "Notes", install_id: ref.install_id, plugin_id, publisher_label: "Tests" };
+  const builtin = { kind: "system", title: "System", module: "team" };
+  const hostRef = { source: { kind: "plugin", plugin_id: "team" }, skill_id: "review", install_id: "host:team" };
+  const skill = (ref: typeof hostRef) => ({ ref, name: "Review", pack: { title: "Notes", plugin_id: ref.source.plugin_id, scope: "home" }, state: "auto" });
+  const shared = { ...common, source, key: "review", pack: "plugin:shared", kind: "skill", name: "Review", skill: skill(ref) };
+  const entries = [
+    { ...common, source: builtin, pack: "system:builtin", kind: "role", name: "Assistant", key: "role", ref: { kind: "assistant" }, role: { host_tools: [] } },
+    { ...common, source: builtin, pack: "system:builtin", kind: "prompt", name: "Instructions", key: "instructions", ref: { owner_id: "builtin", prompt_id: "instructions" }, prompt: { edited: false, use: "agent", roles: [] } },
+    { ...shared, source: builtin, pack: "system:builtin", key: "builtin", skill: skill(hostRef) },
+    shared, ...(duplicate ? [{ ...shared, key: "again" }] : []),
+  ];
+  const pack = { state: { kind: "active" }, description: "Methods", tools: [], mcp: [], export: { package: false, prompt_overrides: true, references: true } };
+  const packs = [
+    { ...pack, pack_id: "system:builtin", kind: "builtin", name: "Built in", skills: ["builtin"], roles: [{ role: "role", prompts: ["instructions"] }] },
+    { ...pack, pack_id: shared.pack, kind: "plugin", name: "Notes", skills: duplicate ? ["review", "again"] : ["review"], roles: [], source },
+  ];
+  const save = Promise.withResolvers<unknown>();
+  let fail = false;
+  const realm = {
+    document: doc, HTMLElement: FakeElement, Element: FakeElement, CustomEvent: FakeEvent, navigator: { platform: "" }, location: here,
+    window, CSS, URL, URLSearchParams, crypto, AbortController, queueMicrotask, setTimeout, clearTimeout, requestAnimationFrame,
+    t: sdkUi.t, format: sdkUi.format, matchMedia: () => ({ matches: true }), sessionStorage, molisWorkLoadKit: async () => {},
+    DOMParser: class {
+      parseFromString(html: string) {
+        const temp = doc.createElement("div");
+        temp.innerHTML = html;
+        return temp;
+      }
+    },
+    molisWorkRequest: Object.assign(async (path: string, init: { body?: unknown }) => {
+      if (path.startsWith(kit + "?")) {
+        pages.push(path);
+        return renderKitSettings({ projectId: project });
+      }
+      if (path === base + "/api/kit/list") {
+        if (fail) { fail = false; throw new Error("offline"); }
+        return { entries, packs, issues: [] };
+      }
+      if (path === "/api/agent-definitions/prompt?key=builtin%2Finstructions") return init?.body ? save.promise :
+        { prompt: { key: "builtin/instructions", title: "Instructions", body: "Original", effective: "default" } };
+      throw new Error(path);
+    }, { show: (target: FakeElement, e: Error) => { target.textContent = e.message; } }),
+    molisSkillUI: { detail: (box: FakeElement, value: { ref: unknown }, scope: string) => {
+      selected.push({ ref: value.ref, project: scope });
+      box.append(doc.createTextNode("Showing Review"));
+    } },
+  };
+  browserModule("settings/reread", realm);
+  browserModule("kit/entry", realm);
+  const directory = browserModule("shell/settings-directory", realm).createSettingsDirectory({ projectId: project,
+    noteCover: (_kind: string, place: string) => receipts.push(place) });
+  const open = async (href = address) => {
+    const event = new FakeEvent("molis-work:open-settings-path", { detail: { href } });
+    doc.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    await flush();
+  };
+  const root = () => doc.querySelector("[data-kit-settings]")!;
+  return { open, directory, root, selected, receipts, pages, ref, hostRef, kit, address, save,
+    fail: () => { fail = true; } };
+}
+
+test("Project kit links leave an unfinished Skill in its original panel until the person finishes editing", async t => {
+  const ui = await linkedSkillDirectory(t);
+  await ui.open();
+  const original = ui.root();
+  const heading = original.querySelector("h1")!.textContent;
+  original.querySelector("[data-kit-act=skill-new]")!.click();
+  await flush();
+  const field = original.querySelector("[data-au-field=intent]")!;
+  field.value = "Two  spaces\nand another line";
+  field.dispatchEvent(new FakeEvent("input"));
+  await ui.directory.loadProjectSection("general");
+  await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
+  assert.equal(ui.pages.length, 1);
+  assert.equal(ui.root(), original);
+  assert.equal(ui.root().querySelector("h1")!.textContent, heading);
+  assert.equal(doc.querySelector("[data-settings-section=kit]")!.getAttribute("aria-current"), "page");
+  assert.equal(ui.root().dataset.settingsSource, ui.address);
+  assert.equal(ui.receipts.at(-1), "kit " + ui.address);
+  assert.equal(ui.root().querySelector("[data-au-field=intent]")!.value, "Two  spaces\nand another line");
+  assert.equal(ui.root().querySelector("[data-kit-kept]")!.textContent, "Your edits are still here. Finish editing before opening the link.");
+  await ui.open(ui.kit);
+  assert.equal(ui.pages.length, 1);
+  assert.equal(ui.receipts.at(-1), "kit " + ui.address);
+  assert.equal(ui.root().querySelectorAll("[data-kit-kept]").length, 1);
+  field.value = "";
+  field.dispatchEvent(new FakeEvent("input"));
+  await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
+  assert.equal(ui.pages.length, 2);
+  assert.equal(ui.root().dataset.settingsSource, ui.kit + "?install=host%3Ateam&skill=review");
+});
+
+test("Project kit links preserve an unsaved prompt, its pending save and later typing", async t => {
+  const ui = await linkedSkillDirectory(t);
+  await ui.open(ui.kit);
+  ui.root().querySelector("[data-kit-act=item][data-kit-v=instructions]")!.click();
+  await flush();
+  const area = ui.root().querySelector(".kit-prompt-form textarea")!;
+  const edit = (value: string) => { area.value = value; area.dispatchEvent(new FakeEvent("input")); };
+  edit("Mine");
+  await ui.open();
+  assert.equal(ui.pages.length, 1);
+  ui.root().querySelector(".kit-prompt-form .mw-btn--primary")!.click();
+  edit("Original");
+  await ui.open();
+  assert.equal(ui.pages.length, 1);
+  ui.save.resolve({ prompt: { key: "builtin/instructions", title: "Instructions", body: "Mine", effective: "user" } });
+  await flush();
+  await ui.open();
+  assert.equal(ui.pages.length, 1);
+  assert.equal(ui.receipts.at(-1), "kit");
+  assert.equal(ui.root().querySelector(".kit-prompt-form textarea")!.value, "Original");
+  edit("Mine");
+  await ui.open();
+  assert.equal(ui.pages.length, 2);
+  assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
+});

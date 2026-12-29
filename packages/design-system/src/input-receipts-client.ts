@@ -219,7 +219,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const link = steer.about ? readText("common.input-receipts.corrects")
       + (about ? readText("common.punctuation.quoted", { value: about.turn.text }) : readText("common.input-receipts.earlier-one"))
       : fixed ? readText("common.input-receipts.changed") + readText("common.punctuation.quoted", { value: fixed.turn.text }) : "";
-    const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), added, made]), before = entry.said ? JSON.parse(entry.said) as [string, string, unknown, string, boolean, string, { listed: boolean }] : null;
+    const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), added, made, fixed?.turn.steer!.id]), before = entry.said ? JSON.parse(entry.said) as [string, string, unknown, string, boolean, string, { listed: boolean }, string | null] : null;
     if (!force && entry.said === key) return;
     const summary = make("summary", ""), head = make("span", "mw-receipt__fact", fact), part = body(entry, made);
     summary.append(head);

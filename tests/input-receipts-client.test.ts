@@ -345,6 +345,21 @@ test("RCPT-325: the original says what it was changed to and the correction what
   assert.equal(lone.all("mw-receipt__link")[0]!.text, "更正对象为较早的补充", "RCPT-325 an original the page did not draw is still named as earlier");
 });
 
+test("RCPT-325: a second correction with the same words opens its own receipt", async () => {
+  const { ui, said } = receipts();
+  const original = ui.line(here, supplement({ state: "read" }), { run_id: "r" })!;
+  const fix = (id: string) => ui.line(here, { turn_id: id, kind: "user", text: "same", steer: { id, state: "read", about: "steer-1" } }, { run_id: "r" })!;
+  const first = fix("first");
+  original.button("查看更正").focus();
+  const second = fix("second");
+  assert.equal(focus.on?.tag, "summary");
+  original.button("查看更正").click();
+  assert.equal(second.revealed, 1);
+  assert.equal(first.revealed, 0);
+  assert.deepEqual(await said(), []);
+  focus.on = null;
+});
+
 test("RCPT-324: focus on the detail's buttons survives a repaint, landing on the redrawn copy", () => {
   const { ui } = receipts(), { act } = actions();
   const root = ui.line(here, supplement({ state: "applied" }), { run_id: "run-1" }, act)!;

@@ -1,5 +1,5 @@
 import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
-import { ASSISTANT_ROUND_PROMPTS } from "../assistant/assistant-agent.js";
+import { ASSISTANT_ROUND_PROMPTS } from "@molis-ai/molis-work-service-assistant";
 import { CONTEXTUAL_RULES } from "../contextual/ranking.js";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -30,5 +30,5 @@ export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: strin
   "system:calendar": { module: "calendar", title: "重复规则" },
   "system:computer": { module: "computer", title: "电脑控制" },
   "system:surfaces": { module: "surfaces", title: "首页" },
-  "system:assistant": { module: "assistant", title: "个人工作助理" },
+  "system:assistant": { module: "assistant", title: "Assistant" },
 };

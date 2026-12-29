@@ -11,4 +11,4 @@
 3. 让子任务提问，分别尝试普通补充和回答表单。停机后重新打开，提交原答案并明确继续，检查原任务和原工作目录、父任务状态以及旧结果。
 4. 用浅色、深色、中英文和窄窗各试一轮，键盘进入和返回，并打开减少动态效果。并行流式时检查输入、选区、滚动和焦点。
 
-第 58 批部件体验的确认另见 [BL-b58-subtask-acceptance](BL-b58-subtask-acceptance.md)。第 59 批的样稿选择记录于[决定 50](../post-anticorruption-roadmap/reference/decisions.md#decision-50)。
+第 58 批部件已通过委托验收，见 [BL-b58-subtask-acceptance](../../docs/qa/2026-12-28/ninth-pass.md)。第 59 批的样稿选择记录于[决定 50](../post-anticorruption-roadmap/reference/decisions.md#decision-50)。

@@ -42,7 +42,7 @@ function memorySecrets() {
 
 function createFixture(
   t: test.TestContext,
-  options: { flushDelayMs?: number; now?: () => Date; platformVersion?: string; demoProjects?: readonly string[]; readableProjects?: () => Promise<string[]> } = {},
+  options: { flushDelayMs?: number; now?: () => Date; platformVersion?: string; demoProjects?: readonly string[]; readableProjects?: () => Promise<string[]>; resolveSubject?: ObservationEnvironment["resolveSubject"] } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), "observation-mgmt-"));
   const secrets = memorySecrets();
@@ -55,6 +55,7 @@ function createFixture(
     now: () => currentNow(),
     projectClass: id => (demoProjects.has(id) || projects.has(id) ? "user" : undefined),
     readableProjects: options.readableProjects ?? (async () => [...projects, ...demoProjects]),
+    ...(options.resolveSubject ? { resolveSubject: options.resolveSubject } : {}),
   } as ObservationEnvironment;
 
   let layer: ObservationLayer | undefined;
@@ -781,6 +782,50 @@ for (const input of [
     assert.deepEqual(readRecords(f.db()), initial);
     assert.deepEqual(await snapshot(), original);
     assert.equal(readStoredSettings(f.db()).last_cleanup, undefined);
+  });
+}
+
+for (const mode of ["get", "list", "query"] as const) {
+  test(`OCL-12: a pending ${mode} cannot use a removed record's shared snapshot after cleanup`, async t => {
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let wait = false;
+    const pause = async () => { if (wait) { wait = false; entered.resolve(); await resume.promise; } };
+    const f = createFixture(t, {
+      readableProjects: async () => { if (mode !== "query") await pause(); return ["p1", "p2"]; },
+      resolveSubject: async () => { await pause(); return "resolved" as const; },
+    });
+    const at = Date.parse("2026-10-10T12:00:00Z"), input = { text: "same material" };
+    for (const project_id of ["p1", "p2"]) {
+      f.layer.observed(agent({ project_id }), writeAction, exitDone(at, at + 1, input, { id: "n1" }, { noted_objects: [{ kind: "note", id: "n1" }] }));
+    }
+    f.layer.flush();
+    const [a, b] = readRecords(f.db());
+    assert.ok(a && b);
+    const read = () => mode === "query"
+      ? f.service.invoke(agent(), observationActions.recordsQuery, { record_ids: [a.record_id], resolve_subjects: true })
+      : mode === "list" ? f.service.invoke(agent(), observationActions.evidenceList, { record_ids: [a.record_id] })
+        : f.service.invoke(agent(), observationActions.evidenceGet, { record_id: a.record_id });
+    await read();
+    wait = true;
+    const pending = read();
+    await entered.promise;
+    try {
+      if (mode === "list") {
+        const result = await f.service.invoke(person(), observationActions.cleanupApply, { project_id: "p1", time_range: "before_30d" });
+        assert.equal(result.deleted_records, 1);
+      } else {
+        f.layer.purgePlugin({ plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"], project_id: "p1" });
+      }
+    } finally { resume.resolve(); }
+    await assert.rejects(pending, { code: mode === "list" ? "observation.not_found" : "observation.forbidden" });
+    const other = await f.service.invoke(agent({ project_id: "p2" }), observationActions.evidenceGet, { record_id: b.record_id });
+    assert.ok(other.items.some(item => item.status === "available" && item.text === JSON.stringify(input)));
+    if (mode !== "list") {
+      const cleared = await f.service.invoke(agent(), observationActions.evidenceGet, { record_id: a.record_id });
+      assert.ok(cleared.items.length > 0 && cleared.items.every(item => item.status === "missing" && item.reason === "purged"));
+      const current = await f.service.invoke(agent(), observationActions.recordsQuery, { record_ids: [a.record_id], resolve_subjects: true });
+      assert.deepEqual(current.records[0]?.subjects, [{ kind: "action", id: "notes.save" }]);
+    }
   });
 }
 

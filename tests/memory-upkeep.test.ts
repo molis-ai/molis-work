@@ -975,14 +975,15 @@ test("a pause taken but not written down keeps its line and its undo, though mem
 
 test("nights that fail in the same place leave one open step for each memory", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open(), stop = async (): Promise<never> => { throw new Error("not taken"); };
-  const keep = await env.automatic(memory, "twice-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "twice-drop", "project", "发布之前先跑全量回归", "convention"), idle = await env.automatic(memory, "twice-idle", "personal", "回复用中文", "preference");
+  const keep = await env.automatic(memory, "twice-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "twice-drop", "project", "发布之前先跑全量回归", "convention");
+  const lapsing = (await memory.write(person(null), { text: "回复用中文", kind: "convention", expires_at: "2026-08-01T00:00:00.000Z" })).memory!;
   const failing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, update: stop, disable: stop })) });
   const steps = () => env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).map(row => (row.body as { memory_id: string }).memory_id).sort();
   for (const after of [0, 100, 101]) {
     clock.now = new Date(Date.parse("2026-06-01T08:00:00.000Z") + after * 86_400_000);
     await assert.rejects(failing.upkeep(person(), { tidy: async (_entries, spaces) => ({ duplicates: spaces.includes("project-a") ? [[keep.memory_id, drop.memory_id]] : [], conflicts: [] }) }), /not taken/);
   }
-  assert.deepEqual(steps(), [idle.memory_id, keep.memory_id].sort());
+  assert.deepEqual(steps(), [lapsing.memory_id, keep.memory_id].sort());
 });
 
 test("a duplicate whose merge failed is asked about again the next night", { timeout: 60_000 }, async t => {

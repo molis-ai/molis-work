@@ -3498,6 +3498,7 @@
     "workbench.scene.edit": "提案値を編集",
     "workbench.scene.refresh": "プレビューを更新",
     "workbench.scene.preview-edit-first": "この変更はまだプレビューに反映されていません。「プレビューを更新」を押すか、この項目のチェックを外してください。",
+    "workbench.scene.target-changed": "適用先またはプロジェクト名が変わりました。もう一度「項目ごとに確認」を押してください。",
     "workbench.scene.previous": "前へ",
     "workbench.scene.next": "次へ",
     "workbench.scene.position": "{total}件中{n}件目",

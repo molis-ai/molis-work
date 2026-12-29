@@ -3999,7 +3999,7 @@ for (const changed of [false, true]) test("Kit verifies an uncertain undo withou
     .map(state => ({ install_id: "shared", skill_id: "review", scope: "project", state })));
 });
 
-async function sceneDraftPage(t: import("node:test").TestContext, locale = "en", value: unknown = "Before a") {
+async function sceneDraftPage(t: import("node:test").TestContext, locale = "en", value: unknown = "Before a", fromDraft = false) {
   const { provide } = mockMatterDom(t);
   provide(FakeElement.prototype, { setSelectionRange(this: FakeElement, start: number, end: number) {
     Object.assign(this, { selectionStart: start, selectionEnd: end });
@@ -4018,6 +4018,7 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
   const applied = Promise.withResolvers<unknown>();
   let event: (raw: string, kind: string) => void;
   requestHandler = async (path, init) => {
+    if (path === api + "draft?id=draft1") return { draft: { source, blueprint: { title: { literal: "Notes" }, parts } } };
     if (path.startsWith(api + "events")) { events.push(path); return { ok: true, body: {} }; }
     if (path === api + "preview") {
       const pending = Promise.withResolvers<unknown>();
@@ -4033,7 +4034,7 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
   const history = { state: null, replaceState(state: unknown) { Object.assign(this, { state }); } };
   const { sceneOnboarding, sceneReviewPage, renderSceneReview, sceneSettingValues } = browserModule("scene-onboarding", {
     document: doc, HTMLElement: FakeElement, URLSearchParams, crypto, AbortController, Error, addEventListener: window.addEventListener,
-    location: { search: "?scene=&preview=preview1" }, history,
+    location: { search: fromDraft ? "?scene=&draft=draft1" : "?scene=&preview=preview1" }, history,
   });
   const snapshot = () => event(JSON.stringify({ preview: initial, draft: { source, blueprint: { title: { literal: "Notes" }, parts } } }), "snapshot");
   const stream = (_: unknown, controls: { message(raw: string, kind: string): void }) => {
@@ -4064,7 +4065,8 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
     await flush();
   };
   const resolve = async (value: unknown) => {
-    previews.at(-1)!.pending.resolve({ ...initial, preview_id: "preview" + (previews.length + 1),
+    const target = (previews.at(-1)!.body as { target: unknown }).target;
+    previews.at(-1)!.pending.resolve({ ...initial, target, preview_id: "preview" + (previews.length + 1),
       parts: parts.map(p => p.part_id !== "a" ? p : { ...p, proposal: { ...p.proposal, value } }) });
     await flush();
   };
@@ -4208,4 +4210,63 @@ test("Scene review leaves a malformed value in the editor until it can be previe
   await ui.resolve({ count: 2 });
   await ui.click("Apply 2 selected");
   assert.equal(ui.applies[0]!.preview_id, "preview2");
+});
+
+async function startSceneTarget(t: import("node:test").TestContext, locale: string, review: string) {
+  const ui = await sceneDraftPage(t, locale, "Before a", true);
+  const radios = doc.querySelectorAll("[data-scene-main] fieldset input");
+  const choose = (kind: string) => {
+    for (const el of radios) el.checked = el.value === kind;
+    radios.find(el => el.checked)!.dispatchEvent(new FakeEvent("change"));
+  };
+  const title = doc.querySelectorAll("[data-scene-main] input").at(-1)!;
+  const type = (text: string) => { title.value = text; title.dispatchEvent(new FakeEvent("input")); };
+  choose("new_project");
+  type("A");
+  await ui.click(review);
+  return { ...ui, title, type, choose };
+}
+
+for (const [locale, review, apply, changed, kind] of [
+  ["zh", "逐项查看", "应用选中的 2 项", "应用范围或项目名已更改。请再点一次「逐项查看」。", "new_project"],
+  ["en", "Review settings", "Apply 2 selected", "The destination or project name changed. Select “Review settings” again.", "current_project"],
+  ["ja", "項目ごとに確認", "選択した 2 件を適用", "適用先またはプロジェクト名が変わりました。もう一度「項目ごとに確認」を押してください。", "personal"],
+] as const) test("Scene target uses the latest destination after a late reply, " + locale, async t => {
+  const ui = await startSceneTarget(t, locale, review);
+  if (kind === "new_project") ui.type(" B  Team ");
+  else ui.choose(kind);
+  await ui.resolve("Before a");
+  assert.equal(ui.title.isConnected, true);
+  assert.equal(ui.title.value, kind === "new_project" ? " B  Team " : "A");
+  assert.equal(ui.title.hidden, kind !== "new_project");
+  assert.equal(ui.error().textContent, changed);
+  assert.equal(ui.events.length, 0);
+  assert.equal(ui.applies.length, 0);
+  await ui.click(review);
+  await ui.resolve("Before a");
+  assert.deepEqual(ui.previews.map(p => (p.body as { target: unknown }).target), [
+    { kind: "new_project", display_name: "A" }, kind === "new_project" ? { kind, display_name: "B  Team" } : { kind },
+  ]);
+  assert.deepEqual(ui.events, ["/projects/p/api/blueprints/events?id=preview3"]);
+  await ui.click(apply);
+  assert.deepEqual(ui.applies.map(a => a.preview_id), ["preview3"]);
+});
+
+test("Scene target can retry a failed preview and return to the submitted choice", async t => {
+  const ui = await startSceneTarget(t, "en", "Review settings");
+  ui.type("B");
+  ui.previews[0]!.pending.reject(new Error("offline"));
+  await flush();
+  assert.equal(ui.title.value, "B");
+  assert.equal(ui.error().textContent, "offline");
+  await ui.click("Review settings");
+  ui.choose("current_project");
+  ui.choose("new_project");
+  ui.type("C");
+  ui.type(" B ");
+  await ui.resolve("Before a");
+  assert.equal(ui.error().hidden, true);
+  assert.deepEqual((ui.previews[1]!.body as { target: unknown }).target, { kind: "new_project", display_name: "B" });
+  await ui.click("Apply 2 selected");
+  assert.deepEqual(ui.applies.map(a => a.preview_id), ["preview3"]);
 });

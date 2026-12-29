@@ -118,7 +118,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   function empty() { main.replaceChildren(); aside.replaceChildren(); bar.replaceChildren(); }
   function heading(parent: HTMLElement, text: string) { const h = node("h2", text); h.tabIndex = -1; parent.append(h); return h; }
   function field(parent: HTMLElement, label: string, value: string) { const dt = node("dt", label), dd = node("dd", value); parent.append(dt, dd); }
-  function chooseTarget(current: BlueprintDraftResult["draft"], show: (dest: BlueprintAdoptionTarget) => Promise<void>) {
+  function chooseTarget(current: BlueprintDraftResult["draft"], show: (dest: BlueprintAdoptionTarget, stillChosen: () => boolean) => Promise<void>) {
     empty(); sceneContext(current.blueprint.title, current.blueprint.purpose?.work); heading(main, words("workbench.scene.scope"));
     const title = node("input"); title.value = name(current.blueprint.title); title.className = "mw-input";
     title.setAttribute("aria-label", words("workbench.scene.project-name"));
@@ -133,7 +133,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
       if (target === "new_project" && !title.value.trim()) { title.focus(); return; }
       const dest: BlueprintAdoptionTarget = target === "new_project" ? { kind: "new_project", display_name: title.value.trim() }
         : { kind: target === "current_project" ? "current_project" : "personal" };
-      await show(dest);
+      await show(dest, () => scope.value() === dest.kind && (dest.kind !== "new_project" || title.value.trim() === dest.display_name));
     }, true));
   }
   /** Each list shows its first page and offers the next one while the owner says more follow (P1-10). */
@@ -365,7 +365,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
     finally { busy = false; frame.setAttribute("aria-busy", "false"); if (succeeded && preview) draw(); }
   }
   function edit(change: BlueprintPreviewChange) {
-    return showPreview(draft!, target, changes.filter(c => c.part_id !== change.part_id).concat(change), false);
+    return showPreview(draft!, target, changes.filter(c => c.part_id !== change.part_id).concat(change));
   }
   function draw(): void {
     if (!preview) return;
@@ -446,23 +446,24 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
       throw failure;
     }
   }
-  async function showPreview(current: BlueprintDraftResult["draft"], dest: BlueprintAdoptionTarget, edits: BlueprintPreviewChange[], reset = true) {
-    const change = reset ? undefined : edits.at(-1);
+  async function showPreview(current: BlueprintDraftResult["draft"], dest: BlueprintAdoptionTarget, edits: BlueprintPreviewChange[], stillChosen?: () => boolean) {
+    const change = edits.at(-1);
     const sent = change && page.inputs.get(change.part_id);
     const result = await request<BlueprintAdoptionPreviewResult>(api + "preview", { body: {
       source: current.source, target: dest, part_ids: current.blueprint.parts.map(p => p.part_id), changes: edits,
     } });
     if (adopted || draft?.source.draft_id !== current.source.draft_id || draft.source.revision !== current.source.revision) return;
+    if (stillChosen && !stillChosen()) throw new Error(words("workbench.scene.target-changed"));
     const edited = change && result.parts.find(p => p.part_id === change.part_id);
     if (edited && edited.decision === "skip" && edited.reason === "invalid_proposal") throw new Error(words("workbench.scene.invalid_proposal"));
     if (edited && page.inputs.get(edited.part_id) === sent) page.inputs.delete(edited.part_id);
     target = dest; preview = result; changes = edits; original = undefined;
-    if (reset) { page.inputs.clear(); cursor = 0; selection = new Set(result.parts.filter(p => p.decision !== "skip").map(p => p.part_id)); }
+    if (!change) { page.inputs.clear(); cursor = 0; selection = new Set(result.parts.filter(p => p.decision !== "skip").map(p => p.part_id)); }
     else selection = new Set(result.parts.filter(p => p.decision !== "skip" && selection.has(p.part_id)).map(p => p.part_id));
     rememberReview(); watch(result.preview_id);
   }
   function chooseTarget(current: BlueprintDraftResult["draft"]) {
-    page.chooseTarget(current, dest => showPreview(current, dest, []));
+    page.chooseTarget(current, (dest, stillChosen) => showPreview(current, dest, [], stillChosen));
   }
   async function start() {
     const draftId = params.get("draft"), adoptionId = params.get("adoption"), previewId = params.get("preview");

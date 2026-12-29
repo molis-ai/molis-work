@@ -1,7 +1,7 @@
 import type { AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { AgentDisplayModel } from "../../settings-view.js";
-import { addReadingStyles, changeReading, prepareReading, rememberScroll, stepReading } from "../kit/reading.js";
+import { addReadingStyles, changeReading, prepareReading, rememberScroll, pager, pageSize, readingKeys } from "../kit/reading.js";
 import { markdownToggle } from "./markdown.js";
 import { element as el } from "./elements.js";
 
@@ -27,6 +27,7 @@ interface PromptCtx {
   hasContext: boolean;
   prompts: PromptView[];
   roles: AgentRoleView[];
+  page: number;
   filter: string;
   open: string | null;
   focusRole: string | null;
@@ -186,21 +187,24 @@ function selectPrompt(ctx: PromptCtx, key: string | null) {
   }, !!key, key ?? undefined);
 }
 
-function promptChoice(ctx: PromptCtx, prompt: PromptView, compact: boolean) {
-  const choice = bindPromptDisplay(el("button", compact ? "" : "kit-row skill-tile", null, { type: "button" }), prompt);
+function promptChoice(ctx: PromptCtx, prompt: PromptView, number?: number) {
+  const choice = bindPromptDisplay(el("button", number ? "kit-row skill-tile" : "", null, { type: "button" }), prompt);
   choice.dataset.kitV = prompt.key;
   choice.dataset.promptOpen = "";
   const name = promptDisplayField(ctx, "strong", "", prompt, "title");
   const source = prompt.source.kind === "plugin" ? prompt.source.title : globalThis.t.text("workbench.settings-prompts.group-system");
-  if (compact) {
+  if (!number) {
     choice.append(el("small", "", source, { title: source }), name);
     if (ctx.open === prompt.key) choice.setAttribute("aria-current", "true");
   } else {
     const face = el("span", "skill-face");
-    if (prompt.source.kind === "plugin") face.append(el("span", "skill-face__top", source));
+    const top = el("span", "skill-face__top");
+    const order = el("kbd", "", String(number).padStart(2, "0"));
+    order.setAttribute("aria-hidden", "true");
+    top.append(order, el("span", "", source, { title: source }));
+    face.append(top);
     face.append(name, promptDisplayField(ctx, "small", "", prompt, "purpose"));
-    if (prompt.effective === "user" || prompt.default_updated || prompt.sync_blocked)
-      face.append(el("span", "skill-face__foot", promptState(prompt)));
+    face.append(el("span", "skill-face__foot", promptState(prompt)));
     choice.append(face);
   }
   choice.addEventListener("click", () => selectPrompt(ctx, prompt.key));
@@ -214,7 +218,7 @@ function promptReading(ctx: PromptCtx, shown: PromptView[], prompt: PromptView, 
     const rail = el("nav", "kit-rail");
     rail.dataset.overflowFade = "block";
     rail.setAttribute("aria-label", globalThis.t.text("workbench.settings-prompts.prompts"));
-    for (const row of shown) rail.append(promptChoice(ctx, row, true));
+    for (const row of shown) rail.append(promptChoice(ctx, row));
     reader.append(rail);
     ctx.body.replaceChildren(reader);
     if (role) ctx.body.prepend(buildRoleFocusBanner(ctx, role));
@@ -274,6 +278,7 @@ function paintPromptGroups(ctx: PromptCtx, focusKey?: string) {
   const query = String(ctx.search.value || "").trim().toLowerCase();
   const shown = ctx.prompts.filter((prompt) => {
     if (role && !role.prompt_keys.includes(prompt.key)) return false;
+    if (ctx.filter === "system" && prompt.source.kind === "plugin" || ctx.filter === "plugin" && prompt.source.kind !== "plugin") return false;
     if (ctx.filter === "edited" && prompt.effective !== "user") return false;
     return (
       !query ||
@@ -282,6 +287,7 @@ function paintPromptGroups(ctx: PromptCtx, focusKey?: string) {
       )
     );
   });
+  ctx.root.querySelector<HTMLElement>("[data-kit-count]")!.textContent = String(shown.length);
   const current = shown.find(row => row.key === ctx.open);
   ctx.root.classList.toggle("prompt-reading", !!current);
   if (current) {
@@ -305,16 +311,28 @@ function paintPromptGroups(ctx: PromptCtx, focusKey?: string) {
     );
     return;
   }
-  for (const kind of ["system", "plugin"]) {
-    const rows = shown.filter((prompt) => (prompt.source.kind === "plugin" ? "plugin" : "system") === kind);
-    if (!rows.length) continue;
-    const heading = promptFromTemplate(ctx.root, 'template[data-prompt-group="' + kind + '"]');
-    const list = el("div", "kit-rows skill-grid");
-    for (const prompt of rows) list.append(promptChoice(ctx, prompt, false));
-    ctx.body.append(heading, list);
-  }
+  const total = Math.ceil(shown.length / pageSize);
+  const index = shown.findIndex(row => row.key === focusKey);
+  ctx.page = index < 0 ? Math.min(ctx.page, total - 1) : Math.floor(index / pageSize);
+  const list = el("ul", "kit-rows skill-grid");
+  shown.slice(ctx.page * pageSize, (ctx.page + 1) * pageSize).forEach((prompt, i) => {
+    const item = el("li");
+    item.append(promptChoice(ctx, prompt, i + 1));
+    list.append(item);
+  });
+  ctx.body.append(list);
+  ctx.body.insertAdjacentHTML("beforeend", pager(ctx.page, total, list.childElementCount));
   prepareReading(ctx.body);
   if (focusKey) ctx.body.querySelector<HTMLElement>(`[data-kit-v="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function promptKeys(event: KeyboardEvent) {
+  const target = event.target as HTMLElement;
+  const root = target === document.body
+    ? [...document.querySelectorAll<HTMLElement>("[data-prompt-bound]")].find(page => page.checkVisibility())
+    : target.closest<HTMLElement>("[data-prompt-bound]");
+  if (root) readingKeys(event, root, root.querySelector<HTMLInputElement>("[data-prompt-search]")!, root.classList.contains("prompt-reading"),
+    () => root.querySelector<HTMLButtonElement>(".kit-detail [data-list-up]")?.click());
 }
 
 export function mount(root: HTMLElement, context?: { search: string }) {
@@ -323,6 +341,8 @@ export function mount(root: HTMLElement, context?: { search: string }) {
   addReadingStyles();
   // The settings cover passes the address it loaded; the page itself reads its own.
   const address = context || { search: location.search };
+  const project = new URLSearchParams(address.search).get("project");
+  if (project) root.querySelector<HTMLAnchorElement>("[data-kit-all-capabilities]")!.href = "/settings/library?project=" + encodeURIComponent(project);
   const say = globalThis.t.text;
   const body = root.querySelector<HTMLElement>("[data-prompt-body]")!;
   const search = root.querySelector<HTMLInputElement>("[data-prompt-search]")!;
@@ -336,6 +356,7 @@ export function mount(root: HTMLElement, context?: { search: string }) {
     hasContext: Boolean(context),
     prompts: [],
     roles: [],
+    page: 0,
     filter: "all",
     open: null,
     // A role is made of its prompts: “?role=” (from Settings › 角色) shows just the ones that make it up.
@@ -406,19 +427,22 @@ export function mount(root: HTMLElement, context?: { search: string }) {
   root.querySelectorAll<HTMLElement>("[data-prompt-filter]").forEach((btn) =>
     btn.addEventListener("click", () => {
       ctx.filter = btn.dataset.promptFilter!;
+      ctx.page = 0;
       root
         .querySelectorAll<HTMLElement>("[data-prompt-filter]")
         .forEach((other) => other.setAttribute("aria-pressed", String(other === btn)));
       ctx.paint();
     }),
   );
-  search.addEventListener("input", () => ctx.paint());
-  body.addEventListener("keydown", event => {
-    if (!ctx.open || event.isComposing || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
-        event.shiftKey || (event.target as HTMLElement).closest("textarea,input")) return;
-    if (event.key === "Escape") { event.preventDefault(); selectPrompt(ctx, null); }
-    else stepReading(body, event);
+  search.addEventListener("input", () => { ctx.page = 0; ctx.paint(); });
+  body.addEventListener("click", event => {
+    const next = (event.target as Element).closest<HTMLElement>('[data-kit-act="page"]');
+    if (!next) return;
+    ctx.page = Number(next.dataset.kitV);
+    ctx.paint();
+    body.querySelector<HTMLElement>(".kit-row")?.focus();
   });
+  document.addEventListener("keydown", promptKeys);
   void Promise.all([promptApi<{ prompts: PromptView[] }>("/prompts"), promptApi<{ roles: AgentRoleView[] }>("/roles")])
     .then(([p, r]) => {
       ctx.prompts = p.prompts;

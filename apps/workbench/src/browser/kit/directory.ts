@@ -1,13 +1,15 @@
 import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillSceneBinding } from "@molis-ai/molis-work-contracts/services/skills";
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { actionLink, type actionLibrary, type LibraryAction } from "./library.js";
+import { pager, pageSize } from "./reading.js";
 import { cardFace, pickable, pickFooter, selectedChips, skillFace, skillKey } from "../skill-cards.js";
 import { act, button, entryMark, esc, kindName, note, readText, sceneWord, sourceTitle, type Kit, type PackGroup } from "./common.js";
 import type { Asking, Workshop } from "./editor.js";
 import type { Importing } from "./view.js";
 
 export interface View {
+  library?: ReturnType<typeof actionLibrary>;
   pack?: string;
   item?: string;
   from?: string;
@@ -26,11 +28,12 @@ export interface View {
 }
 
 function stateGroup(entry: KitEntry): PackGroup {
+  if (entry.kind === "mcp" && entry.ref.part === "server" && entry.mcp.server_enabled === false) return "off";
   if (!entry.availability.available) return "na";
   if (entry.kind === "skill" && entry.skill.state === "off") return "off";
   if (entry.kind === "mcp") {
     if (entry.ref.part === "outbound") return entry.mcp.granted_to?.length ? "on" : "off";
-    if (entry.ref.part === "server") return entry.mcp.server_enabled === false ? "off" : entry.mcp.health === "connected" ? "on" : "na";
+    if (entry.ref.part === "server") return entry.mcp.health === "connected" ? "on" : "na";
     if (!entry.mcp.action_available) return "na";
   }
   return "on";
@@ -39,7 +42,7 @@ function stateGroup(entry: KitEntry): PackGroup {
 /** The installation key identifies exports. A scene can pick from the full catalog, including other audiences. */
 export function directoryEntries(kit: Kit, view: View) {
   const needle = view.query.trim().toLocaleLowerCase();
-  return kit.catalog.entries.filter(entry => {
+  const entries: (KitEntry | LibraryAction)[] = kit.catalog.entries.filter(entry => {
     if (view.kind !== "all" && view.kind !== entry.kind) return false;
     if (view.group === "auto" || view.group === "manual") {
       if (entry.kind !== "skill" || !entry.availability.available || entry.skill.state !== view.group) return false;
@@ -51,6 +54,10 @@ export function directoryEntries(kit: Kit, view: View) {
     if (entry.kind === "skill") fields.push(entry.skill.ref.skill_id, entry.skill.pack.title);
     return fields.some(value => value?.toLocaleLowerCase().includes(needle));
   });
+  if (view.library && (view.kind === "all" || view.kind === "action")) {
+    for (const action of view.library.actions.values()) entries.push(action);
+  }
+  return entries;
 }
 
 export function stateFilters(view: View) {
@@ -63,7 +70,6 @@ export function stateFilters(view: View) {
     + option("na", readText("workbench.kit.needs-attention"));
 }
 
-const size = 8;
 const skillNames = (kit: Kit) => new Map(kit.catalog.entries.flatMap(row => row.kind === "skill" ? [[skillKey(row.skill.ref), row.name] as const] : []));
 export function sceneOf(kit: Kit, scene: string): SkillSceneBinding {
   return kit.catalog.bindings?.find(item => item.scene === scene) ?? { scene, skills: [], revision: 0, scope: "home" };
@@ -102,36 +108,39 @@ function batchBar(view: View) {
     ${button(readText("workbench.kit.export-selected"), { attrs: act("batch-export"), disabled: !n || view.busy })}${button(readText("common.control.cancel"), { attrs: act("batch"), disabled: view.busy })}</div></div>`;
 }
 
-function directoryCard(entry: KitEntry, view: View, number: number) {
+function entryLabel(entry: KitEntry, view: View) {
+  if (view.kind === "all") return kindName(entry.kind);
+  if (entry.kind === "skill") return skillFace(entry.skill).label;
+  if (entry.kind === "mcp" && entry.ref.part === "server") return readText("workbench.kit.server");
+  return sourceTitle(entry);
+}
+
+function directoryCard(entry: KitEntry | LibraryAction, view: View, number: number) {
+  if (entry.kind === "action") return actionLink(entry, false, number);
   const skill = entry.kind === "skill" ? entry.skill : undefined;
   const assigning = view.assignment;
   const picked = assigning && skill ? assigning.refs.some(ref => skillKey(ref) === skillKey(skill.ref)) : view.batch?.has(entry.key);
   const blocked = view.busy || assigning && skill && !picked && !pickable(skill);
-  const face = skill ? skillFace(skill) : { label: view.kind === "all" ? kindName(entry.kind) : sourceTitle(entry) };
+  const label = entryLabel(entry, view);
   const status = skill && entry.availability.available ? `<span class="kit-state" data-mode="${skill.state}">${esc(readText(skill.state === "auto" ? "workbench.kit.on-demand" : skill.state === "manual" ? "workbench.skill-picks.state-manual" : "workbench.skill-picks.state-off"))}</span>` : entryMark(entry);
   const code = entry.kind === "tool" && entry.ref.tool !== entry.name ? `<code class="kit-code">${esc(entry.ref.tool)}</code>` : "";
   const footer = picked === undefined || blocked ? status : assigning ? pickFooter(picked) : `<span>${esc(readText(picked ? "workbench.kit.selected" : "workbench.kit.select"))}</span>`;
   return `<li><button type="button" class="kit-row skill-tile" data-kit-act="${picked === undefined ? "item" : "pick"}" data-kit-v="${esc(entry.key)}"
-    ${picked === undefined ? '' : 'aria-pressed="' + picked + '"'}${blocked ? " disabled" : ""}>${cardFace({ ...face, name: entry.name, summary: entry.description, footer: code + footer, number, picked })}</button></li>`;
+    ${picked === undefined ? '' : 'aria-pressed="' + picked + '"'}${blocked ? " disabled" : ""}>${cardFace({ label, name: entry.name, summary: entry.description, footer: code + footer, number, picked })}</button></li>`;
 }
 
-function pager(page: number, total: number) {
-  const arrow = (back: boolean) => `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-kit-act="page" data-kit-v="${page + (back ? -1 : 1)}"
-    aria-label="${esc(readText(back ? "workbench.kit.previous" : "workbench.kit.next"))}"${(back ? !page : page + 1 >= total) ? " disabled" : ""}>${icon(back ? "chevron-left" : "chevron-right")}</button>`;
-  return `<footer class="kit-pager"><span class="kit-shortcuts"><kbd>1</kbd> – <kbd>8</kbd> ${esc(readText("workbench.kit.select"))}　<kbd>/</kbd> ${esc(readText("workbench.capabilities.search"))}</span>
-    ${total > 1 ? `<div>${arrow(true)}<span aria-live="polite">${page + 1}　/　${total}</span>${arrow(false)}</div>` : ""}</footer>`;
-}
-
-function rail(rows: KitEntry[], view: View) {
+function rail(rows: (KitEntry | LibraryAction)[], view: View) {
   return `<nav class="kit-rail" data-overflow-fade="block" aria-label="${esc(readText("workbench.kit.location"))}">${rows.map(row => {
-    const label = row.kind === "skill" ? skillFace(row.skill) : { label: view.kind === "all" ? kindName(row.kind) : sourceTitle(row) };
+    if (row.kind === "action") return actionLink(row, view.item === row.key);
+    const label = row.kind === "tool" && view.kind === "tool"
+      ? readText(row.tool.writes ? "workbench.kit.writes" : "workbench.characters.execution-read-only")
+      : entryLabel(row, view);
     return `<button type="button" data-kit-act="item" data-kit-v="${esc(row.key)}"${view.item === row.key ? ' aria-current="true"' : ""}>
-      <small title="${esc(label.label)}">${esc(label.label)}</small><strong>${esc(row.name)}</strong></button>`;
+      <small title="${esc(label)}">${esc(label)}</small><strong>${esc(row.name)}</strong></button>`;
   }).join("")}</nav>`;
 }
 
 export function directoryMarkup(kit: Kit, view: View, library: boolean, detail = "") {
-  if (view.kind === "action") return "";
   const rows = directoryEntries(kit, view);
   if (view.assignment) {
     const relevant = new Set(directoryEntries(kit, { ...view, scene: view.assignment.initial.scene }).map(row => row.key));
@@ -139,13 +148,13 @@ export function directoryMarkup(kit: Kit, view: View, library: boolean, detail =
   }
   const issues = kit.catalog.issues.map(issue => note(issue.title)).join("");
   const index = rows.findIndex(row => row.key === (view.item ?? view.from));
-  const total = Math.ceil(rows.length / size);
-  const page = view.page = index >= 0 ? Math.floor(index / size) : Math.max(0, Math.min(total - 1, view.page ?? 0));
+  const total = Math.ceil(rows.length / pageSize);
+  const page = view.page = index >= 0 ? Math.floor(index / pageSize) : Math.max(0, Math.min(total - 1, view.page ?? 0));
   if (view.item && detail) return `${issues}<div class="kit-reader">${rail(rows, view)}${detail}</div>`;
-  const shown = rows.slice(page * size, page * size + size);
+  const shown = rows.slice(page * pageSize, page * pageSize + pageSize);
   const clear = view.query && !library ? button(readText("workbench.chooser.clear-search"), { icon: "x", attrs: act("clear-q") })
     : view.group !== "all" ? button(readText("workbench.kit.show-all-states"), { attrs: act("clear-g") }) : "";
-  const empty = library && view.kind === "all" ? "" : `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-matches"))}${clear}</p>`;
-  const list = shown.length ? `<ul class="kit-rows skill-grid">${shown.map((entry, i) => directoryCard(entry, view, i + 1)).join("")}</ul>${pager(page, total)}` : empty;
+  const empty = `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-matches"))}${clear}</p>`;
+  const list = shown.length ? `<ul class="kit-rows skill-grid">${shown.map((entry, i) => directoryCard(entry, view, i + 1)).join("")}</ul>${pager(page, total, shown.length)}` : empty;
   return issues + (view.assignment ? assignmentBar(kit, view) : view.batch ? batchBar(view) : "") + list;
 }

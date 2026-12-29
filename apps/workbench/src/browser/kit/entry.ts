@@ -35,32 +35,11 @@ const PAGE_STYLES = `
 .au-readonly { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border-radius: var(--r-card, 12px); background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
 .au-readonly > span { flex: 1 1 200px; min-width: 0; }
 .au-failure:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-.kit-toolbar, .kit-tools, .kit-io, .kit-toolbar > .settings-page-heading, .kit-text-heading, .kit-pager, .kit-pager > div, .kit-loadout { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
-.kit-toolbar { margin: 8px 0 20px; }
-.kit-toolbar > .settings-page-heading { margin: 0 auto 0 0; padding: 0; }
-.kit-toolbar > .settings-page-heading h1 { margin: 0; }
-.kit-toolbar [data-kit-count] { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.kit-search { position: relative; display: inline-flex; align-items: center; flex: 1 1 190px; min-width: 0; max-width: 300px; }
-.kit-search > svg { position: absolute; left: 10px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
-.kit-settings .kit-search input.mw-input { width: 100%; padding-left: 34px; }
 .kit-settings :is(.kit-toolbar,.kit-tools) :is(.mw-select,.mw-select-picker,.mw-select-picker__trigger) { width: auto; flex: none; max-width: 100%; }
 .kit-io button[popovertarget] { anchor-name: --kit-actions; }
 .kit-import-menu { position: fixed; position-anchor: --kit-actions; inset: anchor(bottom) anchor(right) auto auto; margin: 6px 0 0; }
-.kit-tools { margin: 0 0 16px; gap: 4px; }
-.kit-states { display: flex; flex-wrap: wrap; align-items: center; gap: 0 clamp(12px,2cqi,24px); min-width: 0; }
-.kit-states > button { border: none; color: var(--muted); background: none; padding: 9px 0; cursor: pointer; font: inherit; font-size: 13px; }
-.kit-states > button:hover { color: var(--ink); }
-.kit-states > button[aria-pressed=true] { color: var(--ink); font-weight: var(--weight-title); }
-.kit-states > button:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; }
-.kit-toolbar .settings-page-heading .settings-heading-title { display: contents; }
-.kit-toolbar [data-kit-count] { order: -1; }
-.kit-toolbar .settings-page-heading h1 { order: -2; }
-.kit-settings .kit-tools > .mw-btn, .kit-settings .kit-pager .mw-btn { box-shadow: none; border-color: transparent; }
-.kit-settings .kit-tools > .mw-btn:not(:hover), .kit-settings .kit-pager .mw-btn:not(:hover) { background: transparent; }
-.kit-spacer { flex: 1 1 auto; }
 .kit-summary, .kit-scene-note { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 16px 0; }
 .kit-settings [data-kit-notice], .kit-settings [data-kit-local-import] { margin-block: 12px; }
-.kit-settings { container: kit / inline-size; }
 .kit-settings [hidden], .kit-settings.kit-reading > :is(.kit-toolbar,.kit-tools), .kit-batching .kit-io, .kit-batching [data-kit-kind] { display: none; }
 .kit-settings [data-kit-body] { position: relative; min-width: 0; }
 .kit-related:empty { display: none; }
@@ -71,6 +50,12 @@ const PAGE_STYLES = `
 .kit-detail > .kit-associated { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 12px; color: var(--muted); }
 .kit-associated strong { font-weight: var(--weight-control); color: var(--ink); margin-left: 4px; overflow-wrap: anywhere; }
 .kit-settings .kit-detail .au-readonly { padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: 12px; }
+.kit-detail .mw-state-rows, .kit-detail .mw-state-rows > li, .kit-detail .mw-now { background: none; padding-inline: 0; }
+.kit-detail .mw-state-rows { gap: 8px; overflow: visible; }
+.kit-detail .mw-now { padding-block: 2px; }
+.kit-detail .kit-chips:has([data-kit-act="item"]) { gap: 4px 18px; }
+.kit-detail .kit-chips .mw-btn[data-kit-act="item"] { padding-inline: 0; box-shadow: none; border-color: transparent; background: none; }
+.kit-detail .kit-chips .mw-btn[data-kit-act="item"]:hover { color: var(--accent); }
 .kit-detail p { overflow-wrap: anywhere; }
 .kit-settings .kit-detail .skill-segments { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; }
 .kit-settings .kit-detail .skill-segments label { min-width: max-content; padding: 4px 12px; font-size: 12px; }
@@ -78,22 +63,13 @@ const PAGE_STYLES = `
 .kit-text-heading h4 { margin: 0; font-size: 14px; }
 .kit-detail summary { cursor: pointer; font-size: 13px; padding-block: 8px; color: var(--ink-soft); }
 .kit-detail .mw-facts { margin-top: 12px; }
-.kit-pager, .kit-loadout { justify-content: space-between; }
-.kit-pager { margin-top: 18px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.kit-pager > div { margin-inline-start: auto; }
-.kit-pager button > svg { width: 15px; height: 15px; }
 .kit-row .kit-code { display: block; max-width: 100%; font-size: 11px; flex: 1 0 100%; }
 .kit-loadout { gap: 16px; margin: 0 0 24px; }
 .kit-recipient { display: grid; gap: 5px; min-width: 106px; color: var(--ink); overflow-wrap: anywhere; }
 .kit-recipient small { color: var(--muted); font-size: 12px; }
 .kit-recipient strong { font-size: 16px; }
 @container kit (max-width: 620px) {
-  .kit-toolbar { gap: 8px; }
-  .kit-toolbar .kit-search { order: 4; max-width: none; flex-basis: 100%; }
-  .kit-tools { flex-wrap: wrap; }
-  .kit-states { flex-basis: 100%; }
   .kit-detail .mw-list-detail__trail { max-width: 100%; }
-  .kit-pager .kit-shortcuts { display: none; }
   .kit-settings .kit-detail .skill-segments label { padding-inline: 5px; }
 }
 @media (pointer:coarse) { .kit-settings :is(.kit-toolbar,.kit-tools,.kit-pager,.kit-chips,.kit-loadout,.kit-detail) .mw-btn { min-height: 44px; min-width: 44px; } }
@@ -112,7 +88,7 @@ const PAGE_STYLES = `
 .kit-line > svg { color: var(--muted); }
 .kit-line > span { flex: 1 1 0; min-width: 0; }
 .kit-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.kit-places.mw-items { box-shadow: none; padding: 0; gap: 4px; background: transparent; }
+.kit-places.mw-items { border: none; box-shadow: none; padding: 0; gap: 4px; background: transparent; }
 .kit-places .mw-item { min-height: 36px; padding: 2px 10px 2px 2px; background: none; box-shadow: none; }
 .kit-places .mw-mark { width: 28px; height: 28px; box-shadow: none; }
 .kit-packhead { display: grid; gap: 6px; }

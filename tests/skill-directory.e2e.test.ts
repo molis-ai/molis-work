@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -43,7 +45,7 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   };
   const visibleWidth = async () => {
     const overflow = await page.evaluate(`(() => {
-      const kit = document.querySelector("[data-kit-settings]");
+      const kit = document.querySelector("[data-kit-settings],[data-prompt-settings]");
       const right = kit.getBoundingClientRect().right;
       if (document.documentElement.scrollWidth <= innerWidth && kit.scrollWidth <= kit.clientWidth + 1) return [];
       return [innerWidth, document.documentElement.scrollWidth, kit.clientWidth, kit.scrollWidth,
@@ -177,11 +179,7 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   }
   await resize(1440);
   await go("/settings/library", ".kit-library .kit-row");
-  await page.evaluate(`(() => {
-    const picker = document.querySelector(".kit-library [data-kit-kind]");
-    picker.value = "prompt";
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
+  await page.click('[data-kit-category="prompt"]');
   await page.click(".kit-library .kit-row");
   await page.wait("!!document.querySelector('.kit-prompt-editor .mw-prose')?.innerText");
   const raw = ".kit-prompt-editor textarea", change = ".kit-prompt-editor [data-markdown-toggle]";
@@ -196,7 +194,7 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await go("/settings/prompts", ".kit-rows [data-prompt-open]");
   await capture("prompts");
   const prompt = await page.evaluate("document.querySelector('[data-prompt-open]').dataset.kitV");
-  await page.click("[data-prompt-open]");
+  await step("1");
   await page.wait("!!document.querySelector('.prompt-editor .mw-prose')?.innerText");
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), prompt);
   await capture("prompt-reading");
@@ -211,14 +209,100 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await page.click(".kit-detail [data-list-up]");
   assert.equal(await page.evaluate("document.activeElement.dataset.kitV"), prompt);
 
-  await go("/settings/library", ".capability-row");
-  const href = await page.evaluate<string>("document.querySelector('.capability-row').getAttribute('href')");
-  await go(href, ".capability-detail");
+  // SDIR-09 The page follows the last name read. Editing a prompt and then moving elsewhere keeps its draft.
+  await page.click("[data-prompt-filter=system]");
+  await page.click(".kit-pager button:last-child");
+  const later = await page.evaluate<string>("document.querySelector('[data-prompt-open]').dataset.kitV");
+  assert.notEqual(later, prompt);
+  await page.click("[data-prompt-open]");
+  await step("Escape");
+  assert.equal(await page.evaluate("document.activeElement.dataset.kitV"), later);
+  await page.click(".kit-pager button:first-child");
+  await page.click("[data-prompt-open]");
+  await page.wait("document.querySelector('.prompt-editor .mw-prose strong')?.textContent === 'Keep these words'");
+  await page.click(".kit-detail [data-list-up]");
+  await resize(390);
+  await visibleWidth();
+  await capture("prompts-narrow");
+
+  await resize(1440);
+  await go("/settings/tools", ".kit-row");
+  await capture("tools");
+  await page.click(".kit-row");
+  await capture("tool-reading");
+  await step("Escape");
+  assert.ok(await page.evaluate("document.activeElement.matches('.kit-row')"));
+  withConnectorConnections(site.home, store => {
+    for (const displayName of ["设计资料室", "项目笔记"]) {
+      const connectionId = randomUUID();
+      store.saveProtocol({ connectionId, serviceId: "fixture", displayName, credentialRef: null, endpoint: "https://example.invalid/" + connectionId });
+    }
+  });
+  await go("/settings/mcp", ".kit-row");
+  await page.wait("document.querySelectorAll('.kit-row').length >= 2");
+  await capture("mcp");
+  await page.click(".kit-row");
+  await capture("mcp-reading");
+  await step("ArrowDown");
+  const second = await page.evaluate("document.querySelector('.kit-rail [aria-current] strong').textContent");
+  assert.equal(await page.evaluate("document.querySelector('.kit-detail h3').textContent"), second);
+  await step("Escape");
+  assert.equal(await page.evaluate("document.activeElement.querySelector('strong').textContent"), second);
+  await go("/settings/library", ".kit-library .kit-row");
+  await capture("library");
+  assert.equal(await page.evaluate("document.querySelectorAll('.kit-library .kit-row').length"), 8);
+  await page.click('[data-kit-category="action"]');
+  await page.click(".kit-pager button:last-child");
+  const action = ".kit-row.capability-row";
+  const href = await page.evaluate<string>(`document.querySelector('${action}').getAttribute('href')`);
+  const nextHref = await page.evaluate<string>(`document.querySelectorAll('${action}')[1].getAttribute('href')`);
+  await capture("actions");
+  await page.evaluate("globalThis.libraryRoot = document.querySelector('.kit-library')");
+  await page.command("Network.enable");
+  await page.command("Network.setBlockedURLs", { urls: ["*/settings/library?*action=*"] });
+  await page.click(action);
+  await page.wait("!!document.querySelector('[data-action-content] button')");
+  await page.command("Network.setBlockedURLs", { urls: [] });
+  await page.click("[data-action-content] button");
+  await page.wait("!!document.querySelector('.capability-detail .capability-contract')");
   const selected = ".capability-row[aria-current]";
   assert.equal(await page.evaluate(`document.querySelector('${selected}').getAttribute('href')`), href);
+  assert.equal(await page.evaluate("location.pathname + location.search"), href);
+  await page.click(".kit-rail [aria-current]");
+  await step("ArrowDown");
+  await page.wait(`document.querySelector('${selected}')?.matches(':focus') && !!document.querySelector('.capability-detail .capability-contract')`);
+  assert.equal(await page.evaluate("location.pathname + location.search"), nextHref);
+  assert.equal(await page.evaluate("document.querySelector('.capability-detail h3').textContent"), await page.evaluate(`document.querySelector('${selected} strong').textContent`));
+  await step("Escape");
+  assert.equal(await page.evaluate("document.activeElement.getAttribute('href')"), nextHref);
+  assert.ok(await page.evaluate("globalThis.libraryRoot === document.querySelector('.kit-library') && !location.search && document.querySelector('[data-kit-category=action][aria-pressed=true]') !== null"));
+  await go(href + "&version=1", ".kit-rail .capability-row[aria-current]");
   assert.ok(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`));
+  assert.ok(await page.evaluate("location.search.endsWith('&version=1') && !!document.querySelector('.capability-detail .capability-contract')"));
   await capture("action");
-  await resize(390);
-  assert.equal(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`), false);
-  assert.ok(await page.evaluate("document.querySelector('.capability-back').checkVisibility()"));
+  for (const width of [600, 390]) {
+    await resize(width);
+    assert.equal(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`), false);
+    assert.ok(await page.evaluate("document.querySelector('.kit-detail [data-list-up]').checkVisibility()"));
+    await visibleWidth();
+    await capture("action-" + width);
+  }
+  await page.click(".kit-detail [data-list-up]");
+  await visibleWidth();
+  assert.equal(await page.evaluate("document.activeElement.getAttribute('href')"), href);
+  await capture("library-narrow");
+  await resize(1440);
+  await page.click("[data-kit-category=skill]");
+  await page.fill(search, "Iris review");
+  await page.command("Page.enable");
+  await Promise.all([
+    browser.event("Page.loadEventFired", (_, session) => session === page.sessionId),
+    page.click(".kit-toolbar [type=submit]"),
+  ]);
+  await page.wait("document.querySelectorAll('.kit-row').length === 2 && new URLSearchParams(location.search).get('q') === 'Iris review'");
+  assert.equal(await page.evaluate("document.querySelector('[data-kit-category][aria-pressed=true]').dataset.kitCategory"), "skill");
+  await page.click(".kit-row");
+  await page.wait("document.querySelector('.kit-detail .mw-prose strong')?.textContent === 'Check'");
+  await page.click(".kit-detail [data-list-up]");
+  assert.equal(await page.evaluate("document.querySelector('[data-kit-search]').value"), "Iris review");
 });

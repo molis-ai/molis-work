@@ -1,6 +1,6 @@
 import type { SkillSceneBinding, SkillSceneSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillKey, skillRefOf } from "../skill-cards.js";
-import { stepReading } from "./reading.js";
+import { readingKeys } from "./reading.js";
 import { act, readText, type Kit } from "./common.js";
 import { sceneOf, type View } from "./directory.js";
 import { setState } from "./editor.js";
@@ -104,23 +104,8 @@ export async function selectionAction(rt: KitRuntime, name: string, value?: stri
 
 export function directoryKeys(root: HTMLElement, search: HTMLInputElement, view: View) {
   const keys = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-        || view.importing || view.workshop || view.asking || view.busy || !root.isConnected || !root.checkVisibility()) return;
-    const target = event.target as HTMLElement;
-    if (target.closest("input,textarea,select,[contenteditable=true],dialog,[popover]") || document.querySelector("dialog[open],:popover-open")) return;
-    if (!root.contains(target) && target !== document.body) return;
-    const cards = Array.from(root.querySelectorAll<HTMLElement>(".kit-rows .skill-tile, .kit-rail button"));
-    const index = cards.indexOf(target);
-    if (event.key === "Escape" && view.item) root.querySelector<HTMLElement>('[data-kit-act="up"]')?.click();
-    else if (event.key === "/" && search.checkVisibility()) search.focus();
-    else if (!view.item && /^[1-8]$/.test(event.key) && cards[Number(event.key) - 1]) cards[Number(event.key) - 1]!.click();
-    else if (view.item && ["ArrowDown", "ArrowUp"].includes(event.key)) return stepReading(root, event);
-    else if (index >= 0 && ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"].includes(event.key)) {
-      const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
-      const cols = vertical && !view.item ? getComputedStyle(root.querySelector(".kit-rows")!).gridTemplateColumns.split(" ").length : 1;
-      cards[index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -cols : cols)]?.focus();
-    } else return;
-    event.preventDefault();
+    if (view.importing || view.workshop || view.asking || view.busy) return;
+    readingKeys(event, root, search, !!view.item, () => root.querySelector<HTMLElement>('[data-kit-act="up"]')?.click());
   };
   document.addEventListener("keydown", keys);
   return () => document.removeEventListener("keydown", keys);

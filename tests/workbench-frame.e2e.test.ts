@@ -393,6 +393,17 @@ test("global settings open each record, AI and diagnostics page from its own row
       const area = await b.box(panel);
       assert.ok(area.width > 760 && area.height > 300, `${id} has room for its list and editor`);
     }
+    if (id === "library") {
+      await expectPage(id, ".kit-row");
+      await b.click(`${panel} [data-kit-category=action]`);
+      await b.click(`${panel} .kit-row.capability-row`);
+      await expectPage(id, ".kit-detail .capability-contract");
+      const active: string | null = await b.evaluate<string | null>(`document.querySelector('${panel} .kit-rail [aria-current]').getAttribute('href')`);
+      assert.ok(active);
+      await b.click(`${panel} .kit-detail [data-list-up]`);
+      await expectPage(id, ".kit-row.capability-row");
+      assert.equal(await b.evaluate("document.activeElement.getAttribute('href')"), active);
+    }
   }
   await b.click(`${panel} a[href^="/settings/diagnostics"]`);
   await expectPage("diagnostics", "[data-call-history-link]");

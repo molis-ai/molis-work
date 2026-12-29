@@ -125,6 +125,8 @@ export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
 /** The word at the end of an entry's row, as a status mark (a tool's is a tag: it has no state, only whether it writes). */
 export function entryMark(entry: KitEntry): string {
   if (entry.kind === "tool") return entry.tool.writes ? badge(readText("workbench.kit.writes"), "warning") : badge(readText("workbench.characters.execution-read-only"));
+  if (entry.kind === "mcp" && entry.ref.part === "server" && entry.mcp.server_enabled === false)
+    return mark(readText("workbench.kit.server-off"), "quiet", "paused");
   if (!entry.availability.available) return mark(reasonWord(entry), "hold", "unavailable");
   if (entry.kind === "skill") return entry.skill.state === "off" ? mark(readText("workbench.skill-picks.state-off"), "quiet", "idle") : mark(readText(SKILL_STATE[entry.skill.state]!), "idle", "ready");
   if (entry.kind === "prompt") {
@@ -134,7 +136,6 @@ export function entryMark(entry: KitEntry): string {
   if (entry.kind === "mcp") {
     if (entry.ref.part === "outbound") return entry.mcp.granted_to?.length ? mark(readText("workbench.kit.outbound-open"), "idle", "ready") : mark(readText("workbench.kit.outbound-closed"), "quiet", "idle");
     if (entry.ref.part === "server") {
-      if (entry.mcp.server_enabled === false) return mark(readText("workbench.kit.server-off"), "quiet", "paused");
       return entry.mcp.health === "connected" ? mark(readText("workbench.assistant-side-context.connected"), "idle", "ready") : mark(readText("workbench.kit.disconnected"), "hold", "unavailable");
     }
     return entry.mcp.action_available ? mark(readText("workbench.kit.callable"), "idle", "ready") : mark(readText("workbench.settings-skills.unavailable"), "hold", "unavailable");

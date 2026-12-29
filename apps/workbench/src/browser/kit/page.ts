@@ -2,6 +2,7 @@ import type { SkillSceneSetRequest } from "@molis-ai/molis-work-contracts/servic
 import { markdownToggle } from "../settings/markdown.js";
 import { directoryEntries, sceneDirectory, stateFilters } from "./directory.js";
 import { directoryKeys, selectionAction } from "./selection.js";
+import { actionLibrary, actionReader, readAction } from "./library.js";
 import { changeReading, prepareReading, rememberScroll } from "./reading.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
@@ -190,15 +191,17 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     return;
   }
   if (!rt.kit) {
+    if (view.library?.initial) { body.replaceChildren(); return; }
     body.innerHTML = `<p class="kit-summary mw-loading" role="status">${esc(readText("workbench.kit.reading"))}</p>`;
     return;
   }
-  const library = root.dataset.kitSection === "library";
+  const library = view.library;
+  const action = view.item ? library?.actions.get(view.item) : undefined;
+  if (library) root.querySelector(".capability-index")?.remove();
   const entry = view.item ? rt.kit.byKey.get(view.item) : undefined;
   const pack = entry && rt.kit.catalog.packs.find(candidate => candidate.pack_id === entry.pack);
   const editing = Boolean(view.workshop || view.asking || view.importing);
-  root.classList.toggle("kit-reading", editing || Boolean(entry && pack));
-  root.closest(".capability-index")?.classList.toggle("kit-only", Boolean(entry || editing) || view.kind !== "all" && view.kind !== "action");
+  root.classList.toggle("kit-reading", editing || Boolean(action || entry && pack));
   if (view.workshop) {
     body.innerHTML = writing.workshop() ?? "";
     const area = body.querySelector<HTMLTextAreaElement>("textarea.au-body");
@@ -213,13 +216,13 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const asking = writing.asking();
   const scenes = root.dataset.kitSection === "scenes";
   const tools = root.querySelector<HTMLElement>(".kit-tools");
-  if (tools) tools.hidden = Boolean(entry || view.batch || scenes && !view.assignment);
+  if (tools) tools.hidden = Boolean(action || entry || view.batch || scenes && !view.assignment);
   const states = tools?.querySelector<HTMLElement>("[data-kit-group]");
   if (states && !tools?.hidden) states.innerHTML = stateFilters(view);
   const count = root.querySelector<HTMLElement>("[data-kit-count]");
   if (count) count.textContent = scenes && !view.assignment ? "" : String(directoryEntries(rt.kit, view).length);
   root.classList.toggle("kit-batching", Boolean(view.batch));
-  const detail = asking || entry && pack ? `<section class="kit-detail"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project)}</section>` : "";
+  const detail = action ? actionReader(action) : asking || entry && pack ? `<section class="kit-detail"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project)}</section>` : "";
   const oldRail = body.querySelector<HTMLElement>(".kit-rail");
   const retained = oldRail?.scrollTop ?? 0;
   if (oldRail && detail && !asking && view.item && oldRail.querySelector(`[data-kit-v="${CSS.escape(view.item)}"]`) && focus === "detail") {
@@ -227,11 +230,15 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     oldRail.querySelector(`[data-kit-v="${CSS.escape(view.item)}"]`)!.setAttribute("aria-current", "true");
     body.querySelector(".kit-detail")!.outerHTML = detail;
   } else {
-    body.innerHTML = asking ? detail : scenes && !view.assignment ? sceneDirectory(rt.kit, view) : directoryMarkup(rt.kit, view, library, detail);
+    body.innerHTML = asking ? detail : scenes && !view.assignment ? sceneDirectory(rt.kit, view) : directoryMarkup(rt.kit, view, !!library, detail);
     const rail = body.querySelector<HTMLElement>(".kit-rail");
     if (rail) rail.scrollTop = retained;
   }
   prepareReading(body);
+  if (action && library) {
+    readAction(body, action, action.key === library.selected ? library.initial : null);
+    library.initial = null;
+  }
   const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
   if (skillBox && entry?.kind === "skill") {
     drawSkill(skillBox, entry, project, notice, () => {
@@ -280,11 +287,12 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
     return;
   }
   if (name === "item") {
-    const entry = value && rt.kit?.byKey.get(value);
+    const entry = value && (rt.kit?.byKey.get(value) ?? view.library?.actions.get(value));
     if (!entry || entry.key === view.item) return;
     const from = origin.closest(".kit-rail") || !view.item ? entry.key : view.from ?? view.item;
     if (!view.item) rt.scroll = rememberScroll(rt.body);
-    rt.open(entry.pack, entry.key, from);
+    view.library?.locate(entry.key);
+    rt.open(entry.kind === "action" ? undefined : entry.pack, entry.key, from);
     return changeReading(rt.body, () => rt.draw("detail"), true, entry.key);
   }
   if (name === "up") {
@@ -295,6 +303,7 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
         return changeReading(rt.body, () => rt.draw("detail"), true);
       }
     }
+    view.library?.locate();
     view.from ??= view.item; view.item = view.pack = undefined; view.detail = false; rt.savedPrompt = undefined;
     changeReading(rt.body, () => { rt.draw("from"); rt.scroll?.(); }, false);
     view.from = undefined; rt.scroll = undefined;
@@ -344,6 +353,12 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const view: View = { query: search.value, kind: section === "library" ? "all" : section === "tools" ? "tool" : section === "mcp" ? "mcp" : "skill",
     group: "all", detail: false };
   const link = (page ?? { address: () => new URL(location.href) }).address().searchParams;
+  if (section === "library") {
+    view.library = actionLibrary(root, page);
+    view.kind = root.querySelector<HTMLElement>("[data-kit-category][aria-pressed=true]")!.dataset.kitCategory as View["kind"];
+    view.item = view.library.selected;
+    view.detail = !!view.item;
+  }
   let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
   let turn = 0;
   setSkillScenes([]);
@@ -410,6 +425,10 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     if (remove) { void selectionAction(rt, "unpick", remove.dataset.unpick); return; }
     const origin = target.closest<HTMLElement>("[data-kit-act]");
     if (!origin || !root.contains(origin) || (origin as HTMLButtonElement).disabled || leaveInFlight) return;
+    if (origin instanceof HTMLAnchorElement) {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+    }
     const name = origin.dataset.kitAct!;
     origin.closest<HTMLElement>("[popover]")?.hidePopover();
     const go = () => {
@@ -432,7 +451,27 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     view.page = 0;
     rt.draw();
   };
-  search.addEventListener("input", () => { view.query = search.value; filter(); });
+  if (section === "library") {
+    const type = root.querySelector<HTMLSelectElement>(".library-types select")!;
+    const filteredActions = !!type.value;
+    const categories = root.querySelectorAll<HTMLButtonElement>("[data-kit-category]");
+    // The same GET form is used in a standalone window and in the settings cover.
+    type.form!.addEventListener("formdata", event => {
+      if (view.kind === "all") event.formData.delete("kind");
+      else event.formData.set("kind", view.kind === "action" && type.value ? type.value : view.kind);
+    });
+    for (const button of categories) button.addEventListener("click", () => {
+      const kind = button.dataset.kitCategory as View["kind"];
+      view.kind = kind;
+      if (filteredActions && kind === "all") {
+        type.form!.requestSubmit();
+        return;
+      }
+      for (const tab of categories) tab.setAttribute("aria-pressed", String(tab === button));
+      type.closest<HTMLElement>(".library-types")!.hidden = kind !== "action";
+      filter();
+    });
+  } else search.addEventListener("input", () => { view.query = search.value; filter(); });
   kindSelect?.addEventListener("change", () => { view.kind = kindSelect.value as View["kind"]; view.group = "all"; filter(); });
   listenForImports(root, project, view, () => !rt.disposed, focus => rt.draw(focus), fail);
   rt.draw();

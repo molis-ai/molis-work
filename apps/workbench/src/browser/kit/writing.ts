@@ -53,6 +53,7 @@ export type FieldName = Exclude<keyof Fields, "applies_to">;
 /** The settings shell owns the loaded page's address and the lifetime of its cached page. */
 export interface KitSettingsPage {
   address(): URL;
+  replace(next: URL, change?: { history: "replace" }): void;
   retain(lifetime: { dispose(): void }): void;
 }
 

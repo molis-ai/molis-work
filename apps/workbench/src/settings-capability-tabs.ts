@@ -78,24 +78,24 @@ export const SKILL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../dist/settin
 
 const DIRECTORY_TITLES = {
   kit: "workbench.kit.title", tools: "workbench.context-toolbar.tools", mcp: "workbench.kit.mcp",
-  scenes: "workbench.kit.scenes", library: "workbench.kit.all-capabilities",
+  scenes: "workbench.kit.scenes",
 } as const;
 
-export function renderKitSettings({ projectId, section = "kit", query = "" }: {
-  projectId: string | null; section?: keyof typeof DIRECTORY_TITLES; query?: string;
+export function renderKitSettings({ projectId, section = "kit" }: {
+  projectId: string | null; section?: keyof typeof DIRECTORY_TITLES;
 }): string {
   const readText = (key: string) => escapeHtml(t.text(key));
   const options = (pairs: [string, string][]) => pairs.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
-  const library = section === "library", skills = section === "kit", scenes = section === "scenes";
+  const skills = section === "kit", scenes = section === "scenes";
   const title = readText(DIRECTORY_TITLES[section]);
   const create = renderButton({ label: t.text("workbench.skill-authoring.new-skill"), variant: "primary", icon: "plus", attrs: { "data-kit-act": "skill-new" } });
   const filters = `<div class="kit-states" role="group" data-kit-group aria-label="${readText("workbench.kit.filter-state")}"></div>`;
-  return `<section class="${library ? "kit-library" : "settings-document"} kit-settings" data-kit-settings data-project="${escapeHtml(projectId ?? "")}" data-kit-section="${section}" aria-label="${title}">
+  return `<section class="settings-document kit-settings" data-kit-settings data-project="${escapeHtml(projectId ?? "")}" data-kit-section="${section}" aria-label="${title}">
   ${skills ? `<template data-sk-import-sources>${CHARACTER_IMPORT_RUNTIMES.map(id => `<option value="${id}">${externalTool(id).display_name}</option>`).join("")}</template>` : ""}
   <div class="kit-toolbar">
-    ${library ? `<input type="hidden" value="${escapeHtml(query)}" data-kit-search>` : `<header class="settings-page-heading"><h1 id="kit-heading">${title}</h1><span data-kit-count></span></header>
-      <span class="kit-search">${icon("search")}<input class="mw-input" data-slot="input" type="search" data-kit-search placeholder="${readText("workbench.kit.search-placeholder")}" aria-label="${readText("workbench.kit.search-label")}"></span>`}
-    ${library || projectId && skills ? `<select class="mw-select" data-slot="select" data-kit-kind aria-label="${readText("workbench.kit.filter-kind")}">${options([...(library ? [["all", readText("workbench.settings-memory.all-kinds")], ["action", readText("workbench.kit.actions")]] as [string, string][] : []), ["skill", readText("workbench.settings-skills.skills")], ["role", readText("workbench.assistant-island.role")], ["prompt", readText("workbench.settings-renderer.prompts")], ["tool", readText("workbench.context-toolbar.tools")], ["mcp", readText("workbench.kit.mcp")]])}</select>` : ""}
+    <header class="settings-page-heading"><h1 id="kit-heading">${title}</h1><span data-kit-count></span></header>
+      <span class="kit-search">${icon("search")}<input class="mw-input" data-slot="input" type="search" data-kit-search placeholder="${readText("workbench.kit.search-placeholder")}" aria-label="${readText("workbench.kit.search-label")}"></span>
+    ${projectId && skills ? `<select class="mw-select" data-slot="select" data-kit-kind aria-label="${readText("workbench.kit.filter-kind")}">${options([["skill", readText("workbench.settings-skills.skills")], ["role", readText("workbench.assistant-island.role")], ["prompt", readText("workbench.settings-renderer.prompts")], ["tool", readText("workbench.context-toolbar.tools")], ["mcp", readText("workbench.kit.mcp")]])}</select>` : ""}
     ${skills ? `<span class="kit-io">${create}
       <button type="button" class="mw-btn mw-btn--ghost" popovertarget="kit-import-menu" aria-label="${readText("workbench.kit.import-menu")}">${icon("more")}</button>
       <div class="mw-menu kit-import-menu" id="kit-import-menu" popover>
@@ -104,9 +104,9 @@ export function renderKitSettings({ projectId, section = "kit", query = "" }: {
         <a class="mw-menu__item" href="/projects/${encodeURIComponent(projectId || "personal")}/settings/plugins">${icon("package")}${readText("workbench.kit.manage-plugin")}</a>
       </div><input type="file" accept=".json,application/json" data-kit-file hidden></span>` : ""}
   </div>
-  ${library ? "" : `<div class="kit-tools"${scenes ? " hidden" : ""}>${filters}<span class="kit-spacer"></span>
+  <div class="kit-tools"${scenes ? " hidden" : ""}>${filters}<span class="kit-spacer"></span>
     <a class="mw-btn mw-btn--ghost mw-btn--sm" href="/settings/library${projectId ? "?project=" + encodeURIComponent(projectId) : ""}" data-kit-all-capabilities>${icon("book")}<span>${readText("workbench.kit.all-capabilities")}</span></a>
-    ${skills ? renderButton({ label: t.text("workbench.kit.batch"), variant: "ghost", size: "sm", icon: "check", attrs: { "data-kit-act": "batch" } }) : ""}</div>`}
+    ${skills ? renderButton({ label: t.text("workbench.kit.batch"), variant: "ghost", size: "sm", icon: "check", attrs: { "data-kit-act": "batch" } }) : ""}</div>
   <div data-kit-notice hidden></div><div class="mw-form" data-kit-local-import hidden></div>
   <div data-kit-body></div>
 </section>`;
@@ -238,20 +238,23 @@ export function renderMolisWorkKnowledgeClientScript(): string {
 export function renderPromptSettings({ displayModel }: { displayModel?: AgentDisplayModel }): string {
   return `<section class="settings-document prompt-settings" aria-labelledby="settings-title" data-prompt-settings>
     <script type="application/json" data-agent-display-model="prompts">${scriptJson(displayModel ?? {})}</script>
-    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-prompts.prompts")}</h1></div>
-      <p>${uiText("workbench.settings-prompts.instructions-system-plugins-give-model-characters-made-some")}</p></header>
-    <div class="prompt-settings-tools">
-      <div class="mw-toggle-group settings-segmented" role="group" aria-label="${uiText("workbench.settings-prompts.filter")}">
-        <button class="mw-toggle" type="button" data-prompt-filter="all" aria-pressed="true">${uiText("workbench.settings-prompts.all")}</button>
-        <button class="mw-toggle" type="button" data-prompt-filter="edited" aria-pressed="false">${uiText("workbench.settings-prompts.edited")}</button>
+    <div class="kit-toolbar">
+      <header class="settings-page-heading"><h1 id="settings-title">${uiText("workbench.settings-prompts.prompts")}</h1><span data-kit-count></span></header>
+      <span class="kit-search">${icon("search")}<input class="mw-input" type="search" data-slot="input" data-prompt-search placeholder="${uiText("workbench.settings-prompts.search-name-purpose-text")}" aria-label="${uiText("workbench.settings-prompts.search-prompts")}"></span>
+    </div>
+    <div class="kit-tools">
+      <div class="kit-states" role="group" aria-label="${uiText("workbench.settings-prompts.filter")}">
+        <button type="button" data-prompt-filter="all" aria-pressed="true">${uiText("workbench.settings-prompts.all")}</button>
+        <button type="button" data-prompt-filter="system" aria-pressed="false">${uiText("workbench.settings-prompts.group-system")}</button>
+        <button type="button" data-prompt-filter="plugin" aria-pressed="false">${uiText("workbench.settings-prompts.group-plugins")}</button>
+        <button type="button" data-prompt-filter="edited" aria-pressed="false">${uiText("workbench.settings-prompts.edited")}</button>
       </div>
-      <input class="mw-input prompt-settings-search" type="search" data-prompt-search placeholder="${uiText("workbench.settings-prompts.search-name-purpose-text")}" aria-label="${uiText("workbench.settings-prompts.search-prompts")}">
+      <span class="kit-spacer"></span>
+      <a class="mw-btn mw-btn--ghost mw-btn--sm" href="/settings/library" data-kit-all-capabilities>${icon("book")}<span>${uiText("workbench.kit.all-capabilities")}</span></a>
     </div>
     <div class="prompt-settings-body" data-prompt-body aria-live="polite"><p class="settings-muted mw-loading">${uiText("workbench.settings-prompts.loading")}</p></div>
     <template data-prompt-trail>${renderDetailTrail({ up: t.text("workbench.ui.back"), label: t.text("workbench.kit.location"), path: [t.text("workbench.settings-prompts.prompts")] })}</template>
     <template data-prompt-sync-note>${renderNote({ text: "", tone: "warning" })}</template>
-    <template data-prompt-group="system"><h2>${uiText("workbench.settings-prompts.group-system")}</h2></template>
-    <template data-prompt-group="plugin"><h2>${uiText("workbench.settings-prompts.group-plugins")}</h2></template>
-    <p class="prompt-settings-foot" role="note">${icon("info")}<span>${uiText("workbench.settings-prompts.editing-these-texts-never-changes-any-permission-which")}</span></p>
+    <p class="prompt-settings-foot" role="note">${icon("info")}<span>${uiText("workbench.settings-prompts.instructions-system-plugins-give-model-characters-made-some")} ${uiText("workbench.settings-prompts.editing-these-texts-never-changes-any-permission-which")}</span></p>
   </section>`;
 }

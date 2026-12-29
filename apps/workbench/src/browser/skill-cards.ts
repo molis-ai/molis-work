@@ -18,6 +18,7 @@ export function skillFace(entry: SkillCatalogEntry) {
 interface Card {
   label: string;
   name: string;
+  titleId?: string;
   summary: string;
   number?: number;
   footer: string;
@@ -28,7 +29,7 @@ export function cardFace(card: Card) {
   const ending = card.picked === undefined ? "" : icon(card.picked ? "check" : "plus");
   return `<span class="skill-face">
     <span class="skill-face__top">${card.number ? `<kbd aria-hidden="true">${String(card.number).padStart(2, "0")}</kbd>` : ""}<span title="${esc(card.label)}">${esc(card.label)}</span></span>
-    <strong>${esc(card.name)}</strong><small>${esc(card.summary)}</small>
+    <strong${card.titleId ? ` id="${esc(card.titleId)}"` : ""}>${esc(card.name)}</strong><small>${esc(card.summary)}</small>
     <span class="skill-face__foot">${card.footer}${ending}</span>
   </span>`;
 }

@@ -1,6 +1,17 @@
+import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setLetters } from "../letters.js";
 import { SKILL_CARD_STYLES } from "../../styles/skill-cards.js";
 import { SKILL_READING_STYLES } from "../../styles/skill-reading.js";
+
+export const pageSize = 8;
+
+export function pager(page: number, total: number, count: number) {
+  const readText = globalThis.t.text;
+  const arrow = (back: boolean) => `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-kit-act="page" data-kit-v="${page + (back ? -1 : 1)}"
+    aria-label="${esc(readText(back ? "workbench.kit.previous" : "workbench.kit.next"))}"${(back ? !page : page + 1 >= total) ? " disabled" : ""}>${icon(back ? "chevron-left" : "chevron-right")}</button>`;
+  return `<footer class="kit-pager"><span class="kit-shortcuts"><kbd>1</kbd>${count > 1 ? ` – <kbd>${count}</kbd>` : ""} ${esc(readText("workbench.kit.select"))}　<kbd>/</kbd> ${esc(readText("workbench.capabilities.search"))}</span>
+    ${total > 1 ? `<div>${arrow(true)}<span aria-live="polite">${page + 1}　/　${total}</span>${arrow(false)}</div>` : ""}</footer>`;
+}
 
 export function addReadingStyles() {
   if (document.querySelector("style[data-skill-reading]")) return;
@@ -10,13 +21,35 @@ export function addReadingStyles() {
   document.head.append(style);
 }
 
-export function stepReading(root: HTMLElement, event: KeyboardEvent) {
+export function readingKeys(event: KeyboardEvent, root: HTMLElement, search: HTMLInputElement, reading: boolean, back: () => void) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || !root.isConnected || !root.checkVisibility()) return;
+  const target = event.target as HTMLElement;
+  if (!root.contains(target) && target !== document.body) return;
+  if (target.closest("input,textarea,select,[contenteditable=true],dialog,[popover]") || document.querySelector("dialog[open],:popover-open")) return;
+  if (reading && event.key === "Escape") back();
+  else if (event.key === "/" && search.checkVisibility()) search.focus();
+  else if (reading) return stepReading(root, event);
+  else {
+    const cards = Array.from(root.querySelectorAll<HTMLElement>(".kit-rows .skill-tile"));
+    const index = cards.indexOf(target);
+    if (/^[1-8]$/.test(event.key) && cards[Number(event.key) - 1]) cards[Number(event.key) - 1]!.click();
+    else if (index >= 0 && ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"].includes(event.key)) {
+      const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+      const cols = vertical ? getComputedStyle(root.querySelector(".kit-rows")!).gridTemplateColumns.split(" ").length : 1;
+      cards[index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -cols : cols)]?.focus();
+    } else return;
+  }
+  event.preventDefault();
+}
+
+function stepReading(root: HTMLElement, event: KeyboardEvent) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   const target = event.target as HTMLElement;
-  if (!target.matches(".kit-rail button, .kit-detail h3")) return;
-  const current = target.matches("button") ? target : root.querySelector(".kit-rail [aria-current]");
+  if (!target.matches(".kit-rail :is(button,a), .kit-detail h3")) return;
+  const current = target.matches("button,a") ? target : root.querySelector(".kit-rail [aria-current]");
   const next = event.key === "ArrowDown" ? current?.nextElementSibling : current?.previousElementSibling;
-  if (!(next instanceof HTMLButtonElement) || !next.checkVisibility()) return;
+  if (!(next instanceof HTMLElement) || !next.checkVisibility()) return;
   event.preventDefault();
   next.click();
   if (next.hasAttribute("aria-current")) next.focus({ preventScroll: true });
@@ -45,7 +78,12 @@ export function prepareReading(body: HTMLElement) {
     return;
   }
   const active = rail.querySelector<HTMLElement>("[aria-current]");
-  if (active) letterName(active);
+  if (active) {
+    letterName(active);
+    const frame = rail.getBoundingClientRect(), box = active.getBoundingClientRect();
+    if (box.height && (box.top < frame.top + 8 || box.bottom > frame.bottom - 8))
+      rail.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
+  }
   if (rail.dataset.ready) return;
   rail.dataset.ready = "true";
   const fade = () => {
@@ -55,7 +93,7 @@ export function prepareReading(body: HTMLElement) {
   };
   rail.addEventListener("scroll", fade, { passive: true });
   rail.addEventListener("pointerover", event => {
-    const row = (event.target as Element).closest("button");
+    const row = (event.target as Element).closest<HTMLElement>("button,a");
     if (row && event.pointerType !== "touch") letterName(row);
   });
   if ("ResizeObserver" in window) new ResizeObserver(fade).observe(rail);
@@ -70,7 +108,6 @@ export function changeReading(body: HTMLElement, draw: () => void, next: boolean
   const selected = key ? `[data-kit-v="${CSS.escape(key)}"] strong` : ".kit-rail [aria-current] strong";
   const move = !still() && Boolean(rail) !== next;
   const start = move ? body.querySelector<HTMLElement>(selected)?.getBoundingClientRect() : undefined;
-  const retained = rail?.scrollTop ?? 0;
   const previous = body.querySelector(".kit-motion");
   if (previous) {
     previous.remove();
@@ -81,12 +118,6 @@ export function changeReading(body: HTMLElement, draw: () => void, next: boolean
   draw();
   const current = body.querySelector<HTMLElement>(".kit-rail");
   const active = current?.querySelector<HTMLElement>("[aria-current]");
-  if (current && active) {
-    current.scrollTop = retained;
-    const frame = current.getBoundingClientRect(), box = active.getBoundingClientRect();
-    if (box.top < frame.top + 8 || box.bottom > frame.bottom - 8)
-      current.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
-  }
   if (still()) return;
   const tokens = getComputedStyle(body);
   const duration = parseFloat(tokens.getPropertyValue("--dur-arrive"));

@@ -180,6 +180,16 @@ test("a linked folder belongs to one work item and remains available from that i
     await settled();
     const rail = await box("[data-side-panel]");
     assert.equal(rail.width, full.panel.width + 24);
+    await centered(line);
+    const withTool = await box(line);
+    await click(opener);
+    await waitFor("document.querySelector('#mt-contents[data-pinned]:modal [data-ref-close]')?.checkVisibility()");
+    assert.deepEqual(await box(line), withTool, "the preview does not push the line away from an open tool");
+    await click("#mt-contents [data-ref-close]");
+    await waitFor("!document.querySelector('#mt-contents[open]')");
+    assert.deepEqual(await box(line), withTool);
+    assert.ok(await evaluate("document.querySelector('[data-side-block=files]')?.checkVisibility()"));
+    assert.deepEqual(await box("[data-side-panel]"), rail);
     await click('[data-side-block="files"] [data-side-close]');
     await waitFor("document.body.dataset.sideOpen !== 'true'");
     await click(opener);

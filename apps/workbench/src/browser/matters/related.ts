@@ -187,7 +187,8 @@ export function createMatterContents(host: MattersHost) {
     if (!root) return;
     const width = root.clientWidth;
     const rail = parseFloat(getComputedStyle(root).getPropertyValue("--side-panel-width")) || 320;
-    root.toggleAttribute("data-mt-room", width > 760 && width - rail >= 416);
+    // The stage has already made room for an open tool. Use the sheet instead of reserving a second rail.
+    root.toggleAttribute("data-mt-room", document.body.dataset.sideOpen !== "true" && width > 760 && width - rail >= 416);
     draw();
   };
   const resize = new ResizeObserver(fit);

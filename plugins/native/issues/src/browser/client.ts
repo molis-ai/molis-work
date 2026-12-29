@@ -3,7 +3,7 @@ import { composerKey, createFailureToast, isAbort, pluginRequest, stepOf } from 
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { installCapture, installDetail, installReturns, installReview, isPending, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
+import { installCapture, installDetail, installReturns, installReview, isPending, leaveRemovedIssue, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
 import { installImages, required } from "./images.js";
 import { installList } from "./list.js";
 import { issueNoteText, type IssueNote } from "./note.js";
@@ -162,8 +162,7 @@ async function onClick(page: IssuesPage, event: Event) {
     const target = current;
     if (!await page.confirm(t.text("issues.editor.delete-title"), target.title + "\n\n" + t.text("issues.editor.delete-text"), t.text("issues.detail.delete"),
       () => page.api("delete", { id: target.id }))) return;
-    state.rows = state.rows.filter((row) => row.id !== target.id);
-    if (state.current === target) await page.back();
+    await leaveRemovedIssue(page, target.id);
     page.toast(t.text("issues.editor.deleted"));
   }
   else if (is("more")) await page.loadMore();

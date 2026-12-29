@@ -172,6 +172,20 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await main.waitFor("!document.querySelector('[data-issue-editor]').hidden");
   assert.equal(await main.evaluate("document.querySelector('button[data-type=experience]').getAttribute('aria-pressed')"), "true");
   assert.ok((await main.evaluate<string>("document.querySelector('[data-issue-flag]').textContent")).includes(pageText("en", "issues")("issues.capture.unfinished-shots")));
+
+  // The deletion dialog covers later saves to this issue. A refresh can replace the object behind it.
+  await main.click("[data-issue-back]");
+  await main.click("[data-issue-saved]");
+  await main.waitFor("document.querySelector('[data-issue-delete]')?.checkVisibility()");
+  await main.click("[data-issue-delete]");
+  await main.waitFor("document.querySelector('[data-issue-dialog]')?.open");
+  const renamed = "Updated while the dialog is open";
+  await browser.web.post(ISSUES_API + "/update", { id, title: renamed });
+  await main.waitFor(`document.querySelector('[data-issue-title]').textContent === ${JSON.stringify(renamed)}`);
+  await main.click('[data-issue-dialog] [value="confirm"]');
+  await main.waitFor("document.querySelector('[data-issue-home]').checkVisibility() && !document.querySelector('[data-issue-saved]')");
+  assert.equal((await capture.list()).items.length, 0);
+  assert.ok(await main.evaluate("document.querySelector('[data-issue-id][data-state=held]')?.checkVisibility()"));
 });
 
 test("Issues retains edits after losing a successful capture reply", { timeout: 120_000 }, async t => {

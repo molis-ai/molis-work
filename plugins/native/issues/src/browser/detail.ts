@@ -382,6 +382,14 @@ async function releaseDraft(page: IssuesPage, item: Pending): Promise<Issue | nu
   }
 }
 
+/** Refresh can replace the record object while a deletion is awaiting confirmation. */
+export async function leaveRemovedIssue(page: IssuesPage, id: string): Promise<void> {
+  const { state } = page;
+  state.rows = state.rows.filter(row => row.id !== id);
+  if (state.current?.id === id && !state.editing && !state.saving) await page.back();
+  else page.render();
+}
+
 function withoutSubmitted(items: IssueImage[], submittedImages: IssueImage[]): IssueImage[] {
   const left = items.slice();
   for (const sent of submittedImages) {
@@ -394,8 +402,7 @@ function withoutSubmitted(items: IssueImage[], submittedImages: IssueImage[]): I
 async function undoCapture(page: IssuesPage, issue: Issue, item: Pending, creationToken: string): Promise<void> {
   const { el, state } = page;
   await page.api("discard", { id: issue.id, creation_token: creationToken });
-  state.rows = state.rows.filter((row) => row.id !== issue.id);
-  page.render();
+  await leaveRemovedIssue(page, issue.id);
   const empty = () => !el.desc.value && !state.importing;
   if (!empty() || state.images.length || state.restoring) { page.toast(t.text("issues.capture.undone")); return; }
   // The other view may have started another report since this page last read the composer.
@@ -421,7 +428,7 @@ async function undoCapture(page: IssuesPage, issue: Issue, item: Pending, creati
     page.composerDraft.save();
     page.paint();
     page.fit(el.desc);
-    el.desc.focus();
+    if (!state.current) el.desc.focus();
   }
   page.toast(failed ? t.text("issues.capture.undone-unsaved") : restore ? t.text("issues.capture.undone-restored") : t.text("issues.capture.undone"));
 }

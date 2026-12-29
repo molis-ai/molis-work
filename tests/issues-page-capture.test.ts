@@ -333,3 +333,26 @@ test("Issues undo does not overwrite the next input's spaces and line breaks", a
   assert.equal(p.desc.value, next);
   assert.equal(p.notices.at(-1)?.message, p.word("issues.capture.undone"));
 });
+
+test("Issues undo returns from the removed record and leaves another open detail alone", async t => {
+  const p = mount(t);
+  await p.page.submit();
+  const first = p.store.list({}).items[0]!;
+  await p.page.open(first.id);
+  await p.notices[0]!.undo!();
+  const afterUndo = p.page.state.current;
+  assert.equal(afterUndo, null);
+  assert.equal(p.page.el.home.hidden, false);
+  assert.equal(p.store.list({}).items.length, 0);
+
+  await p.page.submit();
+  const second = p.store.list({}).items[0]!, undoSecond = p.notices.at(-1)!.undo!;
+  p.desc.value = "Another report";
+  await p.page.submit();
+  const third = p.store.list({}).items.find(entry => entry.id !== second.id)!;
+  await p.page.open(third.id);
+  await undoSecond();
+  assert.equal(p.page.state.current?.id, third.id);
+  assert.equal(p.page.$("text").textContent, "Another report");
+  assert.deepEqual(p.store.list({}).items.map(item => item.id), [third.id]);
+});

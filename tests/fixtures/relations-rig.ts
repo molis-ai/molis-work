@@ -9,6 +9,7 @@ import { decideRelation, findRelations, inTheWay, suggestRelation, undoRelation,
 import { ASSISTANT_HOME_TABLES } from "../../horizontal/assistant/dist/assistant-tables.js";
 import { relationCheck, type RelationCheckPorts } from "../../apps/local-host/dist/relation-check.js";
 import { relationPorts } from "../../apps/local-host/dist/relation-ports.js";
+import { doneAgo } from "./observation-block.js";
 import { mainlineRig, NOTES_PLUGIN_ID, notesPlugin } from "./mainline-items-plugin.js";
 import { typedActionClient } from "./typed-actions.js";
 
@@ -41,6 +42,8 @@ export async function relationsRig(t: TestContext) {
         { facts: at.map(occurred_at => ({ fact: "ui.dwell", stage: "minute", outcome: "succeeded" as const, occurred_at, subjects: [{ kind: surface, id }], detail: { seconds, scrolled_seconds: 0 } })) });
       if (rejected.length) throw new Error(JSON.stringify(rejected));
     },
+    /** What was done in the last hour was done that many hours ago. */
+    ago: (hours: number) => doneAgo(layer, hours),
     /** What a round was given, as the Agent host keeps it. */
     gave: (session: string, subject: ActionSubject, version: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.materials", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }, { ...subject, version }] }),
     /** Another round of it began. */

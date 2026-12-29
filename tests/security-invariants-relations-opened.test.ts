@@ -67,3 +67,28 @@ test("S-observation-records 15: that the person opens two things together is tol
   // The Host's own directory, as an Assistant's round calls it.
   assert.deepEqual((await f.client.invoke(f.agent(), relationActions.find, {})).relations, []);
 });
+
+test("S-observation-records 15: that two things usually change together is told to the person alone, and is gone once they turn the use off", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), entry = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次");
+  await f.put(f.note("guide", "入场指引"), entry); await f.put(f.note("page", "报名页"), signup); f.note("other", "采购单");
+  for (const week of [5, 4, 3, 2, 1]) {
+    for (const day of [5, 3, 1]) { await f.edit(f.person, "other", "采购单"); f.ago((week * 7 + day) * 24); }
+    await f.edit(f.person, "guide", "入场指引"); await f.edit(f.person, "page", "报名页"); f.ago(week * 7 * 24);
+  }
+  await f.edit(f.person, "guide", "入场指引"); f.ago(1);
+  const { relations: [mine] } = await f.find(), relation_id = mine!.relation_id;
+  assert.equal(mine!.reason.code, "goes_along");
+  const items = { homeDirectory: f.home, declarations: async () => [] }, ports = relationPorts({ observation: f.host.observation!, agents: async () => undefined, manifests: async () => [f.notes.definition.manifest] }), running = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => {} }) as ActionExecutionContext;
+  const others: Record<string, ActionCallContext> = { "their Assistant": f.agent(), "a workflow": { ...f.person, audience: "workflow", principal: { kind: "system" } } as ActionCallContext, "the person, for a model": { ...f.person, for_model: true } as ActionCallContext };
+  for (const [who, caller] of Object.entries(others)) {
+    const { relations, also } = await findRelations(running(caller), f.client, items, ports, { also: [relation_id] });
+    assert.deepEqual([relations, also], [[], []], who);
+    await assert.rejects(decideRelation(running(caller), f.client, items, ports, { relation_id, choice: "dismiss" }), { code: "mainline.relation_changed" }, who);
+  }
+  await f.decide({ relation_id, choice: "dismiss" });
+  for (const [who, caller] of Object.entries(others)) await assert.rejects(undoRelation(running(caller), items, { relation_id }), { code: "mainline.relation_changed" }, who);
+  await f.undo(relation_id);
+  assert.equal((await f.find()).relations.length, 1);
+  await f.client.invoke(f.person, observationActions.settingsSet, { uses: { assistant: false } } as never);
+  assert.deepEqual((await f.find()).relations, []);
+});

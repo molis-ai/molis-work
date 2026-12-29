@@ -57,6 +57,11 @@ export function renderMattersSection(say: CatalogSay): string {
   const habitOpen = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: "", on: true }, { id: "form", name: form, mark: "", on: false }], caption: t.text("workbench.matters.habit-days", { days: 3 }),
     reads: [{ id: "guide", quote: "", mark: map, times: ["12-22 14:06", "12-24 09:31", "12-27 16:20"] }, { id: "form", quote: "", mark: kit, times: ["12-22 14:12", "12-24 09:40", "12-27 16:02"] }], says: [{ id: "", lines: [t.text("workbench.matters.habit-put", { thing: kit, name: form })] }],
     actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.habit-join", { name: guide }) }) + renderSceneChoice("pass", t.text("workbench.matters.across-dismiss")) });
+  const days = ["11-24", "12-01", "12-08", "12-15", "12-22"], skipped = t.text("workbench.matters.habit-not");
+  const along = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: "", on: true }, { id: "form", name: form, mark: "", on: false }], caption: t.text("workbench.matters.habit-counted", { of: 5, n: 4, first: map, then: kit }),
+    reads: [{ id: "guide", quote: "", mark: map, times: days, now: t.text("workbench.matters.link-changed", { when: "10:02" }) }, { id: "form", quote: "", mark: kit, times: days.map((day, at) => at === 2 ? skipped : day), not: new Set([2]), now: t.text("workbench.matters.habit-not-yet") }], says: [{ id: "", lines: [t.text("workbench.matters.habit-check", { thing: kit })] }],
+    actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-open", { thing: kit }) }) + renderSceneChoice("pass", t.text("workbench.matters.habit-skip")) });
+  const alongKin = renderMatterThings("guide", [{ key: "t1", title: map, plugin: say("workbench.catalog.matters.documents"), gone: false, removable: true }], [], { kin: renderMatterKin({ rows: [{ id: "form", words: t.text("workbench.matters.rel-goes-other", { mine: map, theirs: kit, name: form }), kind: t.text("workbench.matters.rel-affected"), link: "r6" }] }) });
   const groups = renderAwayGroups([{ id: "site", name: site, rows: [{ key: "g1", title: guide, note: say("workbench.catalog.matters.ask-gate"), state: "you", meta: t.text("workbench.matters.lead-decide") }, { key: "g2", title: form, note: "", state: "running", meta: say("workbench.catalog.matters.developer") }], notes: [t.text("workbench.matters.away-more", { n: 2, project: site })] },
     { id: "other", name: other, rows: [], notes: [t.text("workbench.matters.away-unread")] }]);
   const chooser = renderAwayScene({ names: [{ id: "site", name: site, mark: t.text("workbench.matters.away-is-joined"), on: false, joined: true }, { id: "other", name: other, mark: t.text("workbench.matters.away-yours", { n: 1 }), on: true, joined: false }],
@@ -77,6 +82,8 @@ export function renderMattersSection(say: CatalogSay): string {
     ${figure(say("workbench.catalog.matters.relation-reads"), `<div class="mt-scene" data-shape="reads">${reads}</div>`)}
     ${figure(say("workbench.catalog.matters.habit"), renderPath(habit))}
     ${figure(say("workbench.catalog.matters.habit-open"), `<div class="mt-scene" data-shape="reads">${habitOpen}</div>`)}
+    ${figure(say("workbench.catalog.matters.along"), renderPath({ ...line, earlier: [], settled: [], now: undefined, next: [], ahead: [{ key: "a4", when: idle, title: guide, open: true, inside: alongKin }], idle: [] }))}
+    ${figure(say("workbench.catalog.matters.along-open"), `<div class="mt-scene" data-shape="reads">${along}</div>`)}
     ${figure(say("workbench.catalog.matters.relation-card"), `<div class="mt-card-slot">${cards}</div>`)}
     ${figure(say("workbench.catalog.matters.away"), renderPath(away) + renderAwayFoot(t.text("workbench.matters.away-joined", { projects: listArg([site, other]) }), [t.text("workbench.matters.away-kept-named", kept)]))}
     ${figure(say("workbench.catalog.matters.away-all"), groups)}

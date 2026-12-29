@@ -18,6 +18,16 @@ export function observed<T>(layer: ObservationLayer,
   return layer.writer.withDatabase(work);
 }
 
+/** What was done in the last hour was done that many hours ago. */
+export function doneAgo(layer: ObservationLayer, hours: number): void {
+  layer.flush();
+  observed(layer, db => {
+    const rows = db.prepare("SELECT seq, occurred_at FROM records WHERE occurred_at > ?").all(new Date(Date.now() - 3_600_000).toISOString()) as { seq: number; occurred_at: string }[], move = db.prepare("UPDATE records SET occurred_at = ? WHERE seq = ?");
+    for (const { seq, occurred_at } of rows) move.run(new Date(Date.parse(occurred_at) - hours * 3_600_000).toISOString(), seq);
+    return undefined;
+  });
+}
+
 /**
  * A test's own connection to the Home's `observation` block (`<Home>/observation/observation.db`), for looking at and seeding the file the
  * way a test reads any library on disk. The layer borrows the block per batch and per read (113-4 ②) and hands out no connection; this one

@@ -13,8 +13,8 @@ import { isAcross, type Quoted, readPassage, readSuggestions, type SaidPart, sub
 export interface RelationPlaces { readonly session: string; readonly conversation?: ActionSubject; readonly places: readonly { readonly subject?: ActionSubject; readonly item_id?: string }[] }
 /** What the Host gives for finding relations. Each is asked for the caller's own project, and only for the person or their Assistant. */
 export interface RelationPorts {
-  /** What was done to which object since then, from the work records, under their own rules. `about`: to this one only, which is far less to read. */
-  touches(caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches>;
+  /** What was done to which object since then, from the work records, under their own rules. `about`: to this one only; `changed`: only the changes. Either is far less to read. */
+  touches(caller: ActionCallContext, since: string, only?: { readonly about?: ActionSubject; readonly changed?: true }): Promise<ObjectTouches>;
   /**
    * Each of these conversations and then those it works for, the nearest first. `kinds`: the object kinds that are conversations. No plugin is
    * woken for it.

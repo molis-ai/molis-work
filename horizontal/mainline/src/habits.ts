@@ -1,16 +1,24 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
+import type { ObjectTouch, ObjectTouches, ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk";
 import type { BareHabitThing, FoundRelation } from "./relations.js";
 
-// What the person uses together though it is in two matters (122-3 ⑦, specs/work-mainline/contract-design.md §15), worked out from when each thing
-// was before them. Only computed: nothing is read or kept here. What is not sure is not said, since everything it says takes their attention.
+// What goes together by habit though it is in two matters (122-3 ⑦, specs/work-mainline/contract-design.md §15 and §16): opened by the person in one
+// sitting, or changed one after the other. Only computed: nothing is read or kept here. What is not sure is not said, since everything it says takes
+// their attention.
 
-/** This close together, two things were used in one sitting. */
+/** This close together, two things were used in one sitting, and changes of one thing are one time it was changed. */
 const WITHIN_MS = 30 * 60_000;
 /** Passing by a tab on the way to another one is no use of it. */
 const STAYS_SECONDS = 10;
 const ON_DAYS = 3, SHOWN_DAYS = 3;
+
+/** How many times before are looked at, in how many of them the other one went along, and for how long it is worth saying that this time it did not. */
+const TIMES = 5, ALONG = 4, FRESH_MS = 3 * 24 * 3_600_000;
+/** A command over more things than this puts things in order: it says nothing of which belong together. */
+const AT_ONCE = 20;
+/** Nothing is told that chance alone would bring about more often than this. */
+const BY_CHANCE = .01;
 
 /** `itself`: the object the matter is. It is no thing in it, and does not go into another one. */
 export interface HabitMatter { readonly item_id: string; readonly things: readonly ActionSubject[]; readonly itself?: ActionSubject | undefined }
@@ -65,4 +73,64 @@ function pairOf(a: Used, b: Used): FoundRelation[] {
   const thing = ({ item_id, subject, surface }: Used, side: 0 | 1): BareHabitThing => ({ item_id, subject, surface, times: latest.map(minutes => new Date(minutes[side]).toISOString()) });
   const things = [thing(a, 0), thing(b, 1)] as const;
   return [{ kind: "together", code: "opened_together", a: a.item_id, b: b.item_id, evidence: [], rests_on: [keyOf(a.subject), keyOf(b.subject)].sort(), at: things[0].times.at(-1)!, habit: { days: together.size, things } }];
+}
+
+const dates = (times: readonly number[]): number => new Set(times.map(at => localDate(new Date(at)))).size;
+interface Time { readonly from: number; to: number }
+/** Whether anything that is in a matter was changed lately, but not just now: only then may something else have been left behind. */
+export function mayGoAlong(matters: readonly HabitMatter[], recent: readonly ObjectTouch[], now: string): boolean {
+  const from = new Date(Date.parse(now) - FRESH_MS).toISOString(), to = new Date(Date.parse(now) - WITHIN_MS).toISOString(), things = new Set(matters.flatMap(({ things }) => things.map(keyOf)));
+  return recent.some(({ did, at, subject }) => did === "changed" && at >= from && at <= to && things.has(keyOf(subject)));
+}
+/** The times a thing was changed. `changes`: the earliest first. */
+function timesOf(changes: readonly number[]): Time[] {
+  const times: Time[] = [];
+  for (const at of changes) { const last = times.at(-1); if (last && at - last.to <= WITHIN_MS) last.to = at; else times.push({ from: at, to: at }); }
+  return times;
+}
+/** How likely `least` or more of them come about, each by its own chance. */
+function atLeast(least: number, chances: readonly number[]): number {
+  let ways = [1];
+  for (const chance of chances) ways = [...ways, 0].map((none, count) => none * (1 - chance) + (count ? ways[count - 1]! * chance : 0));
+  return ways.slice(least).reduce((sum, way) => sum + way, 0);
+}
+
+/**
+ * Of two things in two matters, the one that nearly always was changed when the other was, and this time was not: in four of the last five times, on three
+ * days, and not because it is changed all the time anyway. It is said once half an hour has passed, for three days, and only as long as nothing at all was
+ * done to it since: a change may be on record without its version. A time that a part of the records is missing of is not counted, neither way.
+ * `touches`: the changes, as far back as there are; `recent`: all that was done lately. Oldest first.
+ */
+export function goesAlong(matters: readonly HabitMatter[], { touches, missing }: ObjectTouches, recent: readonly ObjectTouch[], now: string, ignored: (subject: ActionSubject) => boolean): FoundRelation[] {
+  const atOnce = new Map<string, number>(), callOf = ({ at, session }: ObjectTouch): string => JSON.stringify([at, session]);
+  const changed = touches.filter(({ did }) => did === "changed");
+  for (const touch of changed) atOnce.set(callOf(touch), (atOnce.get(callOf(touch)) ?? 0) + 1);
+  const changes = new Map<string, number[]>(), latest = new Map<string, string>(), versions = new Map<string, string>(), slots = new Set<number>(), slotOf = (at: number): number => Math.floor(at / WITHIN_MS);
+  for (const { did, subject, at } of recent) if (did !== "used") latest.set(keyOf(subject), at);
+  for (const touch of changed) {
+    const key = keyOf(touch.subject), at = Date.parse(touch.at);
+    if (touch.version !== undefined) versions.set(key, touch.version);
+    if (atOnce.get(callOf(touch))! > AT_ONCE) continue;
+    changes.set(key, [...changes.get(key) ?? [], at]); slots.add(slotOf(at));
+  }
+  const gaps = missing.map(({ from, to }) => ({ from: from === undefined ? -Infinity : Date.parse(from), to: to === undefined ? Infinity : Date.parse(to) })), whole = ({ from, to }: Time): boolean => gaps.every(gap => gap.to < from || gap.from > to + WITHIN_MS);
+  const holders = new Map<string, number>(), today = Date.parse(now);
+  for (const { things } of matters) for (const subject of things) holders.set(keyOf(subject), (holders.get(keyOf(subject)) ?? 0) + 1);
+  const time = (at: number | undefined): string | null => at === undefined ? null : new Date(at).toISOString();
+  const things = matters.flatMap(({ item_id, things }) => things.flatMap(subject => holders.get(keyOf(subject)) === 1 && !ignored(subject) && changes.has(keyOf(subject)) ? [{ item_id, subject: { kind: subject.kind, id: subject.id }, key: keyOf(subject) }] : []));
+  return things.flatMap(first => {
+    const times = timesOf(changes.get(first.key)!), last = times.at(-1)!, before = times.slice(0, -1).filter(whole).slice(-TIMES);
+    if (before.length < TIMES || today - last.to < WITHIN_MS || today - last.to > FRESH_MS || !gaps.every(gap => gap.to < last.from)) return [];
+    return things.flatMap((then): FoundRelation[] => {
+      if (then.item_id === first.item_id || (latest.get(then.key) ?? "") >= time(last.from)!) return [];
+      const own = changes.get(then.key)!, along = before.map(time => own.find(at => at >= time.from && at <= time.to + WITHIN_MS)), went = along.filter(at => at !== undefined);
+      if (went.length < ALONG || dates(went) < ON_DAYS) return [];
+      // How often it is changed at all, for as many stretches of work as each of those times took.
+      const share = new Set(own.map(slotOf)).size / slots.size, chances = before.map(({ from, to }) => 1 - (1 - share) ** [...slots].filter(slot => slot >= slotOf(from) && slot <= slotOf(to + WITHIN_MS)).length);
+      if (atLeast(went.length, chances) >= BY_CHANCE) return [];
+      const version = versions.get(then.key);
+      return [{ kind: "affected", code: "goes_along", a: first.item_id, b: then.item_id, evidence: [], rests_on: [first.key, then.key, time(last.from)!], at: time(last.to)!,
+        habit: { days: dates(went), now: time(last.to)!, things: [{ item_id: first.item_id, subject: first.subject, times: before.map(({ from }) => time(from)) }, { item_id: then.item_id, subject: then.subject, ...(version === undefined ? {} : { version }), times: along.map(time) }] } }];
+    });
+  }).sort((one, other) => one.at < other.at ? 1 : -1);
 }

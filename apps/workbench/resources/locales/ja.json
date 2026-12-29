@@ -1683,6 +1683,7 @@
     "workbench.memory-page.add-it": "追加",
     "workbench.memory-page.add-not": "キャンセル",
     "workbench.memory-page.ai-adds": "AI によるメモリの自動追加を許可",
+    "workbench.memory-page.manage": "メモリを管理",
     "workbench.memory-page.all": "すべてのメモリ",
     "workbench.memory-page.always": "期限なし",
     "workbench.memory-page.anyone": "ロールを限定しない",

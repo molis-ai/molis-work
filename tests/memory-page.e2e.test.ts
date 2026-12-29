@@ -41,7 +41,13 @@ async function opened(t: TestContext) {
   const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "对话"`); };
   const row = (id: string) => `[data-memory-page] [data-memory-row="${id}"]`, beside = (act: string, arg?: string) => `[data-side-memory] [data-memory-act="${act}"]${arg === undefined ? "" : `[data-memory-arg="${arg}"]`}`;
   const show = async (id: string) => { await page.click(row(id) + " .memory-row__open"); await until(`${at('[data-side-memory] [data-memory-edit="text"]')} && ${at(beside("forget", id))}`); };
-  return { env, page, project, other, own, write, stored, at, press, until, open, row, beside, show };
+  const expand = async (name: string) => {
+    const field = `[data-side-memory] [data-setting="${name}"]`;
+    await until(`${at(field)}?.checkVisibility()`);
+    if (!await page.evaluate(`${at(field)}.open`)) await page.click(field + " summary");
+    await until(`${at(field)}?.open`);
+  };
+  return { env, page, project, other, own, write, stored, at, press, until, open, row, beside, show, expand };
 }
 
 test("Personal and project pages open from their menus in both spaces and stay out of the plugin picker, plugin search and new-tab list", { timeout: 120_000 }, async t => {
@@ -133,6 +139,9 @@ test("one memory is changed beside the page: its words where they stand, where i
   await f.page.click(f.beside("save-again"));
   await f.until(`!${f.at(f.beside("save-again"))} && ${f.at(f.row(kept.memory_id))}?.textContent.includes("<入口>")`);
   assert.deepEqual([(await f.stored())[0]!.text, (await f.stored())[0]!.source], ["通知先写时间和 <入口>", "manual"], "reworded by the person, it is theirs");
+  assert.equal(await f.page.evaluate(`${f.at(f.beside("forget", kept.memory_id))}.checkVisibility()`), false);
+  assert.equal(await f.page.evaluate('document.querySelector("[data-setting=scope] summary").textContent.includes("河岸放映会")'), true);
+  await f.expand("scope");
   // Ticking another project makes it one more place, not a copy.
   await f.page.click(`[data-side-memory] [data-memory-tick="${f.other.project_id}"]`);
   await f.until(`${f.at(`[data-side-memory] [data-memory-tick="${f.other.project_id}"]`)}?.getAttribute("aria-pressed") === "true"`);
@@ -142,10 +151,13 @@ test("one memory is changed beside the page: its words where they stand, where i
   for (let tries = 0; tries < 50 && (await f.stored())[0]!.spaces[0] !== "*"; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual((await f.stored())[0]!.spaces, ["*"]);
   // For one of the person's own Characters only.
+  await f.expand("role");
+  assert.equal(await f.page.evaluate(`${f.at(f.beside("place", "everywhere"))}.checkVisibility()`), false);
   await f.page.click(f.beside("who", mina));
   await f.until(`${f.at(f.beside("who", mina))}?.getAttribute("aria-pressed") === "true"`);
   for (let tries = 0; tries < 50 && !(await f.stored())[0]!.character_id; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual((await f.stored()).map(one => [one.character_id, one.character_title, one.spaces]), [[mina, "米娜", ["*"]]]);
+  await f.expand("expiry");
   await f.page.click(f.beside("keep-for", "until")); await f.until(f.at("[data-side-memory] [data-memory-date]")!);
   // Typed by hand every date on the way is one too: it counts when the box is left.
   const expiry = async () => (await f.stored())[0]!.expires_at;
@@ -189,6 +201,8 @@ test("the search finds a memory by its words and opens it beside whatever is in 
   await look(); await f.until(`document.querySelectorAll('${hits}').length === 1`);
   assert.match(await f.page.evaluate<string>(`${f.at(hits)}.textContent`), /河岸通知先写入口再写时间/);
   await f.page.click(hits);
+  await f.until(`!document.querySelector('[data-global-search-dialog]').open && ${f.at(f.beside("forget", kept.memory_id))}`);
+  await f.expand("manage");
   await f.until(`!document.querySelector('[data-global-search-dialog]').open && ${f.at(f.beside("forget", kept.memory_id))}?.checkVisibility()`);
   assert.equal(await f.page.evaluate(`${f.at('[data-side-memory] [data-memory-edit="text"]')}.textContent`), "河岸通知先写入口再写时间");
   await f.own.invoke(memoryActions.forget, { memory_ids: [kept.memory_id] });
@@ -330,6 +344,7 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
   assert.equal(await f.page.evaluate(`${f.at('[data-memory-add] [name="name"]')}?.value`), "排班");
 
   // Taking a forgetting back failed: the way back stays.
+  await f.expand("manage");
   await f.page.click(f.beside("forget", second.memory_id)); await f.until(`${f.at(f.row(second.memory_id))}?.classList.contains("is-leaving")`);
   await f.page.evaluate("window.__fetch = window.fetch; window.fetch = (...args) => String(args[0]?.url ?? args[0]).includes('/undo') ? Promise.reject(new TypeError('offline')) : window.__fetch(...args)");
   const back = f.row(second.memory_id) + ' [data-memory-act="take-back"]'; await f.page.click(back); await new Promise(resolve => setTimeout(resolve, 500));
@@ -361,14 +376,14 @@ test("some words erased are gone from every version, shown first as they will be
   // The same digits stand in a longer number too: they go there as well, and the person sees that before agreeing.
   const f = await opened(t), kept = await f.write("露台侧门的密码是 2580，备用 25809"), after = "露台侧门的密码是 ••••，备用 ••••9";
   await f.open(); await f.show(kept.memory_id);
-  await f.page.click(f.beside("erase")); await f.until(f.at(".memory-pieces button")!);
+  await f.expand("manage"); await f.page.click(f.beside("erase")); await f.until(f.at(".memory-pieces button")!);
   assert.equal(await f.page.evaluate(`${f.at(f.beside("erase-do"))}.disabled`), true, "nothing picked, nothing to do");
   await f.page.evaluate("[...document.querySelectorAll('.memory-pieces button')].find(node => node.textContent === '2580').click()");
   const reads = (text: string) => f.until(`${f.at(".memory-pieces")}.textContent === ${JSON.stringify(text)}`), press = (shown: string) => f.page.evaluate(`[...document.querySelectorAll('.memory-pieces button')].find(node => node.textContent === ${JSON.stringify(shown)}).click()`);
   await reads(after);
   await press("••••9"); await reads("露台侧门的密码是 ••••，备用 ••••");
   await press("••••"); await reads("露台侧门的密码是 2580，备用 ••••");
-  await f.page.click(f.beside("erase-not")); await f.page.click(f.beside("erase")); await f.until(f.at(".memory-pieces button")!);
+  await f.page.click(f.beside("erase-not")); await f.expand("manage"); await f.page.click(f.beside("erase")); await f.until(f.at(".memory-pieces button")!);
   await press("2580"); await reads(after);
   assert.equal((await f.stored())[0]!.text, "露台侧门的密码是 2580，备用 25809", "picking changes nothing yet");
   await f.page.click(f.beside("erase-do")); await f.until(`${f.at('[data-side-memory] [data-memory-edit="text"]')}?.textContent === ${JSON.stringify(after)}`);
@@ -422,6 +437,7 @@ test("several at once: what needs no change is no error, each forgotten row brin
   const eventually = async (what: () => Promise<boolean>, why: string) => { for (const end = Date.now() + 15_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) if (await what()) return; assert.fail(why); };
   await f.open(); await f.show(a.memory_id);
   const versions = async () => (await stored(a.memory_id))!.version, before = await versions();
+  await f.expand("scope");
   await f.page.click(f.beside("place", "everywhere"));
   await pick(a.memory_id, b.memory_id, c.memory_id);
   await f.page.click('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]'); await f.page.click('.memory-places [data-memory-arg="everywhere"]');
@@ -452,6 +468,7 @@ test("past its day a memory is offered nothing but another day", { timeout: 120_
   assert.equal(await f.page.evaluate(`!!${f.at('[data-memory-page] [data-memory-act="put-back"]')}`), false);
   await f.page.click(f.row(over.memory_id) + " .memory-row__open"); await f.until(f.at(f.beside("forget", over.memory_id))!);
   assert.deepEqual(await f.page.evaluate(`["[data-memory-edit]", '[data-memory-act="place"][data-memory-arg="everywhere"]', '[data-memory-act="erase"]', '[data-memory-act="put-back"]', '[data-memory-act="keep-for"]'].map(one => !!document.querySelector("[data-side-memory] " + one))`), [false, false, false, false, true]);
+  await f.expand("expiry");
   await f.page.click(f.beside("keep-for", "always"));
   // Past its day it is first given another one, then none: what counts is where that ends.
   let now = (await f.stored())[0]!;
@@ -478,6 +495,7 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   const over = await f.write("沿河步道封闭", { expires_at: new Date(at - 1_000).toISOString() }).finally(() => t.mock.timers.reset());
   await f.page.click(f.beside("tidy")); await f.until(`${f.at(f.beside("open", over.memory_id))}`);
   await f.page.click(f.beside("open", over.memory_id)); await f.until(`${f.at("[data-side-memory]")}.textContent.includes(${JSON.stringify(say("away-expired"))})`);
+  await f.expand("expiry");
   await f.page.click(f.beside("keep-for", "always"));
   for (let tries = 0; tries < 80 && (await f.stored()).find(one => one.memory_id === over.memory_id)?.expires_at !== null; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   await f.until(`!${f.at("[data-side-memory]")}.textContent.includes(${JSON.stringify(say("away-expired"))})`);

@@ -5,6 +5,9 @@ export const FIELD_FOCUS = "outline: none; border-color: var(--control-ring); bo
 export const FIELD_FOCUS_FORCED_COLORS = "outline: 2px solid Highlight; outline-offset: 1px";
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = /* @__PURE__ */ (() => `
+  /* Keep compact actions the same size across panes. Touch needs a larger target. */
+  :root { --compact-h: 28px; }
+  @media (pointer: coarse) { :root { --compact-h: 44px; } }
   .mw-failure-actions {
     display: flex;
     align-items: center;

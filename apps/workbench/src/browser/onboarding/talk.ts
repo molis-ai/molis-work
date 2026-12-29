@@ -1,5 +1,5 @@
 import type { AgentPendingQuestion, AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, saidBefore, secondary, sideCard, spoken, thinking, type Step } from "./parts.js";
+import { bar, btn, chip, costNote, errorLine, esc, glyph, pick, picks, primary, say, saidBefore, secondary, sideCard, spoken, thinking, type Step } from "./parts.js";
 import { packNote } from "./setups.js";
 import { BLUEPRINT_ANSWER, sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { sourceLabel, type AskHost, type Pack } from "./ask.js";
@@ -72,6 +72,7 @@ const fitsHeadline = (text: string) => [...text].reduce((width, char) => width +
 
 export function talkView(host: TalkHost): Step {
   const { selection, page, progress } = host, journey = selection.journey!, talk = host.talk(), round = lastRound(talk), pending = host.asking(), before = historyOf(host);
+  const cost = journey.pick ? "" : costNote();
   const failure = errorLine(page.error ? failureText(page.error) : ""), again = primary(say("workbench.arrange.talk.again"), "again"), packs = host.packs().length ? secondary(say("workbench.arrange.talk.packs"), "to-packs") : "";
   if (progress.uploading || progress.readingLocal || journey.phase === "reading") {
     const read = journey.reading_bytes, now = journey.sources.find(source => source.reading)?.reading, done = journey.sources.reduce((sum, source) => sum + (source.references?.length ?? 0), 0) + (now?.done ?? 0);
@@ -79,25 +80,25 @@ export function talkView(host: TalkHost): Step {
       `<div class="ob-count" role="status">${uploadLine(progress.uploading) || (read?.total ? bar(read.done, read.total, say("workbench.context-onboarding.reading-progress")) : "")}${done ? `<p class="ob-quiet">${esc(say("workbench.arrange.talk.read-n", { n: done }))}</p>` : ""}</div>` + failure) };
   }
   if (journey.phase === "failed" && !journey.adoption) return { id: "talk", view: "unread", back: true,
-    left: before + spoken(esc(say("workbench.arrange.talk.unread")), journey.error ?? "", failure), actions: primary(say("workbench.arrange.talk.again"), "read-again") };
-  if (page.error && !pending) return { id: "talk", view: "failed", back: true, left: before + spoken(esc(say("workbench.arrange.talk.failed")), say("workbench.arrange.talk.kept"), failure), actions: packs + again };
+    left: before + spoken(esc(say("workbench.arrange.talk.unread")), journey.error ?? "", failure + costNote()), actions: primary(say("workbench.arrange.talk.again"), "read-again") };
+  if (page.error && !pending) return { id: "talk", view: "failed", back: true, left: before + spoken(esc(say("workbench.arrange.talk.failed")), say("workbench.arrange.talk.kept"), failure + cost), actions: packs + again };
   if (pending && !host.waiting()) {
     const { questions } = pending, answered = questions.some(question => given(host.replies.get(question.index)));
     // What the Assistant makes of it is the headline. One that runs on is read as the paragraph it is.
     const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length });
     const leave = say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
     return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), long ? why : leave,
-      `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure),
+      `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure + cost),
       ...(packs ? { right: otherWays(host) } : {}),
       actions: primary(say(answered ? "workbench.arrange.talk.done" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
   }
   if (host.waiting() || !round) return { id: "talk", view: "thinking", left: before + spoken(esc(say(page.decide ? "workbench.arrange.talk.deciding" : "workbench.arrange.talk.thinking")) + thinking, say("workbench.arrange.talk.soon")),
     actions: page.decide ? "" : secondary(say("workbench.arrange.talk.skip"), "decide") };
   if (["failed", "stopped", "cancelled"].includes(round.phase)) return { id: "talk", view: "failed", back: true,
-    left: before + spoken(esc(say("workbench.arrange.talk.failed")), round.stop_reason || say("workbench.arrange.talk.kept")), actions: packs + again };
+    left: before + spoken(esc(say("workbench.arrange.talk.failed")), round.stop_reason || say("workbench.arrange.talk.kept"), cost), actions: packs + again };
   // The Assistant answered without a plan: what it said stands, and the person goes on in their own words.
   return { id: "talk", view: "reply", back: true, left: before + spoken(esc(say("workbench.arrange.talk.replied")), "", `<p class="ob-reply">${esc(replyText(round))}</p>
-    <div class="ob-compose"><textarea data-fit id="ob-more" rows="2" aria-label="${esc(say("workbench.arrange.talk.more"))}" placeholder="${esc(say("workbench.arrange.talk.more"))}"></textarea><div class="ob-compose__foot"><span class="ob-grow"></span>${primary(say("workbench.arrange.talk.send"), "say-more")}</div></div>`) };
+    <div class="ob-compose"><textarea data-fit id="ob-more" rows="2" aria-label="${esc(say("workbench.arrange.talk.more"))}" placeholder="${esc(say("workbench.arrange.talk.more"))}"></textarea><div class="ob-compose__foot"><span class="ob-grow"></span>${primary(say("workbench.arrange.talk.send"), "say-more")}</div></div>` + cost) };
 }
 
 /** Beside the questions: the other ready-made scenes, for whoever meant something else. */
@@ -108,7 +109,7 @@ const otherWays = ({ packs, words, selection }: AskHost) => sideCard(say("workbe
 export function modelView(host: AskHost): Step {
   const { selection: { config }, page } = host, ready = config.ai_available;
   return { id: "model", view: ready ? "model-ready" : "model", back: true, deco: true,
-    left: historyOf(host) + spoken(esc(say(ready ? "workbench.arrange.model.ready" : "workbench.arrange.model.ask")), say(ready ? "workbench.arrange.model.ready-sub" : "workbench.arrange.model.sub"), errorLine(page.error ? failureText(page.error) : "")),
+    left: historyOf(host) + spoken(esc(say(ready ? "workbench.arrange.model.ready" : "workbench.arrange.model.ask")), say(ready ? "workbench.arrange.model.ready-sub" : "workbench.arrange.model.sub"), (ready ? costNote() : "") + errorLine(page.error ? failureText(page.error) : "")),
     right: `<section class="ob-model-card">${glyph("key")}<strong>${esc(ready ? config.model ?? say("workbench.arrange.model.yours") : say("workbench.arrange.model.key"))}</strong><p>${esc(say(ready ? "workbench.arrange.model.from-settings" : "workbench.arrange.model.key-note"))}</p></section>`,
     actions: (host.packs().length ? secondary(say("workbench.arrange.model.without"), "to-packs") : "") + (ready ? primary(say("workbench.arrange.model.use"), "talk") : primary(say("workbench.arrange.model.settings"), "model-settings")) };
 }

@@ -1,5 +1,5 @@
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { bar, btn, chip, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
+import { bar, btn, chip, costNote, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
 import { directories, directory, sourceIcons, sourceName, type Sources } from "./selection.js";
 import { packList } from "./setups.js";
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
@@ -96,7 +96,8 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
   const quick = tidy && !wish ? picks(heading, [say("workbench.arrange.tidy.finish"), say("workbench.arrange.tidy.next"), say("workbench.arrange.tidy.slim")].map(words => pick({ label: words, on: false, small: true, start: true, attrs: { "data-wish": words } }))) : "";
   // A folder opened as the project is another way to begin, so it stands with the sentence and not among the scenes.
   const folder = tidy || existing || document.body.dataset.onboardingMode === "first_run" ? "" : `<button type="button" class="su-folder" data-open-folder ${native ? 'data-bring="custom"' : 'data-choose="directory"'}>${glyph("folder")}<span>${esc(say("workbench.arrange.or-folder"))}</span></button>`;
-  const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
+  const cost = selection.config.ai_available && (tidy || ready) ? costNote() : "";
+  const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + cost + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
     + (tidy ? "" : sourceMenu(host) + (native ? "" : picker("directory")) + picker("files") + picker("chat"));
   return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host.space()) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
 }

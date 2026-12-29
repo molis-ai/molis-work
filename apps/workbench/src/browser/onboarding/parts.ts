@@ -5,6 +5,7 @@ export { esc };
 export * from "../../onboarding-parts.js";
 
 export const say = (key: string, values?: Record<string, string | number>): string => globalThis.t.text(key, values);
+export const costNote = () => `<p class="ob-quiet">${esc(say("workbench.scene.cost"))}</p>`;
 export const size = (bytes: number) =>
   bytes < 1000 ? Math.max(1, Math.round(bytes)) + " B"
     : bytes < 1_000_000 ? Math.max(1, Math.round(bytes / 1000)) + " KB"

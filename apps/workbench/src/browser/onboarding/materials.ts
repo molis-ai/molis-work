@@ -1,5 +1,5 @@
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
-import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
+import { bar, btn, chip, costNote, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
 import { folderInput, folderName, sourceLabel, type AskHost } from "./ask.js";
 import { directory, included, sourceIcons } from "./selection.js";
 import { failureText, type Source, type SourceFile, type SourceKind } from "./state.js";
@@ -98,7 +98,7 @@ export function materialsView(host: AskHost, before: string): Step {
   if (secrets) rows.push(`<li class="is-off">${glyph("shield")}<span>${esc(say("workbench.arrange.materials.secret", { n: secrets }))}</span><small>${esc(say("workbench.arrange.materials.left"))}</small></li>`);
   return { id: "materials", view: "materials", back: true, deco: true,
     left: before + spoken(esc(heading), say("workbench.arrange.materials.sub"), picks(heading, groups.map(group => pick({ label: group.label, icon: group.icon, on: group.on, attrs: { "data-group": group.key } })))
-      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all) + errorLine(page.error ? failureText(page.error) : "")),
+      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all) + costNote() + errorLine(page.error ? failureText(page.error) : "")),
     right: `<section class="ob-folder"><h2>${glyph(folders.length ? "folder" : groups[0]?.icon ?? "file")}<span>${esc(name || say("workbench.arrange.materials.places", { n: all.length }))}</span><small>${
       range ? token(days === 0 ? say("workbench.context-onboarding.any-time") : say("workbench.context-onboarding.last-n-n", { n: days }), { "data-folder-days": true, title: say("workbench.arrange.press-to-change") }) : ""}</small></h2><ul>${rows.join("")}</ul>${
       skipped > 0 ? `<p class="ob-quiet">${esc(say("workbench.context-onboarding.n-n-left-out-time-type-access", { n: skipped }))}</p>` : ""}</section>`,

@@ -4,6 +4,8 @@ import { setImmediate } from "node:timers/promises";
 import { bindActions } from "../apps/workbench/src/browser/onboarding/actions.js";
 import { askView } from "../apps/workbench/src/browser/onboarding/ask.js";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
+import { materialsView } from "../apps/workbench/src/browser/onboarding/materials.js";
+import { modelView, talkView } from "../apps/workbench/src/browser/onboarding/talk.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey } from "../apps/workbench/src/browser/onboarding/state.js";
 import { installPageClientText, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -245,3 +247,41 @@ test("the original request survives a lost receipt even if the first press creat
   assert.equal(view.selection.journey?.arrangement?.work_id, "created");
   assert.equal(view.page.error, "");
 });
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("the cost is visible before a tidy shortcut even with an empty field in " + locale, t => {
+    const view = round(t, locale);
+    assert.ok(view.html().includes(view.quick));
+    assert.ok(view.html().includes(view.word("workbench.scene.cost")));
+    assert.equal(view.sent.length, 0);
+  });
+
+  test("only model and service steps show the charge notice, before acting in " + locale, t => {
+    const view = round(t, locale, false), { host, selection, page } = view;
+    const cost = view.word("workbench.scene.cost");
+    assert.ok(!view.html().includes(cost));
+    view.type(first);
+    assert.ok(view.html().includes(cost));
+    selection.journey!.sources = [{ kind: "browser", selected: true, text: "Local sample" }];
+    assert.ok(materialsView(host, "").left.includes(cost));
+    selection.config.ai_available = false;
+    assert.ok(!modelView(host).left.includes(cost));
+    selection.config.ai_available = true;
+    assert.ok(modelView(host).left.includes(cost));
+    const talk = () => ({ work: { work_id: "work", state: "open" }, rounds: [{ run_id: "run", text: first, phase: "completed", turns: [], awaiting_input: [] }] });
+    const reply = talkView({ ...host, talk });
+    assert.equal(reply.view, "reply");
+    assert.ok(reply.left.includes(cost));
+    page.error = "Offline";
+    const failed = talkView(host);
+    assert.equal(failed.view, "failed");
+    assert.ok(failed.left.includes(cost));
+    page.error = "";
+    const asking = () => ({ prompt: "Your choice", questions: [] });
+    assert.ok(talkView({ ...host, asking }).left.includes(cost));
+    selection.journey!.pick = { scene_id: "offline-template" };
+    assert.ok(!talkView({ ...host, asking }).left.includes(cost));
+    assert.equal(view.sent.length, 0);
+    assert.equal(view.saved.length, 0);
+  });
+}

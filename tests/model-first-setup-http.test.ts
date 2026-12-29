@@ -113,11 +113,16 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.notEqual(deepseek.match(/data-model-base-url="([^"]+)"/)?.[1], again.match(/data-model-base-url="([^"]+)"/)?.[1]);
 
     const anthropic = await html("?new=1&template=anthropic");
+    assert.match(anthropic, /href="https:\/\/console\.anthropic\.com\/settings\/keys" target="_blank" rel="noopener noreferrer"/);
+    const openai = await html("?new=1&template=openai");
+    assert.match(openai, /href="https:\/\/platform\.openai\.com\/api-keys" target="_blank" rel="noopener noreferrer"/);
+    assert.doesNotMatch(openai, /console\.anthropic\.com\/settings\/keys/);
     assert.match(anthropic, /value="anthropic-messages" selected/);
     assert.match(anthropic, /data-model-id value=""/, "没有稳定模型名的模板留一行空的，让缺的东西看得见");
     assert.match(anthropic, /还差 API Key 和模型 ID。/);
 
     const generic = await html("?new=1&template=openai-compatible");
+    assert.doesNotMatch(generic, /data-model-key-page/);
     assert.match(generic, /value="" data-model-base-url="openai-compatible-[0-9a-f]{8}"/, "通用格式不带地址");
     assert.match(generic, /还差 Base URL、API Key 和模型 ID。/);
 

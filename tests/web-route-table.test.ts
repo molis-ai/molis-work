@@ -37,8 +37,8 @@ const HOME_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/no-such-plugin/x" },
   { method: "GET", path: "/functions", html: true },
   { method: "GET", path: "/settings", html: true },
-  { method: "GET", path: "/settings/connectors", html: true },
-  { method: "GET", path: "/settings/functions", html: true },
+  { method: "GET", path: "/settings/connections", html: true },
+  { method: "GET", path: "/settings/models", html: true },
   { method: "GET", path: "/__ui/catalog", html: true },
   { method: "GET", path: "/api/agent-definitions/" },
   { method: "GET", path: "/api/agent-definitions/no-such-definition" },
@@ -74,7 +74,7 @@ const HOME_PROBES: Probe[] = [
 const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/", html: true },
   { method: "GET", path: "/settings", html: true },
-  { method: "GET", path: "/settings/connectors", html: true },
+  { method: "GET", path: "/settings/connections", html: true },
   { method: "GET", path: `/plugins/${builtinPluginUuid("todo")}`, html: true },
   { method: "GET", path: `/api/plugins/${builtinPluginUuid("todo")}/no-such-operation` },
   // A project's inputs and output (projects.directories.*); the route that listed and chose a browsing folder is gone.
@@ -281,6 +281,12 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
     return;
   }
   assert.deepEqual(actual, JSON.parse(readFileSync(SNAPSHOT, "utf8")));
+  for (const retired of ["/settings/functions", "/settings/connectors"]) {
+    const [, result] = await ask({ method: "GET", path: retired, html: true }, "");
+    assert.equal(result.status, 404, retired);
+  }
+  const [, connections] = await ask({ method: "GET", path: "/settings/connections?connector=model-api", html: true }, "");
+  assert.deepEqual(connections, actual["GET /settings/connections (page)"], "an obsolete query cannot redirect to model settings");
   // PEQ-13: the retired Goals-only Desktop capsule web route is gone (404).
   const capsule = await fetch(`${origin}/desktop/capsule`, { headers: { origin, accept: "text/html" }, redirect: "manual" });
   assert.equal(capsule.status, 404, "PEQ-13: /desktop/capsule route is removed");

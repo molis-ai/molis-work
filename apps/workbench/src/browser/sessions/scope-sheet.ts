@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
@@ -25,7 +26,7 @@ function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSour
   const side = isCloud
     ? noConn
       ? src?.connect_service_id
-        ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="/settings/connectors?connector=${encodeURIComponent(src.connect_service_id)}" data-scope-go-connect>${uiText("workbench.sessions.go-connect-settings")}</a>`
+        ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(connectionSettingsPath(src.connect_service_id))}" data-scope-go-connect>${uiText("workbench.sessions.go-connect-settings")}</a>`
         : `<span class="mw-badge">${uiText("workbench.sessions.no-connection")}</span>`
       : `<select class="mw-select" data-${first ? "first" : "scope"}-conn="${id}" aria-label="${escapeHtml(meta.display_name)}">${conns.map((c) =>
         `<option value="${escapeHtml(c.connection_id)}"${c.connection_id === chosenConn ? " selected" : ""}>${escapeHtml(c.account_label ? `${c.display_name} (${c.account_label})` : c.display_name)}</option>`).join("")}</select>`

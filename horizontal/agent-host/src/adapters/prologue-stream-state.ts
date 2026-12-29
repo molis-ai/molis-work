@@ -90,8 +90,6 @@ export interface PrologueStreamState {
   compaction_receipts: Map<string, PrologueUsageReceipt>;
   compaction_unaccounted: number;
   usage_preview: PrologueUsageReceipt | undefined;
-  /** OpenAI-style providers count cached prompt tokens inside input; Anthropic-style report them beside it. */
-  prompt_includes_cache?: boolean;
   stop_reason?: string;
   /** What kind of end `stop_reason` describes, set where the event or code said so. */
   stop_category?: AgentStopCategory;
@@ -271,9 +269,8 @@ export interface RoundDesk {
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
  * this session was given is a desktop step whether or not the round listed the surfaces.
  */
-export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "text_materials" | "action_tools"> & Partial<Pick<AgentFrozenStart, "directory">>): PrologueStreamState {
+export function runStreamState(desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "text_materials" | "action_tools"> & Partial<Pick<AgentFrozenStart, "directory">>): PrologueStreamState {
   const state = emptyPrologueStreamState();
-  state.prompt_includes_cache = promptIncludesCache;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (desk.capability_words) state.capability_words = desk.capability_words;
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;

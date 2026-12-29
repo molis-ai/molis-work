@@ -14,12 +14,15 @@ import { actionReachesAudience, bindActionClient, LOCAL_PERSON_ACTOR_ID, type Ac
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextReader, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
-import { decideRelation, findRelations, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { createItem, decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { lineOrder, readPersonPath } from "../apps/local-host/dist/assistant/assistant-work-line.js";
 import { pluginContextProvider } from "../apps/local-host/dist/plugin-context-provider.js";
 import { readPluginContextSettings, switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
 import { ownersOf } from "./fixtures/isolated-host.js";
@@ -372,4 +375,18 @@ test("S-plugin-context PCX-14 how the person's work items bear on each other is 
     await assert.rejects(decideRelation(caller, untouched, untouched, untouched, { relation_id: "r", choice: "dismiss" }), { code: "actions.forbidden" }, why);
     await assert.rejects(undoRelation(caller, untouched, { relation_id: "r" }), { code: "actions.forbidden" }, why);
   }
+  // Which matter the person put before which is on the list of matters as well: a call with a plugin behind it reads the list without it.
+  const home = await mkdtemp(join(tmpdir(), "pcx-14-"));
+  try {
+    const ports = { homeDirectory: home, declarations: async () => [] }, none = { discover: async () => [] } as never, read = async (more: object) => (await readMainline({ ...person, ...more } as never, none, ports, {})).mainline.orders;
+    const [first, then] = await Promise.all(["甲", "乙"].map(async name => (await createItem(person as never, none, ports, { name })).item.item_id)) as [string, string];
+    withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT INTO mainline_links (owner_actor_id, project_id, relation_id, item_a, item_b, first_item, relation, decided_at) VALUES (?, ?, 'r', ?, ?, ?, '{}', ?)").run(person.actor_id, person.project_id, first, then, first, new Date().toISOString()); });
+    assert.deepEqual(await read({}), [{ first, then }]);
+    for (const behind of [{ principal: { kind: "plugin", plugin_uuid: "x" }, audience: "plugin" }, { host_plugin: { plugin_id: "x" } }, { delegated_by: "x" }, { enclosing_plugins: ["x"] }, { answers_plugins: ["x"] }]) assert.deepEqual(await read(behind), [], JSON.stringify(behind));
+    // The Assistant reads the person's line as them, and where a step stands tells it as well: with a plugin behind the round the line is put in order without it.
+    const mainline = (await readMainline(person as never, none, ports, {})).mainline, asPerson = { invoke: async (action: { capability_id: string }) => action.capability_id === mainlineItemActions.read.capability_id ? { mainline, sources: [] } : { events: [], issues: [], table: { tasks: [], issues: [] } } } as never;
+    const line = async (plugin: boolean) => { const { now, ahead, quiet } = lineOrder((await readPersonPath(asPerson, [], new Date(), plugin)).path); return [now.map(step => [step.title, step.why, step.by]), ahead.map(step => [step.title, step.how, step.after]), quiet.length]; };
+    assert.deepEqual(await line(false), [[["甲", "waited", then]], [["乙", "after", first]], 0]);
+    assert.deepEqual(await line(true), [[], [], 2]);
+  } finally { await rm(home, { recursive: true, force: true }); }
 });

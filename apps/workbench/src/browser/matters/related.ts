@@ -177,9 +177,15 @@ export function createMatterContents(host: MattersHost) {
     else if (entry.state === "ok") {
       if (entry.subject.kind === "workspace_folder") {
         toggleMatterFolder(button, button.closest<HTMLElement>(".mt-resource")!, entry.subject.id,
-          { icon, t, read: host.call, open: (subject, title) => host.openPlace({ kind: "item", surface: "materials", id: subject.id, title }) });
-      } else if (entry.open) host.openPlace({ kind: "item", ...entry.open });
-      else void host.openObject(entry.subject);
+          { icon, t, read: host.call, open: (subject, title) => {
+            close();
+            host.openPlace({ kind: "item", surface: "materials", id: subject.id, title });
+          } });
+      } else {
+        close();
+        if (entry.open) host.openPlace({ kind: "item", ...entry.open });
+        else void host.openObject(entry.subject);
+      }
     }
   });
   // A wide manual rail can leave too little room for the line even in a desktop pane.
@@ -187,8 +193,10 @@ export function createMatterContents(host: MattersHost) {
     if (!root) return;
     const width = root.clientWidth;
     const rail = parseFloat(getComputedStyle(root).getPropertyValue("--side-panel-width")) || 320;
-    // The stage has already made room for an open tool. Use the sheet instead of reserving a second rail.
-    root.toggleAttribute("data-mt-room", document.body.dataset.sideOpen !== "true" && width > 760 && width - rail >= 416);
+    // The stage still occupies the rail while the closing tool animates out.
+    const stage = document.querySelector<HTMLElement>("[data-plugin-stage]");
+    const occupied = document.body.dataset.sideOpen === "true" || (stage && parseFloat(getComputedStyle(stage).marginRight) >= 1);
+    root.toggleAttribute("data-mt-room", !occupied && width > 760 && width - rail >= 416);
     draw();
   };
   const resize = new ResizeObserver(fit);

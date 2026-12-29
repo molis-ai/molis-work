@@ -190,8 +190,19 @@ test("a linked folder belongs to one work item and remains available from that i
     assert.deepEqual(await box(line), withTool);
     assert.ok(await evaluate("document.querySelector('[data-side-block=files]')?.checkVisibility()"));
     assert.deepEqual(await box("[data-side-panel]"), rail);
+    await evaluate(`document.documentElement.removeAttribute("data-craft-still");
+      window.lineEdges = [];
+      requestAnimationFrame(function sample() {
+        const r = document.querySelector("${line}").getBoundingClientRect();
+        window.lineEdges.push([r.left, r.right]);
+        if (!window.sampled) requestAnimationFrame(sample);
+      })`);
     await click('[data-side-block="files"] [data-side-close]');
     await waitFor("document.body.dataset.sideOpen !== 'true'");
+    await settled();
+    const samples = await evaluate<number[][]>("window.sampled = true; window.lineEdges");
+    assert.ok(samples.length > 1 && samples.every(([l, r]) =>
+      Math.abs(l! - withTool.left) <= 1 && Math.abs(r! - withTool.right) <= 1), JSON.stringify(samples));
     await click(opener);
     await waitFor("!!document.querySelector('#mt-contents[data-pinned][open]')");
     await settled();

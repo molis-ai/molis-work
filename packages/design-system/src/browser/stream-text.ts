@@ -1,4 +1,3 @@
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { StreamTextOptions, StreamTextResult } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { freshStart } from "../micro-rules.js";
 
@@ -223,7 +222,8 @@ function molisStreamText(container: HTMLElement, html: string, { reveal: show = 
   if (show) {
     container.dataset.streamed = "";
   }
-  const shown = show && !isCraftStill();
+  // Not `isCraftStill`: an automated page still reveals text, and its tests read the reveal.
+  const shown = show && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pending = queued.get(container);
   if (pace && shown && typeof requestAnimationFrame === "function") {
     if (pending) {

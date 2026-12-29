@@ -36,7 +36,7 @@ import { bindSash, createDrag } from "./tab-workspace-drag.js";
 import { createMenus, placeLayoutMenu } from "./tab-workspace-menus.js";
 import { createPanes } from "./tab-workspace-panes.js";
 import { bindPlaceShortcuts, createPlaces } from "./tab-workspace-places.js";
-import { createOpenings, openItemTab } from "./tab-workspace-plugins.js";
+import { createOpenings } from "./tab-workspace-plugins.js";
 import { createStrip } from "./tab-workspace-strip.js";
 
 export { placeLayoutMenu };
@@ -129,7 +129,7 @@ function restoreWorkspaceLayout(
     ops.setExclusive(workspace.state, null);
     const view = paneParams.get("openView") ?? undefined, title = paneParams.get("openTitle") || undefined;
     if (!plugins.recall(requestedPlugin, requestedItem, view, title))
-      openItemTab(workspace, requestedPlugin, requestedItem, title, view);
+      ops.openItem(workspace.state, requestedPlugin, requestedItem, title, view);
     dropParams("openPlugin", "openItem", "openTitle", "openView");
   }
   const requestedRecord = paneParams.get("openRecord");

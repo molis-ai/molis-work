@@ -343,9 +343,9 @@ export interface TabOps extends SideOps {
   splitDirection(state: WorkspaceState): string;
   turnSplit(state: WorkspaceState): void;
   openPlugin(state: WorkspaceState, plugin: string): Tab;
-  openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string): Tab;
-  openBeside(state: WorkspaceState, plugin: string, itemId?: string, title?: string): Tab;
-  openBehind(state: WorkspaceState, plugin: string, itemId: string, title?: string, paneId?: string): void;
+  openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string, view?: string): Tab;
+  openBeside(state: WorkspaceState, plugin: string, itemId?: string, title?: string, view?: string): WorkspaceState;
+  openBehind(state: WorkspaceState, plugin: string, itemId: string, title?: string, paneId?: string, view?: string): Tab;
   closePane(state: WorkspaceState, paneId: string): void;
   closeTab(state: WorkspaceState, paneId: string, tabId: string): void;
   togglePinned(state: WorkspaceState, paneId: string, tabId: string): void;

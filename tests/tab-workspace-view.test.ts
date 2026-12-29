@@ -21,6 +21,7 @@ interface Ops {
   create(): State;
   focused(state: State): Pane;
   activeTab(state: State): Tab | null;
+  activate(state: State, paneId: string, tabId: string): State;
   openPlugin(state: State, plugin: string): Tab;
   openItem(state: State, plugin: string, itemId: string, title?: string): Tab;
   readView(state: State, paneId: string, tabId?: string): string | undefined;
@@ -38,6 +39,45 @@ interface Ops {
 const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
 const valid = (value: unknown): boolean => compiled.readTabWorkspace(value) !== null;
 const roundTrip = (state: State): State => JSON.parse(JSON.stringify(state));
+
+test("PTG-06 background and split directory openings keep the requested view and its own title after reload", () => {
+  const ops = fresh();
+  const state = ops.create(), here = state.focusedPaneId, plugin = builtinPluginUuid("jelly");
+  const row = "note-1";
+  const realm = {
+    document: { addEventListener() {}, dispatchEvent() {} }, window: { addEventListener() {} }, CustomEvent: class {},
+  };
+  const { createPluginGroups } = browserModule("shell/pane-clones", realm);
+  const groups = createPluginGroups({ getState: () => state, ops, apply() {}, persist() {} });
+  const saved = () => compiled.readTabWorkspace(roundTrip(state))!;
+  const event = ops.openItem(state, plugin, row, "Meeting");
+  ops.writeView(state, here, "calendar", event.id);
+  for (let i = 0; i < 2; i++) groups.openBehind(plugin, row, row, here, "notes");
+  const main = ops.focused(saved());
+  assert.equal(main.activeTabId, event.id);
+  assert.deepEqual(main.tabs.filter((tab: Tab) => tab.itemId === row).map((tab: Tab) => [tab.title, tab.view]),
+    [["Meeting", "calendar"], [row, "notes"]]);
+
+  const { createOpenings } = browserModule("shell/tab-workspace-plugins", realm);
+  const openings = createOpenings({
+    state, ops, openInSide: () => false, panes: { narrow: () => false, apply() {}, persist() {} },
+    recordRowOf: () => [plugin, "button", "id"],
+    safeQueryAll: () => [{ dataset: { id: row }, getAttribute: () => "Unrelated row" }],
+  });
+  openings.openBeside(plugin, row, "Meeting", "calendar");
+  const right = state.focusedPaneId;
+  const split = ops.activeTab(saved())!;
+  assert.deepEqual([split.title, split.view], ["Meeting", "calendar"]);
+  const working = ops.openItem(state, plugin, "current", "Working");
+  ops.activate(state, here, event.id);
+  groups.openBehind(plugin, row, row, right, "notes");
+  const restored = saved();
+  assert.equal(restored.focusedPaneId, here);
+  const beside = restored.panes.find((pane: Pane) => pane.id === right)!;
+  assert.equal(beside.activeTabId, working.id);
+  const reopened = beside.tabs.find((tab: Tab) => tab.id === split.id)!;
+  assert.deepEqual([reopened.title, reopened.view], [row, "notes"]);
+});
 
 test("JPRV-08 opening a plain item link preserves a saved view in the main and side panes", () => {
   const ops = compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));

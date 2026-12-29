@@ -492,14 +492,6 @@ const jumpToRecordInWorkspace = (ws: OpeningsWorkspace, plugin: string, itemId: 
     quiet,
   );
 
-export function openItemTab(ws: OpeningsWorkspace, plugin: string, itemId: string, title?: string, view?: string) {
-  const tab = ws.ops.openItem(ws.state, plugin, itemId, title);
-  if (view === undefined) return;
-  // Opening by ID alone keeps the saved name. An explicit view may name a different object with that same ID.
-  if (title) tab.title = title;
-  ws.ops.writeView(ws.state, ws.ops.focused(ws.state).id, view, tab.id);
-}
-
 function openItemInWorkspace(
   ws: OpeningsWorkspace,
   plugin: string,
@@ -518,7 +510,7 @@ function openItemInWorkspace(
     return;
   }
   ws.column = "main";
-  openItemTab(ws, plugin, itemId, view === undefined ? titleForItem(ws, plugin, itemId, title) : title, view);
+  ws.ops.openItem(ws.state, plugin, itemId, view === undefined ? titleForItem(ws, plugin, itemId, title) : title, view);
   const pane = ws.ops.focused(ws.state);
   const current = paneSurfaceOf(ws, pane, plugin);
   if (current) {
@@ -716,9 +708,9 @@ export function createOpenings(workspace: OpeningsWorkspace) {
         workspace.state,
         plugin,
         (itemId || null)!,
-        itemId ? titleForItem(workspace, plugin, itemId, title) : undefined,
+        itemId && view === undefined ? titleForItem(workspace, plugin, itemId, title) : title,
+        view,
       );
-      if (itemId && view !== undefined) workspace.ops.writeView(workspace.state, workspace.state.focusedPaneId, view);
       workspace.panes.apply();
       workspace.panes.persist();
       requestTransfer({ to: { kind: "plugin", plugin_id: plugin } });

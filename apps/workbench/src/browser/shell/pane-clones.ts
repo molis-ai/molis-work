@@ -714,14 +714,7 @@ export const createPluginGroups = ({
     if (reopen()) event.preventDefault();
   });
   const openBehind = (plugin: string, itemId: string, title?: string, targetPaneId?: string, view?: string) => {
-    const state = getState();
-    const pane = (targetPaneId && state.panes.find((candidate) => candidate.id === targetPaneId)) || ops.focused(state);
-    if (pane) state.focusedPaneId = pane.id;
-    const before = { activeTabId: pane.activeTabId, viewPlugin: pane.viewPlugin };
-    const tab = ops.openItem(state, plugin, itemId, title);
-    if (view !== undefined) ops.writeView(state, pane.id, view, tab.id);
-    pane.activeTabId = before.activeTabId;
-    pane.viewPlugin = before.viewPlugin;
+    const tab = ops.openBehind(getState(), plugin, itemId, title, targetPaneId, view);
     apply();
     persist();
     requestTransfer({ to: { kind: "tab-strip", tab_id: tab.id } });

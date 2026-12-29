@@ -174,15 +174,15 @@ test("S-mainline-own-line C-09 a project taken out of the personal space while t
   assert.equal(f.asked.length, 1);
   await f.use({ join: day });
   assert.deepEqual([(await f.find()).relations, f.rows()], [[], []]);
-  // The same once they refuse their Assistant the work items there meanwhile, or here.
-  for (const project_id of [day, PERSONAL]) {
-    const grant = (effect: "deny" | "allow") => f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: { kind: "partition", partitionId: project_id }, subjectKey: "assistant", capability: capability.action("mainline.read"), origin: "explicit_grant", effect, source: "ui_toggle" });
+  // The same once they refuse their Assistant the work items there meanwhile, or here, or only what it read one of them with.
+  for (const [project_id, id] of [[day, "mainline.read"], [PERSONAL, "mainline.read"], [day, "pages.subject.read"]] as const) {
+    const grant = (effect: "deny" | "allow") => f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: { kind: "partition", partitionId: project_id }, subjectKey: "assistant", capability: capability.action(id), origin: "explicit_grant", effect, source: "ui_toggle" });
     out = async () => { await grant("deny"); };
-    assert.equal((await f.press()).code, "actions.forbidden", project_id);
+    assert.equal((await f.press()).code, "actions.forbidden", `${project_id} ${id}`);
     assert.deepEqual(f.rows(), []);
     await grant("allow");
   }
-  assert.equal(f.asked.length, 3);
+  assert.equal(f.asked.length, 4);
 });
 
 test("122-3 two matters of one other project are for a check there: the personal space keeps nothing of them, and asks no model for them alone", { timeout: 180_000 }, async t => {

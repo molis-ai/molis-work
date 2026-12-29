@@ -4,7 +4,7 @@ import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
 import {
-  managedAccountLease, savedModelIdleMinutes, configuredRunModel,
+  managedInferenceLease, savedModelIdleMinutes, configuredRunModel,
   openConfiguredModels, type ModelProviderStore, bindPrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homePrompts } from "./agent-definitions/instructions.js";
@@ -173,11 +173,14 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveCredential: async (ref, channel, control) => {
           if (channel === "mcp") return connectors.resolveMcpCredential(ref, control);
           if (ref === MANAGED_CREDENTIAL_REF) {
-            const lease = managedAccountLease(storageHome);
-            if (!lease) return null;
             try {
+              const current = () => models(store => store && managedInferenceLease(storageHome, store));
+              const lease = await current();
+              if (!lease) return null;
+              const token = await lease.accessToken();
+              const latest = await current();
               lease.assertCurrent();
-              return await lease.accessToken();
+              return latest?.signal === lease.signal ? token : null;
             } catch {
               return null;
             }

@@ -138,7 +138,7 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
 .mw-disc-reference{display:block;width:100%;border-width:1px;font:inherit;font-size:var(--type-note-size,12px);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;user-select:text;max-height:12em;overflow:auto}
 .mw-disc-msg-quote.mw-disc-reference{border-width:0 0 0 2px}
-.mw-disc-reference:hover,.mw-disc-quote-copy:not(:disabled):hover{color:var(--accent)}
+.mw-disc-reference:hover,.mw-disc-quote-copy:not(:disabled):hover{color:var(--accent-strong)}
 .mw-disc-quote-copy:disabled{cursor:default}
 .mw-disc-back{align-self:flex-start;flex:none;margin:6px 8px 0}
 .mw-disc-back[hidden]{display:none}
@@ -147,7 +147,7 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-msg-share{font-size:var(--type-note-size,12px);color:var(--ink-soft);padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--surface)}
 /* A message coming into view gets its place for objects. Without any, that place takes no room and the lines below stay put. */
 .mw-disc-msg>[data-im-object-part]:empty{margin-top:-4px}
-.mw-disc-unread-line{display:flex;align-items:center;gap:8px;margin:8px 12px 2px;color:var(--accent);font-size:var(--type-note-size,12px);font-weight:550}
+.mw-disc-unread-line{display:flex;align-items:center;gap:8px;margin:8px 12px 2px;color:var(--accent-strong);font-size:var(--type-note-size,12px);font-weight:550}
 .mw-disc-unread-line::after{content:"";flex:1;height:1px;background:var(--line)}
 .mw-disc-latest{position:sticky;bottom:8px;align-self:center;z-index:2}
 .mw-disc-latest[hidden]{display:none}
@@ -166,7 +166,7 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-excerpt-from{min-height:18px;overflow:hidden;font-size:var(--type-note-size,12px);line-height:18px;color:var(--muted);text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-excerpt-from[hidden],.mw-disc-excerpt-from:empty:not([data-discussion-excerpt]){display:none}
 .mw-disc-excerpt-from>button{max-width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.mw-disc-excerpt-from>button:hover{color:var(--accent)}
+.mw-disc-excerpt-from>button:hover{color:var(--accent-strong)}
 .mw-disc-excerpts{display:flex;max-height:30vh;flex-direction:column;gap:6px;overflow:auto;padding:4px 10px}
 .mw-disc-excerpts[hidden]{display:none}
 .mw-disc-excerpts>.mw-disc-excerpt{flex:none;padding-right:32px}
@@ -240,7 +240,7 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
 .mw-disc-conclusion-sources>.mw-disc-source-line{margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-conclusion-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .mw-disc-conclusion-next[hidden]{display:none}
-.mw-disc-conclusion-lead{padding:2px 0;border:0;background:none;color:var(--accent);font:inherit;font-size:var(--type-note-size,12px);text-align:left;cursor:pointer;flex-basis:100%}
+.mw-disc-conclusion-lead{padding:2px 0;border:0;background:none;color:var(--accent-strong);font:inherit;font-size:var(--type-note-size,12px);text-align:left;cursor:pointer;flex-basis:100%}
 .mw-disc-conclusion-lead:hover{text-decoration:underline}
 .mw-disc-step{display:flex;flex:1 1 auto;min-height:0;padding:12px}
 .mw-disc-step[hidden]{display:none}

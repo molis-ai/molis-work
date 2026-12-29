@@ -11,7 +11,7 @@ import { modelHost } from "./model-host.js";
 import { savedDefaultModel } from "./model-settings.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
-import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, managedChoiceList, managedModelRecord, managedPreferences } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, allowsManagedInference, managedChoiceList, managedModelRecord, readManagedPreferences } from "./managed-models.js";
 
 // ---- Configured model catalog ----
 
@@ -53,7 +53,7 @@ export function configuredModelChoices(home: string): ModelChoice[] {
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try {
-    const preferences = managedPreferences(opened.store), own = ownModelChoices(home, opened.store);
+    const preferences = readManagedPreferences(home, opened.store), own = ownModelChoices(home, opened.store);
     return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
   } finally { opened.storage.close(); }
 }
@@ -153,8 +153,9 @@ function ownTextProviders(home: string, store: ModelProviderStore): readonly Mod
  * one the person picked for this, then their own services in turn. No key is looked at yet.
  */
 function textModelCandidates(home: string, store: ModelProviderStore, selection?: TextModelSelection): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
-  const preferences = managedPreferences(store);
+  const preferences = readManagedPreferences(home, store);
   if (selection ? selection.provider_id === MANAGED_PROVIDER_ID : preferences.active_track === "managed") {
+    if (!allowsManagedInference(home, preferences)) return [];
     const modelId = selection ? selection.model_id : preferences.model_id;
     const managed = isManagedModelId(modelId) ? managedModelRecord(home, modelId) : undefined;
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.

@@ -312,10 +312,10 @@ const helperStep = (runtime: Runtime, id: string) => {
  * gets its step once it starts, so until then it goes by its title; one asked for more goes by its own (`workTitle`).
  */
 async function nextStep(runtime: Runtime, boards: ConversationBoards, index: SessionIndex, run: string, tool: string | undefined,
-  input: { node?: string; id?: string; title?: string; state?: string; idempotencyKey?: string; instruction?: string; work_id?: string; pending_id?: string; facts?: unknown },
+  input: { node?: string; id?: string; title?: string; state?: string; idempotencyKey?: string; instruction?: string; work_id?: string; text?: unknown; pending_id?: string; facts?: unknown },
   workTitle: (workId: string) => Promise<string | undefined>): Promise<AgentStepContinuationReviewDocument | undefined> {
-  // An answer to what a work asked begins nothing: that step is under way.
-  if (tool === REPORT_STEP && input.state !== "running" || input.pending_id !== undefined || input.facts !== undefined) return undefined;
+  // An answer to what a work asked begins nothing, nor do the person's words passed on to one at work: that step is under way.
+  if (tool === REPORT_STEP && input.state !== "running" || input.pending_id !== undefined || input.facts !== undefined || tool === DELEGATION_TOOLS.follow && input.text === undefined) return undefined;
   // A part's round stands on the board of the work that handed it out, and its steps are there.
   const at = runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }), { nodes } = at ? runtime.boards.get(at.board) : await boards.read(index.ref.id);
   const held = nodes.find(node => node.id === at?.node && !ENDED_CELL.includes(node.state)), cell_id = input.node ?? input.id ?? input.idempotencyKey ?? input.work_id ?? input.title, step = nodes.find(node => node.id === cell_id);

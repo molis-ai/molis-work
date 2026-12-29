@@ -7,7 +7,7 @@ import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/per
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { effectiveManagedTrack, managedPreferences } from "./managed-models.js";
+import { effectiveManagedTrack, readManagedPreferences } from "./managed-models.js";
 import { modelSettingErrors, readSettings, savedJudgmentModel, savedModelFallback, transaction } from "./model-settings.js";
 
 // The person's actions over what `model-settings.ts` keeps, and how the models stand.
@@ -35,7 +35,7 @@ export function readModelStatus(home: string): ModelStatusSummary {
   let selected: ReturnType<typeof selectConfiguredTextModel>;
   if (opened) {
     try {
-      active_track = effectiveManagedTrack(managedPreferences(opened.store));
+      active_track = effectiveManagedTrack(readManagedPreferences(home, opened.store));
       selected = selectConfiguredTextModel(home, opened.store);
     } finally {
       opened.storage.close();

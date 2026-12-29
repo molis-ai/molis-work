@@ -10,7 +10,7 @@
   - 删 Manifest `kind`、按声明开口子，自带、创作台与外装插件全部走同一套运行笼、独立分区 WAL 库与懒加载 `srcdoc` iframe（细则见[第五分册](05-plugin-platform.md)）；**服务归平台、账号归用户、插件只声明**（卸载插件不删用户账号，仍有账号在用时保留服务）；用同一份插件的随包与外装两条路对照检验，差异只能收窄。
   - 历史特权归零由 `G2` 门禁持续死守（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦人工盲区：平台遍历分区用 `listPartitions()` 而非 `listProjects()`，以及 `Goals` 仅作普通可选插件。
 - **必须特殊的能力一律归纯平台，绝不披插件皮搞特权**：
-  - `Shelf`（`modules/shelf` / `system.shelf`）、成果库（`system.artifacts`）、角色（`system.characters`）、个人助理（`system.assistant`）、电脑操作（`system.computer`）、外部会话治理（`system.sessions`，见 `docs/horizontal/sessions.md`）与插件创作台（`horizontal/plugin-studio`）是否作为纯平台部件清晰收敛，不混用插件钩子？
+  - 凡跨全局打底、不可移除或深度绑定宿主/外壳控制面的能力（现行完整归属清单见 [`docs/SSOT-MATRIX.md`](../../../docs/SSOT-MATRIX.md)，如 `modules/shelf`、成果库、角色、个人助理、电脑操作、外部会话治理、通知、模型与创作台等），是否作为纯平台部件清晰收敛、不披插件壳、不混用插件钩子？
 - **清查 `sweep-11` 四条反特权硬规范（无 CI 计数门禁，全靠审查把关）**：
   1. **宿主不替插件写成果**：插件成果与过程项只能经插件自己的 `services.artifacts` 按其 Manifest 声明写入；宿主代码仅能为宿主自有产出（如资产包恢复、`system.materials` 快照）调 `registerVersion`，绝不替 `Pages` 等任何插件代写版本或成果类型。
   2. **平台不持有插件内部组装对象**：`apps/`、`packages/`、`horizontal/`、`modules/`、`server/` 读插件事实只能调该插件登记在动作目录里的公开动作，绝不通过注册返回值或私有引用持有插件内部协调器、查询器或表读取器（如旧 `coordinator`、`goalsQuery`）。

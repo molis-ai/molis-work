@@ -23,7 +23,7 @@ description: 在明确要求审查 Molis Work 源码、PR 回归、设计实现�
 ## 红线与隔离纪律
 
 1. **严守隔离环境**：固定受检提交（默认核实 `origin/main` 完整 SHA；有未提交改动或仅本地引用时单独说明）。必须在与受检 SHA 一致的独立 Git worktree（`pnpm worktree:new <lane>`）中检索和定向验证，**严禁直接修改主检出目录，严禁读取、列出或修改真实 `~/.molis-work`**（仅可使用临时隔离 `MOLIS_WORK_HOME`）。
-2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对与本次改动相关的现行决定）-> `docs/design/DESIGN.md` 为准绳；同时用 `pnpm roadmap:status`（结合 `delivery-status.json` 历史基线与切分点后已合 PR 正文 `<!-- delivery -->` 回执）及 `specs/BACKLOG.md` 区分「已交付功能的回归」与「尚未交付的计划」。
+2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（优先核对「长期开发原则索引」与相关决定；定性缺陷前须反查用户已显式否决默认推荐的裁定，绝不拿通用倾向推翻已拍板决定）-> `docs/design/DESIGN.md` 为准绳；同时用 `pnpm roadmap:status`（结合 `delivery-status.json` 历史基线与切分点后已合 PR 正文 `<!-- delivery -->` 回执）及 `specs/BACKLOG.md` 区分「已交付功能的回归」与「尚未交付的计划」。
 3. **默认只读，授权内闭环**：默认只读出报告 + 隔离环境最小定向验证；若当轮已授予修复权限，仍严守 `AGENTS.md` 红线（不改 `vendor/prologue-sdk/`、不推送发版、不改 CI 门禁、不推翻用户决定、不将 `S-*` 拒绝放宽为允许）。
 
 ## 严厉度标尺：该死卡的寸步不让，该放开的留足弹性
@@ -32,12 +32,12 @@ description: 在明确要求审查 Molis Work 源码、PR 回归、设计实现�
 
 ### 1. 铁面死卡、零妥协项（定为 P0 / P1 / 必抓 P2，发现一处抓一处）
 
-- **安全底线与取消零写**：任何 `C-01..C-12` 破口（密钥泄露/截断先于脱敏/改已绑密钥地址/明文凭据文件、关联仓 `.env` 与私钥对 AI 放行、SSRF 重定向或联网插件绕过宿主转发口、`srcdoc`/SVG 注入、`shell: true`、Computer Use 六重防线失守、沙箱漏护安装根目录或 Linux `bwrap` 不可用未 fail-closed）、`C-09` 四条封闭例外之外的任何取消/撤权后写盘（含撤权后立即重授权的原在途运行、事务内漏复核外部撤权）、in-flight 去重或懒启动加载后未按等待调用方重核权限。
-- **权限脱管绕过 UPS**：生产可达路径上因 `permissions?: undefined` 缺省静默放行或漏订 `onRevoked`、私建第二套权限表/TTL/快照、手写 `principal.kind === "human"` 或自定义 `isPerson`/`assertPerson` 绕过 `isDirectHuman(caller)`（UPS `PermissionCaller`）或 `isDirectLocalPerson(caller)`/`isDirectPerson(caller)`（动作与入口 `ActionCallContext`）、非动作旁路（SSE/搜索/游标续读/HTTP 直读/MCP/唤醒/同步 `AssetRef` 自生读取权）漏过 UPS、同域 `scope_default` 下偷读私密账号 Feed（`U-01`）或非人类建付费生图端点（`U-03`）。
-- **主链破窗与防腐铁律**：绕过五大唯一主链、跨包直写他人 SQLite 表、残留预 1.0 兼容迁移、截断/改写本人输入（决定 91）、自家写出文字再用正则读回当状态或用词表猜业务意图（决定 90）、要纯文本格式再剥代码块救 JSON（`R3`）、为过测试/评测堆砌工程控制或应试补丁式改提示词、平台按插件出身或 `kind` 分叉/给内置开特权后门（决定 95）、界面文字跨归属或在平台句写死插件名（决定 97）。
-- **国际消费级产品文案与三语本地化失格**：严守「用户没有义务学习我们为了描述产品而创造的词汇。好的产品文案，应该让用户把注意力放在自己想完成的事情上。」——真实用户路径中误导操作预期或状态边界（如预检/应用/执行混淆、结果未确认却引导重试、混淆一次性审批与长期授权）、表意不明、刻意口语化损清晰度、内部概念外露、信息不足或冗余、缺乏场景意识、三语母语自然度或跨语言语义分叉，以及硬编码/手拼标点列表/错误状态回执映射绕过词典（决定 97），均按实锤产品文案缺陷（P1/P2）检出（方法与七维标准见[第六分册 §2.1](references/06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)）。
+- **安全底线与取消零写**：任何 `C-01..C-12` 破口、`C-09` 四条封闭例外之外的取消/撤权后写盘（含撤权后重授权的原在途运行与事务内漏复核），以及 in-flight 去重或懒启动加载后未按等待调用方重核权限（细则见[第三分册 §4–§5](references/03-data-concurrency-and-security.md)与[第六分册 §6](references/06-ui-craft-and-gui-operations.md)）。
+- **权限脱管绕过 UPS**：生产路径上可选 UPS 静默裸奔、私建平行权限表/TTL/快照、手写本人判断绕过权威谓词（`isDirectHuman` / `isDirectLocalPerson` / `isDirectPerson`）、非动作旁路漏过 UPS，或 `scope_default` 下越界 `U-01`/`U-03`（核对表与七大破窗点见[第三分册 §2](references/03-data-concurrency-and-security.md)）。
+- **主链破窗与防腐铁律**：绕过五大唯一主链、跨包直写他表、残留预 1.0 兼容迁移、违决定 90/91/95/97/`R3`，或为过测试/评测堆砌工程控制与应试补丁（细则见[第一分册 §3](references/01-inventory-and-anticorruption.md)与[第四分册 §1.3](references/04-agent-os-and-working-pa.md)）。
+- **国际消费级产品文案与三语本地化失格**：严守「用户没有义务学习我们为了描述产品而创造的词汇。好的产品文案，应该让用户把注意力放在自己想完成的事情上。」——真实用户路径中误导操作预期或状态边界、三语语义分叉或母语失格，以及硬编码/手拼列表/回执映射绕过词典（决定 97），均按实锤产品文案缺陷（P1/P2）检出（方法与七维标准见[第六分册 §2.1](references/06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)）。
 - **横向逻辑分叉、绕开平台能力另起炉灶与过测套壳**：同一产品或运行时能力跨模块/入口（含上游 SDK 原生入口）、跨调用主体或跨执行阶段分裂为多套平行逻辑，或另造平台/同侪已有轮子、堆砌过测薄壳与翻译胶水，必须收口为唯一主链（核查矩阵见[第一分册 §4](references/01-inventory-and-anticorruption.md#4-横向方案对比逻辑分叉矩阵与冗余套壳收敛抓真分叉忌过度抽象)）。
-- **越权替人拍板、过度防御与严重体验阻断**：未过「三问准入」的运行期硬拦截/死墙钟强杀/非安全偏差整页 `fail-closed`/跨内部可信层重复僵硬校验挡合法扩展、单人 409 CAS 挡本机保存（`D6`）、丢弃已付费 AI 正文或吞掉截断/无效标记、授权确认卡截断长参数侵害本人知情权（决定 92 ④）、多候选歧义暗中代选、低频管理/评测/配置入口反向污染高频日常工作面（见[第二分册 §4](references/02-deprivilege-platformize-and-ux-sovereignty.md#4-减少用户操作与理解操作步骤minimize-steps--cognitive-load)）、吞用户草稿/IME/焦点、报错伪装成空态、削弱安全拒绝测试断言（`F-TEST-03`）或给 `S-*` 安全测试配重试（`D15`）。
+- **越权替人拍板、过度防御与严重体验阻断**：未过「三问准入」的运行期硬拦截/死墙钟/非安全 `fail-closed`、单人 409 CAS 挡本机保存（`D6`）、丢弃已付费正文、授权卡截断遮蔽（决定 92 ④）、多候选暗中代选、低频入口反向污染高频工作面（见[第二分册 §4](references/02-deprivilege-platformize-and-ux-sovereignty.md#4-减少用户操作与理解操作步骤minimize-steps--cognitive-load)）、吞草稿/IME/焦点、报错装空态、削弱安全拒绝断言或给 `S-*` 安全测试配重试（`D15`）。
 - **隐性退化与跨层接缝破坏**：跨层契约/载荷拼接失配、只读或辅助路径产生破坏前置条件的副作用、跨边界丢失结构化错误身份、重构静默丢功能或留半迁移双轨、无批准裁定而删弱回归测试断言。
 - **跨文档内容冲突与 Docs 扩散失控**：文档机器门禁已退役，须靠审查严守活文档事实/归属/状态唯一与「一事一主」收口；六类内容冲突清查与七条防扩散硬规见 [第 7 分册 §3](references/07-testing-docs-and-delivery.md#3-跨文档内容冲突对账与各类-docs-收口防扩散防发散专项核查)。
 
@@ -49,9 +49,9 @@ description: 在明确要求审查 Molis Work 源码、PR 回归、设计实现�
 
 ### 3. 明确放开、反对过度挑刺的弹性区（不报缺陷，至多记 P3 非阻断备注）
 
-- **不干涉插件自绘与按需 Opt-In**：`S01..S22` 与 `.mw-stage-list-detail` 全是按需选用的平台能力——插件没有该业务就不必硬接；创作台生成与外装插件完全允许自绘业务画布/界面（守住 `srcdoc` 隔离即可，平台只做软指引绝不硬拒）。单一插件独有的领域逻辑留在插件内，**未满 2-3 处真实共性绝不强推下沉平台或过度抽象空壳 Wrapper**。
-- **不把确定性代码、合理分页默认值与 `C-08` 保护框当违规**：纯格式解析（ISO 日期、UUID、MIME、HTTP/错误码、路径）与确定性算法（日期推算、图无环校验、计数、FTS 索引）本来就该归代码，绝不盲目推给大模型；调用方可覆盖且带 `next_cursor` 的默认页大小不是违规硬上限；对真正不可逆删除、永久清数据、对外发送/扣费的 `C-08` 具体动词确认框**必须保留**，绝不借“减步骤”之名砍掉。
-- **不卡机械行数、反两极化拆合、不翻归档区旧账**：体量上限与反碎片化线索仅作职责排查参考、绝非机械行数锁（具体参考线见[第七分册](references/07-testing-docs-and-delivery.md)与 [`CODE-QUALITY-AND-ANTICORRUPTION.md`](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction)）；天然内聚的样式、词表、SQL、静态契约清单或清晰顺序流程**绝不硬拆碎文件**；Skill 正文与提示词里的推荐步骤、分析框架和示例属于合法的 `Context over Control` 软引导（只要可改写、不硬解析文本、不绕权限，且不含针对考题硬塞特例或无根因禁令的应试补丁）；**不在无真实风险的简单路径上强加版本号锁、幂等表、多余兜底或额外复查手续**——只按真实触发路径是否会越权、丢数据、串写或重复副作用定级；**`docs/archive/` 与 `specs/archive/` 历史归档区免审不翻旧账**（收口活文档前必先迁移孤本约束并更新入链，绝不盲目删文丢信息）；细微间距或「两版文案均已清晰、准确、自然且三语语义一致」时的纯风格微调偏好仅作 P3 参考（[第六分册 §2.1](references/06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)的七类产品文案与三语本地化缺陷不属审美偏好，须按实锤缺陷定级）；日常变更不要求跑 14 分片 `T2 full-suite`。
+- **不干涉插件自绘与按需 Opt-In**：`S01..S22` 与公共舞台组件均为按需选用，创作台与外装插件允许在 `srcdoc` 内自绘画布；单插件独有领域逻辑留原地，未满 `3+` 处真实共性不强推下沉。
+- **放行确定性代码、健康分页与 `C-08` 保护框**：纯格式解析与确定性算法归代码；调用方可覆盖且带 `next_cursor` 的默认页大小不是硬上限；不可逆删除、对外发送与扣费的 `C-08` 确认框必须保留。
+- **不卡机械行数、反过度防护、不翻归档旧账**：体量上限与反碎片化仅作职责线索（见[第七分册 §2](references/07-testing-docs-and-delivery.md#2-构建发布装配存量开发要求与仓库卫生核对)与 [`CODE-QUALITY-AND-ANTICORRUPTION.md`](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction)），天然内聚代码绝不硬拆；Skill/提示词中可改写的软引导（非应试补丁）合法；无真实风险路径不强加版本锁、幂等表或多余兜底；`docs/archive/` 与 `specs/archive/` 免审；纯风格偏好（不涉及[第六分册 §2.1](references/06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)七类产品文案缺陷）仅作 P3；日常变更不跑 14 分片 `T2`。
 
 ## 九大审查门禁与分册路由
 

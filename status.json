@@ -1,11 +1,11 @@
 {
-  "revision": "ebc5d349dbbde1a7d1afe5c10ab1e7b33aebe575",
-  "generatedAt": "2026-12-29T14:43:14Z",
+  "revision": "fba3bc3c6c0cfc86a104d4dcef79be191aeda790",
+  "generatedAt": "2026-12-29T14:48:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 4,
-    "ready": 2,
+    "active": 3,
+    "next": 3,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,17 +14,16 @@
     "active": [
       "114-2",
       "115-3",
-      "116-4",
-      "117-2"
+      "116-4"
     ],
     "next": [
       "114-4",
       "115-4",
-      "116-5",
-      "117-4"
+      "116-5"
     ],
     "ready": [
       "114-3",
+      "117-4",
       "122-3"
     ],
     "design": [],
@@ -3507,9 +3506,7 @@
       "who": "",
       "note": "56-3「动作输入只写一份」（决定 96）：样板、手册与提醒规则 #3099；前两组插件 #3101、#3102；Goals #3103；平台模块 #3100；其余插件、公开合同、Local Host、收口与 CI 检查 #3121。声明与实际行为不一致的清单见 BL-action-input-declared-vs-actual；合并后复查补漏 #3153（公开合同全部由 inputSchemaFor 核对、检查规则补盲点），门禁 README 对齐 #3167。复查查出的原有缺陷另立 BL-assistant-rules-cancel-and-revoke（#3145），声明与实际不一致的清单由 #3144 处理；收口复核按用户 12-14 决定去掉两处收窄强转 #3190（角色模板采用、助理子任务回答与接续）",
       "waiting": [],
-      "partial": [
-        "117-2"
-      ],
+      "partial": [],
       "externalPrereqs": [],
       "scope": "先迁近期不重写的插件、平台模块和公开合同，重写中的跟着各批走。手册、防回潮检查和冗余清理一起做。"
     },
@@ -6828,10 +6825,10 @@
       "batch": "117",
       "title": "助理团按任务分工、交付与返工",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4296",
         "4413",
@@ -6844,12 +6841,10 @@
         "4544",
         "4545"
       ],
-      "openPrs": [
-        "4545"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4545 lane/117-2-closeout。此前第 1 片：别的插件要本人批准或回答的事直接出现在主对话里并在这里答。剩余：@ 与转交、纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。；第 2 片：@ 谁就由助理转交给谁，原话、技能和附件原样带过去，任务板写明谁在负责，同一文件夹排队。剩余：纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。；第 2 片补充：只读角色下，助理可以把活交给别的插件里同样只读的做法。剩余不变：纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。；第 3 片：对方正在做时，本人的原话马上补进那一轮；本人要求的修改不占追加次数。剩余：删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。；第 4 片：删掉把整段对话交给插件的旧路，各处「交给」改成 @；默认角色在「信息」里可以只对一段对话关掉。剩余：完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。；第 5 片：信息里一行完成条件，任务板给进度，办到为止；每步确认的卡加「后面不用问了」。剩余：公用归位、宿主能力传入、建包、收尾。；第 6 片：公用部分归位，解开助理和宿主互相引用的文件，行为不变。剩余：宿主能力传入、建包、收尾。；第 7 片：宿主能力改由宿主传入，助理代码不再引用宿主，行为不变。剩余：建包、收尾。；第 8 片：助理搬进独立包 horizontal/assistant，行为不变。剩余：收尾。",
+      "who": "",
+      "note": "第 9 片：收尾，写死的中文清掉、归档走平台那套、手册改成现状。九片全部合入，本项完成。「两套子任务」没有合并，要做得另开一项。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6874,6 +6869,25 @@
       "parts": [],
       "who": "",
       "note": "日报与周报、接着做两个系统技能、三语文字、7 道试用题和两轮真实模型试用已完成。最终稿用真实模型跑过两次：接着做 7/7、8/9；日报周报 3/10，平台修复合入后 8/12。来源读不到时仍常常没说清，见 BL-assistant-source-finding。；#3852 整批评审后的修正：空间清单写全、旧附件标明不完整、技能句柄填错的提示、跨轮关掉的能力、技能正文的保存规则，和过时文档。；#3850 整批评审后的评测修正：被拒的来源再读仍被拒，补一个要点，去掉过期日期，裁判不再把「不许做」判反，对比时注明规则或判分说明变过。；#3887 助理打开技能目录先看到全部名字，读技能不再被拒；评测不再因为 Home 关闭超时丢掉回答；附真实模型对照。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "117-4": {
+      "code": "117-4",
+      "anchor": "batch-117-item-4",
+      "batch": "117",
+      "title": "每日简报、调度与中断恢复",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8492,6 +8506,30 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "57": {
+      "code": "57",
+      "anchor": "batch-57-item-1",
+      "batch": "57",
+      "title": "个人工作能独立走完",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-4",
+      "group": "personal",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-4"
+      ],
+      "partial": [
+        "118-5",
+        "118-6"
+      ],
+      "externalPrereqs": []
+    },
     "114-4": {
       "code": "114-4",
       "anchor": "batch-114-item-4",
@@ -8534,6 +8572,27 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "115-12": {
+      "code": "115-12",
+      "anchor": "batch-115-item-12",
+      "batch": "115",
+      "title": "外部会话进度进简报，核对厂商差异",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-4",
+      "group": "proactive",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-4"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "116-5": {
       "code": "116-5",
       "anchor": "batch-116-item-5",
@@ -8555,23 +8614,44 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-4": {
-      "code": "117-4",
-      "anchor": "batch-117-item-4",
+    "117-5": {
+      "code": "117-5",
+      "anchor": "batch-117-item-5",
       "batch": "117",
-      "title": "每日简报、调度与中断恢复",
+      "title": "五类主动协助场景",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2",
-      "group": "next",
+      "condition": "等 117-4",
+      "group": "proactive",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-2"
+        "117-4"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "118-5": {
+      "code": "118-5",
+      "anchor": "batch-118-item-5",
+      "batch": "118",
+      "title": "个人事务与每日简报场景包",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-4",
+      "group": "personal",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8637,31 +8717,6 @@
         "REL-3-A"
       ],
       "partial": [],
-      "externalPrereqs": []
-    },
-    "57": {
-      "code": "57",
-      "anchor": "batch-57-item-1",
-      "batch": "57",
-      "title": "个人工作能独立走完",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-2、117-4",
-      "group": "personal",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-2",
-        "117-4"
-      ],
-      "partial": [
-        "118-5",
-        "118-6"
-      ],
       "externalPrereqs": []
     },
     "73-B": {
@@ -8752,112 +8807,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "115-12": {
-      "code": "115-12",
-      "anchor": "batch-115-item-12",
-      "batch": "115",
-      "title": "外部会话进度进简报，核对厂商差异",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-4",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "117-5": {
-      "code": "117-5",
-      "anchor": "batch-117-item-5",
-      "batch": "117",
-      "title": "五类主动协助场景",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-4",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "118-5": {
-      "code": "118-5",
-      "anchor": "batch-118-item-5",
-      "batch": "118",
-      "title": "个人事务与每日简报场景包",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-4",
-      "group": "personal",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "114-7": {
-      "code": "114-7",
-      "anchor": "batch-114-item-7",
-      "batch": "114",
-      "title": "Alchemist 和 CGS 标杆场景",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-5、114-6",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "114-5",
-        "114-6"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "115-7": {
-      "code": "115-7",
-      "anchor": "batch-115-item-7",
-      "batch": "115",
-      "title": "长任务按目标交付、检查和自修",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 115-5",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "115-5"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "117-6": {
       "code": "117-6",
       "anchor": "batch-117-item-6",
@@ -8943,36 +8892,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "REL-4-B": {
-      "code": "REL-4-B",
-      "anchor": "rel-4-item-2",
-      "batch": "REL-4",
-      "title": "用副本演练升级和恢复",
+    "114-7": {
+      "code": "114-7",
+      "anchor": "batch-114-item-7",
+      "batch": "114",
+      "title": "Alchemist 和 CGS 标杆场景",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 73-B",
-      "group": "release",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "73-B"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "114-8": {
-      "code": "114-8",
-      "anchor": "batch-114-item-8",
-      "batch": "114",
-      "title": "创作台整体验收与评测基线",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-3b、114-5 等 4 项",
+      "condition": "等 114-5、114-6",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8980,29 +8908,21 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-3",
         "114-5",
-        "114-7"
+        "114-6"
       ],
       "partial": [],
-      "externalPrereqs": [
-        {
-          "contract": "113.3",
-          "status": "待合入",
-          "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ebc5d349dbbde1a7d1afe5c10ab1e7b33aebe575/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
-        }
-      ]
+      "externalPrereqs": []
     },
-    "115-8": {
-      "code": "115-8",
-      "anchor": "batch-115-item-8",
+    "115-7": {
+      "code": "115-7",
+      "anchor": "batch-115-item-7",
       "batch": "115",
-      "title": "默认一路评审，按需深入",
+      "title": "长任务按目标交付、检查和自修",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-7",
+      "condition": "等 115-5",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9010,7 +8930,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-7"
+        "115-5"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9080,29 +9000,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "120-5": {
-      "code": "120-5",
-      "anchor": "batch-120-item-5",
-      "batch": "120",
-      "title": "各场景回执整合",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 120-4、114-4 等 3 项",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "120-4",
-        "114-4",
-        "114-7"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "REL-2-FINAL": {
       "code": "REL-2-FINAL",
       "anchor": "rel-2-item-1",
@@ -9127,15 +9024,36 @@
       ],
       "externalPrereqs": []
     },
-    "114-9": {
-      "code": "114-9",
-      "anchor": "batch-114-item-9",
+    "REL-4-B": {
+      "code": "REL-4-B",
+      "anchor": "rel-4-item-2",
+      "batch": "REL-4",
+      "title": "用副本演练升级和恢复",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 73-B",
+      "group": "release",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "73-B"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "114-8": {
+      "code": "114-8",
+      "anchor": "batch-114-item-8",
       "batch": "114",
-      "title": "流程精简对照实验",
+      "title": "创作台整体验收与评测基线",
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-8",
+      "condition": "等 114-3b、114-5 等 4 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9143,20 +9061,29 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-8"
+        "114-3",
+        "114-5",
+        "114-7"
       ],
       "partial": [],
-      "externalPrereqs": []
+      "externalPrereqs": [
+        {
+          "contract": "113.3",
+          "status": "待合入",
+          "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
+          "url": "https://github.com/molis-ai/molis-work/blob/fba3bc3c6c0cfc86a104d4dcef79be191aeda790/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+        }
+      ]
     },
-    "115-10": {
-      "code": "115-10",
-      "anchor": "batch-115-item-10",
+    "115-8": {
+      "code": "115-8",
+      "anchor": "batch-115-item-8",
       "batch": "115",
-      "title": "可操作的实施计划页",
+      "title": "默认一路评审，按需深入",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-8",
+      "condition": "等 115-7",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9164,7 +9091,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-8"
+        "115-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9209,6 +9136,94 @@
         "119-7"
       ],
       "partial": [],
+      "externalPrereqs": []
+    },
+    "120-5": {
+      "code": "120-5",
+      "anchor": "batch-120-item-5",
+      "batch": "120",
+      "title": "各场景回执整合",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 120-4、114-4 等 3 项",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "120-4",
+        "114-4",
+        "114-7"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "114-9": {
+      "code": "114-9",
+      "anchor": "batch-114-item-9",
+      "batch": "114",
+      "title": "流程精简对照实验",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 114-8",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "114-8"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "115-10": {
+      "code": "115-10",
+      "anchor": "batch-115-item-10",
+      "batch": "115",
+      "title": "可操作的实施计划页",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 115-8",
+      "group": "proactive",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "115-8"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "117-9": {
+      "code": "117-9",
+      "anchor": "batch-117-item-9",
+      "batch": "117",
+      "title": "个人助理整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-8",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-8"
+      ],
+      "partial": [
+        "116-4"
+      ],
       "externalPrereqs": []
     },
     "120-6": {
@@ -9256,6 +9271,28 @@
       ],
       "externalPrereqs": []
     },
+    "89-C": {
+      "code": "89-C",
+      "anchor": "batch-89-item-3",
+      "batch": "89",
+      "title": "全目录技能评测与弱效处理",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 117-9、114-8",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-9",
+        "114-8"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "115-11": {
       "code": "115-11",
       "anchor": "batch-115-item-11",
@@ -9275,29 +9312,6 @@
         "115-10"
       ],
       "partial": [],
-      "externalPrereqs": []
-    },
-    "117-9": {
-      "code": "117-9",
-      "anchor": "batch-117-item-9",
-      "batch": "117",
-      "title": "个人助理整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-8",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-8"
-      ],
-      "partial": [
-        "116-4"
-      ],
       "externalPrereqs": []
     },
     "121-4A": {
@@ -9321,28 +9335,6 @@
       "partial": [],
       "externalPrereqs": [],
       "scope": "插件注册一次卡片、图表和交互组件，项目首页、Work Brief、助理对话和其他插件共用。"
-    },
-    "89-C": {
-      "code": "89-C",
-      "anchor": "batch-89-item-3",
-      "batch": "89",
-      "title": "全目录技能评测与弱效处理",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-9、114-8",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-9",
-        "114-8"
-      ],
-      "partial": [],
-      "externalPrereqs": []
     },
     "115-13": {
       "code": "115-13",
@@ -9500,7 +9492,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 47 项",
+      "condition": "等 57、73-B 等 46 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9533,7 +9525,6 @@
         "115-15",
         "116-4",
         "116-5",
-        "117-2",
         "117-4",
         "117-5",
         "117-6",

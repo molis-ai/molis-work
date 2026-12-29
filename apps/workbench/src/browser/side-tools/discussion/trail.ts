@@ -1,7 +1,7 @@
 import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { matchInOriginal } from "../../browser-utils.js";
+import { matchInOriginal } from "@molis-ai/molis-work-design-system/workspace-frame";
 import type { Reading } from "./reading.js";
 import type { Room } from "./room.js";
 import {

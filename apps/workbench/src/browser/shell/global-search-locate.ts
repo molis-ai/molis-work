@@ -2,7 +2,7 @@ import type { SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/a
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { matchInOriginal } from "../browser-utils.js";
+import { matchInOriginal } from "@molis-ai/molis-work-design-system/workspace-frame";
 import type { SearchHost } from "./ports.js";
 
 export type SearchDestination = SearchOpenTarget & { owner: string };

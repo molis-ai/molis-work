@@ -22,12 +22,29 @@ export type TextDirectoryControls = {
 };
 export type TextDirectoryGroup = { controls?: TextDirectoryControls; label: string; icon: PluginIconName; hue?: string; attrs?: Attrs; rows: readonly TextDirectoryRow[] };
 
+/** Find an already lowercased fragment. Text excerpts and DOM ranges use UTF-16 offsets in the original, even when a letter such as İ expands. */
+export function matchInOriginal(text: string, needle: string, fold = (value: string) => value.toLowerCase()): [number, number] | undefined {
+  const lower = fold(text);
+  const at = lower.indexOf(needle);
+  if (at < 0) return;
+  const end = at + needle.length;
+  if (lower.length === text.length) return [at, end];
+  let start = 0, original = 0, folded = 0;
+  for (const letter of text) {
+    if (folded <= at) start = original;
+    original += letter.length;
+    folded += fold(letter).length;
+    if (folded >= end) return [start, original];
+  }
+}
+
+const directoryCase = (value: string) => value.toLocaleLowerCase();
 function directoryLabel(text: string, query?: string) {
   const term = query?.trim();
   if (!term) return escapeHtml(text);
-  const start = text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
-  if (start < 0) return escapeHtml(text);
-  const end = start + term.length;
+  const match = matchInOriginal(text, directoryCase(term), directoryCase);
+  if (!match) return escapeHtml(text);
+  const [start, end] = match;
   return escapeHtml(text.slice(0, start)) + "<mark>" + escapeHtml(text.slice(start, end)) + "</mark>" + escapeHtml(text.slice(end));
 }
 

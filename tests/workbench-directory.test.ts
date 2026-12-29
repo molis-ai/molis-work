@@ -9,6 +9,7 @@ import { createContext, runInContext } from "node:vm";
 import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { renderTextDirectory } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -25,6 +26,29 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const rows = (...ids: string[]) => ids.map(id => ({ id, title: id }));
+
+test("the directory highlights the match in the original title even when earlier letters expand", () => {
+  const render = (query: string, title: string) => renderTextDirectory({
+    label: "Items", top: [], groups: [{
+      label: "Plans", icon: "search", controls: {
+        owner: "plan", tools: { search: "Find" }, query, selected: new Map(),
+        filterLabel: "Filter", clearLabel: "Clear", closeLabel: "Close",
+      },
+      rows: [{ label: title, as: "heading" }, { label: title }],
+    }],
+  });
+  for (const [term, title, shown] of [
+    ["  dRaFt ", "İstanbul draft", "İstanbul <mark>draft</mark>"],
+    ["📄", "İ📄draft", "İ<mark>📄</mark>draft"],
+    ["İ", "i\u0307 & <next>", "<mark>i\u0307</mark> &amp; &lt;next&gt;"],
+    ["draft", "明日 Draft", "明日 <mark>Draft</mark>"],
+  ] as const) {
+    const html = render(term, title);
+    assert.ok(html.includes("<span>" + shown + "</span>"), title);
+    assert.ok(html.includes(">" + shown + "</p>"), title);
+  }
+  assert.ok(!render("missing", "İ📄draft").includes("<mark>"));
+});
 
 test("a directory keeps the plugin's order, stops where its room ends and says how many rows are left", () => {
   assert.deepEqual(directoryList([{ rows: rows("a", "b") }, { title: "Folder", rows: rows("c", "d") }, { title: "Last", rows: rows("e") }], 3),

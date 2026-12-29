@@ -208,7 +208,7 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await page.wait("document.querySelector('.prompt-editor .mw-prose strong')?.textContent === 'Keep these words'");
   await page.click("[data-prompt-edit]");
   assert.equal(await page.evaluate("document.querySelector('.prompt-editor textarea').value"), "## Draft\n\n**Keep these words**");
-  await page.click(".kit-detail > button");
+  await page.click(".kit-detail [data-list-up]");
   assert.equal(await page.evaluate("document.activeElement.dataset.kitV"), prompt);
 
   await go("/settings/library", ".capability-row");

@@ -10,7 +10,6 @@ declare global {
 // Directories share the settings column and the Skill editor. Only pages using this client load its styles.
 // An icon and its words stay on one line; the words wrap under themselves (an upgrade's line in English).
 const PAGE_STYLES = `
-:is(body.project-preferences-page, .settings-stage) .settings-content > .settings-document.kit-settings, body.immersive-workbench .settings-stage .settings-document.kit-settings, .settings-document.kit-settings { width: 100%; max-width: 1100px; }
 .kit-settings .mw-items { padding: 0; list-style: none; }
 .kit-settings .mw-facts dd { white-space: pre-wrap; }
 .kit-settings .mw-radio-group { display: grid; gap: 10px; border: 0; margin: 0; padding: 0; }
@@ -72,9 +71,6 @@ const PAGE_STYLES = `
 .kit-detail > .kit-associated { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 12px; color: var(--muted); }
 .kit-associated strong { font-weight: var(--weight-control); color: var(--ink); margin-left: 4px; overflow-wrap: anywhere; }
 .kit-settings .kit-detail .au-readonly { padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: 12px; }
-.kit-detail .mw-list-detail__trail { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 0; background: var(--paper); border: none; }
-.kit-detail .mw-list-detail__trail .mw-list-detail__up { box-shadow: none; border-color: transparent; }
-.kit-detail .mw-list-detail__trail .mw-list-detail__up:not(:hover) { background: none; }
 .kit-detail p { overflow-wrap: anywhere; }
 .kit-settings .kit-detail .skill-segments { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; }
 .kit-settings .kit-detail .skill-segments label { min-width: max-content; padding: 4px 12px; font-size: 12px; }
@@ -111,7 +107,6 @@ const PAGE_STYLES = `
 .kit-dot { color: var(--faint); }
 .kit-sec, .kit-outer { display: grid; gap: 8px; min-width: 0; }
 .kit-sec > h4, .kit-outer > h4 { margin: 0; color: var(--muted); font-size: 12px; font-weight: var(--weight-control, 500); }
-.kit-outer { padding-top: 14px; border-top: 1px solid var(--line); }
 .kit-note { margin: 0; max-width: 640px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .kit-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
 .kit-line > svg { color: var(--muted); }

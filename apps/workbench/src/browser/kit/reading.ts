@@ -117,12 +117,17 @@ export function changeReading(body: HTMLElement, draw: () => void, next: boolean
     const list = current ?? title.closest(".kit-rows");
     if (list) {
       const rows = [...list.children], at = rows.findIndex(row => row.contains(title));
-      rows.forEach((row, i) => {
-        const distance = Math.abs(i - at);
-        if (distance < 9) row.animate([{ opacity: 0 }, { opacity: 1 }], {
+      const viewport = current?.getBoundingClientRect();
+      const visible = rows.filter(row => {
+        const rect = row.getBoundingClientRect();
+        return rect.top < (viewport?.bottom ?? innerHeight) && rect.bottom > (viewport?.top ?? 0);
+      });
+      for (const row of visible) {
+        const distance = Math.abs(rows.indexOf(row) - at);
+        row.animate([{ opacity: 0 }, { opacity: 1 }], {
           id: "kit-reveal", duration: duration * .56, delay: duration * (.18 + Math.min(4, distance) * .07), easing, fill: "backwards",
         });
-      });
+      }
     }
   }
   const detail = body.querySelector<HTMLElement>(".kit-detail");

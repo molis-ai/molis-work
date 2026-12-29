@@ -1,13 +1,21 @@
 /** A small right-aligned source and a name on the same baseline, like the project list. */
 export const SKILL_READING_STYLES = `
-:is(.settings-content, .settings-stage) .settings-document.prompt-settings { width: 100%; max-width: 1100px; container: kit / inline-size; }
+:is(body.project-preferences-page,.settings-stage) .settings-content > .settings-document:is(.kit-settings,.prompt-settings),
+body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.prompt-settings),
+.settings-document:is(.kit-settings,.prompt-settings) { width: 100%; max-width: 1100px; }
+.kit-detail .mw-list-detail__trail { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 0; background: var(--paper); border: none; }
+.kit-detail .mw-list-detail__trail .mw-list-detail__up { box-shadow: none; border-color: transparent; }
+.kit-detail .mw-list-detail__trail .mw-list-detail__up:not(:hover) { background: none; }
+.prompt-settings { container: kit / inline-size; }
+.prompt-settings .mw-list-detail__trail { display: flex; align-items: center; gap: 8px; }
+.prompt-settings .mw-list-detail__path { display: flex; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
 .prompt-settings-body { position: relative; min-width: 0; scroll-margin-block-start: 12px; }
 .prompt-settings .prompt-role-focus { flex-wrap: wrap; background: transparent; padding-inline: 0; }
 .prompt-settings-body > h2 { font-size: 14px; font-weight: var(--weight-control); margin: 36px 0 0; }
 .prompt-settings-body > h2 + .kit-rows.skill-grid { margin-block-start: 12px; }
 .prompt-settings.prompt-reading > :is(.settings-heading,.prompt-settings-tools,.prompt-settings-foot), .prompt-settings .prompt-editor [hidden] { display: none; }
 .prompt-settings .kit-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; min-width: 0; align-content: start; overflow-wrap: anywhere; }
-.prompt-settings .kit-detail > .mw-btn, .prompt-settings .prompt-editor > .mw-btn { justify-self: start; }
+.prompt-settings .prompt-editor > .mw-btn { justify-self: start; }
 .prompt-settings .kit-detail h3 { margin: 16px 0 0; font-size: clamp(22px,2.5cqi,28px); font-weight: 500; line-height: 1.4; }
 .prompt-settings .prompt-editor { min-width: 0; margin-block-start: 16px; grid-template-columns: minmax(0,1fr); }
 .kit-rows.skill-grid { margin-block: clamp(20px,3.6cqi,46px) 24px; }
@@ -32,8 +40,8 @@ export const SKILL_READING_STYLES = `
 .kit-letter { display: inline-block; font-style: normal; }
 .kit-rail > [aria-current] .kit-letter, .kit-row:focus-visible .kit-letter { transform: translateX(calc(var(--i) * .07em)); }
 @media (hover:hover) {
-  .kit-rail > button:hover { color: var(--ink); }
-  :is(.kit-rail > button,.kit-row):hover .kit-letter { transform: translateX(calc(var(--i) * .07em)); }
+  .kit-rail > button:hover:not([aria-current],:focus-visible) { --depth: 77%; }
+  .kit-row:hover .kit-letter { transform: translateX(calc(var(--i) * .07em)); }
 }
 @media (prefers-reduced-motion:no-preference) {
   .kit-rail > button, .kit-rail small { transition: color var(--dur-arrive) var(--ease-quint); }

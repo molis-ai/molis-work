@@ -113,9 +113,12 @@ function bindComposerEvents(
 export function createComposer(options: Options) {
   const { api, permissions, switchTo, choices, openSendTo, newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, materials, panel, island, setPanel, input } = options;
   const mac = isMacPlatform(), words = assistantComposerLabels(readText, mac), assistantWords = assistantComposerLabels(readText, mac, "conversations");
-  const folders = folderPicker(api, readText, () => {
+  const canAttach = () => {
     const work = getWork();
-    if (editorState.boundPage || !session.project || choices.selectedPartition() !== session.project.id || (work ? work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || isLive(work.state) : false)) return null;
+    return !editorState.boundPage && (!work || work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by && !isLive(work.state));
+  };
+  const folders = folderPicker(api, readText, () => {
+    if (!canAttach() || !session.project || choices.selectedPartition() !== session.project.id) return null;
     return JSON.stringify([session.project.id, session.curId, session.curEvent]);
   });
   /** Only the Assistant's own conversations hand on: there, @ names whom. */
@@ -196,9 +199,7 @@ export function createComposer(options: Options) {
       sendContext: () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id, namedIn(input.value)]),
       newDraftOnSend: { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       async mentionChoices(query, signal) {
-        const work = getWork();
-        const assistant = !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by && !isLive(work.state) : targeting.nextExec === "assistant");
-        const [people, skills, directories] = await Promise.all([names.choices(query, signal), assistant ? catalog.mentions(query, signal) : [], folders.choices(query, signal)]);
+        const [people, skills, directories] = await Promise.all([names.choices(query, signal), canAttach() ? catalog.mentions(query, signal) : [], folders.choices(query, signal)]);
         return [...people, ...skills, ...directories];
       }, sources: true, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },

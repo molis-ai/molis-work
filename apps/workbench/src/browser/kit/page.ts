@@ -8,7 +8,7 @@ import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-repor
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import type { PromptSyncBlock } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { renderAlert, renderEmpty, renderNote, renderSkeleton, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderAlert, renderEmpty, renderNote, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { act, button, esc, kitOf, linkedKitEntry, post, readText, setSkillScenes, skillUi, type Kit } from "./common.js";
 import { applyPicked, exportPack, handPackage, importPanel, directoryMarkup, itemMarkup, previewKit, readKitFile, type ExportPart, type View } from "./view.js";
 import { skillWriting, type KitSettingsPage, type WritingFocus } from "./writing.js";
@@ -190,8 +190,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     return;
   }
   if (!rt.kit) {
-    body.innerHTML = `<p class="kit-summary" role="status">${esc(readText("workbench.kit.reading"))}</p><div class="mw-list-detail"><div class="mw-list-detail__body"><section class="mw-list-detail__list"><ul class="mw-items">${
-      Array.from({ length: 6 }, () => `<li class="mw-item">${renderSkeleton({ className: "mw-mark" })}${renderSkeleton()}</li>`).join("")}</ul></section></div></div>`;
+    body.innerHTML = `<p class="kit-summary mw-loading" role="status">${esc(readText("workbench.kit.reading"))}</p>`;
     return;
   }
   const library = root.dataset.kitSection === "library";

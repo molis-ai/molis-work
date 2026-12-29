@@ -197,10 +197,10 @@ function promptChoice(ctx: PromptCtx, prompt: PromptView, compact: boolean) {
     if (ctx.open === prompt.key) choice.setAttribute("aria-current", "true");
   } else {
     const face = el("span", "skill-face");
-    const top = el("span", "skill-face__top");
-    top.append(el("span", "", prompt.source.kind === "plugin" ? source : promptState(prompt)));
-    face.append(top, name, promptDisplayField(ctx, "small", "", prompt, "purpose"));
-    if (prompt.source.kind === "plugin") face.append(el("span", "skill-face__foot", promptState(prompt)));
+    if (prompt.source.kind === "plugin") face.append(el("span", "skill-face__top", source));
+    face.append(name, promptDisplayField(ctx, "small", "", prompt, "purpose"));
+    if (prompt.effective === "user" || prompt.default_updated || prompt.sync_blocked)
+      face.append(el("span", "skill-face__foot", promptState(prompt)));
     choice.append(face);
   }
   choice.addEventListener("click", () => selectPrompt(ctx, prompt.key));
@@ -227,8 +227,8 @@ function promptReading(ctx: PromptCtx, shown: PromptView[], prompt: PromptView, 
   }
   const detail = bindPromptDisplay(el("section", "kit-detail"), prompt);
   detail.dataset.key = prompt.key;
-  const back = promptButton(globalThis.t.text("workbench.ui.back"), "ghost");
-  back.addEventListener("click", () => selectPrompt(ctx, null));
+  const back = promptFromTemplate(ctx.root, "template[data-prompt-trail]");
+  back.querySelector("button")!.addEventListener("click", () => selectPrompt(ctx, null));
   const title = promptDisplayField(ctx, "h3", "", prompt, "title");
   title.tabIndex = -1;
   detail.append(back, title, promptDisplayField(ctx, "span", "settings-muted", prompt, "purpose"),

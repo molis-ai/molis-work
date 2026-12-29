@@ -71,6 +71,8 @@
     "risk.filter.status": "按状态筛选",
     "risk.form.optional": "选填",
     "risk.form.recorded": "已记录风险",
+    "risk.form.further-edits": "已保存提交的内容。后续修改仍是草稿。",
+    "risk.review.further-edits": "已安排复查。后续修改尚未应用。",
     "risk.form.required": "请同时填写标题和描述。",
     "risk.form.statement-hint": "在什么情况下会发生，发生了会怎样",
     "risk.form.title-hint": "简要概括可能出现的问题",

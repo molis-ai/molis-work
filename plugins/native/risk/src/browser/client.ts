@@ -232,7 +232,7 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal)
   if (current()) page.render(Boolean(refresh));
 }
 
-async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
+async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal; editCreated?: boolean } = {}): Promise<void> {
   const { state } = page;
   leaveForm(page);
   state.overviewEpoch += 1;
@@ -262,7 +262,11 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
   }
   page.render(Boolean(options.refresh));
   // The draft goes into the form just drawn.
-  page.settled(() => { if (current()) keepNote(page, riskId, current, Boolean(options.refresh)); });
+  page.settled(() => {
+    if (!current()) return;
+    keepNote(page, riskId, current, Boolean(options.refresh));
+    if (options.editCreated) { state.editing = true; openForm(page, "edit", `edit:${riskId}`); }
+  });
   await loadReview(page, "review", epoch, options.refresh);
 }
 
@@ -296,13 +300,17 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
 
 /** A write refused for who-may-write reasons is said once for that write; the page stays as it was, and the next try is the person's (spec slimming §5.4). */
 async function write<O>(page: RiskPage, capability: string, input: unknown): Promise<O | null> {
+  const epoch = page.state.recordEpoch;
   page.state.busy = true;
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
     if (isPermission(error)) { page.failure(error); return null; }
     throw error;
-  } finally { page.state.busy = false; }
+  } finally {
+    page.state.busy = false;
+    if (page.scope.alive && page.state.recordEpoch !== epoch) page.render(true);
+  }
 }
 
 async function writeOnRecord<O>(page: RiskPage, capability: string, input: unknown): Promise<O | null> {
@@ -336,30 +344,57 @@ function checkedDraft(page: RiskPage, form: HTMLFormElement): RiskDraft | null {
 const confirmDanger = (page: RiskPage, title: string, body: string, confirmLabel: string) =>
   page.host.confirm({ title, body, confirmLabel, cancelLabel: globalThis.t.text("risk.action.cancel"), tone: "danger" });
 
-async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
-  const record = page.state.record, draft = record ? checkedDraft(page, form) : null;
-  if (!record || !draft) return;
-  const changed = changes(record.risk, draft);
-  if (!Object.keys(changed).length) { void forget(page); closeEdit(page); return; }
-  // On this machine the last save wins (spec slimming §5.8): no revision is sent and nothing is compared.
-  if (!await writeOnRecord<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed })) return;
-  void forget(page);
-  leaveForm(page);
-  page.state.editing = false;
-  await reread(page, globalThis.t.text("risk.record.saved"));
+const TEXT_FIELDS = ["title", "statement", "treatment", "owner_name"] as const;
+
+/** The saved words are now the baseline, even if the person changed back to an earlier value while waiting. The form
+ * they sent may already be off screen. Bind an independent copy for the SDK to carry those later edits on this risk. */
+function keepFurtherEdits(page: RiskPage, form: HTMLFormElement, saved: RiskRecord): void {
+  const copy = form.cloneNode(true) as HTMLFormElement, key = `edit:${saved.risk_id}`;
+  const fill = (values: RiskDraft) => {
+    for (const name of TEXT_FIELDS)
+      (copy.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement).value = values[name];
+  };
+  fill(draftOf(saved));
+  const edit = formDraft(page.drafts, key, copy);
+  fill(page.draft);
+  edit.save();
+  edit.stop();
 }
 
-async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
+async function saveForm(page: RiskPage, form: HTMLFormElement, kind: "new" | "edit"): Promise<void> {
+  const { state, form: submitted, formKey } = page;
   const draft = checkedDraft(page, form);
-  if (!draft) return;
-  const answer = await write<{ risk: RiskRecord }>(page, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
-    likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
+  if (!draft || !submitted) return;
+  const record = kind === "edit" ? state.record : null;
+  if (kind === "edit" && !record) return;
+  const changed = record ? changes(record.risk, draft) : null;
+  if (changed && !Object.keys(changed).length) { void forget(page); closeEdit(page); return; }
+  const answer = record
+    ? await write<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed })
+    : await write<{ risk: RiskRecord }>(page, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
+      likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
   if (!page.scope.alive) return;
   if (!answer) { page.render(); return; }
-  void forget(page);
-  page.draft = blankDraft();
-  page.toast(globalThis.t.text("risk.form.recorded"));
-  await openRecord(page, answer.risk.risk_id);
+  const active = page.form === submitted;
+  if (active) void forget(page);
+  else { page.levels.delete(formKey); void submitted.clear(); }
+  // Bring forward only fields edited since submit. Other fields may have changed in another view.
+  const edits = draftOf(answer.risk);
+  for (const name of TEXT_FIELDS) if (page.draft[name] !== draft[name]) edits[name] = page.draft[name];
+  const later = Object.keys(changes(answer.risk, edits)).length > 0;
+  if (later) { page.draft = edits; keepFurtherEdits(page, form, answer.risk); }
+  if (state.record === record && record) record.risk = answer.risk;
+  page.toast(globalThis.t.text(later ? "risk.form.further-edits" : record ? "risk.record.saved" : "risk.form.recorded"));
+  if (!active) { page.render(); return; }
+  if (record) {
+    state.editing = later;
+    if (later) page.form = formDraft(page.drafts, formKey, page.body, { form: 'form[data-rk-form="edit"]' });
+    page.render();
+    await reread(page);
+  } else {
+    if (!later) page.draft = blankDraft();
+    await openRecord(page, answer.risk.risk_id, { editCreated: later });
+  }
 }
 
 async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
@@ -415,14 +450,16 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
     if (at && Date.parse(at) <= Date.now()) { page.toast(globalThis.t.text("risk.review.time-past"), true); typed?.focus(); return; }
   } else at = reviewAt(Number(days));
   if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
-  const focus = page.state.reviewPick?.focus.trim();
+  const pick = page.state.reviewPick, selected = { ...pick }, focus = pick?.focus.trim();
   const answer = await writeOnRecord<{ review: RiskReview }>(page, "risk.review.schedule", { risk_id: risk.risk_id, at, ...(focus ? { focus } : {}) });
   if (!answer) return;
   page.state.review = { state: "ok", review: answer.review };
-  page.state.pop = "";
-  page.state.reviewPick = null;
+  const later = pick && page.state.reviewPick === pick && page.state.pop === "review"
+    && (pick.day !== selected.day || pick.time !== selected.time || pick.focus !== selected.focus);
+  if (!later) { page.state.pop = ""; page.state.reviewPick = null; }
   const saved = answer.review;
-  page.toast(saved.state === "scheduled" && saved.at ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(saved.at, "datetime") })
+  page.toast(later ? globalThis.t.text("risk.review.further-edits")
+    : saved.state === "scheduled" && saved.at ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(saved.at, "datetime") })
     : reviewLabel(saved.state));
   page.render();
 }
@@ -589,21 +626,24 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
   event.preventDefault();
   if (page.state.busy) return;
   const risk = page.state.record?.risk;
-  if (kind === "new") page.run(() => create(page, form));
-  else if (kind === "edit") page.run(() => saveEdit(page, form));
+  if (kind === "new" || kind === "edit") page.run(() => saveForm(page, form, kind));
   else if (kind === "review") page.run(() => schedule(page, form, event.submitter));
   else if (kind === "link-search" || kind === "linked-search") searchLinks(page, (form.elements.namedItem("query") as HTMLInputElement).value, kind === "linked-search");
   else if (kind === "note" && risk) {
     const note = (form.elements.namedItem("note") as HTMLInputElement).value.trim();
     if (!note) return;
-    const epoch = page.state.recordEpoch, draft = page.note;
+    const draft = page.note, pending = { riskId: risk.risk_id, value: note };
     page.run(async () => {
-      const answer = await write(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
-      // The note was added to this risk: its draft goes even if the page has moved on, or it would come back as unwritten.
-      if (answer) void draft?.clear();
-      if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
-      if (answer) { page.state.noteDraft = ""; await reread(page); }
-      else page.render();
+      page.state.pendingNote = pending;
+      try {
+        const answer = await write(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
+        const clear = answer && pending.value.trim() === note;
+        if (clear) void draft?.clear();
+        if (!page.scope.alive || page.state.view !== "record" || page.state.record?.risk.risk_id !== risk.risk_id) return;
+        if (clear) page.state.noteDraft = "";
+        page.render();
+        if (answer) await reread(page);
+      } finally { if (page.state.pendingNote === pending) delete page.state.pendingNote; }
     });
   }
 }
@@ -718,7 +758,11 @@ function bindEvents(page: RiskPage): void {
     const kind = target.form?.dataset.rkForm;
     if (kind === "link-search" || kind === "linked-search") searchLinks(page, target.value, kind === "linked-search");
     else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
-    else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
+    else if (kind === "note" && target.name === "note") {
+      page.state.noteDraft = target.value;
+      const pending = page.state.pendingNote;
+      if (pending && page.state.recordId === pending.riskId) pending.value = target.value;
+    }
     else if (kind === "review" && target.name === "time" && page.state.reviewPick) page.state.reviewPick.time = target.value;
     else if (kind === "review" && target.name === "focus" && page.state.reviewPick) page.state.reviewPick.focus = target.value;
   });

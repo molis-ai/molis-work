@@ -62,6 +62,8 @@ export interface RiskPageState {
   recordEpoch: number;
   /** In-progress note text on the open record, kept across in-place re-renders (such as language switches). */
   noteDraft: string;
+  /** Follows the submitted note across navigation until the reply comes back. */
+  pendingNote?: { riskId: string; value: string };
 }
 
 /** The review picker's own date: the day picked (`YYYY-MM-DD`, empty until one is), the month it shows and the time of day typed. */

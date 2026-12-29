@@ -71,6 +71,8 @@
     "risk.filter.status": "状態で絞り込み",
     "risk.form.optional": "任意",
     "risk.form.recorded": "リスクを記録しました",
+    "risk.form.further-edits": "リスクを保存しました。その後の変更は下書きに残っています。",
+    "risk.review.further-edits": "見直しを予定しました。その後の変更はまだ反映されていません。",
     "risk.form.required": "タイトルと説明の両方を入力してください。",
     "risk.form.statement-hint": "どのような条件で発生し、どんな影響があるか",
     "risk.form.title-hint": "起こりうる問題を簡潔に入力",

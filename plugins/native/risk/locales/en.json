@@ -71,6 +71,8 @@
     "risk.filter.status": "Status",
     "risk.form.optional": "Optional",
     "risk.form.recorded": "Risk recorded",
+    "risk.form.further-edits": "Risk saved. Your later changes are still a draft.",
+    "risk.review.further-edits": "Review scheduled. Your later changes haven’t been applied yet.",
     "risk.form.required": "Title and description are both required.",
     "risk.form.statement-hint": "When it could happen, and what follows if it does",
     "risk.form.title-hint": "Briefly describe what could go wrong",

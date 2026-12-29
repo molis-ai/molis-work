@@ -530,6 +530,7 @@ function buildTabWorkspaceApi(
   const { ops, panes, places, plugins } = workspace;
   return {
     apply: panes.apply,
+    itemAtOpen: workspace.currentWorkItemId,
     saveBeforeItemSwitch: () => beforeTabChange(workspace, null),
     returnToTab: places.returnToTab,
     recordRoot: plugins.recordRoot,

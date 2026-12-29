@@ -2564,13 +2564,13 @@ test("MLN-06 a switch waits for drafts, stays on failure and keeps the last choi
   const wait = Promise.all([menu.switchTo("i2"), menu.switchTo("i1")]);
   ready.resolve(true);
   await wait;
-  assert.equal(saves, 2);
+  assert.equal(saves, 3);
   assert.deepEqual(calls, [{ item_id: "i1" }]);
   assert.equal(menu.current(), "i1");
   current = "i2";
   await menu.refresh();
   assert.equal(menu.current(), "i1", "MLN-29 another window cannot switch this one away");
-  assert.equal(saves, 2);
+  assert.equal(saves, 3);
   removed = true;
   ready = Promise.withResolvers<boolean>();
   ready.resolve(false);
@@ -2581,6 +2581,28 @@ test("MLN-06 a switch waits for drafts, stays on failure and keeps the last choi
   await menu.refresh();
   assert.equal(menu.current(), "i2");
   assert.equal(calls.length, 1);
+});
+
+for (const delay of ["initial", "switch", "read"]) test("MLN-06 edits made during a delayed " + delay + " are not disposed", async () => {
+  const gate = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  let dirty = false, current: string | null = delay === "initial" ? "i1" : null;
+  const menu = mainlinePanel(async () => !dirty).mount();
+  requestHandler = async path => {
+    const selecting = path === "/api/mainline/switch";
+    if (selecting) current = "i1";
+    if (current && selecting === (delay === "switch")) { started.resolve(); await gate.promise; }
+    return launchView(current);
+  };
+  if (delay !== "initial") await menu.refresh();
+  const switching = delay === "initial" ? menu.refresh() : menu.switchTo("i1");
+  await started.promise;
+  dirty = true;
+  gate.resolve();
+  await switching;
+  assert.equal(menu.current(), null);
+  dirty = false;
+  await menu.switchTo("i1");
+  assert.equal(menu.current(), "i1");
 });
 
 test("mainline switcher surfaces refresh error without wiping hydrated items", async () => {

@@ -9,9 +9,9 @@ export const sideRootOf = (id: string) =>
     '#side-panel [data-side-pane-tab="' + CSS.escape(id) + '"] > [data-work-surface]',
   );
 
-// Saving a document can change its title. Only the target, group membership and focus matter here.
+// Saving can change a title. Only the cover, target, group membership and focus must stay put.
 const position = (state: Layout) => JSON.stringify([
-  state.focusedPaneId,
+  state.exclusive, state.focusedPaneId,
   state.panes?.map(pane => [pane.id, pane.activeTabId, pane.viewPlugin,
     pane.tabs.map(tab => [tab.id, tab.plugin, tab.itemId, tab.groupId, tab.pinned])]),
   state.side.blocks.map(tab => [tab.id, tab.plugin, tab.item]),
@@ -27,7 +27,7 @@ export async function saveClosingPages(getState: () => Layout, roots: HTMLElemen
   for (const root of roots) saving.add(root);
   try {
     const saved = await transition.saveBeforeMove(roots[0]!, ...roots.slice(1)).catch(() => false);
-    if (getState() !== state || state.exclusive || before !== position(state) ||
+    if (getState() !== state || before !== position(state) ||
       roots.some((root, i) => !root.isConnected || root.parentElement !== owners[i]![0] || root.dataset.paneTab !== owners[i]![1]))
       return false;
     if (!saved) showToast?.(globalThis.t.text("common.parent.draft-could-not-be-saved-return-page-try"), true);

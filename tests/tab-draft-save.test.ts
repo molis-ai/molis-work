@@ -57,7 +57,8 @@ test("MLN-06 switching matters saves both open drafts or leaves both pages in pl
   assert.equal(await leaveItem(), false);
   assert.deepEqual(events, ["resume " + a.id, "resume " + b.id, "notice"]);
   failed = false;
-  assert.equal(await leaveItem(), true);
+  state.exclusive = "market";
+  assert.equal(await leaveItem(), true, "the project menu works while the market covers the same tabs");
   assert.equal(ops.focused(state).activeTabId, b.id);
 });
 

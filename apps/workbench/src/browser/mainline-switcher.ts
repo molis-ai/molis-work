@@ -36,6 +36,7 @@ export interface MainlineSwitcherHost {
   route(path: string): string;
   showToast(message: string | unknown, isError?: boolean): void;
   openHome(): void;
+  readonly itemAtOpen?: string | null;
   beforeSwitch?(): Promise<boolean> | undefined;
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
@@ -366,16 +367,21 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
       if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
-      const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current, stood = view;
-      if (changed && !firstRead) {
+      const firstRead = !hydrated, prev = (firstRead ? host.itemAtOpen : lastCurrent) ?? null, stood = view;
+      if (prev !== next.mainline.current) {
         const ready = saveBeforeSwitch();
-        if (ready && (!await ready || generation !== readGeneration)) return null;
+        if (ready && !await ready) {
+          if (!firstRead) return null;
+          next = { ...next, mainline: { ...next.mainline, current: prev } };
+        }
+        if (generation !== readGeneration) return view;
       }
+      const changed = prev !== next.mainline.current;
       take(next);
       const turned = firstRead ? [] : turnedSince(stood, view); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
-      if (emit || changed) {
+      if (emit || changed || firstRead && prev) {
         announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then));
       }
       // Their page says it where they stand; anywhere else in the window the person is told.
@@ -407,6 +413,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       // Only a later switch puts this one off. Reads of the matters come and go beside it (the switch itself sets one going) and give way to it.
       if (switchToken !== switchGeneration) return;
+      // Pages are editable while both requests run. Include later typing and newly opened pages before changing the layout.
+      const final = saveBeforeSwitch();
+      if (final && (!await final || switchToken !== switchGeneration || prev !== view.mainline.current)) return;
       ++readGeneration;
       take(next); hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
       announceWorkItemChange(view, prev, firstEntry && next.mainline.current === itemId);

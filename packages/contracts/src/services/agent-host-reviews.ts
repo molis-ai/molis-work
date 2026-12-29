@@ -222,7 +222,7 @@ export interface AgentReviewRequest {
   requested_at: string;
 }
 
-export const AGENT_REVIEW_REMEMBER = ["permanent", "files"] as const;
+export const AGENT_REVIEW_REMEMBER = ["permanent", "files", "conversation"] as const;
 export type AgentReviewRemember = typeof AGENT_REVIEW_REMEMBER[number];
 
 export interface AgentReviewDecisionInput {
@@ -235,6 +235,8 @@ export interface AgentReviewDecisionInput {
   /**
    * "permanent" stores a lasting UPS allow for this in-boundary command, MCP tool or ordinary desktop app (Decision 70); "files" stores one for
    * the same command with another file of the folder and ending the card names (`AgentCommandReviewDocument.same_files`, 115-2).
+   * "conversation", on the card that asks before each next step only: this conversation asks no more before its steps, as when the person
+   * turns that off (`step_pause_mode`). It allows nothing else, and is taken back by turning it on again.
    */
   remember?: AgentReviewRemember;
   /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */

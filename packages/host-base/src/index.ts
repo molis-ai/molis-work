@@ -96,7 +96,7 @@ export {
   capturePageTransport,
   captureWebSessionAuthority,
   connectionClosed,
-  controlTokenMatches,
+  secretMatches,
   currentWebRequest,
   handleWebSessionHttp,
   outsideWebSessionRequest,

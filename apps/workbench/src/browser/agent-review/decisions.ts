@@ -2,7 +2,7 @@ import type { AgentReviewDecisionInput } from "@molis-ai/molis-work-contracts/se
 
 /** One card's answer as the page sends it; the person comes from the protected entry. */
 export type ReviewDecision = Omit<AgentReviewDecisionInput, "actor_id">;
-export type DeckChoice = "approve" | "always" | "files" | "skip" | "note" | "fix" | "later";
+export type DeckChoice = "approve" | "always" | "files" | "no-more" | "skip" | "note" | "fix" | "later";
 
 /** One card's answer in a round's deck (105-1b scheme D), as the page holds it; `null` is not chosen. */
 export interface AgentReviewDeckPick {
@@ -25,8 +25,8 @@ export function agentReviewDeckDecisions(picks: readonly AgentReviewDeckPick[], 
   const answered = picks.flatMap((pick): ReviewDecision[] => {
     if (!pick.choice || pick.choice === "later") return [];
     const note = pick.choice === "note" || pick.choice === "fix" ? (pick.note ?? "").trim() : "";
-    const decision = pick.choice === "approve" || pick.choice === "always" || pick.choice === "files" ? "approve" : "reject";
-    const remember = pick.choice === "always" ? "permanent" : pick.choice === "files" ? "files" : null;
+    const decision = pick.choice === "skip" || pick.choice === "note" || pick.choice === "fix" ? "reject" : "approve";
+    const remember = pick.choice === "always" ? "permanent" : pick.choice === "files" ? "files" : pick.choice === "no-more" ? "conversation" : null;
     return [{ review_id: pick.review_id, version: pick.version, decision, ...(note ? { note } : {}), ...(remember ? { remember } : {}),
       ...(decision === "approve" && pick.folder ? { folder: pick.folder } : {}) }];
   });

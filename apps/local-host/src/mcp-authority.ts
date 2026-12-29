@@ -1,4 +1,4 @@
-import { sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { sameActionReference, actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import path from "node:path";
 import {
   actionMcpToolDefinition,
@@ -148,7 +148,7 @@ export function mcpResidentUnavailable(error: unknown): error is ActionError {
 
 /** Reject invalid/management/forged context calls before discovery can have a startup side effect. */
 export function assertMcpStartInput(audience: "runtime" | "management", name: string, input: Record<string, unknown>): void {
-  if (typeof name !== "string" || !input || typeof input !== "object" || Array.isArray(input)) {
+  if (typeof name !== "string" || !isRecord(input)) {
     throw new ActionError("actions.input_invalid", "Invalid MCP tool name or argument shape", { text_key: "common.error.invalid" });
   }
   if (audience === "runtime" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name)) {

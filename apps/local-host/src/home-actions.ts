@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { HOME_DOCK_USE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -6,11 +6,11 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWork
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json, errorCode, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
-import { hostLog, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
+import { hostLog, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { functionsModelAvailable, parseRuleKey, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { createProjectJudgments, type JudgmentUsePorts, type ProjectJudgments } from "./judgment-uses.js";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
@@ -255,11 +255,15 @@ const judgmentProperties = {
 const resultSchema = { type: "object", properties: { judgments: { type: "array", items: { type: "object", properties: judgmentProperties, required: Object.keys(judgmentProperties) } } }, required: ["judgments"] };
 
 /** The home page's next step. Its options are the offers plugins declare, so its default rule is assembled from the effective Manifests. */
+const HOME_DOCK_TITLE_KEY = "workbench.home.judgment-use.title";
 export const homeDockUse: JudgmentUse = {
-  use_id: HOME_DOCK_USE_ID, title: "首页下一步",
-  description: "根据首页事项内容推荐下一步，保留判断记录，由用户选择执行。",
-  trigger: "插件事项到达或用户重新判断；按所选规则声明的对象类型适用", subject_kinds: [], option_source: "subject-offers",
+  use_id: HOME_DOCK_USE_ID, title: "Home next steps", title_text: { key: HOME_DOCK_TITLE_KEY },
+  description: "Recommend next steps from the content of a Home item and keep the judgment. The person chooses what to run.", description_text: { key: "workbench.home.judgment-use.description" },
+  trigger: "When a plugin item reaches Home or the person asks to evaluate it again; only for the object kinds the chosen rule declares", trigger_text: { key: "workbench.home.judgment-use.trigger" },
+  subject_kinds: [], option_source: "subject-offers",
 };
+/** Home's place in the lists of where rules are used, as this caller reads it. */
+const homeSlotTitle = (caller: ActionCallContext): string => modelReadsAction(caller) ? homeDockUse.title : readWorkbenchText(HOME_DOCK_TITLE_KEY);
 const HOME_JUDGE_PERMISSIONS = ["home:read", "model:invoke"];
 
 const define = <O>() => <const S extends ActionSchema>(id: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
@@ -313,11 +317,9 @@ export interface HomeJudgmentServices {
 export const HOME_JUDGMENT_USES: readonly JudgmentUse[] = [homeDockUse];
 export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homeSlotActions), ...HOME_PLATFORM_ACTIONS, ...Object.values(draftReferenceActions)];
 
-const HOME_MODEL_TITLE = "Home next steps";
-
-const offerRevision = (offers: HomeActionOffer[]) => createHash("sha256").update(canonicalJsonText(offers
+const offerRevision = (offers: HomeActionOffer[]) => sha256CanonicalJson(offers
   .map(({ recommendation_key, source, action, input }) => ({ recommendation_key, source, action, input }))
-  .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)))!).digest("hex");
+  .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)), "omit");
 
 const referenceAvailable = (directory: readonly ActionView[], reference: ActionReference) => directory.some(action =>
   isExactAction(action, reference) && action.availability.available);
@@ -401,7 +403,7 @@ async function judgeHomeSubject(dock: HomeDockRuntime, caller: ActionExecutionCo
     caller.signal?.throwIfAborted();
     // With no model to ask, or a rule edited or withdrawn meanwhile, there was no judgment, so nothing is recorded as one.
     if (judgmentNotAnswered(error)) throw error;
-    result = { status: "needs_review", suggested_behavior_ids: [], error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" };
+    result = { status: "needs_review", suggested_behavior_ids: [], error_code: errorCode(error) ?? "actions.judgment_failed" };
   }
   return recordHomeDockJudgment(dock, caller, state, slot, result);
 }
@@ -458,7 +460,7 @@ async function readHomeDockRecommendations(dock: HomeDockRuntime, caller: Action
 /** The slot as the lists of places show it: a home page always has one, with or without a rule. */
 const homeSlots = (dock: HomeDockRuntime, caller: ActionCallContext) => {
   const slot = dock.slot(), empty = { slot_id: homeDockSlotId(dock.projectId), rule: null, enabled: false, revision: null };
-  return { use_id: HOME_DOCK_USE_ID, slots: [{ ...(slot ?? empty), title: modelReadsAction(caller) ? HOME_MODEL_TITLE : homeDockUse.title, href: homeHref(dock.projectId) }] };
+  return { use_id: HOME_DOCK_USE_ID, slots: [{ ...(slot ?? empty), title: homeSlotTitle(caller), href: homeHref(dock.projectId) }] };
 };
 const homeHref = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/`;
 
@@ -519,7 +521,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         const current = slot();
         return {
           function_key: current?.enabled ? ruleFunctionKey(current.rule) : null, capabilities,
-          slot: current && modelReadsAction(caller) ? { ...current, title: HOME_MODEL_TITLE } : current,
+          slot: current && { ...current, title: homeSlotTitle(caller) },
           functions: usable.flatMap(rule => rule.function_key ? [{ function_key: rule.function_key, name: rule.title }] : []),
         };
       }),

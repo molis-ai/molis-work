@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginContribution,
@@ -15,7 +15,7 @@ import type {
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePluginManifest, type KeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
 import { outsidePluginAction } from "./action-scope.js";
@@ -42,6 +42,7 @@ import {
   assertPresentationAdmitted,
   assertStartIdentity,
   assertStartable,
+  declaredPermissions,
   holdsInstalledEdition,
   installationGrants,
   isIdentityFailure,
@@ -56,7 +57,6 @@ import {
   withPackageSource,
   withoutPendingConsents,
   type InProcessAdmission,
-  type InstallLocks,
   type PluginOwners,
   type PresentationAdmission,
   type ReleasePackages,
@@ -154,11 +154,8 @@ export function normalizeErrorCode(value: string): string {
 }
 
 export function safeErrorCode(error: unknown): string {
-  if (error && typeof error === "object" && "code" in error) {
-    const code = (error as { code?: unknown }).code;
-    if (typeof code === "string") return normalizeErrorCode(code);
-  }
-  return "plugin.executor_failed";
+  const code = errorCode(error);
+  return code === undefined ? "plugin.executor_failed" : normalizeErrorCode(code);
 }
 
 /** Safe numeric store-version mismatch fields (`found`, `expected`, `recorded_version`, `declared_version`), never paths or raw error strings. */
@@ -240,7 +237,7 @@ export interface RuntimeState {
   readonly definitions: Map<string, PluginDefinition>;
   readonly contributions: OfferedContributions;
   readonly contexts: Map<string, ReturnType<typeof createActivationContext>>;
-  readonly locks: InstallLocks;
+  readonly locks: KeyedQueue;
   readonly starting: Map<string, { readonly promise: Promise<PluginLifecycleReceipt>; readonly waiters: Set<StartWaiter> }>;
   readonly actionDisposers: Map<string, () => void>;
   readonly startedAt: string;
@@ -258,6 +255,11 @@ const installationCleanup = (record: PluginInstanceRecord): PluginInstallationCl
 /** `record` as the owner of the folder named for its UUID when `manifest` declares owner files. */
 const claimingOwnerFiles = (record: PluginInstanceRecord, manifest: PluginManifest): PluginInstanceRecord =>
   manifest.owner_files !== undefined && record.holds_owner_files !== true ? { ...record, holds_owner_files: true } : record;
+const isRevoked = (s: RuntimeState, installId: string): boolean => s.contexts.get(installId)?.revoked() === true;
+const disabledDuring = (phase: "startup" | "recovery"): ActionError =>
+  pluginErrors.state_invalid(`Plugin disabled during ${phase}`, { key: "workbench.home-plugin-page.plugin-disabled" });
+const saveCrashed = (s: RuntimeState, current: PluginInstanceRecord, error: unknown): void =>
+  s.repository.saveFrom(current, { ...current, state: "crashed", last_error_code: safeErrorCode(error), updated_at: runtimeNow(s) });
 const hasLiveInstance = (s: RuntimeState, installId: string): boolean => s.contributions.has(installId) && s.contexts.has(installId);
 const liveContext = (s: RuntimeState, installId: string): PluginStartContext | null => s.contexts.get(installId)?.context ?? null;
 
@@ -439,11 +441,11 @@ export async function upgradePluginRecord(s: RuntimeState, given: Parameters<Plu
     if (current.plugin_id !== target.plugin_uuid) throw pluginErrors.definition_conflict("Upgrade target UUID does not match the installed plugin", { key: "common.error.invalid" });
     assertStartIdentity(input.definition, s.options.owners, s.options.inProcess, s.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
     assertPresentationAdmitted(target, s.options.assertPresentation);
-    const declaredPermissions = new Set(target.permissions.map(permission => permission.permission));
-    if (input.grants !== undefined && current.grants.some(permission => declaredPermissions.has(permission) && !input.grants!.includes(permission))) {
+    const declared = new Set(declaredPermissions(target));
+    if (input.grants !== undefined && current.grants.some(permission => declared.has(permission) && !input.grants!.includes(permission))) {
       throw pluginErrors.grant_denied("Upgrade would drop existing grants", { key: "workbench.plugin-runtime.error.upgrade-permissions" });
     }
-    const targetGrants = normalizeGrants(target, input.grants ?? [...declaredPermissions]);
+    const targetGrants = normalizeGrants(target, input.grants ?? [...declared]);
     const deployment = input.deployment ?? current.deployment;
     const entrypoint = selectedEntrypoint(target, deployment);
     const stopped = current.state === "running"
@@ -528,15 +530,15 @@ async function startPluginOnce(s: RuntimeState, installId: string, control?: Par
     const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => s.executor.start(definition, activateContext(s, current, definition), control?.openingPartition));
     if (handle) {
       startedContext = liveContext(s, installId);
-      if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
+      if (isRevoked(s, installId)) throw disabledDuring("startup");
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
       startedContext = null; // Redemption owns cleanup if it rejects the contribution.
       await s.redeem(definition, current, handle.contribution, handle.actor_id, onCleanup);
       startedContext = liveContext(s, installId);
-      if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
+      if (isRevoked(s, installId)) throw disabledDuring("startup");
     }
-    if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
+    if (isRevoked(s, installId)) throw disabledDuring("startup");
     if (beforeEffect) await beforeEffect();
     assertCurrent?.();
     const updated = startedInstall(current, runtimeNow(s));
@@ -544,13 +546,13 @@ async function startPluginOnce(s: RuntimeState, installId: string, control?: Par
     return runtimeReceipt(s, "start", updated, false);
   } catch (error) {
     onCleanup?.();
-    const cancelled = !isIdentityFailure(error) && s.contexts.get(installId)?.revoked() === true;
+    const cancelled = !isIdentityFailure(error) && isRevoked(s, installId);
     revokeRuntimeContext(s, installId);
     await stopActivation(startedContext ? { context: startedContext, definition } : undefined, s.executor);
-    if (cancelled) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
+    if (cancelled) throw disabledDuring("startup");
     if (beforeEffect) await beforeEffect();
     assertCurrent?.();
-    s.repository.saveFrom(current, { ...current, state: "crashed" as const, last_error_code: safeErrorCode(error), updated_at: runtimeNow(s) });
+    saveCrashed(s, current, error);
     throw startRefusal(error);
   }
 }
@@ -578,7 +580,7 @@ export async function stopPluginOnce(s: RuntimeState, installId: string, preserv
   } catch (error) {
     s.contributions.delete(installId);
     if (externallyClosed) throw pluginErrors.executor_failed("Plugin stop failed", { key: "workbench.plugin-runtime.error.stop-failed" });
-    s.repository.saveFrom(current, { ...current, state: "crashed" as const, last_error_code: safeErrorCode(error), updated_at: runtimeNow(s) });
+    saveCrashed(s, current, error);
     throw pluginErrors.executor_failed("Plugin stop failed and was recorded as a crash", { key: "workbench.plugin-runtime.error.stop-failed" });
   }
   s.contributions.delete(installId);
@@ -618,21 +620,21 @@ export async function recoverPluginOnce(s: RuntimeState, installId: string, rele
     const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => s.executor.start(definition, activateContext(s, current, definition)));
     if (handle) {
       startedContext = liveContext(s, installId);
-      if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
+      if (isRevoked(s, installId)) throw disabledDuring("recovery");
       await s.redeem(definition, current, handle.contribution, handle.actor_id);
       startedContext = liveContext(s, installId);
     }
-    if (s.contexts.get(installId)?.revoked() === true) throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
+    if (isRevoked(s, installId)) throw disabledDuring("recovery");
     const updated = startedInstall(current, runtimeNow(s), 0);
     publishActivation(s, stage, definition, updated, handle?.contribution);
     return runtimeReceipt(s, "recover", updated, false);
   } catch (error) {
     // Interrupted by a stop, the recovery is cancelled: no attempt is counted, and a release puts the quarantine back as it was.
-    const cancelled = !isIdentityFailure(error) && s.contexts.get(installId)?.revoked() === true;
+    const cancelled = !isIdentityFailure(error) && isRevoked(s, installId);
     revokeRuntimeContext(s, installId);
     await stopActivation(startedContext ? { context: startedContext, definition } : undefined, s.executor);
     if (cancelled && releaseQuarantine) s.repository.saveFrom(stage, { ...current, updated_at: runtimeNow(s) });
-    if (cancelled) throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
+    if (cancelled) throw disabledDuring("recovery");
     const quarantined = !isIdentityFailure(error) && (releaseQuarantine || recoveryCount >= maxAttempts);
     const updated = {
       ...current, state: quarantined ? "quarantined" as const : "crashed" as const,
@@ -669,7 +671,7 @@ export async function uninstallPluginOnce(s: RuntimeState, installId: string, op
     try { if (activation) await outsidePluginAction(() => s.executor.stop(activation.definition, activation.context)); }
     catch (error) {
       revokeRuntimeContext(s, installId);
-      s.repository.saveFrom(current, { ...current, state: "crashed", last_error_code: safeErrorCode(error), updated_at: runtimeNow(s) });
+      saveCrashed(s, current, error);
       throw pluginErrors.executor_failed("Plugin stop failed during uninstall after permissions were revoked", { key: "workbench.plugin-runtime.error.uninstall-stop-failed" });
     }
   }

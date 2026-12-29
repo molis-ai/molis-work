@@ -8,7 +8,7 @@ import { ActionError, asActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID
 import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
-import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorFromResponse, actionErrorResponse, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ASSET_BLOBS_DIRECTORY, ATOMIC_WRITE_STAGING_NAME, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
   inspectSealedSecretsSnapshot, isPathWithin, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
@@ -211,7 +211,7 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
 const COPIED_LAST: readonly string[] = ["home", ASSET_BLOBS_DIRECTORY];
 const copyOrder = (dirPath: string) => (a: string, b: string) => {
   const rank = (name: string) => COPIED_LAST.indexOf(within(dirPath ? `${dirPath}/${name}` : name) ?? "");
-  return rank(a) - rank(b) || (a < b ? -1 : Number(a > b));
+  return rank(a) - rank(b) || compareCodeUnits(a, b);
 };
 
 async function copyHome(home: string, data: string, online: boolean, signal: AbortSignal | undefined, assertCurrent: () => void): Promise<HomeSnapshotEntry[]> {

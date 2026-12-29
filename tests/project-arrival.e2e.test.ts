@@ -16,13 +16,40 @@ import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
-import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
+import { markNativeWindow, NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
 
 /** The width sweeps treat windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
 const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
   command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
 import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
+
+test("native navigation keeps the window buttons on the same center line as each page's controls", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, origin, projectId, navigate, setViewport, evaluate } = browser;
+  await markNativeWindow(command, sessionId);
+  for (const [path, controls] of [
+    ["/", [".arrival-brand > svg", "[data-global-search-open]"]],
+    ["/onboarding?mode=new-project", [".arrival-brand > svg", "#cx-skip"]],
+    [`/projects/${projectId}/`, ["[data-directory-toggle]"]],
+    // This settings page opens on its own. Ordinary settings links open inside the workbench.
+    ["/settings/update?desktop=running", [".project-preferences-chrome > span", ".project-preferences-chrome > a"]],
+  ] as const) {
+    await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    for (const width of [1180, 760, 460, 761, 1600]) {
+      await setViewport(width, 760);
+      const [bar, ...items] = await evaluate<{ left: number; y: number }[]>(`["header[data-tauri-drag-region]", ...${JSON.stringify(controls)}].map(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return { left: rect.left, y: rect.top + rect.height / 2 };
+      })`);
+      const center = width > 760 ? 26 : 24;
+      assert.equal(bar.y, center, `${path} at ${width}px would move the native buttons`);
+      assert.equal(items[0].left, 88, `${path} at ${width}px would move the first control`);
+      items.forEach(({ y }, i) => assert.ok(Math.abs(y - center) <= 1, `${path} at ${width}px: ${controls[i]} is centered at ${y}`));
+    }
+  }
+});
 
 // The project list in a real browser (docs/design/whole-product, 项目入口): names set like a film's credits, one of them in focus, one
 // line under them, the workbench's bar. These follow a person through it — which name is in focus, what the keys and the pointer do,
@@ -100,8 +127,8 @@ async function openChooser(t: TestContext, line = keptLine()) {
   const open = async (path = "/", mode: "pass" | "hold" | "fail" = "pass") => {
     await briefs(mode);
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
-    // The initial line is server-rendered. The chooser sets the letters after it binds the arrow keys.
-    await waitFor("document.querySelector('#row-personal .credit-letter')");
+    // Only the chooser binds the arrow keys and adds letters. Project pages wait for their own surface.
+    if (path === "/") await waitFor("document.querySelector('#row-personal .credit-letter')");
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
   return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };
@@ -112,6 +139,7 @@ const selected = "document.querySelector('.chooser').dataset.selected";
 const shown = "document.querySelector('.credit[aria-current]').dataset.id";
 const rowIds = "[...document.querySelectorAll('.credits .credit')].map(row => row.dataset.id)";
 const lineText = "document.querySelector('#chooser-line').textContent";
+const emptyProjectLines = [zh("workbench.project-line.begin"), zh("workbench.project-line.not-kept")];
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
 const find = "[data-global-search-open]";
 
@@ -122,7 +150,7 @@ test("the list opens on the project last opened, says where it stands, and Enter
   await view(1440);
   await chooser.command("Network.enable", {}, chooser.sessionId);
   const reads: string[] = [];
-  const routes = ["/api/assistant/surface-kinds", "/api/assistant/executors"];
+  const routes = ["/api/assistant/surface-kinds"];
   t.after(chooser.on("Network.requestWillBeSent", ({ request }) => {
     const { pathname } = new URL((request as { url: string }).url);
     if (routes.some(route => pathname.endsWith(route))) reads.push(pathname);
@@ -296,7 +324,7 @@ test("the arrow keys bring another name into focus and the line follows; what th
   assert.equal(await evaluate(selected), projectId, "looking is not choosing");
   await press("End");
   assert.equal(await evaluate(shown), others[2]);
-  await waitFor(`/还没有事项|还没存过/.test(${lineText})`);
+  await waitFor(`${JSON.stringify(emptyProjectLines)}.includes(${lineText}.trim())`);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.credit')].map(row => [row.style.getPropertyValue('--d'), row.tabIndex])"), [["3", -1], ["3", -1], ["2", -1], ["1", -1], ["0", 0]], "the rest stand back by how far they are, and are not tab stops");
   await press("Home");
   await press("ArrowDown"); await press("ArrowDown");
@@ -360,7 +388,7 @@ test("going down the names asks the Host for nothing: each brings its line with 
     return { shown, down, back: ${lineText} };
   })()`);
   assert.equal(burst.shown, others[2], "four names down");
-  assert.match(burst.down, /还没有事项|还没存过/);
+  assert.ok(emptyProjectLines.includes(burst.down.trim()), burst.down);
   assert.ok(burst.back.includes(FRONT), "and back at the first, its own again");
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await evaluate<string[]>("window.__asked.filter(url => url.includes('/api/projects/'))"), []);

@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import {
   activeLocale, boundWebRequestAuthenticated, handleWebSessionHttp, hostErrors, hostLog,
   localizeActionErrorResponse, localizeWebErrorBody, renewWebSession, webBrowserReadAuthenticated, webRequestAuthenticated,
@@ -5,7 +6,7 @@ import {
 import { LOCAL_JSON_CONTROL_BYTES, readRequestJson, withRecordedCallId } from "./native-plugin-http.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveWebLocale } from "./web-locale.js";
@@ -209,7 +210,7 @@ export function opaquePluginFramePolicy(policy: string, origin: string): string 
 }
 
 function headerMap(value: unknown): OutgoingHttpHeaders | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   return value as OutgoingHttpHeaders;
 }
 
@@ -391,7 +392,7 @@ export function redirectProjectShellEvents(request: IncomingMessage, response: S
  */
 export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<Record<string, unknown>> {
   const body = await readLocalWebJson(request, maximumBytes);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
+  if (!isRecord(body)) throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
   return body as Record<string, unknown>;
 }
 
@@ -424,7 +425,7 @@ export function awaitWebServerShutdown(server: Server, stopStreams: () => void, 
   const shutdown = () => disposal ??= (async () => {
     stopStreams();
     if (!listenerClosed) await new Promise<void>((resolve, reject) => close(error => {
-      if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") { reject(error); return; }
+      if (error && errorCode(error) !== "ERR_SERVER_NOT_RUNNING") { reject(error); return; }
       listenerClosed = true; resolve();
     }));
     await disposeTransport();

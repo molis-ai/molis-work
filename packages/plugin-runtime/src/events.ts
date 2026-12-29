@@ -30,6 +30,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertPluginActionCurrent, currentPluginInvocation, ledBy, outsidePluginAction, workBehind } from "./action-scope.js";
 import type { PluginActiveInstance, PluginHostLifecycle } from "./lifecycle.js";
+import { boundedErrorCode, drainWork } from "./lifecycle.js";
 
 // ── Event contract (formerly event-contract.ts) ────────────────────────────
 
@@ -80,6 +81,12 @@ export function buildEventContract(definition: PluginDefinition): PluginEventCon
 
 // ── Event recovery (formerly event-recovery.ts) ────────────────────────────
 
+/** Whether a contract subscribes to this type of event from this source. */
+function subscribesTo(contract: PluginEventContract | undefined, event: PluginEventSubscribeSource): boolean {
+  return contract?.subscribes.some(subscription => subscription.event_type_id === event.event_type_id
+    && subscription.type_version === event.type_version && subscription.from_plugin_ids.has(event.source_plugin_id)) ?? false;
+}
+
 interface RecoveryPorts {
   projectId: string;
   lifecycle: PluginHostLifecycle;
@@ -93,9 +100,7 @@ function recoveryView(ports: RecoveryPorts, cursor: PluginEventCursorRecord) {
     type_version: cursor.type_version, since_sequence: cursor.delivered_sequence, limit: 1,
   })[0] ?? null;
   const current = ports.lifecycle.installation(cursor.subscriber_plugin_id);
-  const subscribed = ports.lifecycle.contract(cursor.subscriber_plugin_id)?.subscribes.some(subscription =>
-    subscription.event_type_id === cursor.event_type_id && subscription.type_version === cursor.type_version
-      && subscription.from_plugin_ids.has(cursor.source_plugin_id));
+  const subscribed = subscribesTo(ports.lifecycle.contract(cursor.subscriber_plugin_id), cursor);
   const refusal = ports.closed ? { text_key: "common.error.service-stopping" }
     : !current?.running ? { text_key: "common.error.plugin-unavailable" }
     : current.install_id !== cursor.subscriber_install_id || current.installation_generation !== cursor.subscriber_generation
@@ -210,24 +215,10 @@ function isolatePayload(payload: unknown): unknown {
   return JSON.parse(json) as unknown;
 }
 
-function safeErrorCode(error: unknown): string {
-  if (error && typeof error === "object" && "code" in error) {
-    const code = (error as { code?: unknown }).code;
-    if (typeof code === "string" && /^[a-z][a-z0-9_.]{1,63}$/u.test(code)) return code;
-  }
-  return "plugin.subscriber_handler_failed";
-}
-
 function matchSubscribers(state: BusState, record: PluginEventRecord): string[] {
   const receivers: string[] = [];
   for (const pluginId of state.lifecycle.enabledPluginIds()) {
-    const contract = state.lifecycle.contract(pluginId);
-    if (!contract) continue;
-    const subscribed = contract.subscribes.some((subscription) =>
-      subscription.event_type_id === record.event_type_id
-      && subscription.type_version === record.type_version
-      && subscription.from_plugin_ids.has(record.source_plugin_id));
-    if (subscribed) receivers.push(pluginId);
+    if (subscribesTo(state.lifecycle.contract(pluginId), record)) receivers.push(pluginId);
   }
   return receivers;
 }
@@ -361,7 +352,7 @@ async function deliverEnvelope(state: BusState, envelope: Envelope): Promise<voi
   if (!envelopeCurrent(state, envelope)) return;
   if (subscriber === undefined) {
     // The cursor does not advance: the event stays pending until the subscriber is healthy again and `resume` replays it.
-    saveCursorOutcome(state, envelope, { advance: false, state: "retry_wait", code: readyError === undefined ? "plugin.subscriber_start_failed" : safeErrorCode(readyError) });
+    saveCursorOutcome(state, envelope, { advance: false, state: "retry_wait", code: readyError === undefined ? "plugin.subscriber_start_failed" : boundedErrorCode(readyError, "plugin.subscriber_handler_failed") });
     emitFailure(state, "plugin.subscriber_start_failed", pluginId, record, "Subscriber not ready, event retained for redelivery");
     return;
   }
@@ -411,7 +402,7 @@ async function deliverEnvelope(state: BusState, envelope: Envelope): Promise<voi
     saveCursorOutcome(state, envelope, { advance: true, state: "idle", code: null });
   } catch (error) {
     const revoked = controller.signal.aborted || !envelopeCurrent(state, envelope) || !subscriber.active();
-    saveCursorOutcome(state, envelope, { advance: dispatched && !revoked, state: dispatched ? revoked ? "quarantined" : "idle" : "retry_wait", code: safeErrorCode(error) });
+    saveCursorOutcome(state, envelope, { advance: dispatched && !revoked, state: dispatched ? revoked ? "quarantined" : "idle" : "retry_wait", code: boundedErrorCode(error, "plugin.subscriber_handler_failed") });
     emitFailure(state, !dispatched ? "plugin.subscriber_start_failed" : revoked ? "plugin.subscriber_revoked" : "plugin.subscriber_handler_failed", pluginId, record,
       !dispatched ? "Event retained before dispatch" : revoked ? "Subscriber revoked during handling, unconfirmed event quarantined" : "Event handler failed, no redelivery");
   } finally {
@@ -554,9 +545,7 @@ export class PluginEventBus implements PluginEventBusApi {
   async drain(): Promise<void> {
     const s = this.#state;
     // A delivery may enqueue more work (lazy activation, resume), and a revoked delivery's handler may still be unwinding after Promise.race settles.
-    for (let guard = 0; (s.tails.size > 0 || s.settling.size > 0) && guard < 1000; guard += 1) {
-      await Promise.all([...s.tails.values(), ...s.settling]);
-    }
+    await drainWork(() => [...s.tails.values(), ...s.settling]);
   }
 
   observeFailures(listener: (failure: PluginEventDeliveryFailure) => void): () => void {

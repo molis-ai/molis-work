@@ -242,6 +242,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(renderMolisWorkSettings({
     section, capabilities,
+    panel_only: embedded && (section === "models" || section === "subscription"),
     ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
     context_project: contextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
     projects, diagnostics: composition.installationDiagnostics(personProjects.length), ...page,

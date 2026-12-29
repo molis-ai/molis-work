@@ -1,8 +1,8 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
-  controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
+  secretMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
   revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated,
   WebSessions, webSurfaceSession, withWebSessionRequest,
 } from "@molis-ai/molis-work-host-base";
@@ -137,7 +137,7 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
     try { await pending; } finally { rootMaintenance.delete(pending); }
     return;
   }
-  if (entry && active() && controlTokenMatches(entry.token, request.headers["x-molis-work-control-token"])) {
+  if (entry && active() && secretMatches(entry.token, request.headers["x-molis-work-control-token"])) {
     if (refuseTeamWrite(entry, request, response, url)) return;
     entry.responses.set(response, active);
     response.once("close", () => entry.responses.delete(response));
@@ -216,7 +216,7 @@ async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: Select
  */
 function admitDesktopShell(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage): void {
   if (selected.space.kind === "local" || ctx.account.preparing() || !ctx.native(request)
-    || !controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"])) return;
+    || !secretMatches(ctx.rootToken, request.headers["x-molis-work-control-token"])) return;
   request.headers["x-molis-work-control-token"] = token;
 }
 
@@ -284,7 +284,7 @@ async function handleSpaceWebRequest(
   }
   if (url.pathname.startsWith("/api/sync")) { await handleSpaceSyncRoute(ctx, selected, token, request, response, url); return; }
   if (accountPath) {
-    const authToken = entryRequest || ctx.native(request) || controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"]) ? ctx.rootToken : protocolToken;
+    const authToken = entryRequest || ctx.native(request) || secretMatches(ctx.rootToken, request.headers["x-molis-work-control-token"]) ? ctx.rootToken : protocolToken;
     if (!authorizeLocalWebRequest(request, response, url, authToken, ctx.mutations)) return;
     if (!await (installationProtocol ? ctx.account.protocol.handle(request, response, url) : ctx.account(request, response, url, origin))) {
       sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown account route", { text_key: "common.error.endpoint-not-found" }));
@@ -318,7 +318,7 @@ async function handleSpaceWebRequest(
   token = ctx.tokenFor(selected);
   if (isTeamOrSpacesRoute(url.pathname)) { await handleSpaceTeamAndSpacesRoute(ctx, selected, token, request, response, url); return; }
   const supplied = request.headers["x-molis-work-control-token"];
-  if (supplied && !controlTokenMatches(token, supplied)) {
+  if (supplied && !secretMatches(token, supplied)) {
     if (["GET", "HEAD"].includes(request.method ?? "")) sendLocalWebRefusal(response, spaceChangedError());
     else refuseLocalWebRequest(response);
     return;
@@ -382,7 +382,7 @@ export function createSpaceWebServer(
       clearInterval(timer); ctx.stop();
       if (shutdown) await shutdown();
       else if (server) await new Promise<void>((resolve, reject) => server.close(err => {
-        if (err && (err as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
+        if (err && errorCode(err) !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
       }));
     }, "web_initialization_cleanup_failed");
   }

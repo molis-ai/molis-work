@@ -1,7 +1,8 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { isDeepStrictEqual } from "node:util";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginRemoteMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -43,7 +44,7 @@ function presentationReference(id: string): string {
 function parseStoredPresentation(raw: string): StoredPresentation | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    if (!isRecord(parsed)) return undefined;
     return parsed as StoredPresentation;
   } catch {
     return undefined;
@@ -52,7 +53,7 @@ function parseStoredPresentation(raw: string): StoredPresentation | undefined {
 
 function protocolStateOf(stored: StoredPresentation | undefined): string | undefined {
   const protocol = stored?.protocol;
-  if (!protocol || typeof protocol !== "object" || Array.isArray(protocol)) return undefined;
+  if (!isRecord(protocol)) return undefined;
   return typeof protocol.state === "string" && protocol.state.length > 0 ? protocol.state : undefined;
 }
 
@@ -117,7 +118,7 @@ export function mcpOAuthOrigins(method: PluginRemoteMcpMethodDeclaration): reado
 function publicOrigin(address: string, service: string): string {
   // The SDK already validates endpoint templates. Here the origin must also be fixed at install.
   const url = URL.parse(address);
-  const host = url?.hostname.replace(/^\[|\]$/gu, "") ?? "";
+  const host = url ? bareHostname(url.hostname) : "";
   if (!url || url.protocol !== "https:" || url.username || url.password || (isIP(host) ? !publicAddress(host) : !oauthPublicHostName(host))) {
     throw pluginErrors.declaration_invalid(`Service ${service} requires a fixed public HTTPS authorization origin`, { key: "common.error.invalid" });
   }
@@ -202,7 +203,7 @@ type Words = {
 };
 
 function stable(value: unknown): string {
-  return JSON.stringify(value, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+  return JSON.stringify(value, (_, item) => isRecord(item)
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 }
 

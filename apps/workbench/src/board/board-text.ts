@@ -1,4 +1,5 @@
 // The component board's words: the Workbench language resource's `catalog` sub-pack, read on demand (`/__ui/catalog*` only), never at production start-up.
+import { readFileSync } from "node:fs";
 import { registerCatalogBoardText } from "@molis-ai/molis-work-design-board";
 import { activeUiLocale, createTextReader, matchLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -70,7 +71,11 @@ registerCatalogBoardText((key, values) => {
 
 // The board opens in the skin a new Home wears, whatever this Home has chosen; the choice stays on <html> and one press shows it.
 const { id, revision } = BASELINE_SKIN.ref;
-export const studio = { scope: `${id}@${revision}`, css: renderSkinScope(BASELINE_SKIN) };
+export const studio = {
+  scope: `${id}@${revision}`,
+  css: renderSkinScope(BASELINE_SKIN),
+  script: readFileSync(new URL("./board-skin-client.js", import.meta.url), "utf8").trim(),
+};
 
 // The workbench normally owns the whole viewport. In a catalog iframe a vertical
 // gesture at either edge should continue into the board, even over an empty list.

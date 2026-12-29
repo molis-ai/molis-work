@@ -1,3 +1,4 @@
+import { isRecord } from "./json-value.js";
 /**
  * What an action card's controls hold, read back as the strings its input takes (specs/ai-interaction-experience H2, D26):
  * kept once, for every keeper of cards and the card that draws them.
@@ -64,7 +65,7 @@ export function instantIn(day: string, time: string, zone: string | undefined): 
  * instant it names in the person's zone. A moment that names none is sent as written, so the input's check says what is wrong.
  */
 export function cardInputValues(values: unknown, zone: string | undefined): Record<string, string> {
-  if (!values || typeof values !== "object" || Array.isArray(values)) return {};
+  if (!isRecord(values)) return {};
   return Object.fromEntries(Object.entries(values as Record<string, unknown>).map(([key, value]) => {
     if (typeof value === "string") return [key, value];
     // Several picks of a field that takes several go as their list; one pick, or none, as the one value.

@@ -30,7 +30,7 @@ Public entry: [src/index.ts](src/index.ts) (plus subpath `@molis-ai/molis-work-d
 | --- | --- |
 | [src/primitives/](src/primitives) | HTML helpers: overlay, navigation, layout, arrival, look cards, capability packs, work records, workspace frame, capsule |
 | [src/styles/primitives.ts](src/styles/primitives.ts) | `mw-*` CSS |
-| [resources/](resources) | Single source of tokens: `ui-spec.json`, `skins/` (default `pure-studio`), `fonts/`, and `registry.json` |
+| [resources/](resources) | Single source of tokens: `ui-spec.json`, `skins/` (default `garden-pottery`), `fonts/`, and `registry.json` |
 | [src/baseline.ts](src/baseline.ts) | Parses `resources/` via SDK `/ui` on load (throws `ui.baseline_invalid` on malformed baseline); Node-only |
 | [src/palette.ts](src/palette.ts) | Emits baseline CSS tokens (`renderPaletteTokens`, `renderShellTokens`, `renderShapeTokens`, `renderControlMetrics`, `renderPluginTintBindings`) |
 | [src/icons.ts](src/icons.ts) | Lucide library and icon sprite (`status-*` routes to shared state rings) |

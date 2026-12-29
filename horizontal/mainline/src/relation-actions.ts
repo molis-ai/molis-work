@@ -1,7 +1,7 @@
 import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResult, RelationPart, RelationsFindRequest, RelationsFindResult, RelationSuggestRequest, RelationSuggestResult, RelationUndoRequest, RelationWithdrawRequest } from "@molis-ai/molis-work-contracts/services/relations";
-import { actionErrorKind, resolveActionSubject, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, errorCode, resolveActionSubject, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
 import { dropLink, other, pluginBehind, readLinks, writeLink, type StoredLink } from "./links.js";
 import { type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
@@ -170,7 +170,7 @@ function namesFor(caller: ActionExecutionContext, client: ActionClient, { items,
         // Gone, or not the caller's to read: nothing is said of it. Anything else is a read that failed, and is said to be one.
         const kind = actionErrorKind(error);
         // Only its owner can say that it is gone. That nobody here reads it for the caller may as well be a permission they lack.
-        if (kind === "not_found") { if ((error as { code?: string }).code !== "actions.subject_unavailable") gone.add(key); } else if (kind === "forbidden") refused = true; else if (!aside.has(key)) failed = true;
+        if (kind === "not_found") { if (errorCode(error) !== "actions.subject_unavailable") gone.add(key); } else if (kind === "forbidden") refused = true; else if (!aside.has(key)) failed = true;
         return undefined;
       }
     })();

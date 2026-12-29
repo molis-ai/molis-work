@@ -5,7 +5,7 @@ import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loo
 import type { IntegrationProviderItem, IntegrationProviderPort, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
-import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { pollingSource, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 
 // ── Custom RSS & YouTube public feed validation ─────────────────────────────
 
@@ -180,7 +180,7 @@ export interface RssHttpState {
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  return isRecord(value) ? value : null;
 }
 function safeFailureCount(value: unknown): number {
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 999 ? Number(value) : 0;
@@ -370,7 +370,7 @@ function reader(conditional: boolean): IntegrationProviderPort {
           }
         }
       } catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+        const code = errorCode(error) ?? "";
         return failure(receipt ? "feed_parse_failed" : ["provider_protocol_invalid", "content_too_large", "provider_not_configured"].includes(code) ? code : "feed_unavailable");
       }
       if (partial && !items.length) return failure("budget_exhausted");

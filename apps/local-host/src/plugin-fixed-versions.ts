@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssetRef, type AssetUuid, type BlobHandle, isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -106,7 +107,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       const caller = scope.caller;
       // A write fence of the call (C-09): an action's own `beforeEffect`; a job or scene was already checked by the gate.
       const beforeEffect = () => "beforeEffect" in caller && typeof caller.beforeEffect === "function" ? caller.beforeEffect() : Promise.resolve();
-      const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
+      const declared = produces.find(type => sameArtifactType(type, input));
       if (!declared) throw new ActionError("actions.forbidden", "Plugin did not declare the artifact type", { text_key: "common.error.forbidden" });
       if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "Fixed version lacks an object kind or ID", { text_key: "common.error.invalid" });
       const { content } = input;
@@ -122,7 +123,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       // What the 成果库 could not list is refused here, before anything is kept, rather than kept where nobody would find it.
       assertOwnerVersionListable({ ...draft, version_uuid: versionUuid, ordinal: 1, fixed_at: new Date().toISOString() }, owner);
       const unchanged = (newest: PluginFixedVersion | null) => newest && newest.sha256 === sha256 && newest.media_type === mediaType
-        && newest.artifact_type_id === input.artifact_type_id && newest.schema_version === input.schema_version ? newest : null;
+        && sameArtifactType(newest, input) ? newest : null;
       const already = unchanged(reader.newestOpen(input.object_kind, input.object_id));
       if (already) return { version: already, ref: assetRefOf(owner, already), created: false };
       await blobs.put({ asset_uuid: versionUuid, owner, object_id: input.object_id, partition_id: partition, media_type: mediaType, content: bytes },

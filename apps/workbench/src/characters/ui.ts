@@ -85,7 +85,7 @@ export const CHARACTERS_STYLES = `
 
   .characters-group-label { margin: 12px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
   @container plugin-stage (max-width: 760px) { .characters-row { grid-template-columns: minmax(0, 1fr) 14px; } .characters-row-meta { grid-column: 1; justify-content: flex-start; } .characters-row-chevron { grid-row: 1; grid-column: 2; } }
-  .roles-link { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
+  .roles-link { color: var(--accent-strong); font-size: 12px; text-underline-offset: 3px; }
   .roles-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .roles-drawer .mw-drawer__shell { display: flex; flex-direction: column; }
   .roles-drawer__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -163,10 +163,9 @@ export const renderCharacterImport = () => `
   </dialog>
   <dialog class="mw-dialog mw-dialog--form characters-dialog" data-character-run-dialog aria-labelledby="character-run-heading">
     <div class="mw-form mw-dialog__shell"><header class="mw-form__header"><h2 id="character-run-heading">${uiText("workbench.characters.use")}</h2><p data-character-run-title></p></header><section class="mw-form__body">
-      <label>${uiText("workbench.characters.working-directory")}<select class="mw-input" data-character-run-workspace></select></label>
       <label>${uiText("workbench.characters.task")}<textarea class="mw-input" data-character-run-task rows="4" placeholder="${uiText("workbench.characters.task-example")}"></textarea></label>
-      <div class="characters-run-modes"><section><h3>${uiText("workbench.characters.internal")}</h3><p>${uiText("workbench.characters.internal-hint")}</p><p data-character-internal-status></p><details class="mw-disclosure"><summary>${uiText("workbench.characters.pick-skills")}</summary><div data-character-run-skills></div></details><button class="mw-btn mw-btn--primary" type="button" data-character-run-internal>${uiText("workbench.characters.continue-run")}</button></section>
-      <section><h3 data-character-native-name>${uiText("workbench.characters.local-agent")}</h3><p data-character-native-notice></p><button class="mw-btn mw-btn--secondary" type="button" data-character-run-native>${uiText("workbench.characters.start-native")}</button></section></div>
+      <div class="characters-run-modes"><section><h3>${uiText("workbench.characters.internal")}</h3><p>${uiText("workbench.characters.internal-hint")}</p><p data-character-internal-status></p><button class="mw-btn mw-btn--primary" type="button" data-character-run-internal>${uiText("workbench.characters.continue-run")}</button></section>
+      <section><h3 data-character-native-name>${uiText("workbench.characters.local-agent")}</h3><p data-character-native-notice></p><label>${uiText("workbench.characters.working-directory")}<select class="mw-input" data-character-run-workspace></select></label><button class="mw-btn mw-btn--secondary" type="button" data-character-run-native>${uiText("workbench.characters.start-native")}</button></section></div>
       <p role="status" class="characters-hint" data-character-run-notice></p></section><footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-character-run-close>${uiText("common.control.close")}</button></footer></div>
   </dialog>`;
 

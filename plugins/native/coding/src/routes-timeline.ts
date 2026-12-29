@@ -18,7 +18,7 @@ import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-wor
 import { agentHostCapabilities as agent, agentRoundOver, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isValidFibonacciStoryPoints } from "./active-steps.js";
-import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
+import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { CodingSessionRecord } from "./store.js";
 
 /** Coding routes for a session's timeline: its rounds as they run and as recorded, the TaskBoard, recovery and rewind, messages and background commands. */
@@ -144,7 +144,7 @@ const ROUTES: RouteMaker[] = [
         // silently lose history and could repeat effects after a restart.
         const session = { ...record, state: "reconcile-required" as const };
         return { session, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true, unreadable: true,
-          error: (error as { code?: string }).code === "agent.session_unknown"
+          error: errorCode(error) === "agent.session_unknown"
             ? codingText("coding.server.record-not-restored")
             : codingText("coding.server.record-unreadable") };
       }

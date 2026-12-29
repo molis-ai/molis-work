@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { forgetStoppedChild, pendingChildren } from "./assistant-sdk-children.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openThere, partSteps, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -35,8 +35,7 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
     assertSubtaskWork(store, actorId, binding);
     assertSubtaskRun(binding, latest);
     const takeBack = await ending?.begin("taken-back", control);
-    // The plugin controls the exact run in its own business session. Never
-    // substitute the last Assistant run for a later handover.
+    // The plugin controls the exact run in its own business session.
     await there?.stop();
     await ports.endOpen(child, control);
     if (!elsewhere && latest && !agentRoundOver(latest)) {
@@ -53,8 +52,7 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
 
 /**
  * What the plugin's conversation that carries a work is still at. The runtime that runs its rounds tells it, so one whose plugin was turned off
- * long after it ended holds nothing up; that plugin is needed only to stop, pause or go on with a round that is there. The earlier Assistant
- * session can stay on the Work after a handover. `what`: all of it where the conversation goes with it, else only the part, for what the person has
+ * long after it ended holds nothing up; that plugin is needed only to stop, pause or go on with a round that is there. `what`: all of it where the conversation goes with it, else only the part, for what the person has
  * going on there themselves is not the Assistant's to end.
  */
 async function openElsewhere(host: AgentHost, work: StoredWork, ports: { store: AssistantStore; actorId: string; executor: BoundExecutor }, what: There, caller?: AgentActionReviewControl) {
@@ -394,8 +392,7 @@ export function watchSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork
 }
 
 function isSubagentNotRunning(error: unknown): boolean {
-  const code = (value: unknown) => typeof value === "object" && value !== null && "code" in value ? (value as { code?: unknown }).code : undefined;
-  return code(error) === "SUBAGENT_NOT_RUNNING" || error instanceof Error && code(error.cause) === "SUBAGENT_NOT_RUNNING";
+  return errorCode(error) === "SUBAGENT_NOT_RUNNING" || error instanceof Error && errorCode(error.cause) === "SUBAGENT_NOT_RUNNING";
 }
 
 function reassigned() {

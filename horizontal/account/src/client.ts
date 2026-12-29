@@ -11,7 +11,7 @@ import type {
   SessionView,
   UserView,
 } from "@molis-ai/molis-work-contracts/services/account";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, readBoundedBody } from "@molis-ai/molis-work-plugin-sdk";
 import { parseResponseNamed, validDateTime } from "./tolerant-validate.js";
 import openapi from "./upstream/openapi.json" with { type: "json" };
 import schemas from "./upstream/schemas.json" with { type: "json" };
@@ -373,26 +373,7 @@ async function readBody(response: Response): Promise<unknown> {
   ) {
     throw accountFail.upstream("Invalid account service response");
   }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > MAX_BYTES) throw accountFail.upstream("Account service response exceeds its limit");
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
+  const bytes = await readBoundedBody(response, MAX_BYTES, () => accountFail.upstream("Account service response exceeds its limit"));
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {

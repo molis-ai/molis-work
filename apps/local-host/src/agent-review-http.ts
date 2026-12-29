@@ -2,7 +2,7 @@ import { drawReviewDocument } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { reviewSourceSummary };
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   agentAuthorizationActions,
@@ -119,8 +119,7 @@ export const agentReviewActions = {
     const held = await exactReviewPermission(entry.ports, input.review_id, input.version, input.lifetime);
     if (input.scope_version !== held.scopeVersion) throw new ActionError("actions.conflict", "Original operation scope changed", { text_key: "workbench.agent-review.error.scope-changed" });
     const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); held.assertPending();
+      assertCallerCurrent(caller); entry.page?.assertCurrent(); held.assertPending();
       if (input.mode === "automatic") held.assertCurrent();
     };
     const beforeEffect = async () => {
@@ -151,8 +150,7 @@ export const agentReviewActions = {
     }
     if (!projectId) throw missingReview();
     const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      assertCallerCurrent(caller);
       page?.assertCurrent();
       const holder = page ? null : ports.computerHolder?.() ?? null;
       const held = holder && sessions.has(holder.sessionId) ? holder.sessionId : null;
@@ -179,8 +177,7 @@ export const agentReviewActions = {
       revision: { type: "string", maxLength: 200 }, reason: { type: "string" } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      assertCallerCurrent(caller);
       page?.assertCurrent();
     };
     assertCurrent();

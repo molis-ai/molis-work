@@ -42,9 +42,10 @@ test("taken back or forgotten since it says so, and counts only what is still ke
 test("only what was kept since the person last spoke, one for each memory in the order it was", () => {
   const since = "2026-12-29T08:00:00.000Z", at = (second: number) => `2026-12-29T08:00:0${second}.000Z`;
   const all = [change("c", ["river"], { at: at(4) }), change("b", ["river"], { at: at(3), change_id: "later", kind: "auto_replaced" }), change("b", ["river"], { at: at(2) }), change("old", ["river"], { at: "2026-12-29T07:59:59.999Z" })];
-  assert.deepEqual(keptSince(all, since).map(one => one.change_id), ["later", "change-c"]);
-  for (const kind of ["auto_disabled", "removed", "merged", "edited", "spaces"] as const) assert.deepEqual(keptSince([change("a", ["river"], { kind })], since), [], kind);
-  assert.deepEqual(keptSince(all, "2026-12-29T08:00:05.000Z"), [], "their next message begins anew");
+  const ids = (from: readonly MemoryKept[], at: string) => [...keptSince(from, at)].map(one => one.change_id);
+  assert.deepEqual(ids(all, since), ["later", "change-c"]);
+  for (const kind of ["auto_disabled", "removed", "merged", "edited", "spaces"] as const) assert.deepEqual(ids([change("a", ["river"], { kind })], since), [], kind);
+  assert.deepEqual(ids(all, "2026-12-29T08:00:05.000Z"), [], "their next message begins anew");
 });
 
 test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {

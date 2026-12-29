@@ -442,6 +442,10 @@ test("saved model keys stay in personal settings, including when no provider has
   await section("connections");
   await ui.waitFor("document.querySelector('[data-box-input]')?.checkVisibility()");
   assert.doesNotMatch(String(await ui.evaluate("document.querySelector('[data-connectors-settings]').innerHTML")), /Offline Test Key|model-api/);
+  // A floating directory closes after choosing Connections. Reopen it before switching sections.
+  if (await ui.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'closed'")) {
+    await ui.click("[data-directory-toggle]");
+  }
   await section("models");
   const keys = "[data-model-saved-keys]";
   await ui.waitFor(`document.querySelector('${keys}')?.checkVisibility()`);

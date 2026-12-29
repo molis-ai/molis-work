@@ -173,7 +173,6 @@ async function modelPages(t: test.TestContext) {
       models: [{ model_id: "MiniMax-M3", enabled: true }] }),
   });
   assert.equal(saved.status, 200, await saved.text());
-  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
   const page = async (query: string) => {
     const response = await native(origin + "/settings/models" + query);
     assert.equal(response.status, 200);
@@ -192,6 +191,7 @@ test("model list HTML precedes both token and status, and managed GET joins its 
   const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal,
     assertCurrent() { if (observingGet) reading.resolve(); }, accessToken() { tokens++; return token.promise; } };
   t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
   const paths: string[] = [];
   globalThis.fetch = async input => {
     paths.push(String(input));
@@ -237,6 +237,7 @@ test("provider detail and drafts retain local account, track and choices without
   const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal,
     assertCurrent() {}, async accessToken() { tokens++; return "managed-test-token"; } };
   t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
   globalThis.fetch = async () => { requests++; return Response.json({ available_credits: "0" }); };
   const defaultText = readWorkbenchText("workbench.settings-models.default-used-wherever-no-model-chosen");
   for (const embed of ["", "&embed=1"]) {
@@ -411,11 +412,14 @@ test("managed GET checks workbench authority before reading and again after shar
     assertCurrent() {}, async accessToken() { return "token"; } };
   t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
   let reads = 0, revoked = false;
+  const preferences = new Map<string, string>();
   const models = {
-    getPreference: (key: string) => key === "model.active_track" ? "managed" : null,
+    getPreference: (key: string) => preferences.get(key) ?? null,
+    setPreference: (key: string, value: string) => preferences.set(key, value),
     list: () => assert.fail("managed selection must not load providers"),
     health: () => assert.fail("managed GET must not load health"),
   } as unknown as ModelProviderStore;
+  saveManagedPreferences(home, { active_track: "managed" }, models);
   const withCatalog = async <T>(_opts: unknown, fn: (catalog: never) => T | Promise<T>) => {
     reads++;
     return fn({ models } as never);

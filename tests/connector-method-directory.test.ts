@@ -117,6 +117,7 @@ test("every displayed official method has an executable host adapter and configu
         assert.ok(html.includes(`data-protocol="${method.kind}" data-protocol-service="${service.connector_id}"`));
       }
     }
+    // Model keys belong to model settings. Every other service has a row in this directory.
     assert.equal(html.includes(`data-connector-item="${service.connector_id}"`), service.connector_id !== "model-api", service.connector_id);
   }
   // Model keys are managed in personal model settings. A protected setup request still has its own form.

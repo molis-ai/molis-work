@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import test, {type TestContext} from 'node:test';
+import {readWorkbenchText} from '@molis-ai/molis-work-host-base';
 import {LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
 import {say} from '@molis-ai/molis-work-plugin-sdk/ui';
 import {changeMcpClientCredential, connectResidentAccount, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
@@ -161,6 +162,41 @@ test('A → B → A keeps the shared device Home separate from both personal rep
   await signIn('bob', {switchUser:true});
   await select('personal', 'bob');
   assert.deepEqual(await projects(), [bob]);
+});
+
+test('Local settings explain shared connections and keep the platform switch and default per account', async t => {
+  const {call, json, signIn, select} = await setup(t);
+  const view = async (path: string) => {
+    const response = await call(path);
+    assert.equal(response.status, 200, path);
+    return response.text();
+  };
+  const localNotice = async (local: boolean) => {
+    const connections = await view('/settings/connections');
+    assert.ok(connections.includes('data-connectors-settings'));
+    assert.equal(connections.includes(readWorkbenchText('workbench.settings-connector-guide.local-scope')), local);
+    const models = await view('/settings/models');
+    assert.ok(models.includes('data-managed-track'));
+    assert.equal(models.includes(readWorkbenchText('workbench.settings-models.managed-enable-local-hint')), local);
+    const draft = await view('/settings/models?new=1&template=deepseek');
+    assert.ok(draft.includes('data-model-api-key'));
+    assert.equal(draft.includes(readWorkbenchText('workbench.settings-models.local-key-scope')), local);
+  };
+  const endpoint = '/api/settings/models/managed';
+  const track = async () => {
+    const {managed} = await json(endpoint);
+    return [managed.active_track, managed.selected_model_id];
+  };
+  await signIn('alice');
+  await localNotice(false);
+  await select('local');
+  await localNotice(true);
+  await json(endpoint, 'POST', {active_track:'managed', model_id:'molis/deepseek-v4-pro'});
+  await signIn('bob', {switchUser:true});
+  assert.deepEqual(await track(), ['byok', 'molis/deepseek-flash']);
+  await json(endpoint, 'POST', {active_track:'byok'});
+  await signIn('alice', {switchUser:true});
+  assert.deepEqual(await track(), ['managed', 'molis/deepseek-v4-pro']);
 });
 
 test('Discussions know the person signed in: nobody gives a name, and each account keeps its own beside the device\'s', async t => {

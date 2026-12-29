@@ -28,7 +28,7 @@ import {
   type PluginConnectorPort,
   createSourceAccountClient,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sameActionReference, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -48,7 +48,7 @@ import { acceptsAccounts, catalogLabel } from "./integration-declarations.js";
 import type { StoredMcpConfiguration } from "./mcp-pool.js";
 import type { ConnectorConnectionStore } from "./store-connections.js";
 import {
-  hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
+  connectorBindingUseId, hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
 } from "./store-lifecycle.js";
 import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
 import {
@@ -101,6 +101,7 @@ type SourceRun = Parameters<PluginConnectorPort["pull"]>[2];
 /** One call on the account bound to a record, as `withAccountSource` hands it to the work it runs. */
 interface AccountSourceCall {
   readonly connection_id: string;
+  readonly registry: ConnectorIntegrations;
   readonly driver: ConnectorDriver;
   readonly signal: AbortSignal;
   readonly scope: NonNullable<ReturnType<ConnectorIntegrations["sourceAccount"]>>;
@@ -176,7 +177,7 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
           throw error;
         }
       } }) };
-    return work({ connection_id: account.connection_id, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
+    return work({ connection_id: account.connection_id, registry, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
       async provider(step) {
         try { return await runWithMolisWorkHome(home, () => untilAborted(step(), signal)); }
         catch (error) {
@@ -194,6 +195,41 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
 
 const sourceStopped = () => connectorSourcePullErrors.integration_unavailable("Source integration stopped during pull", { key: "workbench.connectors.error.source-stopped" });
 
+const deliveryChanged = () => connectorSourcePullErrors.connection_changed("Source delivery scope changed", { key: "workbench.connectors.error.source-changed" });
+
+/** A pending delivery is local to this record and grant. It confers no authority and contains no credential or account label. */
+function holdDelivery(home: string, registry: ConnectorIntegrations, target: PluginConnectionTarget, request: SourceRequest,
+  scope: AccountSourceCall["scope"], run: SourceRun, expected?: string): string {
+  const binding = { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id };
+  const read = () => {
+    if (!scope.live()) throw sourceStopped();
+    requireAccountGrant(scope);
+    requireAccountSource(registry, request.integration_id, target.service_id);
+    const service = registry.connectionService(target.service_id)!;
+    const account = accountOf(home, target);
+    if (!account) throw connectorSourcePullErrors.account_unavailable("No usable account for delivery", { key: "workbench.connectors.error.source-unbound" });
+    const id = account.connection_id;
+    const grant = withConnectorConnections(home, (store, protocol) => {
+      const authorized = store.authorizationGeneration(id);
+      if (!authorized) throw deliveryChanged();
+      const settings = protocol(id);
+      return [id, authorized, settings?.grantedScopes?.slice().sort(), settings?.scopesAssumed];
+    }, "required");
+    const use = connectorBindingUseId(home, id, binding);
+    const marker = sha256Json([binding, target.service_id, request.integration_id, scope.install_id, service.owner, service.installId,
+      grant, scope.origins, scope.readMethods, scope.readPosts, Object.keys(request.settings ?? {}).sort().map(k => [k, request.settings![k]])]);
+    return { marker, use };
+  };
+  const original = read();
+  if (expected !== undefined && original.marker !== expected) throw deliveryChanged();
+  // A stable grant can be used again after a restart. An in-flight commit also has to keep its exact uninterrupted binding.
+  run.retainProvider(() => {
+    const now = read();
+    if (now.use !== original.use || now.marker !== original.marker) throw deliveryChanged();
+  });
+  return original.marker;
+}
+
 async function pullAccountSource(
   options: ConnectorSourcePortOptions,
   target: PluginConnectionTarget,
@@ -205,7 +241,7 @@ async function pullAccountSource(
     const receipt = refusal(request.integration_id);
     recordPull(home, target, null, request.integration_id, source, receipt);
     return receipt;
-  }, async ({ connection_id, driver, scope, control, current, provider, privateAddress }) => {
+  }, async ({ connection_id, registry, driver, scope, control, current, provider, privateAddress, accountRefused }) => {
     const started_at = new Date().toISOString();
     const poll = () => driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control);
     const addressRefusal = (): Extract<ConnectorPullReceipt["result"], { ok: false }> =>
@@ -221,6 +257,9 @@ async function pullAccountSource(
     assertProviderEvents(result);
     // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
     if (!result.ok && privateAddress()) result = addressRefusal();
+    if (result.ok && run.onDeliveryScope && !accountRefused()) {
+      run.onDeliveryScope(holdDelivery(home, registry, target, request, scope, run));
+    }
     const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
       result: structuredClone(result) };
     recordPull(home, target, connection_id, request.integration_id, source, receipt);
@@ -303,6 +342,13 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
     },
     pull(target, request, run) {
       return pullAccountSource(options, target, request, run);
+    },
+    async verifyDelivery(target, request, run) {
+      const registry = await options.registry();
+      await run.beforeEffect();
+      const scope = registry.sourceAccount(request.integration_id, target.project_id);
+      if (!scope) throw sourceStopped();
+      holdDelivery(home, registry, target, request, scope, run, request.delivery_scope);
     },
     saveAttachment(target, request, run, receive) {
       return saveAccountAttachment(options, target, request, run, receive);

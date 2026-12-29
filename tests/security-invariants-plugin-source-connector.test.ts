@@ -60,6 +60,7 @@ function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginCon
   return {
     async configure(request) { return request; },
     async pullConfigured() { calls.pull += 1; return RECEIPT; },
+    async verifyDelivery() { throw new Error("Unexpected delivery retry"); },
     async open() { calls.open += 1; return { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" }; },
     async pull() { calls.pull += 1; return RECEIPT; },
     async saveAttachment(target, request, run, receive) {
@@ -390,6 +391,46 @@ test("S-97 RAC-1022: a record's pull uses the account the person bound to it, re
   assert.deepEqual(Object.keys(receipt).sort(), ["completed_at", "driver_id", "receipt_id", "result", "started_at"]);
 });
 
+test("S-97 a pending delivery keeps its original account and scope through commit, without another poll", async t => {
+  const f = await hostRig(t), first = f.connect(), other = f.connect();
+  f.bind(first.connection_id);
+  const { client, inAction, state } = rig(f.port, { project_id: f.target.project_id });
+  const settings = { scope: "selected" };
+  let marker = "";
+  const receipt = await inAction(() => client.pull({ ...pullRequest, settings }, { onDeliveryScope: value => { marker = value; } }));
+  assert.ok(receipt.result.ok && marker);
+  assert.equal(JSON.stringify(receipt).includes(marker), false);
+  assert.deepEqual(Object.keys(receipt).sort(), ["completed_at", "driver_id", "receipt_id", "result", "started_at"]);
+  const check = { slot_id: f.target.slot_id, integration_id: f.request.integration_id, record_key: f.target.record_key, settings, delivery_scope: marker };
+  const retry = () => client.verifyDelivery(check);
+  const changed = code("connector.source_pull.connection_changed");
+  const save = () => assertPluginActionCurrent({ install_id: INSTALL, installation_generation: "g1" });
+  withConnectorConnections(f.home, store => store.rename(first.connection_id, "Other label"));
+  await inAction(async () => { await retry(); save(); });
+  await assert.rejects(inAction(() => client.verifyDelivery({ ...check, settings: { scope: "other" } })), changed);
+  await assert.rejects(inAction(retry, { held: [CONNECTOR] }), code("plugin.source_pull_connector_permission_undeclared"));
+  await assert.rejects(inAction(retry, { kind: "query" }), code("plugin.source_pull_connector_read_only"));
+  await inAction(async () => {
+    await retry();
+    state.granted = false;
+    assert.throws(save, code("actions.forbidden"));
+    state.granted = true;
+  });
+  await inAction(async () => {
+    await retry();
+    f.switchAccount(first.connection_id, other.connection_id);
+    f.switchAccount(other.connection_id, first.connection_id);
+    assert.throws(save, changed);
+  });
+  f.switchAccount(first.connection_id, other.connection_id);
+  await assert.rejects(inAction(retry), changed);
+  f.switchAccount(other.connection_id, first.connection_id);
+  await inAction(async () => { await retry(); save(); });
+  withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, SECRET_VALUE + "-new"));
+  await assert.rejects(inAction(retry), changed);
+  assert.equal(f.syncs.length, 1);
+});
+
 test("S-97 RAC-1022: a record with no usable account is a needs_auth receipt and the provider is never called", { timeout: 60_000 }, async t => {
   const f = await hostRig(t), account = f.connect(), other = f.connect();
   f.bind(account.connection_id);
@@ -639,11 +680,16 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   const both = await start("connsrcboth", [CONNECTIONS, CONNECTOR]), onlyConnections = await start("connsrcnone", [CONNECTIONS]), second = await start("connsrcsecond", [CONNECTIONS, CONNECTOR]);
   assert.equal(onlyConnections.services().sourcePull, undefined);
   assert.deepEqual(Object.keys(both.services().sourcePull!), ["connector"]);
-  assert.deepEqual(Object.keys(both.services().sourcePull!.connector!).sort(), ["accounts", "adapt", "catalog", "configure", "open", "pull"]);
+  // The person can retry a pending delivery within its original scope (specs/ux-walkthrough-repairs/spec.md).
+  assert.deepEqual(Object.keys(both.services().sourcePull!.connector!).sort(), ["accounts", "adapt", "catalog", "configure", "open", "pull", "verifyDelivery"]);
   const request = { slot_id: "github", integration_id: "github", record_key: "src-1", cursor: null };
-  const pull = (who: typeof both) => who.in(services => services.sourcePull!.connector!.pull(request)) as Promise<ConnectorPullReceipt>;
+  const scopes: string[] = [];
+  const pull = (who: typeof both) => who.in(services => services.sourcePull!.connector!.pull(request, {
+    onDeliveryScope(value) { scopes.push(value); },
+  })) as Promise<ConnectorPullReceipt>;
   // Nothing is bound: the source needs the person.
   assert.equal(needsAuth(await pull(both)), true);
+  assert.equal(scopes.length, 0);
   assert.deepEqual(await both.in(services => services.sourcePull!.connector!.accounts(["github"])), { github: { bound: false, pullable: true, title: "GitHub" } });
   // The person binds an account to the first installation's record; the second installation, with the same Manifest, does not get it.
   const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: SECRET_VALUE }));
@@ -655,6 +701,14 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   assert.equal(syncs.length, 1);
   assert.equal(syncs[0]!.connection_id, account.connection_id);
   assert.equal(needsAuth(await pull(second)), true);
+  assert.equal(scopes.length, 1);
+  const retry = (who: typeof both) => who.in(async services => {
+    await services.sourcePull!.connector!.verifyDelivery({ slot_id: request.slot_id, integration_id: request.integration_id,
+      record_key: request.record_key, delivery_scope: scopes[0]! });
+    return "verified";
+  });
+  assert.equal(await retry(both), "verified");
+  await assert.rejects(retry(second), code("connector.source_pull.account_unavailable"));
   assert.equal(syncs.length, 1, "the second installation's pull did not reach the provider");
   // A pull kept past the end of its action is refused.
   let late: Promise<unknown> | undefined;

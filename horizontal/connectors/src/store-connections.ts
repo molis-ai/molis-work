@@ -291,6 +291,11 @@ class ConnectorConnectionReadStore {
     this.onChange?.(id);
   }
 
+  /** Stable across display edits and automatic refresh, different after a new authorization. */
+  authorizationGeneration(id: string): string | null {
+    return connectionAuthorizationOf(this.db, id);
+  }
+
   state(connection: ConnectorConnectionRecord): ConnectorConnectionState {
     const state = this.configurationState(connection);
     return state === "connected" && connection.auth_method === "oauth" && this.refreshRefused?.(connection)

@@ -151,6 +151,16 @@ export interface AccountPull {
   readonly settings?: Readonly<Record<string, string>>;
 }
 
+/** The scope saved with an unfinished local delivery. Never an account identifier or an authorization. */
+export type SourceDeliveryCheck = Pick<AccountPull, "slot_id" | "integration_id" | "record_key" | "settings"> & {
+  readonly delivery_scope: string;
+};
+
+export interface ConnectorPullOptions extends Partial<SourcePullOptions> {
+  /** Successful account pulls only. Keep with pending local events, never publish or sync. */
+  readonly onDeliveryScope?: (scope: string) => void;
+}
+
 /** One file of an account source's item, saved into the plugin's own declared files (`owner_files`). The account is the one bound to the record. */
 export interface SourceAttachmentSave {
   readonly slot_id: string;
@@ -214,7 +224,9 @@ export interface PluginConnectorSourceClient {
   /** Whether the integration is registered as a source of this slot's service, and its adapter's identity. Pure. */
   open(slot_id: string, integration_id: string): Promise<{ readonly adapter: RawEventAdapter["adapter"] }>;
   /** Concurrent actions and jobs only, never read-only. The binding is read when the pull starts and again when it ends; a change refuses it. */
-  pull(request: ConnectorPullRequest, options?: Partial<SourcePullOptions>): Promise<ConnectorPullReceipt>;
+  pull(request: ConnectorPullRequest, options?: ConnectorPullOptions): Promise<ConnectorPullReceipt>;
+  /** Recheck a local delivery against the original binding, grant and read settings through commit. Does not poll. */
+  verifyDelivery(request: SourceDeliveryCheck): Promise<void>;
   /**
    * Downloads one file of an item into the plugin's own files, for a plugin that declares `owner_files`; the call needs their write permission
    * as well. The Host streams it to disk, so its size costs disk and not memory and has no limit of its own; the plugin never holds the bytes.

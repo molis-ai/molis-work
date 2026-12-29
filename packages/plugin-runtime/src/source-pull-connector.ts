@@ -16,6 +16,7 @@ import {
   type PluginSourceVocabulary,
   type RawEventAdapter,
   type SourceConfiguration,
+  type SourceDeliveryCheck,
   type SourcePullKind,
   type SourcePullOptions,
   type SourcePullRequest,
@@ -43,6 +44,7 @@ const errors = defineErrorCodes("plugin", {
 });
 
 const INTEGRATION_ID = /^[a-z0-9][a-z0-9-]{0,99}$/u;
+const DELIVERY_SCOPE = /^[0-9a-f]{64}$/u;
 const SETTING_KEY = /^[a-z][a-z0-9_]{0,31}$/u;
 /** Names the platform reads from the bound account: a plugin cannot supply them, not even to be ignored. */
 const RESERVED_SETTINGS = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
@@ -112,7 +114,10 @@ export interface PluginConnectorPort {
     run: Pick<PluginSourcePullRun, "signal" | "current" | "beforeEffect"> & {
       /** Trusted Host producer check, retained for every subsequent commit by this invocation. Never plugin input. */
       retainProvider(validate: () => void): void;
+      onDeliveryScope?(scope: string): void;
     }): Promise<ConnectorPullReceipt>;
+  verifyDelivery(target: PluginConnectionTarget, request: Omit<SourceDeliveryCheck, "slot_id" | "record_key">,
+    run: Parameters<PluginConnectorPort["pull"]>[2]): Promise<void>;
   saveAttachment(target: PluginConnectionTarget, request: { readonly integration_id: string; readonly item_id: string; readonly attachment_id: string;
     readonly settings?: Readonly<Record<string, string>> }, run: Parameters<PluginConnectorPort["pull"]>[2], receive: AttachmentReceiver): Promise<{ byte_length: number }>;
   adapt(target: PluginConnectionTarget, integration_id: string, event: ConnectorRawEvent): Promise<ConnectorSignalDraft>;
@@ -200,13 +205,36 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
       const current = currentFor(scope, both, signal);
       const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const onDeliveryScope = options?.onDeliveryScope;
+      let delivery: string | undefined;
       await beforeEffect();
       const receipt = await port.pull(target, { integration_id: checked.integration_id, cursor: checked.cursor, ...(checked.intent ? { intent: checked.intent } : {}),
-        ...(checked.settings ? { settings: checked.settings } : {}) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate) });
+        ...(checked.settings ? { settings: checked.settings } : {}) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate),
+        ...(onDeliveryScope && { onDeliveryScope(value: string) { delivery = value; } }) });
       await beforeEffect();
       // Rebuilt from five fields, so nothing else the Host's side might carry (a connection, a reference) reaches the plugin.
       const { receipt_id, driver_id, started_at, completed_at, result } = structuredClone(receipt);
+      if (result.ok && typeof delivery === "string" && DELIVERY_SCOPE.test(delivery)) { onDeliveryScope?.(delivery); current(); }
       return { receipt_id, driver_id, started_at, completed_at, result };
+    },
+    async verifyDelivery(request) {
+      const value = closed(request, ["slot_id", "integration_id", "record_key", "settings", "delivery_scope"], "Delivery check");
+      const scope = enter(both, true), slot = slotOf(value.slot_id);
+      const target = slotTarget(manifest, gate, slot, value.record_key, scope.caller.project_id);
+      const delivery_scope = value.delivery_scope;
+      if (typeof delivery_scope !== "string" || !DELIVERY_SCOPE.test(delivery_scope)) throw errors.source_pull_connector_request_invalid("Invalid delivery scope", { key: "common.error.invalid" });
+      const checked = { integration_id: integration(value.integration_id), delivery_scope,
+        ...(value.settings === undefined ? {} : { settings: checkedSettings(value.settings) }) };
+      const signal = scope.signal ?? new AbortController().signal;
+      const current = currentFor(scope, both, signal);
+      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      await beforeEffect();
+      await port.verifyDelivery(target, checked, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, () => {
+        gate.assertActive();
+        for (const permission of both) gate.requireGrant(permission);
+        validate();
+      }) });
+      await beforeEffect();
     },
     ...(gate.files ? { async saveAttachment(request: SourceAttachmentSave, options?: { readonly signal?: AbortSignal }) {
       const files = gate.files!, value = closed(request, ["slot_id", "integration_id", "record_key", "item_id", "attachment_id", "file", "settings"], "Attachment request");

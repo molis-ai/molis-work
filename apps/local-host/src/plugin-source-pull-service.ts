@@ -73,6 +73,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions & 
     pullConfigured: (request, run) => from(request.integration_id, () => port.pullConfigured(request, run)),
     open: (serviceId, integrationId) => from(integrationId, () => port.open(serviceId, integrationId)),
     pull: (target, request, run) => from(request.integration_id, () => port.pull(target, request, run)),
+    verifyDelivery: (target, request, run) => from(request.integration_id, () => port.verifyDelivery(target, request, run)),
     saveAttachment: (target, request, run, receive) => from(request.integration_id, () => port.saveAttachment(target, request, run, receive)),
     adapt: (target, integrationId, event) => from(integrationId, () => port.adapt(target, integrationId, event)) };
 }

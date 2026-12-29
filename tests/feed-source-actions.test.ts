@@ -151,6 +151,7 @@ test("P1-61: FeedSourceService.update merges submitted fields with LWW when back
       return { values: { feed_url: input.values.feed_url!.toLowerCase() } };
     }) as never,
     pull: async () => { throw new Error("unused"); },
+    verifyDelivery: async () => { throw new Error("unused"); },
     open: async () => { throw new Error("unused"); },
     adapt: async () => { throw new Error("unused"); },
   };

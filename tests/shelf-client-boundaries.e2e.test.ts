@@ -644,6 +644,52 @@ test("Leaving an unchanged editor uses the new copy or closes a removed preview"
   assert.equal(requests.includes("POST /api/platform/shelf/items/" + first.item_id + "/edit"), false);
 });
 
+for (const change of ["drop", "hide", "edit"] as const) {
+  test(`An earlier save cannot roll back a later Shelf ${change}`, async t => {
+    const browser = await openShelfBrowser(t); if (!browser) return;
+    const { evaluate, waitFor, delayFile, requests, shelf } = browser;
+    const first = (await shelf.snapshot()).materials[0]!;
+    const path = "/items/" + first.item_id + "/edit";
+    const held = delayFile(path, "POST");
+    t.after(() => held.release());
+    const edit = "document.querySelector('[data-shelf-edit]')";
+    const preview = "document.querySelector('[data-shelf-preview]')";
+    const context = "JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object";
+    await evaluate(`document.querySelector('[data-shelf-item="${first.item_id}"]').click()`);
+    await waitFor(edit + ".checkVisibility()");
+    await evaluate(edit + ".click()");
+    await waitFor("document.querySelector('[data-shelf-editor]')");
+    await evaluate(`window.savedDraft = document.querySelector('[data-shelf-editor]');
+      savedDraft.value = 'local edit'; savedDraft.dispatchEvent(new Event('input', { bubbles:true })); ${edit}.click()`);
+    await held.started;
+    assert.equal(shelf.readFile(first.item_id).bytes.toString(), "local edit");
+    if (change === "drop") {
+      await evaluate(`const files = new DataTransfer(); files.items.add(new File(['added later'], 'later.txt', { type:'text/plain' }));
+        savedDraft.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:files }))`);
+      await waitFor(`document.querySelector('[data-shelf-name="later.txt"]')`);
+    } else {
+      if (change === "hide") await shelf.hide(first.item_id);
+      else await shelf.writeCopy(first.item_id, "other window", hashBytes(shelf.readFile(first.item_id).bytes));
+      await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+    }
+    assert.equal(await evaluate("savedDraft.isConnected && savedDraft.value"), "local edit");
+    held.release();
+    await waitFor("!savedDraft.isConnected");
+    if (change === "drop") {
+      await evaluate(`document.querySelector('[data-shelf-name="later.txt"]').click()`);
+      await waitFor(preview + ".textContent.includes('added later')");
+      assert.equal(await evaluate(context + ".id"), (await shelf.snapshot()).materials.find(row => row.name === "later.txt")?.item_id);
+    } else if (change === "hide") {
+      assert.equal(await evaluate("document.querySelector('[data-shelf-stage-workspace]').hidden"), true);
+      assert.equal(await evaluate(context + " ?? null"), null);
+    } else {
+      await waitFor(preview + ".textContent.includes('other window')");
+      assert.equal(await evaluate(context + ".version"), first.status + ":" + hashBytes(Buffer.from("other window")));
+    }
+    assert.equal(requests.filter(req => req === "POST /api/platform/shelf" + path).length, 1);
+  });
+}
+
 test("Finishing a shelf edit keeps typing during the first save, including when a file lands", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { evaluate, waitFor, delayFile, requests, shelf } = browser;

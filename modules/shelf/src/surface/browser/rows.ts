@@ -209,7 +209,7 @@ function keepSelection(page: ShelfPage): void {
   }
 }
 
-/** The list can have moved on while an unchanged editor kept the copy it opened. */
+/** A changed list takes precedence over an editor's earlier view of the same copy. */
 export async function stopEdit(page: ShelfPage): Promise<void> {
   const base = page.editBase;
   await flushEdit(page);
@@ -217,6 +217,8 @@ export async function stopEdit(page: ShelfPage): Promise<void> {
   page.editing = false;
   if (page.selected && itemById(page, page.selected.item_id) !== page.selected) applySnapshot(page, page.snapshot);
   else paintPreview(page);
+  // A different revision could have been read just before or just after our write. Only re-read.
+  if (base?.checkList && page.selected) await load(page, undefined, page.lifetime.signal);
 }
 
 export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {

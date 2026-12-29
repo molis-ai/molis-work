@@ -106,7 +106,7 @@ export interface ShelfPage {
   editing: boolean;
   editLoading: boolean;
   editDraft: string;
-  editBase?: { id: string; hash: string; text: string };
+  editBase?: { id: string; hash: string; text: string; checkList?: boolean };
   textCache: Map<string, string>;
   /** The documents shown on this page, drawn: a document's copy never changes, so a refresh does not read it again. */
   readonly documents: Map<string, import("./slides.js").DocumentView>;

@@ -511,22 +511,31 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
   const base = page.editBase;
   const next = page.editWrites.catch(() => undefined).then(async () => {
     if (base?.id === id && base.text === text) return;
+    const before = page.snapshot;
     const payload = await post<SnapshotAnswer & { content_hash: string }>(page, "/items/" + encodeURIComponent(id) + "/edit", editBody(text, base?.id === id ? base.hash : ""));
     if (base?.id === id) { base.hash = payload.content_hash; base.text = text; }
-    return payload;
+    return { before, payload };
   });
   page.editWrites = next;
   try {
-    const payload = await next;
-    if (!payload) return;
-    page.snapshot = payload.snapshot;
+    const saved = await next;
+    if (!saved || !page.lifetime.alive) return;
+    const { before, payload } = saved;
+    // A save acknowledges one copy. A later drop or another window may already have changed the list.
+    const moved = page.snapshot !== before;
+    if (!moved) page.snapshot = payload.snapshot;
     page.loadVersion++;
     page.textVersion++;
     page.textCache.clear();
-    page.textCache.set(id, text);
+    const current = itemById(page, id);
+    const matches = current && (current.edited_hash ?? current.origin_hash) === payload.content_hash;
+    if (base?.id === id) base.checkList = moved && !!current && !matches;
+    if (matches) page.textCache.set(id, text);
     if (page.selected?.item_id !== id) return;
-    page.selected = itemById(page, id) || payload.item || page.selected;
-    syncStage(page);
+    if (matches) {
+      page.selected = current;
+      syncStage(page);
+    }
     const status = page.preview.querySelector<HTMLElement>("[data-shelf-edit-status]");
     if (status) status.hidden = true;
   } catch (error) {

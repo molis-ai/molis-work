@@ -336,6 +336,7 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.form.hidden = !data.available;
   ctx.status.classList.remove("mw-loading");
   ctx.account.replaceChildren();
+  ctx.retryAction = undefined;
   ctx.retry.hidden = true;
   ctx.root.querySelector<HTMLElement>("[data-sync-tools]")!.hidden = !data.available;
   ctx.root.querySelector<HTMLElement>("[data-sync-projects]")!.hidden = !data.available;
@@ -343,7 +344,6 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     ctx.listSnapshot = null;
     ctx.structure = null;
     ctx.dirty = false;
-    ctx.retryAction = undefined;
     ctx.error.hidden = true;
     ctx.error.textContent = "";
     ctx.status.dataset.syncComplete = "false";

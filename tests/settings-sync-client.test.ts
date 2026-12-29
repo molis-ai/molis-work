@@ -617,10 +617,11 @@ test('when sync pauses after a device retry, the next retry only checks the stat
     return { available: true, device: { automatic: false }, policy: { spaceId: 'personal', revision: 1, selections: [] },
       collections: [], unavailable: [], progress: { selected: 0 } };
   };
-  browserModule('settings/sync/entry', {
+  const { mount } = browserModule('settings/sync/entry', {
     document: { hidden: false, createElement: () => new Element(), querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
     t: { text }, numberArg, URLSearchParams, molisWorkRequest: Object.assign(issue, { show() {} }),
-  }).mount(root);
+  });
+  mount(root);
   await settle();
   automatic.checked = true;
   Reflect.apply(automatic.listeners.get('change')!, automatic, [{ target: automatic }]);
@@ -636,6 +637,8 @@ test('when sync pauses after a device retry, the next retry only checks the stat
   assert.deepEqual(requests, ['GET /api/sync', 'PUT /api/sync/device', 'PUT /api/sync/device', 'GET /api/sync']);
   assert.equal(automatic.checked, false);
   assert.equal(retry.hidden, true);
+  mount(root); await settle();
+  assert.deepEqual(requests.slice(4), ['GET /api/sync']);
 });
 
 test('sync retries respect an unchecked collection until its new scope is saved or discarded', async t => {

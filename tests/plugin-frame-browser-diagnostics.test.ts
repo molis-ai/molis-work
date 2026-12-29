@@ -876,6 +876,11 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   assert.equal(page.said("assertive")?.textContent, "保存失败");
   assert.equal(page.said("polite")?.textContent, "已保存", "an urgent line goes to the alert region only");
 
+  // While the urgent alert is held, polite announcements are dropped until the person acts outside the alert.
+  page.api.announce("后台状态");
+  assert.equal(page.pending(), 0, "polite announcements are held back while an urgent alert stays active");
+  page.document.dispatch("pointerdown", { target: page.body });
+
   // A page in the background has no next frame: only the latest lines wait, and the page brought back reads those.
   const lines = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 条`);
   for (const line of lines) page.api.announce(line);

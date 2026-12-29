@@ -15,17 +15,42 @@ export interface WritingPage {
 }
 
 const draftKey = (workspace: string, number: number) => `pull-review:${workspace}:${number}`;
+const reviewNoteKey = (note: LinePlace) => "\0" + JSON.stringify(["note", `git-pull-note:${lineTarget(note)}`]);
+
+/** Carry typed PR review text under `fields`/`original` in team spaces so T7 revocation recovers only trusted typed deltas. */
+function withReviewTeamFields(page: GitPage, review: ReviewDraft): ReviewDraft {
+  const { fields: _fields, original: _original, ...clean } = review;
+  if (!page.drafts?.teamRecovery) return clean;
+  const fields: Record<string, string> = { summary: clean.summary };
+  const original: Record<string, string> = { summary: "" };
+  for (const note of clean.notes) {
+    const key = reviewNoteKey(note);
+    fields[key] = note.text;
+    original[key] = "";
+  }
+  if (clean.jot) {
+    const key = reviewNoteKey(clean.jot);
+    fields[key] = clean.jot.text;
+    original[key] = "";
+  }
+  return { ...clean, fields, original };
+}
+
 export async function loadReview({ page, state, current }: WritingPage): Promise<void> {
   const { open } = state;
   if (open === null || !page.drafts) return;
   const kept = (await page.drafts.read<ReviewDraft>(draftKey(state.workspace, open))).value;
-  if (current() && state.open === open && kept) state.review = kept;
+  if (current() && state.open === open && kept) {
+    const { fields: _fields, original: _original, ...clean } = kept;
+    state.review = clean;
+  }
 }
 function keepReview({ page, state }: WritingPage, change: Partial<ReviewDraft>): void {
-  state.review = { ...state.review, ...change, at: Date.now() + state.clock };
+  const { fields: _fields, original: _original, ...rest } = state.review;
+  state.review = { ...rest, ...change, at: Date.now() + state.clock };
   if (state.open === null || !page.drafts) return;
   const { summary, notes, jot, verdict } = state.review, empty = !summary && !notes.length && !jot && verdict === NO_REVIEW.verdict;
-  page.drafts.edit(draftKey(state.workspace, state.open), empty ? null : state.review);
+  page.drafts.edit(draftKey(state.workspace, state.open), empty ? null : withReviewTeamFields(page, state.review));
 }
 
 /** Reads what is not known to be there yet. Answers whether it could be read: that it could not is not the same as nothing being left. */

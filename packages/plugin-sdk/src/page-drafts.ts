@@ -39,8 +39,14 @@ const words = (key: string, values?: Parameters<UiTextTool["text"]>[1]): string 
 };
 
 /** Another view of the same page wrote the key after this store read or wrote it, so this write was not made. */
-export class DraftChanged extends Error {
+class DraftChanged extends Error {
+  readonly code = "draft.changed" as const;
   constructor() { super(words("common.form-draft.changed-elsewhere")); }
+}
+
+/** Whether a draft write failed because another view of the same page wrote the key since this store last read or wrote it. */
+export function isDraftChanged(error: unknown): boolean {
+  return error instanceof DraftChanged || (error instanceof Error && (error as { code?: unknown }).code === "draft.changed");
 }
 /** Before it, a key's base is unknown: never this store's to write over. */
 const STALE = Symbol("stale");
@@ -90,8 +96,8 @@ export class DraftStore {
   /** Each key's latest write: its monotonic sequence token, what it wrote, and how it settled. */
   readonly #latest = new Map<string, { token: number; raw: string | null; outcome: Promise<Outcome> }>();
   #writeSeq = 0;
-  /** Keys this store has asked the platform for, and the reads on their way that writes made before them build on. */
-  readonly #asked = new Set<string>();
+  /** Failed reads never shown to the person, and reads currently on their way. */
+  readonly #readFailed = new Set<string>();
   readonly #bringing = new Map<string, Promise<string | null>>();
   constructor(storage: UiPageDrafts, options: DraftStoreOptions = {}) {
     this.#storage = storage;
@@ -116,7 +122,6 @@ export class DraftStore {
   }
   /** Ask the platform what a key holds, when this store does not know: writes made until the answer comes build on it. */
   #bring(key: string): Promise<string | null> {
-    this.#asked.add(key);
     const fetched = this.#storage.read(key);
     this.#bringing.set(key, fetched);
     const done = () => { if (this.#bringing.get(key) === fetched) this.#bringing.delete(key); };
@@ -133,12 +138,14 @@ export class DraftStore {
     const entry = this.#slot<T>(key), bases = this.#inside.bases;
     const fetched = bases.has(key) ? this.#storage.read(key) : this.#bringing.get(key) ?? this.#bring(key);
     const reading = fetched.then(raw => {
+      this.#readFailed.delete(key);
       if (entry.saved === null) { entry.value = parsed<T>(raw); bases.set(key, raw); this.#latest.delete(key); }
       if (!this.#failures.get(key)?.write) this.#failures.delete(key);
       this.#draw();
       return entry;
     }).catch((error: unknown) => {
       this.#reads.delete(key);
+      this.#readFailed.add(key);
       // Losing a read must not discard the unsaved edit or replace its retry with another read.
       if (!this.#failures.get(key)?.write) this.#failures.set(key, { reason: error, write: false, retry: () => this.read(key) });
       this.#draw();
@@ -154,17 +161,28 @@ export class DraftStore {
    * store never asked for is taken to hold nothing. A key whose base is unknown (`STALE`) is still handed over, as a swap that can only
    * hold if the key already has this very text, so the write is seen and never writes over another view's.
    */
-  #put<T>(slot: Slot<T>, value: T | null): Promise<void> {
+  #put<T>(slot: Slot<T>, value: T | null, forceClear = false): Promise<void> {
     const { key } = slot, bases = this.#inside.bases, raw = value === null ? null : JSON.stringify(value);
     const known = bases.has(key), earlier = this.#latest.get(key);
-    // After a read that failed, or a write that failed in a way that left the key unknown, the key is read again first.
-    const gate = this.#bringing.get(key) ?? (!known && this.#asked.has(key) ? this.#bring(key) : undefined);
+    const readFailed = !known && this.#readFailed.has(key);
     let expected: Base = known ? bases.get(key)! : null;
+    // After a read that failed, or an explicit post-submit force clear, read the current stored value first.
+    const reread = () => earlier ? earlier.outcome.then(() => this.#bring(key)) : this.#bring(key);
+    const gate = forceClear ? reread() : this.#bringing.get(key) ?? (readFailed ? reread() : undefined);
     slot.value = value; bases.set(key, raw);
     const settle = async (): Promise<Outcome> => {
       if (gate) {
-        try { const found = await gate; if (!known) expected = found; }
-        catch (error) { return { kind: "failed", error, back: undefined }; }
+        try {
+          const found = await gate;
+          if (!known || forceClear) {
+            // This window never saw remote content after a failed read: do not silently overwrite another window's non-empty draft.
+            if (readFailed && !forceClear && found !== null) return ELSEWHERE;
+            expected = found;
+          }
+        } catch (error) {
+          if (!known) this.#readFailed.add(key);
+          return { kind: "failed", error, back: undefined };
+        }
       }
       let error: unknown, swapped = false;
       try { swapped = await this.#storage.compareAndSwap(key, expected === STALE ? raw : expected, raw); }
@@ -181,7 +199,7 @@ export class DraftStore {
     const outcome = settle();
     this.#latest.set(key, { token, raw, outcome });
     return outcome.then(result => {
-      if (result.kind === "made") return;
+      if (result.kind === "made") { this.#readFailed.delete(key); return; }
       const latest = this.#latest.get(key)?.token === token;
       if (result.kind === "failed") {
         // The write was not made: the next one builds on what the key holds, as it would have without this one.
@@ -190,6 +208,7 @@ export class DraftStore {
       }
       // Taking a draft away leaves another view's text where it is: nothing of this view's is lost, and nothing is known to build on.
       if (value === null) { if (latest) bases.set(key, STALE); return; }
+      if (latest && (readFailed || this.#readFailed.has(key))) bases.set(key, STALE);
       throw new DraftChanged();
     });
   }
@@ -211,6 +230,7 @@ export class DraftStore {
           const raw = await this.#storage.read(entry.key);
           if (entry.saved !== latest) return; // The decision covered only the edit that failed.
           this.#inside.bases.set(entry.key, raw);
+          this.#readFailed.delete(entry.key);
           this.#latest.delete(entry.key);
           await this.write(entry.key, entry.value);
         };
@@ -225,6 +245,14 @@ export class DraftStore {
   write<T>(key: string, value: T | null): Promise<void> {
     const slot = this.#slot<T>(key);
     return this.#track(slot, this.#put(slot, value));
+  }
+  /**
+   * Take a key's draft away. With `force: true` (for post-submit cleanup after an authoritative server write succeeded), reads and
+   * removes any stored draft even when this store's initial read failed; without `force`, leaves unseen cross-window drafts intact.
+   */
+  clear(key: string, options?: { readonly force?: boolean }): Promise<void> {
+    const slot = this.#slot<unknown>(key);
+    return this.#track(slot, this.#put(slot, null, options?.force === true));
   }
   /** `write` for input handlers, which show a failure through `state` (`changed`); a caller that needs the write done awaits `write`. */
   edit<T>(key: string, value: T | null): void { void this.write(key, value).catch(() => {}); }

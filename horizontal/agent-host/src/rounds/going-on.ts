@@ -340,16 +340,56 @@ export interface RoundLookups {
  * leaves out of every request after that, and it is `opened` for the rounds of its conversation after it. Kept with the round, never by conversation:
  * a sub-task may outlive its round, and the next round answers only for what it looks up itself.
  */
+const memoryCheckers = new WeakMap<AgentMemoryTools, (memoryIds: readonly string[]) => void>();
+type StrictMemoryHandOver = (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<boolean>) => Promise<{ given: readonly string[]; above: readonly string[] }>;
+const strictMemoryHandOvers = new WeakMap<AgentMemoryTools, StrictMemoryHandOver>();
+
+/** Synchronously verifies that `memoryIds` still stand for the round that owns `tools` before any text is returned (C-09). */
+export function assertRoundMemories(tools: AgentMemoryTools, memoryIds: readonly string[]): void {
+  if (memoryIds.length) memoryCheckers.get(tools)?.(memoryIds);
+}
+
+/** Preserves the standing check across wrappers around a round's `AgentMemoryTools`. */
+export function inheritRoundMemories<T extends AgentMemoryTools>(derived: T, base: AgentMemoryTools): T {
+  const check = memoryCheckers.get(base);
+  if (check) memoryCheckers.set(derived, check);
+  return derived;
+}
+
+/** Fails closed when a live re-read shows any memory from a lookup disappeared or changed version/text before return (C-09). */
+export function assertMemoryLookupCurrent(unchanged: boolean): void {
+  if (!unchanged) throw new ActionError("actions.unavailable", "Memory changed during lookup", { text_key: "common.error.unavailable" });
+}
+
+/** Registers the binding's strict hand_over so tool dispatch can supply a live-list recheck on prior-memory storage conflicts. */
+export function registerStrictHandOver(tools: AgentMemoryTools, handler: StrictMemoryHandOver): void {
+  strictMemoryHandOvers.set(tools, handler);
+}
+
+/** Invokes the binding's strict hand_over (with optional live-list recheck for mid-round prior-memory storage conflicts). */
+export function runMemoryHandOver(
+  tools: AgentMemoryTools,
+  memoryIds: readonly string[],
+  signal: AbortSignal,
+  verifyLive?: (ids: readonly string[]) => Promise<boolean>,
+): Promise<{ given: readonly string[]; above: readonly string[] }> {
+  const strict = strictMemoryHandOvers.get(tools);
+  if (strict) return strict(memoryIds, signal, verifyLive);
+  return tools.hand_over ? tools.hand_over(memoryIds, signal) : Promise.resolve({ given: [], above: [] });
+}
+
 export function roundLookups(assertCurrent: ((memoryIds: readonly string[]) => void) | undefined, opened?: (memoryIds: readonly string[]) => void): RoundLookups {
   const own = new Set<string>(), handed = new Set<string>();
   return {
     through: (tools, of) => {
       const { erase } = tools, held = of ? handed : own;
-      return { ...tools, shown: ids => { for (const id of ids) held.add(id); },
+      const wrapped: AgentMemoryTools = { ...tools, shown: ids => { for (const id of ids) held.add(id); },
         ...(of ? {} : { opened: ids => { for (const id of ids) held.add(id); opened?.(ids); } }),
         // Taken out on the person's asking in this very round, which goes on to say so with what is left; a sub-task that looked it up has the words still.
         ...(erase ? { erase: async (...asked: Parameters<typeof erase>) => { const result = await erase(...asked);
           if (result.erased) { held.delete(asked[0].memory_id); if (result.memory_id) held.add(result.memory_id); } return result; } } : {}) };
+      if (assertCurrent) memoryCheckers.set(wrapped, assertCurrent);
+      return wrapped;
     },
     assertCurrent: () => { if (own.size || handed.size) assertCurrent?.([...new Set([...own, ...handed])]); },
   };

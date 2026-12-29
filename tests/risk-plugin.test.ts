@@ -1397,3 +1397,113 @@ test("91B-2 Risk UI: a review round that ends while its risk is open is marked o
   assert.deepEqual(marks, ["land:true", "land:true"], "another risk opened with its conclusion already there is not news");
   controller.abort();
 });
+
+test("P2-9 Risk UI: molis-work:select-item guards unsaved edits and quiet restores before switching records", async () => {
+  const makeRisk = (risk_id: string, title: string): RiskRecord => ({
+    risk_id, title, statement: "原始描述", impact: "high", likelihood: "medium",
+    treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
+    created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+  });
+  let confirmAnswer = false;
+  const confirmCalls: Array<{ title: string; body: string }> = [];
+  const getCalls: string[] = [];
+
+  class FakeElement {
+    innerHTML = ""; textContent = ""; className = ""; value = ""; name = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    form: { dataset: Record<string, string> } | null = null;
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k: string) { return this.attrs.has(k); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    toggleAttribute(k: string, force?: boolean) { const next = force ?? !this.attrs.has(k); if (next) this.attrs.set(k, ""); else this.attrs.delete(k); return next; }
+    append() {} appendChild() {} replaceChildren() {} remove() {} contains() { return true; }
+    isConnected = true;
+    addEventListener() {} removeEventListener() {}
+    matches() { return false; }
+    closest(selector: string) { return selector === "[data-rk-act]" ? this : null; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+  }
+  const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
+  const rootListeners = new Map<string, Array<(event: unknown) => void>>();
+  const bodyEl = new FakeElement(), rootEl = new FakeElement();
+  rootEl.querySelector = ((sel: string) => sel === "[data-risk-body]" ? bodyEl : null) as never;
+  const controller = new AbortController();
+  const host = {
+    root: rootEl, side: false,
+    mountPluginClient: () => ({
+      alive: true, signal: controller.signal, own() {},
+      listen(target: unknown, name: string, cb: (event: unknown) => void) {
+        const map = target === bodyEl ? bodyListeners : rootListeners;
+        (map.get(name) ?? map.set(name, []).get(name)!).push(cb);
+        return () => {};
+      },
+    }),
+    drafts: { read: async () => null, write: async () => {}, compareAndSwap: async () => true },
+    invokeAction: async (ref: { capability_id: string }, input: { risk_id?: string }) => {
+      if (ref.capability_id === "risk.list") return { items: [], next_cursor: null, owners: [] };
+      if (ref.capability_id === "risk.get") {
+        const id = input.risk_id ?? "r1";
+        getCalls.push(id);
+        return { risk: makeRisk(id, id === "r1" ? "风险一" : "风险二"), links: [], events: [] };
+      }
+      if (ref.capability_id === "risk.review.get") return { state: "ok", review: null };
+      return {};
+    },
+    confirm: async (opts: { title: string; body: string }) => {
+      confirmCalls.push(opts);
+      return confirmAnswer;
+    },
+    readRefusal: () => null,
+    surfaceFor: () => null,
+    openItem() {}, openPlugin() {}, onRefresh: () => () => {},
+    view: { surfaceSlot: () => ({ dispose() {} }) },
+    projectTitle: () => "测试项目",
+  };
+  const ctx = {
+    format: { date: (v: string) => v },
+    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new FakeElement(), addEventListener() {}, removeEventListener() {} },
+    HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
+    CSS: { escape: (s: string) => s },
+    molisWorkRequest: { show() {}, toast() {} },
+    window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+  };
+  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
+  mount(host);
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  await settle();
+
+  const selectItem = async (itemId: string, quiet = false) => {
+    for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId, quiet }, preventDefault() {} });
+    await settle();
+  };
+
+  // Open r1 and type an unsent progress note.
+  await selectItem("r1");
+  assert.deepEqual(getCalls, ["r1"]);
+  const noteInput = new FakeElement();
+  noteInput.name = "note";
+  noteInput.value = "正在填写的进展";
+  noteInput.form = { dataset: { rkForm: "note" } };
+  for (const fn of bodyListeners.get("input") ?? []) fn({ target: noteInput });
+  await settle();
+
+  // Quiet select-item for another risk must not prompt or discard the note.
+  await selectItem("r2", true);
+  assert.equal(confirmCalls.length, 0, "quiet select-item does not disturb unsaved note");
+  assert.deepEqual(getCalls, ["r1"]);
+
+  // Explicit select-item for r2 prompts; cancelling stays on r1.
+  await selectItem("r2");
+  assert.equal(confirmCalls.length, 1);
+  assert.deepEqual(getCalls, ["r1"], "cancelling confirm stays on r1");
+
+  // Confirming switches to r2.
+  confirmAnswer = true;
+  await selectItem("r2");
+  assert.equal(confirmCalls.length, 2);
+  assert.deepEqual(getCalls, ["r1", "r2"], "confirming switches to r2");
+  controller.abort();
+});

@@ -102,6 +102,8 @@ export interface ConflictDraft {
   readonly writing?: Readonly<Record<number, string>>;
   /** Re-splitting a file can change every index. These edits remain available only to copy. */
   readonly earlier?: readonly { place: number; text: string }[];
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>;
 }
 export interface PreparedEdit {
   readonly operation_id: string;

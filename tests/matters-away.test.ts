@@ -3,8 +3,10 @@ import test from "node:test";
 import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import { createAway } from "../apps/workbench/src/browser/matters/away.js";
-import { buildPathView } from "../apps/workbench/src/browser/matters/model.js";
-import { createRelationReader } from "../apps/workbench/src/browser/matters/relations.js";
+import { buildPathView, readPath } from "../apps/workbench/src/browser/matters/model.js";
+import { createRelationReader, markOf } from "../apps/workbench/src/browser/matters/relations.js";
+import { projectLineNow } from "../apps/workbench/src/arrival/project-line.js";
+import { dayWords } from "../apps/workbench/src/matters-words.js";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -163,4 +165,48 @@ test("S-mainline-own-line what was found with another project is read again once
   assert.deepEqual([await goes(changes), told()], [[false], 0], "of a project that was taken out nothing is left, also while the others cannot be read");
   at.joined = "p q";
   assert.deepEqual([await goes(reader.now), reader.read().failed, told()], [[true], false, 1], "read at last");
+});
+
+test("pure YYYY-MM-DD calendar dates do not shift back a day or append a time under negative UTC offsets", () => {
+  const prevTz = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    // 2026-12-28T12:00:00Z is 2026-12-28 04:00 local in America/Los_Angeles, while new Date("2026-12-28") is 2026-12-27 16:00 local!
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    const todayWords = inChinese(() => dayWords("2026-12-28", now));
+    assert.equal(todayWords, "今天", "pure YYYY-MM-DD for today stays today with no 16:00 suffix");
+    const yesterdayWords = inChinese(() => dayWords("2026-12-27", now));
+    assert.equal(yesterdayWords, "2026年12月27日", "pure YYYY-MM-DD for yesterday does not shift to 26th or append 16:00");
+    assert.equal(inChinese(() => dayWords("2026-12-27", now, true)), "12月27日", "compact pure YYYY-MM-DD stays on 27th with no time");
+
+    const line = projectLineNow({
+      read_at: "2026-12-28T09:00:00.000Z",
+      waiting: 0,
+      yours: 1,
+      past: null,
+      now: { title: "寄合同", subjects: [], reason: { code: "due", at: "2026-12-28" }, open: null },
+      rows: [],
+    }, now);
+    assert.equal(line?.now?.reason.code, "due", "projectLineNow keeps today's YYYY-MM-DD as due, not overdue");
+
+    const path = readPath(
+      { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, subject_items: {}, task_items: {}, sources: [{ kind: "todo_item", complete: true }], makes: [] } as never,
+      {
+        state: "ready",
+        events: [{ event_id: "e1", id: "e1", subject: { kind: "todo_item", id: "t1" }, title: "交表", summary: "", content: "", facts: [], category: "personal", placement: "active", occurred_at: "2026-12-28T09:00:00.000Z", scheduled_at: "2026-12-28", needs_attention: false, open: null, source: { capability_id: "todo.events", provider_id: "todo" }, origin: { surface: "todo", title: "待办", icon: "check" }, wing: "next", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] } }],
+        tasks: [],
+        putOffs: [],
+      } as never,
+      now,
+    );
+    assert.equal(path.now[0]?.reason.code, "due", "matters readPath keeps today's YYYY-MM-DD as due, not overdue");
+
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const yesterday = new Date(Date.now() - 86_400_000);
+    const yesterdayLocal = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+    const mark = inChinese(() => markOf({ who: "person", item_id: "m1", did: "changed", at: yesterdayLocal }));
+    assert.doesNotMatch(mark, /16:00|17:00/u, `markOf omits time for pure calendar date (${todayLocal}/${yesterdayLocal})`);
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ; else process.env.TZ = prevTz;
+  }
 });

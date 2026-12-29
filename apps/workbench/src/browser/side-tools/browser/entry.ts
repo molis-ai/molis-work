@@ -33,7 +33,7 @@ async function givePageToAssistant(session: BrowserSession): Promise<void> {
         },
       }),
     );
-    session.chrome.say(
+    window.molisAnnounce?.(
       globalThis.t.text("workbench.side-panel-browser.handed-page-assistant-confirm-above-bar-put-input"),
     );
   } catch (error) {
@@ -118,7 +118,7 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
       }),
     );
     if (action === "handback")
-      chrome.say(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
+      window.molisAnnounce?.(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
     return;
   }
   if (action === "approve-once" || action === "reject" || action === "approve-site") {
@@ -174,7 +174,7 @@ async function uploadChosenFiles(session: BrowserSession): Promise<void> {
     )
       throw new Error(globalThis.t.text("workbench.side-panel-browser.files-were-not-given-page"));
     await session.post("upload", { chooser_id: choice.id, files: encoded });
-    session.chrome.say(
+    window.molisAnnounce?.(
       globalThis.t.text("workbench.side-panel-browser.gave-count-file-s-page", { count: files.length }),
     );
   } catch (error) {
@@ -273,10 +273,9 @@ export function mountBrowser() {
     approval,
     visible,
     current,
-    say: chrome.say,
     fail,
   });
-  const { renderSites, toggle } = bindSites(sitesBox, current, chrome.say, fail);
+  const { renderSites, toggle } = bindSites(sitesBox, current, fail);
   let ws: ReturnType<typeof createBrowserSocket>;
   const { copied, lifted, invalidateCopy, focusPage } = bindPageInput({
     root,

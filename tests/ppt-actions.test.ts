@@ -1483,8 +1483,9 @@ test("PPT directory opens the created deck while the list is still loading", asy
   const { field, click, settle, type } = await openPptClient(t, null, async ({ pathname }, { method }) => {
     assert.equal(pathname, "/ppt");
     if (method === "POST") { ++writes; return { presentation: nextDeck }; }
-    if (++reads > 1) await released.promise;
-    return { items: [directoryDeck], next_cursor: null, ai_available: false };
+    if (++reads === 1) return { items: [directoryDeck], next_cursor: null, ai_available: false };
+    await released.promise;
+    return { items: [{ ...nextDeck, title: "Renamed elsewhere", version: 2 }, directoryDeck], next_cursor: null, ai_available: false };
   });
   await click("[data-ppt-new]");
   assert.equal(reads, 2);
@@ -1498,4 +1499,41 @@ test("PPT directory opens the created deck while the list is still loading", asy
   assert.equal(title.value, "My  first change");
   assert.equal(writes, 1);
   assert.equal(field("[data-ppt=workbench]").hasAttribute("data-stage-new"), false);
+});
+
+test("P1-21 PPT reconciles new decks with the list and handles discarded decks by their own receipt", async t => {
+  let fresh: typeof directoryDeck, confirmError: unknown;
+  const decks = [directoryDeck], deletes: string[] = [];
+  const { field, click } = await openPptClient(t, null, async ({ pathname }, { method, body }) => {
+    if (pathname === "/ppt") {
+      if (method === "GET") return { items: [...decks], next_cursor: null, ai_available: true };
+      decks.unshift(fresh);
+      return { presentation: { ...nextDeck, id: fresh.id } };
+    }
+    assert.equal(pathname, "/ppt/" + fresh.id + "/delete");
+    assert.equal(body?.discard_version, 1);
+    deletes.push(fresh.id);
+    if (fresh.id === "conflict") throw Object.assign(new Error("discard changed"), { status: 409, code: "ppt.conflict" });
+    bench.removeAttribute("data-stage-new");
+    decks.shift();
+    return { deleted: true };
+  }, { confirmBox: async (_dialog, _ok, run) => {
+    try { await run?.(); return true; }
+    catch (error) { confirmError = error; return false; }
+  } });
+  const bench = field("[data-ppt=workbench]"), workspace = field("[data-ppt-stage-workspace]");
+  fresh = { ...nextDeck, title: "别处已改", version: 2 };
+  await click("[data-ppt-new]");
+  assert.equal(field("[data-ppt-title]").value, fresh.title);
+  assert.equal(bench.hasAttribute("data-stage-new"), false);
+  for (const id of ["conflict", "removed"]) {
+    fresh = { ...nextDeck, id };
+    await click("[data-ppt-new]");
+    assert.equal(bench.hasAttribute("data-stage-new"), true);
+    await click("[data-ppt-delete][data-stage-discard-new]");
+    assert.equal(bench.hasAttribute("data-stage-new"), false);
+    assert.equal(workspace.hidden, id === "removed");
+  }
+  assert.ok(confirmError);
+  assert.deepEqual(deletes, ["conflict", "removed"]);
 });

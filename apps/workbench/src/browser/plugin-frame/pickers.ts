@@ -1,4 +1,5 @@
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
+import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { UiPageInstructionSettings, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
@@ -600,8 +601,8 @@ const shapedSkill = (value: unknown): value is SkillPick => {
   catch { return false; }
 };
 const finiteNumber = (value: unknown) => typeof value === "number" && Number.isFinite(value);
-const pickConsumer = (value: unknown): value is string => value === "assistant" || value === "agent"
-  || typeof value === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(value) && value !== "common" && value !== "both";
+const pickConsumer = (value: unknown): value is string =>
+  value === "assistant" || value === "agent" || isPluginSceneName(value);
 
 /** The 「依据」 panel for a plugin frame (specs/prologue-strategies/skill.md §10). */
 export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTMLElement, pageId: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {

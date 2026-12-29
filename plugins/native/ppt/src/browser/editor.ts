@@ -341,10 +341,11 @@ export function installEditor(page: PptPage): void {
     s.autosave = saveWatcher.watch();
   };
 
-  page.fillEditor = (record) => {
+  page.fillEditor = (record, createdVersion) => {
     el.directoryError.hidden = true;
     if (s.selected && s.selected.id !== record.id) { s.closePicker?.(); page.closeOutline(); }
-    page.el.bench.removeAttribute("data-stage-new");
+    if (createdVersion !== undefined && record.version === createdVersion) el.bench.setAttribute("data-stage-new", "");
+    else el.bench.removeAttribute("data-stage-new");
     resetEditorState(page);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";

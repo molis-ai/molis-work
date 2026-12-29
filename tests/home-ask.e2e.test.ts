@@ -7,6 +7,7 @@ import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { BAR, BAR_FIELD, sayBelow, sendBelow } from "./fixtures/home-box.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // Asking on the page itself (decision 132). The model's answers are given here in place of the Host's, so what is checked is what the page
@@ -167,7 +168,10 @@ test("a suggestion stands on the page before it is saved, one change can be left
     for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, b.sessionId);
     await b.waitFor("document.querySelector('[data-home-asked]')", 10_000);
     // The question has to have stood where it is before a press answers it.
-    if (settled) await b.evaluate(`(async () => { document.querySelector('[data-home-asked] [data-ix-action="run"]').scrollIntoView({ block: "center" }); await new Promise(resolve => setTimeout(resolve, 800)); })()`);
+    if (settled) {
+      const movedAt = await b.evaluate(`(() => { document.querySelector('[data-home-asked] [data-ix-action="run"]').scrollIntoView({ block: "center" }); return performance.now(); })()`) as number;
+      await b.waitFor(`performance.now() >= ${movedAt + STEADY_MS + 200}`);
+    }
   };
   await press(false);
   await b.click('[data-home-asked] [data-ix-action="run"]');

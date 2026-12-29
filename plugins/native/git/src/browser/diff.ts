@@ -212,10 +212,38 @@ const sideName = (page: GitPage, side: "ours" | "theirs"): string => {
 };
 const choosing = (draft: ConflictDraft) => ({ from: draft.from ?? draft.base, picks: draft.picks ?? [] });
 
-function rememberConflict(page: GitPage, value: ConflictDraft): void {
+const conflictOwnKey = (place: number) => "\0" + JSON.stringify(["conflictOwn", `git-conflict-own-${place}`]);
+
+/** Carry typed conflict text under `fields`/`original` in team spaces so T7 revocation recovers only trusted typed deltas. */
+function withConflictTeamFields(page: GitPage, value: ConflictDraft, extraOwn?: { readonly place: number; readonly own: string }): ConflictDraft {
+  const { fields: _fields, original: _original, ...clean } = value;
+  if (!page.drafts?.teamRecovery) return clean;
+  const fields: Record<string, string> = { conflictText: clean.text.replace(/\r\n/gu, "\n") };
+  const original: Record<string, string> = { conflictText: clean.base.replace(/\r\n/gu, "\n") };
+  clean.picks?.forEach((pick, place) => {
+    if (typeof pick === "object" && pick) {
+      const key = conflictOwnKey(place);
+      fields[key] = pick.own.replace(/\r\n/gu, "\n");
+      original[key] = "";
+    }
+  });
+  for (const [place, text] of Object.entries(clean.writing ?? {})) {
+    const key = conflictOwnKey(Number(place));
+    fields[key] = text.replace(/\r\n/gu, "\n");
+    original[key] = "";
+  }
+  if (extraOwn) {
+    const key = conflictOwnKey(extraOwn.place);
+    fields[key] = extraOwn.own.replace(/\r\n/gu, "\n");
+    original[key] = "";
+  }
+  return { ...clean, fields, original };
+}
+
+function rememberConflict(page: GitPage, value: ConflictDraft, extraOwn?: { readonly place: number; readonly own: string }): void {
   const current = page.conflictDraft;
   if (!current) return;
-  page.drafts!.edit(current.entry.key, value);
+  page.drafts!.edit(current.entry.key, withConflictTeamFields(page, value, extraOwn));
   page.conflictText.value = value.text;
   paintConflict(page);
 }
@@ -241,7 +269,7 @@ function placesHtml(page: GitPage, draft: ConflictDraft): string {
       const said = pick === "ours" || pick === "theirs" ? uiText("git.conflict.used", { side: sideName(page, pick) }) : pick === "both" ? uiText("git.conflict.used-both") : uiText("git.conflict.used-own");
       return `<li class="git-got" data-git-place="${place}"><em>${said}</em><button type="button" data-git-again="${place}">${uiText("git.conflict.again")}</button></li>${chosenLines(part, pick).map(line => code(line, true)).join("")}`;
     }
-    if (state.writing === place || draft.writing?.[place] !== undefined) return `<li class="git-cf is-at" data-git-place="${place}"><div class="git-own"><textarea class="mw-textarea" data-git-own data-fit spellcheck="false" aria-label="${uiText("git.conflict.own-label")}"></textarea><p>${button("data-git-own-cancel", uiText("common.control.cancel"))}${button("data-git-own-use", uiText("git.conflict.use"), "secondary")}</p></div></li>`;
+    if (state.writing === place || draft.writing?.[place] !== undefined) return `<li class="git-cf is-at" data-git-place="${place}"><div class="git-own"><textarea class="mw-textarea" name="conflictOwn" id="git-conflict-own-${place}" data-git-own data-fit spellcheck="false" aria-label="${uiText("git.conflict.own-label")}"></textarea><p>${button("data-git-own-cancel", uiText("common.control.cancel"))}${button("data-git-own-use", uiText("git.conflict.use"), "secondary")}</p></div></li>`;
     const side = (which: "ours" | "theirs") => `<section><h3><span translate="no">${escapeHtml(sideName(page, which))}</span><small>${which === "ours" ? uiText("git.conflict.here") : uiText("git.conflict.incoming")}</small>${button(`data-git-take="${which}"`, uiText("git.conflict.use"), "secondary")}</h3>${
       part[which].length ? `<pre>${part[which].map(line => escapeHtml(line) || " ").join("\n")}</pre>` : `<p class="git-none">${uiText("git.conflict.nothing-here")}</p>`}</section>`;
     return `<li class="git-cf${state.at === place ? " is-at" : ""}" data-git-place="${place}"><div>${side("ours")}${side("theirs")}</div><p>${button('data-git-take="both"', uiText("git.conflict.both"))}${button("data-git-write", uiText("git.conflict.write"))}</p></li>`;
@@ -333,7 +361,7 @@ function choose(page: GitPage, place: number, pick: Choice | null): void {
   const writing = { ...value.writing };
   delete writing[place];
   const draft = { ...value, from, picks: next, text, writing };
-  if (typeof pick === "object" && pick && conflictBlocks(pick.own).length) { rememberConflict(page, splitAgain(draft, text)); goTo(page, openPlaces(page)[0] ?? 0, true); return; }
+  if (typeof pick === "object" && pick && conflictBlocks(pick.own).length) { rememberConflict(page, splitAgain(draft, text), { place, own: pick.own }); goTo(page, openPlaces(page)[0] ?? 0, true); return; }
   rememberConflict(page, draft);
   const left = openPlaces(page), on = pick === null ? place : left.find(index => index > place) ?? left[0];
   if (on !== undefined) goTo(page, on, true);
@@ -402,7 +430,7 @@ export function installConflicts(page: GitPage): void {
     const current = page.conflictDraft;
     if (!field || !current) return;
     const value = conflictValue(current);
-    page.drafts!.edit(current.entry.key, { ...value, writing: { ...value.writing, [placeAt(event)]: field.value } });
+    page.drafts!.edit(current.entry.key, withConflictTeamFields(page, { ...value, writing: { ...value.writing, [placeAt(event)]: field.value } }));
   });
   page.host.root.querySelectorAll<HTMLElement>("[data-git-conflict-step]").forEach(button => lifetime.listen(button, "click", () => stepConflict(page, Number(button.dataset.gitConflictStep))));
   lifetime.listen(q("[data-git-conflict-raw]"), "click", () => {
@@ -421,7 +449,7 @@ export function installConflicts(page: GitPage): void {
     const current = page.conflictDraft;
     if (!current) return;
     const text = endingsLike(conflictText.value, current.disk);
-    page.drafts!.edit(current.entry.key, splitAgain(conflictValue(current), text));
+    page.drafts!.edit(current.entry.key, withConflictTeamFields(page, splitAgain(conflictValue(current), text)));
     paintConflict(page);
   });
   lifetime.listen(q("[data-git-conflict-keep-edit]"), "click", () => {

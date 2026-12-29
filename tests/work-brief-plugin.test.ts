@@ -1929,7 +1929,7 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     button = { dataset: { wbAct, wbValue }, matches: () => false, getAttribute: () => null };
     bodyNode.dispatchEvent(new Event("click"));
   }
-  return { html: () => bodyHtml, openRecordSlot, unreadableEvents, rootNode, waitUntil, messages, merges, click,
+  return { html: () => bodyHtml, openRecordSlot, unreadableEvents, rootNode, waitUntil, messages, merges, click, wbHost,
     refresh: () => onRefresh({ signal: stop.signal }) };
 }
 
@@ -1994,7 +1994,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
 
   assert.deepEqual(createWorkBriefPlugin().manifest.ui?.views?.[0]?.record_kinds, ["brief"]);
 
-  const { html, waitUntil, openRecordSlot, unreadableEvents, rootNode } = mountBriefReader(t, call);
+  const { html, waitUntil, openRecordSlot, unreadableEvents, rootNode, click, wbHost } = mountBriefReader(t, call);
   await waitUntil(() => html().includes("Home brief body"), "initial home brief render");
   assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
 
@@ -2021,4 +2021,33 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     detail: { itemId: null },
   }));
   await waitUntil(() => html().includes("Home brief body") && home.brief.brief_id.length > 0, "return to home brief");
+
+  // P2-9: molis-work:select-item guards active claim editing: cancels switch when confirm returns false, switches when confirmed.
+  let confirmAnswer = false;
+  const confirmCalls: Array<{ title: string; body: string }> = [];
+  (wbHost as Record<string, unknown>).confirm = async (opts: { title: string; body: string }) => {
+    confirmCalls.push(opts);
+    return confirmAnswer;
+  };
+  const claimId = home.version!.claims[0]!.claim_id;
+  click("edit-claim", claimId);
+  await waitUntil(() => html().includes('data-wb-form="claim"'), "claim editor opened");
+
+  // Quiet select-item while editing does not prompt or switch away.
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id, quiet: true } }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(confirmCalls.length, 0, "quiet select-item does not interrupt active editing");
+  assert.equal(html().includes('data-wb-form="claim"'), true);
+
+  // Explicit select-item while editing prompts via host.confirm; cancelling keeps editor open on home brief.
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
+  await waitUntil(() => confirmCalls.length === 1, "confirm dialog shown for unsaved claim edit");
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(html().includes('data-wb-form="claim"'), true, "cancelling confirm keeps claim editor intact");
+  assert.equal(html().includes("Topic Alpha body"), false);
+
+  // Confirming switches to topic brief and clears editor.
+  confirmAnswer = true;
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
+  await waitUntil(() => confirmCalls.length === 2 && html().includes("Topic Alpha body"), "confirming switches to topic brief");
 });

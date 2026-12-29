@@ -8,8 +8,7 @@ import { join } from "node:path";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import type { JellyItem, JellyNote } from "@molis-ai/molis-work-plugin-jelly";
-import { JELLY_PLUGIN_ID } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-10-01T08:00:00.000Z";
 const note = (id: string, title: string): JellyNote => ({ id, title, body: `${title} 的正文`, day: null, revision: 1, created_at: at, updated_at: at, other_title: null, body_marks: [] });
@@ -181,4 +180,67 @@ test("JPRV-06 a 200-code-point calendar ID syncs and leaves the next row readabl
   a!.write(store => { store.delete("item", id, 1); store.delete("series", repeated, 1); });
   sync();
   assert.deepEqual(read(), [undefined, undefined, "随后记录"]);
+});
+
+test("P1-14: out-of-order item->series repeat conversion parks as waiting dependency and converges on retryWaiting()", t => {
+  const f = fixture(t), [a, b] = f.stores;
+  const series = (id: string, title: string): JellySeries => ({
+    id, title, kind: "event", category_id: "uncategorized", notes: "", start_date: "2026-10-20", end_date: "2026-10-20",
+    start_time: null, end_time: null, time_zone: "Asia/Shanghai", reminder_minutes: null,
+    rule: { unit: "day", every: 1, count: 3 }, exceptions: {}, completions: {}, revision: 2, created_at: at, updated_at: at,
+  });
+
+  // Both devices start with one-off item e1.
+  a!.write(store => store.insert("item", item("e1", "周会")));
+  f.drain().forEach(event => f.replicas[1]!.receive(event));
+  assert.equal(b!.read(store => store.get("item", "e1"))?.title, "周会");
+
+  // Device A repeats e1 (deletes item e1, inserts series e1).
+  a!.write(store => {
+    store.delete("item", "e1", 1);
+    store.insert("series", series("e1", "周会"));
+  });
+  const events = f.drain();
+  const deleteItem = events.find(event => event.key === '["jelly","item","e1"]')!;
+  const createSeries = events.find(event => event.key === '["jelly","series","e1"]')!;
+  assert.ok(deleteItem && createSeries);
+
+  // Case 1: series arrives at an earlier server revision than the item tombstone -> marked waiting = true (not terminal sync_record_invalid), then converges once tombstone lands.
+  const firstRev = Math.min(deleteItem.revision, createSeries.revision);
+  const secondRev = Math.max(deleteItem.revision, createSeries.revision);
+  f.replicas[1]!.receive({ ...createSeries, revision: firstRev });
+  const waiting = f.replicas[1]!.conflicts();
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0]!.key, createSeries.key);
+  assert.equal(waiting[0]!.waiting, true);
+  assert.equal(waiting[0]!.reason, "jelly.error.sync_entry_pending");
+  f.replicas[1]!.receive({ ...deleteItem, revision: secondRev });
+  f.replicas[1]!.retryWaiting!();
+  assert.deepEqual(f.replicas[1]!.conflicts(), []);
+  assert.equal(b!.read(store => store.get("item", "e1")), null);
+  assert.equal(b!.read(store => store.get("series", "e1"))?.title, "周会");
+
+  // Case 2: Device B concurrently edits item e2 while Device A repeats e2 -> resolving item conflict to remote + retryWaiting() converges cleanly.
+  a!.write(store => store.insert("item", item("e2", "评审")));
+  f.drain().forEach(event => f.replicas[1]!.receive(event));
+  b!.write(store => {
+    const before = store.require("item", "e2");
+    store.replace("item", { ...before, title: "评审（本地修改）", revision: before.revision + 1 }, before.revision);
+  });
+  a!.write(store => {
+    store.delete("item", "e2", 1);
+    store.insert("series", series("e2", "评审（重复）"));
+  });
+  f.drain().forEach(event => f.replicas[1]!.receive(event));
+  const itemConflict = f.replicas[1]!.conflicts().find(row => row.key === '["jelly","item","e2"]');
+  const seriesWaiting = f.replicas[1]!.conflicts().find(row => row.key === '["jelly","series","e2"]');
+  assert.ok(itemConflict && !itemConflict.waiting);
+  assert.equal(seriesWaiting?.waiting, true);
+  assert.equal(seriesWaiting?.reason, "jelly.error.sync_entry_pending");
+
+  f.replicas[1]!.resolve(itemConflict!.key, "remote");
+  f.replicas[1]!.retryWaiting!();
+  assert.deepEqual(f.replicas[1]!.conflicts(), []);
+  assert.equal(b!.read(store => store.get("item", "e2")), null);
+  assert.equal(b!.read(store => store.get("series", "e2"))?.title, "评审（重复）");
 });

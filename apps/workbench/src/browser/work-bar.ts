@@ -213,7 +213,12 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   });
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");
   if (sheet) new MutationObserver(() => { if (sheet.dataset.exclusive) putAway(); }).observe(sheet, { attributes: true, attributeFilter: ["data-exclusive"] });
-  new MutationObserver(onDialogToggle).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
+  let wasHidden = dialog.hidden;
+  new MutationObserver(() => {
+    if (wasHidden && !dialog.hidden) openedAt = Math.max(openedAt, performance.timeOrigin + performance.now());
+    wasHidden = dialog.hidden;
+    onDialogToggle();
+  }).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
 }
 
 function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof installEventCards>): void {
@@ -568,8 +573,12 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (stood.size !== behind.size || [...stood].some(key => !behind.has(key))) tellMatters();
     // It was known all along and asked nothing of the person until now.
     const turned = new Set(detail?.turned ?? []), comes = (subject: ActionSubject) => turned.has(keyOf(subject));
-    if (turned.size) arrive([...waitingEvents().filter(event => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(comes)).map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })),
-      ...looseTasks().filter(task => comes(task.subject)).map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))]);
+    if (turned.size) {
+      const arrived = [...waitingEvents().filter(event => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(comes)).map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })),
+        ...looseTasks().filter(task => comes(task.subject)).map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))];
+      if (arrived.length) arrive(arrived);
+      else craft()?.ask?.(state);
+    }
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksState === "ready", id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();

@@ -163,6 +163,7 @@
     "jelly.error.series-empty": "指定した繰り返し範囲内に該当する予定がありません。",
     "jelly.error.series-gone": "この変更により残る繰り返し予定がなくなりました。",
     "jelly.error.series-missing": "この繰り返し予定は存在しません。",
+    "jelly.error.sync-entry-pending": "対応する予定の変更の同期完了を待っています。",
     "jelly.error.sync-invalid": "Jelly の同期データが無効です。",
     "jelly.error.sync-limit": "Jelly の記録が同期サイズの上限を超えています。元の記録はこの端末に残っています。",
     "jelly.error.sync-record-invalid": "Jelly の同期記録が無効です。",

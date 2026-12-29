@@ -322,8 +322,16 @@ export class JellyStore {
         kind, id: String(row.id), revision: String(row.revision), updated_at: String(row.updated_at),
       })));
   }
-  insert<K extends JellyRowKind>(kind: K, row: JellyRows[K]): JellyRows[K] {
-    validateJellyRow(kind, row, kind === "item" || kind === "series" ? this.categoryIds() : undefined);
+  private allowedCategories(kept?: Iterable<string>): Set<string> {
+    const ids = this.categoryIds();
+    if (kept) for (const id of kept) ids.add(id);
+    return ids;
+  }
+  validate<K extends JellyRowKind>(kind: K, row: JellyRows[K], keptCategories?: Iterable<string>): void {
+    validateJellyRow(kind, row, kind === "item" || kind === "series" ? this.allowedCategories(keptCategories) : undefined);
+  }
+  insert<K extends JellyRowKind>(kind: K, row: JellyRows[K], keptCategories?: Iterable<string>): JellyRows[K] {
+    this.validate(kind, row, keptCategories);
     const other = otherEntryKind(kind);
     const exists = (table: JellyRowKind) => this.db.get(`SELECT 1 FROM ${JELLY_TABLES[table]} WHERE id = ?`, [row.id]);
     jellyAssert(!exists(kind) && !(other && exists(other)), "jelly.error.id-taken");
@@ -391,6 +399,7 @@ export class JellyStore {
 }
 
 const syncError = definePluginSyncErrors("jelly", {
+  "jelly.error.sync_entry_pending": "jelly.error.sync-entry-pending",
   "jelly.error.sync_invalid": "jelly.error.sync-invalid",
   "jelly.error.sync_limit": "jelly.error.sync-limit",
   "jelly.error.sync_record_invalid": "jelly.error.sync-record-invalid",
@@ -457,7 +466,7 @@ export function jellyCollection(projectId: string): PluginSyncCollectionDefiniti
           if (!record || typeof record !== "object" || Object.keys(record).sort().join(",") !== [...columns].sort().join(",") || record.id !== id) syncInvalid();
           try { validateJellyRow(kind, record); } catch { syncInvalid("jelly.error.sync_record_invalid"); }
           const other = otherEntryKind(kind);
-          if (other && local(other, id)) syncInvalid("jelly.error.sync_record_invalid");
+          if (other && local(other, id)) syncInvalid("jelly.error.sync_entry_pending", "dependencies");
           const previous = local(kind, id), revision = Math.max(Number(previous?.revision ?? 0), record.revision) + 1;
           db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)}) ON CONFLICT(id) DO UPDATE SET ${columns.filter(column => column !== "id").map(column => `${column} = excluded.${column}`).join(", ")}`).run(...encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]));
           const stored = local(kind, id);

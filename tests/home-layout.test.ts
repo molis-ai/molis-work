@@ -5,12 +5,13 @@ import { join } from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import {
-  createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, homePiecesOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
+  createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, HOME_PIECE_MAX_BYTES, homePiecesOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
 } from "@molis-ai/molis-work-service-surfaces";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -464,4 +465,29 @@ test("a retry that includes manual edits and a drawing can only save the layout 
     assert.deepEqual((await home.undo(active, now)).layout, initial.layout);
     assert.deepEqual((await home.save(retry, active, now)).layout, retry.layout);
   } finally { close(); }
+});
+
+test("homePiecesOwner enforces HOME_PIECE_MAX_BYTES (1 MiB) and shares it with surface-home stays_here", { timeout: 60_000 }, async t => {
+  const { first, close } = databases();
+  try {
+    const owner = homePiecesOwner(first.db as unknown as ReplicaDatabase, "project-a", "first", { accepts: () => true, again: () => {} });
+    assert.equal(HOME_PIECE_MAX_BYTES, 1024 * 1024);
+    assert.equal(owner.maximumBytes, HOME_PIECE_MAX_BYTES);
+    const fits = { content: { kind: "page", html: "x".repeat(1000), css: "", js: "", asked: "" }, created_at: now() };
+    const oversized = { content: { kind: "page", html: "x".repeat(HOME_PIECE_MAX_BYTES), css: "", js: "", asked: "" }, created_at: now() };
+    assert.equal(portableConfigProblem(fits, owner.maximumBytes, owner.kind), null);
+    assert.equal(portableConfigProblem(oversized, owner.maximumBytes, owner.kind), "too_large");
+  } finally { close(); }
+  const f = await serveHomeRuntime(t), project = await f.project("Oversized Piece");
+  await f.host.withProject(project.reference, async runtime => {
+    const mine = createHomeLayouts(runtime.store.db, { actor_id: LOCAL_PERSON_ACTOR_ID });
+    await mine.save({
+      layout: { blocks: [{ id: "big", kind: "piece", piece_id: "big-piece" }] },
+      pieces: [{ piece_id: "big-piece", content: { kind: "page", html: "x".repeat(HOME_PIECE_MAX_BYTES), css: "", js: "", asked: "" } }],
+    }, active, now);
+  });
+  const response = await f.request(`/projects/${project.project_id}/api/host/surface-home`, { method: "POST", body: { layout: { change: "read" } } });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { stays_here?: string[] };
+  assert.deepEqual(body.stays_here, ["big-piece"]);
 });

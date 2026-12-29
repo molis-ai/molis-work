@@ -55,8 +55,13 @@ const unusable = () => new ActionError("actions.output_invalid", "The model's an
 
 /** `keptFromAi`: what the person keeps from AI stands on their page like the rest; a model is told neither its name nor its values. */
 export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubject) => boolean, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home })) {
+  const assertNotKeptFromAi = (subjects: readonly ActionSubject[]) => {
+    if (subjects.some(subject => keptFromAi(subject))) {
+      throw new ActionError("knowledge.excluded", "Subject is kept from AI", { text_key: "workbench.knowledge.error.excluded" });
+    }
+  };
   /** One call on the person's default text model: no retry and no other model. */
-  async function ask<Answer>(owned: OwnedPrompt, name: string, schema: object, data: { request: string; previous_requests?: string[]; problem?: string }, long: Record<string, string>, call: AssistCall): Promise<Answer> {
+  async function ask<Answer>(owned: OwnedPrompt, name: string, schema: object, data: { request: string; previous_requests?: string[]; problem?: string }, long: Record<string, string>, subjects: readonly ActionSubject[], call: AssistCall): Promise<Answer> {
     const generate = generation();
     if (!generate) throw textModelRequired();
     const drafts = draftMaterials();
@@ -65,9 +70,11 @@ export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubje
     const delivered = Object.fromEntries(Object.entries(long).map(([key, value]) => [key, drafts.deliver(value, key)]));
     const prompt = preparePrompt(home, { ...owned, data: fencedMaterials({ request: drafts.deliver(request, "request"), ...earlier, ...current, ...delivered }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
     const reply = await generate(prompt.user, promptRequest(prompt, { structured: { name, schema: schema as never }, maxOutputTokens: "model-window",
-      ...(drafts.materials.length ? { text_materials: drafts.materials } : {}), signal: call.signal, beforeDispatch: () => call.beforeDispatch() }));
+      ...(drafts.materials.length ? { text_materials: drafts.materials } : {}), signal: call.signal,
+      beforeDispatch: async () => { await call.beforeDispatch(); assertNotKeptFromAi(subjects); } }));
     // A withdrawn model or connection, or the person's cancel, drops the answer (C-09).
     reply.validateResult();
+    assertNotKeptFromAi(subjects);
     try { assertJsonMatches(schema as never, reply.structured, (_kind, reason) => { throw new TypeError(reason); }); } catch { throw unusable(); }
     return reply.structured as Answer;
   }
@@ -75,17 +82,19 @@ export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubje
     /** Every ref in the answer is one the page gave; a place named twice stands once, and one that is put away does not also stand. */
     async arrange({ request, previous_requests, places: standing }: HomeArrangeAsk, call: AssistCall): Promise<HomeArrangement> {
       const places = standing.filter(({ about }) => !about || !keptFromAi(about));
-      const answer = await ask<Omit<HomeArrangement, "blocks"> & { blocks: (Omit<HomeArrangement["blocks"][number], "width"> & { width?: WidthWord })[] }>(HOME_ARRANGE, "home_arrangement", ARRANGE_SCHEMA, { request, previous_requests }, { places: JSON.stringify(places.map(({ about: _about, ...place }) => ({ ...place, width: widthWord(place.width) }))) }, call);
+      const subjects = places.flatMap(({ about }) => about ? [about] : []);
+      const answer = await ask<Omit<HomeArrangement, "blocks"> & { blocks: (Omit<HomeArrangement["blocks"][number], "width"> & { width?: WidthWord })[] }>(HOME_ARRANGE, "home_arrangement", ARRANGE_SCHEMA, { request, previous_requests }, { places: JSON.stringify(places.map(({ about: _about, ...place }) => ({ ...place, width: widthWord(place.width) }))) }, subjects, call);
       const known = new Map(places.map(place => [place.ref, place])), away = new Set(answer.away.filter(ref => known.has(ref))), seen = new Set<string>();
       const blocks = answer.blocks.filter(({ ref }) => known.has(ref) && !away.has(ref) && !seen.has(ref) && seen.add(ref)).map(({ look, width, ...block }) => ({ ...block, ...(width ? { width: WIDTH_WORDS[width] } : {}), ...(look && known.get(block.ref)!.looks?.includes(look) ? { look } : {}) }));
       return { blocks, in_order: answer.in_order, away: [...away], why: answer.why.trim() };
     },
     async draw({ request, previous_requests, current, problem, page_data }: HomeDrawAsk, actions: readonly ActionView[], call: AssistCall): Promise<HomeDrawing> {
       const items = page_data?.items.filter(({ kind, id }) => !keptFromAi({ kind, id })) ?? [];
+      const subjects = items.map(({ kind, id }) => ({ kind, id }));
       // A piece is about what is on the page, so it is told what the plugins that have something there can do, and nothing else.
       const here = new Set(items.map(item => item.plugin_id));
       const answer = await ask<HomeDrawing>(HOME_DRAW, "home_piece", DRAW_SCHEMA, { request, previous_requests, ...(problem ? { problem } : {}) }, { ...(current ? { current: JSON.stringify(current) } : {}), page_data: JSON.stringify({ items }),
-        actions: JSON.stringify(actions.filter(view => view.provider.plugin_id && here.has(view.provider.plugin_id)).map(view => ({ provider_id: view.provider.provider_id, capability_id: view.capability_id, title: view.action.title, description: view.action.description, input: inputShape(view.action.input_schema) }))) }, call);
+        actions: JSON.stringify(actions.filter(view => view.provider.plugin_id && here.has(view.provider.plugin_id)).map(view => ({ provider_id: view.provider.provider_id, capability_id: view.capability_id, title: view.action.title, description: view.action.description, input: inputShape(view.action.input_schema) }))) }, subjects, call);
       if (!answer.html.trim()) throw unusable();
       return { ...answer, name: answer.name.trim() };
     },

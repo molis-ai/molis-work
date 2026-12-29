@@ -315,7 +315,7 @@ function trackTeamInputs(scope: FrameScope) {
   });
   const prune = () => {
     for (const [field, change] of edited) {
-      if (field.isConnected && field.value !== change.value) {
+      if (!field.isConnected || field.value !== change.value) {
         edited.delete(field);
         originals.delete(field);
         if (typed?.field === field) typed = undefined;

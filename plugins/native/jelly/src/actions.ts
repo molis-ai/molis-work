@@ -308,6 +308,11 @@ const newEntryBase = (input: { id?: string; title: string; kind?: "task" | "even
 });
 type WriteRunner = <T>(run: (store: JellyStore, now: string) => T) => Promise<T>;
 
+const seriesCategories = (row: JellySeries): string[] => [
+  row.category_id,
+  ...Object.values(row.exceptions).flatMap(exception => exception.patch?.category_id ? [exception.patch.category_id] : []),
+];
+
 function applySeriesChange(store: JellyStore, input: { id: string; original_date: string; scope: "onlyThis" | "thisAndFuture" | "all" }, patch: JellySeriesPatch | null, now: string) {
   const before = store.require("series", input.id);
   const change = changeJellySeries(before, input.original_date, input.scope, patch, now, randomUUID());
@@ -426,12 +431,13 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
         const series: JellySeries = { ...before, ...fields, ...shiftEnd(before, fields), rule: input.rule,
           time_zone: input.time_zone === undefined ? before.time_zone : input.time_zone,
           revision: before.revision + 1, updated_at: now, exceptions: {}, completions: {} };
+        store.validate("series", series, [before.category_id]);
         if (completed_at) {
           const [first] = nextRecurrenceDates(series.rule, series.start_date, series.start_date, 1);
           if (first) series.completions[first.date] = completed_at;
         }
         store.delete("item", before.id, before.revision);
-        return store.insert("series", series);
+        return store.insert("series", series, [before.category_id]);
       }, id => store.require("series", id)),
     }))),
     bindActionHandler(jellyActions.stopSeries, ({ request_id, ...input }) => write((store, now) => {
@@ -441,7 +447,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
         const { series_id: _series, original_date: _date, ...current } = occurrenceOf(before, input.original_date);
         const fields = pickOccurrence(input.patch);
         const item = store.insert("item", { ...current, ...fields, ...shiftEnd(current, fields),
-          id: randomUUID(), revision: 1, created_at: now, updated_at: now });
+          id: randomUUID(), revision: 1, created_at: now, updated_at: now }, [current.category_id]);
         undo = { request_id, id: item.id, creation_token: store.keepCreation("series.stop", item), series: before };
         return { id: item.id, before: rowDigest(before), after: change.series ? rowDigest(change.series) : null };
       });
@@ -455,14 +461,14 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       // Both writes and the single-use token share this transaction, including any refusal on restore.
       store.discardCreated("series.stop", id, creation_token);
       const restored = { ...series, revision: (remaining ?? series).revision + 1 };
-      return { series: remaining ? store.replace("series", restored, remaining.revision) : store.insert("series", restored) };
+      return { series: remaining ? store.replace("series", restored, remaining.revision) : store.insert("series", restored, seriesCategories(series)) };
     })),
     bindActionHandler(jellyActions.createSeries, ({ series: input }) => write((store, now) => ({
       series: store.insert("series", { ...newEntryBase({ ...input, time_zone: input.time_zone ?? null }, now), rule: input.rule, exceptions: {}, completions: {} }),
     }))),
     bindActionHandler(jellyActions.updateSeries, (input, caller) => write((store, now) => {
-      const { change } = applySeriesChange(store, input, input.patch, now);
-      if (change.created) store.insert("series", change.created);
+      const { before, change } = applySeriesChange(store, input, input.patch, now);
+      if (change.created) store.insert("series", change.created, seriesCategories(before));
       const next = change.created ?? change.series;
       jellyAssert(next, "jelly.error.series-gone");
       return { series: next, ended: change.created ? change.series : null };

@@ -489,7 +489,7 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
       moving = false;
       return;
     }
-    if (key.key === "Escape" && answers.settle(target)) { key.preventDefault(); return; }
+    if (key.key === "Escape" && !tail.isActive(key) && answers.settle(target)) { key.preventDefault(); return; }
     const form = target.closest<HTMLFormElement>("[data-ix-form]");
     // keyCode 229 is the Enter that confirms an input-method candidate in WebKit, where isComposing is already false.
     if (key.key !== "Enter" || tail.isActive(key) || !form) return;

@@ -118,6 +118,19 @@ const workBarCode = buildSync({
   write: false,
 }).outputFiles[0]!.text;
 
+const workItemContentsCode = buildSync({
+  stdin: {
+    contents: `export { mountWorkItemContents } from "./work-item-contents.js"; export { installRenderers } from "./mainline-ui.js";`,
+    resolveDir: fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url)),
+    loader: "ts",
+  },
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  globalName: "workItemContentsExports",
+  write: false,
+}).outputFiles[0]!.text;
+
 const afterPressCode = buildSync({
   entryPoints: [fileURLToPath(new URL("../packages/plugin-sdk/src/browser.ts", import.meta.url))],
   bundle: true,
@@ -131,23 +144,35 @@ function createWorkBarVm() {
   const doc = new FakeDocument();
   const timers = new Map<number, { fn: () => void; ms: number }>();
   let nextTimer = 0;
+  let nowMs = 0;
+  const observers: Array<{ target: unknown; cb: () => void }> = [];
+  const craftAsked: unknown[] = [];
+  const requests: Array<{ path: string; body: unknown }> = [];
   const win = Object.assign(new FakeNode(), {
     setTimeout(fn: () => void, ms = 0) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout(id: number) { timers.delete(id); },
   });
   const context = createContext({
     window: win,
-    performance: { timeOrigin: 1200 },
+    performance: { timeOrigin: 1200, now: () => nowMs },
     document: doc,
     addEventListener: win.addEventListener.bind(win),
     removeEventListener: win.removeEventListener.bind(win),
     Node: FakeNode,
     Element: FakeElement,
     HTMLElement: FakeElement,
-    MutationObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class {
+      constructor(private readonly cb: () => void) {}
+      observe(target: unknown) { observers.push({ target, cb: this.cb }); }
+      disconnect() {}
+    },
     localStorage: { getItem: () => null, setItem() {} },
     sessionStorage: { getItem: () => null, setItem() {} },
-    molisWorkRequest: async () => ({}),
+    molisCraft: { ask(node: unknown) { craftAsked.push(node); } },
+    molisWorkRequest: async (path: string, init?: { body?: unknown }) => {
+      requests.push({ path, body: init?.body });
+      return { entries: [] };
+    },
     CustomEvent,
     queueMicrotask,
     CSS: { escape: (v: string) => v },
@@ -159,6 +184,7 @@ function createWorkBarVm() {
   runInContext(pageTextScript("en", "workbench"), context);
   runInContext(afterPressCode, context);
   runInContext(workBarCode, context);
+  runInContext(workItemContentsCode, context);
   const { afterPress } = context.afterPressExports as {
     afterPress(inside: (target: FakeNode) => boolean, signal?: AbortSignal): (draw: () => void) => void;
   };
@@ -167,11 +193,29 @@ function createWorkBarVm() {
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
     installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true }): void; matters: MattersLine } | undefined;
   };
+  const { mountWorkItemContents, installRenderers } = context.workItemContentsExports as {
+    mountWorkItemContents(host: Record<string, unknown>): unknown;
+    installRenderers(renderers: Record<string, unknown>): void;
+  };
+  installRenderers({
+    escapeHtml: (s: string) => s,
+    icon: () => "",
+    renderAlert: () => "",
+    renderBadge: () => "",
+    renderButton: () => "<button></button>",
+    renderPopover: () => "",
+    renderStatusMark: () => "",
+    t: context.t,
+  });
   /** Runs what is due within `ms`; everything without it. */
   const flushTimers = (within = Infinity) => {
     for (const [id, { fn, ms }] of [...timers.entries()]) if (ms <= within) { timers.delete(id); fn(); }
   };
-  return { doc, win, flushTimers, afterPress, installStack, installLists, installWorkBar };
+  const notifyMutations = (target: unknown) => {
+    for (const obs of observers) if (obs.target === target) obs.cb();
+  };
+  const setNow = (ms: number) => { nowMs = ms; };
+  return { doc, win, flushTimers, afterPress, installStack, installLists, installWorkBar, mountWorkItemContents, notifyMutations, setNow, craftAsked, requests };
 }
 
 /** The list the circle opens over three things that wait, each drawn as `id:open`. */
@@ -519,6 +563,52 @@ test("a delayed document press cannot close an answer that was reopened after th
   assert.equal(dialog.hidden, false, "the page was pressed before the open request");
   env.win.dispatch("molis:surface-interaction", { detail: 1240 });
   assert.equal(dialog.hidden, true, "a new press in the document closes the floating answer");
+});
+
+test("reopening the assistant panel directly (without molis:assistant-open) updates openedAt via MutationObserver", () => {
+  const { env, dialog } = conversationBar();
+  env.setNow(500); // timeOrigin (1200) + 500 = 1700
+  dialog.hidden = false;
+  env.notifyMutations(dialog);
+  env.win.dispatch("molis:surface-interaction", { detail: 1650 });
+  assert.equal(dialog.hidden, false, "a press before the direct panel open cannot close it");
+  env.win.dispatch("molis:surface-interaction", { detail: 1750 });
+  assert.equal(dialog.hidden, true, "a press after the direct panel open closes it");
+});
+
+test("a turned matter triggers the circle ask pulse even when it has no waiting task on the work line", () => {
+  const { env } = conversationBar();
+  const before = env.craftAsked.length;
+  env.doc.dispatch("molis-work:work-item-changed", {
+    detail: { item_id: null, item_name: null, items: [], subject_items: {}, behind: [], turned: ["work_item:B"] },
+  });
+  assert.equal(env.craftAsked.length, before + 1, "turned matter triggers craft.ask on the circle");
+});
+
+test("work-item-contents skips fetching when [data-side-block] is hidden and loads on molis:side-shown", async () => {
+  const env = createWorkBarVm();
+  const sideBlock = new FakeElement(env.doc, "[data-side-block]");
+  sideBlock.hidden = true;
+  const root = new FakeElement(env.doc, "[data-side-item-contents]");
+  sideBlock.append(root);
+  env.doc.body.append(sideBlock);
+  env.mountWorkItemContents({
+    route: (path: string) => path,
+    showToast() {},
+    openItem() {},
+    openBeside() {},
+    openObject: async () => false,
+    refreshMainline: async () => {},
+  });
+  env.doc.dispatch("molis-work:work-item-changed", {
+    detail: { item_id: "item-1", item_name: "Matter 1", items: [], subject_items: {}, behind: [], turned: [] },
+  });
+  env.doc.dispatch("molis-work:work-item-holds-changed", {});
+  assert.equal(env.requests.length, 0, "hidden side block makes zero contents/view requests");
+  sideBlock.hidden = false;
+  env.doc.dispatch("molis:side-shown", { detail: { tab: "item-contents", open: true } });
+  assert.equal(env.requests.length, 1, "showing the side block triggers the contents/view fetch");
+  assert.equal(env.requests[0]!.path, "/api/mainline/items/contents/view");
 });
 
 test("working on a page leaves the paired answer in sight, but still dismisses a floating one", () => {

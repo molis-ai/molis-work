@@ -476,16 +476,60 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   // Run the shipped inline bridge as an isolated document. The first paint
   // receives public color roles only, before a MessagePort reply can arrive.
   const applied = new Map<string, string>();
-  const documentElement = { style: { setProperty: (name: string, value: string) => applied.set(name, value) } };
+  const documentElement = { style: { setProperty: (name: string, value: string) => applied.set(name, value) }, getBoundingClientRect: () => ({ height: 120 }) };
   const script = iframe.srcdoc.split("<script>")[1]!.split("</script>")[0]!;
+  const bridgeDoc = Object.assign(new EventTarget(), { documentElement, body: { scrollHeight: 120 } });
+  const bridgeWin = Object.assign(new EventTarget(), { parent: { postMessage() {} } }) as EventTarget & { parent: { postMessage(): void }; molisCustomBlock?: { invokeAction(ref: unknown, input: unknown): Promise<unknown> } };
+  const sentMessages: unknown[] = [];
+  let helloOnMessage: ((event: { data: unknown; ports: unknown[] }) => void) | null = null;
   vm.runInNewContext(script, {
-    document: { documentElement }, window: { addEventListener() {}, parent: { postMessage() {} } }, navigator: {},
-    MessageChannel: class { port1 = { start() {} }; port2 = {}; },
+    document: bridgeDoc,
+    window: bridgeWin,
+    navigator: {},
+    MessageChannel: class {
+      port1 = { start() {}, close() {}, set onmessage(fn: ((event: { data: unknown; ports: unknown[] }) => void) | null) { helloOnMessage = fn; } };
+      port2 = {};
+    },
   });
   assert.deepEqual(applied, new Map([
     ["--ink", "#241905"], ["--accent", "#937b64"], ["--mist", "color-mix(in srgb, #241905 4%, transparent)"],
     ["--font", "sans-serif"], ["--scheme", "light"],
   ]));
+  // P2-2: Without navigator.userActivation, the bridge fails closed (pressed: false) until a trusted pointerdown/keydown occurs.
+  assert.ok(bridgeWin.molisCustomBlock && helloOnMessage);
+  const channel = { start() {}, postMessage: (msg: unknown) => { sentMessages.push(msg); }, onmessage: null as ((event: { data: unknown }) => void) | null };
+  (helloOnMessage as (event: { data: unknown; ports: unknown[] }) => void)({ data: { type: "molis-custom-block-connect" }, ports: [channel] });
+  const listeners = new Map<string, Set<(event: { isTrusted: boolean }) => void>>();
+  const origAdd = bridgeWin.addEventListener.bind(bridgeWin);
+  // Capture listeners installed by the bridge via a lightweight EventTarget-compatible stub on a second VM run.
+  const sentMessages2: unknown[] = [];
+  let hello2: ((event: { data: unknown; ports: unknown[] }) => void) | null = null;
+  const bridgeWin2 = {
+    parent: { postMessage() {} },
+    addEventListener(type: string, fn: (event: { isTrusted: boolean }) => void) {
+      let set = listeners.get(type); if (!set) listeners.set(type, set = new Set()); set.add(fn);
+    },
+    molisCustomBlock: undefined as { invokeAction(ref: unknown, input: unknown): Promise<unknown> } | undefined,
+  };
+  void origAdd;
+  vm.runInNewContext(script, {
+    document: bridgeDoc,
+    window: bridgeWin2,
+    navigator: {},
+    MessageChannel: class {
+      port1 = { start() {}, close() {}, set onmessage(fn: ((event: { data: unknown; ports: unknown[] }) => void) | null) { hello2 = fn; } };
+      port2 = {};
+    },
+  });
+  const channel2 = { start() {}, postMessage: (msg: unknown) => { sentMessages2.push(msg); }, onmessage: null as ((event: { data: unknown }) => void) | null };
+  (hello2 as unknown as (event: { data: unknown; ports: unknown[] }) => void)({ data: { type: "molis-custom-block-connect" }, ports: [channel2] });
+  void bridgeWin2.molisCustomBlock!.invokeAction({ provider_id: "p", capability_id: "c" }, {}).catch(() => {});
+  for (const fn of listeners.get("pointerdown") ?? []) fn({ isTrusted: false });
+  void bridgeWin2.molisCustomBlock!.invokeAction({ provider_id: "p", capability_id: "c" }, {}).catch(() => {});
+  for (const fn of listeners.get("pointerdown") ?? []) fn({ isTrusted: true });
+  void bridgeWin2.molisCustomBlock!.invokeAction({ provider_id: "p", capability_id: "c" }, {}).catch(() => {});
+  const invokePosts = sentMessages2.filter((m): m is { type: string; pressed: boolean } => Boolean(m && typeof m === "object" && (m as { type?: string }).type === "invokeAction"));
+  assert.deepEqual(invokePosts.map(m => m.pressed), [false, false, true], "bridge fails closed without UserActivation and accepts only trusted input");
 
   // Repainting with the same asset keeps the mounted iframe intact (reconcileSurfaceRows preserves [data-home-custom-slot]).
   await handle.sync();

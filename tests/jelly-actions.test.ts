@@ -1872,3 +1872,140 @@ test("122-2 the calendar tells the line what is not over yet and starts inside t
   const across = await f.bound.invoke(action("jelly.events"), { from: "2026-09-15T00:00:00.000Z", to: "2026-09-15T12:00:00.000Z", now: "2026-09-15T10:00:00.000Z" } as never) as { events: Array<{ title: string; scheduled_at: string }> };
   assert.deepEqual(across.events.map(event => [event.title, event.scheduled_at]), [["明天的会议", "2026-09-15T10:30:00.000Z"], ["夜班", "2026-09-15T11:30:00.000Z"]]);
 });
+
+test("P2-9 Jelly UI: molis-work:select-item guards unsaved entry draft modal and closes categories modal before switching", async t => {
+  const f = fixture(t);
+  const { item: created } = await f.bound.invoke(a.createItem, { item: { title: "原有日程", start_date: "2026-09-20", start_time: 540, end_time: 600 } });
+  const { note: savedNote } = await f.bound.invoke(a.saveNote, { title: "切换目标笔记", body: "目标正文" });
+  const actionById = new Map(Object.values(a).map(def => [def.capability_id, def]));
+
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const rootListeners = new Map<string, Array<(event: unknown) => void>>();
+  const fields = new Map<string, { value: string }>();
+  const formNode = {
+    matches: (sel: string) => sel === "[data-jelly-form]",
+    elements: { namedItem: (name: string) => fields.get(name) ?? null },
+  };
+  const confirmOk = {};
+  const confirmBoxEl = { querySelector: (sel: string) => sel === "[data-confirm-ok]" ? confirmOk : null };
+  const panelDialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, addEventListener() {} };
+  const categoriesDialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, addEventListener() {} };
+  const drawn = new Map<string, string>();
+  const parts = fakeParts((name, markup) => {
+    drawn.set(name, markup);
+    if (name === "panel") {
+      fields.clear();
+      for (const m of markup.matchAll(/<(?:input|textarea)[^>]*name="([^"]+)"[^>]*value="([^"]*)"/gu)) fields.set(m[1]!, { value: m[2]! });
+      for (const m of markup.matchAll(/<textarea[^>]*name="([^"]+)"[^>]*>([^<]*)<\/textarea>/gu)) fields.set(m[1]!, { value: m[2]! });
+    }
+  });
+  const view = {
+    innerHTML: "",
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: (selector: string) => {
+      if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
+      if (selector === "[data-jelly-confirm]") return confirmBoxEl;
+      if (selector === "[data-jelly-panel]") return panelDialog;
+      if (selector === "[data-jelly-categories]") return categoriesDialog;
+      return parts(selector);
+    },
+    querySelectorAll: () => [],
+  };
+  const root = {
+    dataset: {} as Record<string, string>,
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener(type: string, fn: (event: unknown) => void) { (rootListeners.get(type) ?? rootListeners.set(type, []).get(type)!).push(fn); },
+    dispatchEvent() { return true; },
+  };
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  let confirmAnswer = false;
+  let confirmCount = 0;
+  const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      pending++;
+      try {
+        const def = actionById.get(ref.capability_id);
+        assert.ok(def, `unknown action ${ref.capability_id}`);
+        return await f.bound.invoke(def as never, input as never);
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    confirmBox: async () => { confirmCount += 1; return confirmAnswer; },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {}
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "zh" }, activeElement: null, addEventListener() {} },
+    window: new EventTarget(),
+    HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const clickView = (selector: string, dataset: Record<string, string>) => {
+    for (const fn of listeners.get("click") ?? []) fn({ preventDefault() {}, target: { closest: (s: string) => s === selector ? { dataset } : null } });
+  };
+  const selectItem = async (detail: Record<string, unknown>) => {
+    for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ preventDefault() {}, detail });
+    await waitIdle();
+  };
+
+  // 1. Open new-entry modal and edit title so draft is dirty.
+  clickView("[data-jelly-act]", { jellyAct: "new" });
+  await waitIdle();
+  assert.equal(panelDialog.open, true);
+  fields.get("title")!.value = "未保存的日程标题";
+
+  // Quiet select-item must not prompt or close the draft modal.
+  await selectItem({ itemId: savedNote.id, quiet: true });
+  assert.equal(confirmCount, 0);
+  assert.equal(panelDialog.open, true);
+
+  // Explicit select-item (itemId or directory) prompts via confirmBox; cancelling preserves the unsaved entry modal.
+  await selectItem({ itemId: savedNote.id });
+  assert.equal(confirmCount, 1);
+  assert.equal(panelDialog.open, true, "cancelling confirm keeps unsaved entry modal open");
+  assert.equal(drawn.get("note")?.includes("目标正文") ?? false, false);
+
+  await selectItem({ directory: { search: "目标" } });
+  assert.equal(confirmCount, 2);
+  assert.equal(panelDialog.open, true, "cancelling confirm on directory switch keeps entry modal open");
+
+  // Confirming closes the entry modal and opens the target note.
+  confirmAnswer = true;
+  await selectItem({ itemId: savedNote.id });
+  assert.equal(confirmCount, 3);
+  assert.equal(panelDialog.open, false);
+  assert.equal(drawn.get("note")?.includes("目标正文"), true);
+
+  // 2. Open categories modal, then select-item closes categories modal cleanly before switching to item.
+  clickView("[data-jelly-act]", { jellyAct: "categories" });
+  await waitIdle();
+  assert.equal(categoriesDialog.open, true);
+  await selectItem({ itemId: created.id });
+  assert.equal(categoriesDialog.open, false, "categories modal closes on select-item");
+  assert.equal(panelDialog.open, true, "selected calendar entry opens after closing categories modal");
+});

@@ -53,7 +53,7 @@ test("Work subscription shares the account lease and forwards only allowlisted B
   assert.equal((await native(endpoint + "subscriptions", { headers: { referer: origin + "/settings/subscription", "sec-fetch-site": "cross-site", "x-molis-work-control-token": controlToken } })).status, 403);
   assert.equal((await native(endpoint + "subscriptions", { headers: { referer: origin + "/settings/subscription", "sec-fetch-site": "same-origin", "x-molis-work-control-token": controlToken } })).status, 403);
   const noLease = await (await native(endpoint + "subscriptions", { headers: authHeaders })).json();
-  assert.equal(noLease.error, "login");
+  assert.deepEqual(noLease, { error: "login" });
   const lease = { userId:"alice", applicationId:"work", authOrigin:"https://auth.test",
     signal: new AbortController().signal, assertCurrent() {}, async accessToken(old?: string) { return old ? "refreshed" : "initial"; } };
   const release = bindManagedAccount(home,{ lease, assertCurrent: lease.assertCurrent });
@@ -319,7 +319,7 @@ test("Billing caches only accepted payloads and retries a shared GET 401 at most
   queue.push(unauthorized, unauthorized);
   const before = calls.length;
   const get = () => request(path + "?fresh=1");
-  assert.deepEqual(await Promise.all([get(), get()]), [{ error: "login" }, { error: "login" }]);
+  assert.deepEqual(await Promise.all([get(), get()]), [{ error: "login", expired: true }, { error: "login", expired: true }]);
   assert.deepEqual(calls.slice(before).map(c => c.authorization), ["Bearer initial", "Bearer updated"]);
   assert.equal((await request(path)).data.version, before + 3);
   queue.push(() => Response.json({ data: { items: [alice] } }));
@@ -440,7 +440,7 @@ test("Every order outcome invalidates all mutable reads on entry and exit, retai
     if (retryRespond) queue.push(retryRespond);
     gate.finish(respond());
     const receipt = await post;
-    if (error) assert.deepEqual(receipt, { error });
+    if (error) assert.deepEqual(receipt, error === "login" ? { error: "login", expired: true } : { error });
     else assert.deepEqual(receipt.data, alice);
     const after = await readAll();
     for (const index of mutable.keys()) {
@@ -468,29 +468,29 @@ test("Billing retries POST orders once on 401 reusing the same Idempotency-Key a
   assert.deepEqual(calls.map(c => c.authorization), ["Bearer initial", "Bearer updated"]);
   assert.deepEqual(calls.map(c => c.idempotencyKey), [body.key, body.key]);
 
-  // Expired session and keychain lock errors from lease.accessToken() classify as "login" without issuing fetch().
+  // Expired session (expired: true) vs keychain lock (login without expired) from lease.accessToken() never invoke fetch().
   const originalAccessToken = lease.accessToken;
-  const tokenFailures: Array<[Error, "login" | "forbidden" | "offline"]> = [
-    [new ActionError("account.login_required", "Account session has expired", { text_key: "common.error.forbidden" }), "login"],
-    [new ActionError("account.unavailable", "Keychain locked", { text_key: "common.error.account-credential-store", details: { reason: "credential_store" } }), "login"],
-    [new ActionError("account.forbidden", "Account refresh changed its login", { text_key: "common.error.forbidden" }), "forbidden"],
-    [new ActionError("account.unavailable", "Auth unreachable", { text_key: "common.error.account-service-unavailable" }), "offline"],
-    [new ActionError("account.timeout", "Auth timed out", { text_key: "common.error.timeout" }), "offline"],
+  const tokenFailures: Array<[Error, { error: "login"; expired?: true } | { error: "forbidden" | "offline" }]> = [
+    [new ActionError("account.login_required", "Account session has expired", { text_key: "common.error.forbidden" }), { error: "login", expired: true }],
+    [new ActionError("account.unavailable", "Keychain locked", { text_key: "common.error.account-credential-store", details: { reason: "credential_store" } }), { error: "login" }],
+    [new ActionError("account.forbidden", "Account refresh changed its login", { text_key: "common.error.forbidden" }), { error: "forbidden" }],
+    [new ActionError("account.unavailable", "Auth unreachable", { text_key: "common.error.account-service-unavailable" }), { error: "offline" }],
+    [new ActionError("account.timeout", "Auth timed out", { text_key: "common.error.timeout" }), { error: "offline" }],
   ];
   for (const [failure, expected] of tokenFailures) {
     lease.accessToken = async () => { throw failure; };
-    assert.deepEqual(await request("subscriptions?fresh=1"), { error: expected });
-    assert.deepEqual(await request("orders", { body: order() }), { error: expected });
+    assert.deepEqual(await request("subscriptions?fresh=1"), expected);
+    assert.deepEqual(await request("orders", { body: order() }), expected);
   }
   assert.equal(calls.length, 2, "failed initial accessToken reads must never invoke upstream fetch");
 
-  // 401 followed by expired-session error during token refresh returns "login".
+  // 401 followed by expired-session error during token refresh returns { error: "login", expired: true }.
   lease.accessToken = async (old?: string) => {
     if (!old) return "initial";
     throw new ActionError("account.login_required", "Refresh token expired", { text_key: "common.error.forbidden" });
   };
   queue.push(() => new Response(null, { status: 401 }));
-  assert.deepEqual(await request("orders", { body: order() }), { error: "login" });
+  assert.deepEqual(await request("orders", { body: order() }), { error: "login", expired: true });
   assert.equal(calls.length, 3);
 
   // Revoked caller during accessToken failure still rethrows assertCurrent().

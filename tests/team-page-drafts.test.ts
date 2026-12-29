@@ -14,6 +14,9 @@ import {heldDraftTexts, recoverPageDrafts, teamPageDraft} from '../apps/local-ho
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
 import {installFormDrafts, loadForm, reconcileEdits, rememberForm, rememberOperation} from '../plugins/native/git/src/browser/form-drafts.js';
 import type {GitPage} from '../plugins/native/git/src/browser/page.js';
+import {pressLine, writing, written, type WritingPage} from '../plugins/native/git/src/browser/pull-writes.js';
+import {NO_REVIEW} from '../plugins/native/git/src/browser/pull-writes-view.js';
+import {conflictKey} from '../plugins/native/git/src/browser/types.js';
 import {formDrafts} from '../plugins/native/goals/src/browser/form-drafts.js';
 import {assistantModule} from './fixtures/assistant-browser-module.js';
 import {personalSpace} from './fixtures/assistant-partition.js';
@@ -412,9 +415,27 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
     readonly order = ++docOrder;
     parent: StubElement | null = null;
     className = '';
+    readonly classList = {
+      toggle: (name: string, force?: boolean) => {
+        const set = new Set(this.className.split(/\s+/).filter(Boolean));
+        const next = force ?? !set.has(name);
+        if (next) set.add(name); else set.delete(name);
+        this.className = [...set].join(' ');
+        return next;
+      },
+      add: (name: string) => { this.classList.toggle(name, true); },
+      remove: (name: string) => { this.classList.toggle(name, false); },
+      contains: (name: string) => this.className.split(/\s+/).includes(name),
+    };
     hidden = false;
     inert = false;
+    title = '';
+    innerHTML = '';
     textContent = '';
+    focus(): void {}
+    setAttribute(name: string, value = ''): void { this.attributes.add(name); if (name === 'name') this.name = value; }
+    removeAttribute(name: string): void { this.attributes.delete(name); }
+    hasAttribute(name: string): boolean { return this.attributes.has(name); }
     id = '';
     type = '';
     name = '';
@@ -484,9 +505,15 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
         if (s === 'input[name]') return this.tagName === 'INPUT' && Boolean(this.name);
         if (s === 'textarea[name]') return this.tagName === 'TEXTAREA' && Boolean(this.name);
         if (s === 'select[name]') return this.tagName === 'SELECT' && Boolean(this.name);
+        if (/^[a-z]+$/.test(s)) return this.tagName === s.toUpperCase();
         const dataMatch = /^\[data-git-([a-z-]+)\]$/.exec(s);
         if (dataMatch) {
           const camel = 'git' + dataMatch[1]!.replace(/(^|-)([a-z])/g, (_, __, ch: string) => ch.toUpperCase());
+          return camel in this.dataset;
+        }
+        const pullMatch = /^\[data-pull-([a-z-]+)\]$/.exec(s);
+        if (pullMatch) {
+          const camel = 'pull' + pullMatch[1]!.replace(/(^|-)([a-z])/g, (_, __, ch: string) => ch.toUpperCase());
           return camel in this.dataset;
         }
         return false;
@@ -625,7 +652,7 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
     return { doc, drafts, typeInto, signal: ac.signal, dispose };
   };
 
-  Reflect.set(globalThis, 't', { text: (key: string) => key });
+  Reflect.set(globalThis, 't', Object.assign((key: string) => key, { text: (key: string) => key }));
   Reflect.set(globalThis, 'HTMLElement', StubElement);
   Reflect.set(globalThis, 'HTMLFormElement', StubFormElement);
   Reflect.set(globalThis, 'HTMLSelectElement', StubSelectElement);
@@ -838,6 +865,162 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
       [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
       [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
     ].sort());
+
+    frame.dispose();
+  }
+
+  // 2b) P1-11: Git ConflictDraft (whole-file + custom block) & ReviewDraft (summary + inline jot) T7 recovery
+  {
+    const conflictOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'git-conflict', install_id: 'inst-git-c', project_id: 'proj-1' };
+    const frame = mountTeamFrame(conflictOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const root = new StubElement('div');
+    root.ownerDocument = frame.doc;
+    const message = new StubTextAreaElement('', ''); message.dataset.gitCommitMessage = '';
+    const prTitle = new StubTextAreaElement('', ''); prTitle.dataset.gitPrTitle = '';
+    const prBody = new StubTextAreaElement('', ''); prBody.dataset.gitPrBody = '';
+    const prBase = new StubSelectElement(''); prBase.dataset.gitPrBase = '';
+    const prDraft = new StubInputElement('checkbox', '', ''); prDraft.dataset.gitPrDraft = '';
+    const conflictText = new StubTextAreaElement('', ''); conflictText.dataset.gitConflictText = '';
+    const places = new StubElement('ol'); places.dataset.gitConflictPlaces = '';
+    const conflictChanged = new StubElement('div'); conflictChanged.dataset.gitConflictChanged = '';
+    const conflictLeft = new StubElement('span'); conflictLeft.dataset.gitConflictLeft = '';
+    const conflictState = new StubElement('span'); conflictState.dataset.gitConflictState = '';
+    const conflictRaw = new StubElement('button'); conflictRaw.dataset.gitConflictRaw = '';
+    conflictRaw.append(new StubElement('span'));
+    const conflictResolve = new StubElement('button'); conflictResolve.dataset.gitConflictResolve = '';
+    const conflictKeepEdit = new StubElement('button'); conflictKeepEdit.dataset.gitConflictKeepEdit = '';
+    const conflictUseDisk = new StubElement('button'); conflictUseDisk.dataset.gitConflictUseDisk = '';
+    const draftStatus = new StubElement('div'); draftStatus.dataset.gitDraftStatus = '';
+    const draftNote = new StubElement('span'); draftNote.dataset.gitDraftNote = '';
+    const draftRetry = new StubElement('button'); draftRetry.dataset.gitDraftRetry = '';
+    const pullsBox = new StubElement('div'); pullsBox.dataset.gitPulls = '';
+    root.append(message, prTitle, prBody, prBase, prDraft, conflictText, places, conflictChanged, conflictLeft, conflictState, conflictRaw, conflictResolve, conflictKeepEdit, conflictUseDisk, draftStatus, draftNote, draftRetry, pullsBox);
+
+    const disk = 'head\n<<<<<<< ours\nteam-ours\n=======\nteam-theirs\n>>>>>>> theirs\ntail\n';
+    const page = {
+      workspace: 'ws-c',
+      generation: 1,
+      busy: false,
+      waiting: null,
+      summary: { merging: false },
+      formDraft: null,
+      conflictDraft: null,
+      conflictSides: { ours: 'ours', theirs: 'theirs' },
+      drafts: null,
+      message,
+      conflictText,
+      body: root,
+      resultSelection: { kind: 'conflict', path: 'src/a.ts' },
+      host: { drafts: frame.drafts, root },
+      lifetime: {
+        get alive() { return !frame.signal.aborted; },
+        visible: true,
+        signal: frame.signal,
+        listen(target: EventTarget, name: string, cb: (event: Event) => void) {
+          target.addEventListener(name, cb, { signal: frame.signal });
+        },
+      },
+      q: (selector: string) => root.querySelector(selector)!,
+      hooks: { paintFoot() {}, openConflict: async () => {}, refresh: async () => {}, prepare: async () => {} },
+    } as unknown as GitPage;
+
+    const { installConflicts } = await import('../plugins/native/git/src/browser/diff.js');
+    installFormDrafts(page);
+    installConflicts(page);
+    assert.equal(conflictText.name, 'conflictText');
+
+    // Open conflict: programmatic disk prefill and choosing ours/theirs must recover NOTHING.
+    const cKey = await conflictKey('ws-c', 'src/a.ts');
+    const cEntry = await page.drafts!.read(cKey);
+    page.conflictDraft = { path: 'src/a.ts', entry: cEntry as never, disk, revision: 'r1' };
+    conflictText.value = disk;
+
+    const placeRow = new StubElement('li'); placeRow.dataset.gitPlace = '0';
+    const takeOurs = new StubElement('button'); takeOurs.dataset.gitTake = 'ours';
+    placeRow.append(takeOurs);
+    places.append(placeRow);
+    takeOurs.dispatchBubble({ type: 'click', target: takeOurs, isTrusted: true, bubbles: true });
+    await settled();
+    assert.deepEqual(recoverByPlugin('git-conflict'), [], 'choosing ours/theirs must not leak team conflict code');
+
+    // Custom block edit in [data-git-own] recovers ONLY the user-typed delta, never ours/theirs.
+    const ownArea = new StubTextAreaElement('conflictOwn', 'team-ours\nteam-theirs');
+    ownArea.id = 'git-conflict-own-0';
+    ownArea.dataset.gitOwn = '';
+    const ownUse = new StubElement('button'); ownUse.dataset.gitOwnUse = '';
+    placeRow.append(ownArea, ownUse);
+    frame.typeInto(ownArea, 'team-ours\nteam-theirs\nmy custom fix');
+    ownUse.dispatchBubble({ type: 'click', target: ownUse, isTrusted: true, bubbles: true });
+    await settled();
+    const afterCustom = recoverByPlugin('git-conflict');
+    assert.equal(afterCustom.some(([, text]) => text!.includes('my custom fix')), true, 'custom conflict edit recovers user-typed text');
+    assert.equal(afterCustom.some(([, text]) => text!.includes('team-ours') || text!.includes('team-theirs')), false, 'team conflict sides never leak');
+
+    // Whole-file edit in conflictText recovers ONLY the user-typed delta over disk.
+    conflictText.value = disk;
+    frame.typeInto(conflictText, disk + '// my whole-file note\n');
+    await settled();
+    assert.deepEqual(recoverByPlugin('git-conflict'), [
+      [JSON.stringify(['inst-git-c', cKey, 'conflictText']), '// my whole-file note\n'],
+    ]);
+
+    // ReviewDraft (summary + inline jot): recovers only trusted typed text and clears when emptied.
+    const reviewState = {
+      workspace: 'ws-c',
+      open: 42,
+      detail: { number: 42, state: 'open', mine: false, head_sha: 'abc123' },
+      talk: null,
+      fixes: null,
+      review: { ...NO_REVIEW },
+      sends: [],
+      posted: null,
+      clock: 0,
+      card: null,
+      trouble: null,
+      checking: null,
+      behind: false,
+      cardElement: { now: null },
+      asking: { now: null },
+    };
+    const on = {
+      page,
+      state: reviewState,
+      current: () => true,
+      draw() {},
+      reveal() {},
+      again: async () => {},
+    } as unknown as WritingPage;
+
+    const summaryArea = new StubTextAreaElement('summary', '');
+    summaryArea.dataset.pullSummary = '';
+    const jotArea = new StubTextAreaElement('note', '');
+    jotArea.id = 'git-pull-note:src/a.ts:after:10';
+    jotArea.dataset.pullJot = '';
+    pullsBox.append(summaryArea, jotArea);
+
+    // Synthetic/untrusted summary input recovers nothing.
+    frame.typeInto(summaryArea, 'untrusted summary', false);
+    written(on, summaryArea as unknown as HTMLTextAreaElement);
+    await settled();
+    assert.equal(recoverByPlugin('git-conflict').some(([k]) => k!.includes('pull-review:ws-c:42')), false, 'untrusted review summary must not recover');
+
+    // Trusted summary + inline jot both recover cleanly.
+    summaryArea.value = '';
+    frame.typeInto(summaryArea, 'Looks good overall');
+    written(on, summaryArea as unknown as HTMLTextAreaElement);
+    pressLine(on, { path: 'src/a.ts', line: 10, side: 'after' });
+    frame.typeInto(jotArea, 'Check null handling here');
+    written(on, jotArea as unknown as HTMLTextAreaElement);
+    writing(on, 'jot-keep', '', false);
+    await settled();
+    assert.deepEqual(
+      recoverByPlugin('git-conflict').filter(([k]) => k!.includes('pull-review:ws-c:42')),
+      [
+        [JSON.stringify(['inst-git-c', 'pull-review:ws-c:42', '\0["note","git-pull-note:src/a.ts:after:10"]']), 'Check null handling here'],
+        [JSON.stringify(['inst-git-c', 'pull-review:ws-c:42', 'summary']), 'Looks good overall'],
+      ].sort(),
+    );
 
     frame.dispose();
   }

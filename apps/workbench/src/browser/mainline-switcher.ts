@@ -175,10 +175,12 @@ function announceWorkItemChange(current: MainlineViewResponse, previousId: strin
   const id = current.mainline.current;
   const item = id ? current.mainline.items.find((entry) => entry.item_id === id) : undefined;
   const res = id ? current.resolved[id] : undefined;
+  const turnedSet = new Set(turned);
   const detail: WorkItemChangedDetail = {
     item_id: id, item_name: id ? itemDisplayTitle(res, item?.name) : null, previous_id: previousId, first_entry: firstEntry,
     source: item?.source ?? null, other_waiting: otherItemsWaitingCount(current, id),
-    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items, behind: subjectsBehind(current), turned: subjectsIn(current, new Set(turned)),
+    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items, behind: subjectsBehind(current),
+    turned: [...subjectsIn(current, turnedSet), ...turned.map(itemId => `work_item:${itemId}`)],
   };
   document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail }));
 }
@@ -385,7 +387,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const turned = firstRead ? [] : turnedSince(stood, view); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
-      if (emit || changed || firstRead && prev) {
+      if (emit || changed || turned.length || firstRead && prev) {
         announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then));
       }
       // Their page says it where they stand; anywhere else in the window the person is told.

@@ -271,6 +271,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     }
     page.resultCursor = payload.next_cursor;
     const top = page.workspace.scrollTop, count = payload.analysis.submission_count;
+    if (count > 0) page.bench.removeAttribute("data-stage-new");
     page.summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
     page.one("[data-form-result-empty]")!.hidden = count > 0;
     page.one("[data-form-result-each]")!.hidden = count === 0;
@@ -318,6 +319,7 @@ export const submitPreview = async (page: FormPage) => {
       return;
     }
     if (!current()) return;
+    page.bench.removeAttribute("data-stage-new");
     page.submitCall = null;
     if (JSON.stringify(collectAnswers(page.previewEl)) !== fingerprint) {
       page.dirty = true;
@@ -340,6 +342,8 @@ export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.w
     const read = await Promise.allSettled(files.map(file => file.text()));
     const contents = read.flatMap((item, i) => item.status === "fulfilled" ? [{ name: files[i]!.name, content: item.value }] : []);
     const result: Imported = contents.length ? await page.request<Imported>("POST", formPath(sel.id, "/answers"), { files: contents }) : { imported: 0, skipped: 0, rejected: [] };
+    if (page.sel?.id !== sel.id) return;
+    if (result.imported > 0) page.bench.removeAttribute("data-stage-new");
     read.forEach((item, i) => {
       if (item.status === "rejected") result.rejected.push({ name: files[i]!.name, reason: uiText.text("form.error.file-unreadable") });
     });
@@ -352,11 +356,13 @@ export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.w
     showNote(page, parts.join(" · "), result.rejected.length > 0);
     if (!contents.length) return;
   } catch (error) {
+    if (page.sel?.id !== sel.id) return;
     // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
     const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
     if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
     else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
     return;
   } finally { input.value = ""; }
+  if (page.sel?.id !== sel.id) return;
   await loadResults(page);
 }));

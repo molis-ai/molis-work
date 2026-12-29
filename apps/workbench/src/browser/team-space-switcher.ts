@@ -99,6 +99,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     if (!error) showingLoading = false;
     write(requiredElement(menu, '[role="' + (error ? "alert" : "status") + '"]'));
     if (state().preparing && error && text) write(requiredElement(notice, "[data-account-transition-message]"));
+    else if (menu.hidden && text) announce(text, failure);
   };
   const close = (focus = false) => {
     spaces.close();

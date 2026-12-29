@@ -19,11 +19,13 @@
 - [工作台底栏 · Mention](workbench-mention/Mention.html) · [已选角色](workbench-mention/Mention.html?draft=multi) · [长稿与附件](workbench-mention/Mention.html?draft=long)。在本地浏览器中打开，输入 `@` 选择本条消息的角色。三种状态共用一页和组件板实件。仅供 91B-1 与 111-3a 组合设计参考，内容与操作均为模拟，不变更工作台约定或插件接入要求。
 - [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/archive/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
+- [工作台设计速查入口（`taste.md`）](taste.md) — 指向 [DESIGN.md](DESIGN.md) 各章节的短索引
 
 ## 3. 按任务查找原型
 
 > 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
+- [122-3 · 事项关联交互样稿（可点）](matter-links/index.html) — 事项中的关联内容、先后关系与预览交互样稿（使用本地示例，刷新复原）
 - [133-1 · 助理最大化对话界面](assistant-maximized/README.md)（2026-12-21 已定） · [打开交互稿](assistant-maximized/index.html)。这次只改最大化界面，普通浮窗保持原样。[133-1](../../specs/post-anticorruption-roadmap/reference/batches/133.md) 已实现，2026-12-26 在 Mac 隔离工作台代验通过。
 - [65-0 · 没有系统沙箱时的知情放行（可点，已确认）](command-sandbox-consent/README.md) — 2026-12-20 新增：「命令执行」里写明没有系统沙箱，本人勾选后生效，只对这台电脑、随时可撤回，放行后每条命令仍逐条问。实现与定样同一个 PR，核对完按决定 60 移入归档
 - [131-1 · 外部会话页面与工作台内整理](external-sessions/README.md)（2026-12-20 已定）。[首次接入](external-sessions/index.html#first) · [查找与阅读](external-sessions/index.html#read) · [整理稿](external-sessions/index.html#summary)。交接预演留给第 115 批。

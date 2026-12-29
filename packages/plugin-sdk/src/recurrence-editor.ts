@@ -6,7 +6,7 @@
  */
 import { RECURRENCE_MAX_COUNT, type RecurrenceDay, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { composing } from "./browser.js";
-import { firstDayOfWeek, localDate } from "./local-date.js";
+import { firstDayOfWeek, isCalendarDate, localDate } from "./local-date.js";
 import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDate } from "./recurrence.js";
 import { renderInput, renderSelect } from "./ui/field.js";
 import { escapeHtml } from "./ui/html.js";
@@ -183,17 +183,24 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
     <h3 class="mw-rec-head">${t("common.recurrence.next")}</h3><div data-rec-next></div>`;
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-rec-${name}]`)!;
   const draft = (): RecurrenceDraft => ({ rule: ruleOf(fields), start: fields.start, time: fields.time, time_zone: fields.zone });
-  const problem = (rule: RecurrenceRule) => fields.time === "" ? "time" : recurrenceProblem(rule, fields.start);
-  const usable = () => problem(ruleOf(fields)) === null;
+  // A series can move its end with the occurrence. Check the fields before asking for the effective dates.
+  const check = () => {
+    const rule = ruleOf(fields), start = fields.start;
+    const movingEnd = options.preview && rule.until !== undefined && isCalendarDate(rule.until);
+    const issue = fields.time === "" ? "time" : recurrenceProblem(movingEnd ? { ...rule, until: undefined } : rule, start);
+    if (issue && issue !== "never") return { issue, start };
+    const preview = options.preview?.(rule) ?? { rule, start };
+    return { preview, start: preview.start, issue: preview.rule === rule && preview.start === start && !movingEnd ? issue : recurrenceProblem(preview.rule, preview.start) };
+  };
+  const usable = () => check().issue === null;
 
   const paint = (redraw = true): void => {
-    const rule = ruleOf(fields), issue = problem(rule);
-    const preview = issue ? undefined : options.preview?.(rule) ?? { rule, start: fields.start };
+    const { issue, preview, start } = check();
     part("title").textContent = issue === "time" ? t.text("common.recurrence.need-time")
-      : issue === "until" ? t.text("common.recurrence.need-until", { start: dateArg(fields.start, "date") })
+      : issue === "until" ? t.text("common.recurrence.need-until", { start: dateArg(start, "date") })
       : issue === "count" ? t.text("common.recurrence.need-count", { max: RECURRENCE_MAX_COUNT })
-      : preview ? recurrenceTimingText({ rule: preview.rule, time: fields.time }) : "";
-    part("next").innerHTML = issue === "time" || issue === "until" || issue === "count" ? "" : nextHtml(fields, preview);
+      : !issue && preview ? recurrenceTimingText({ rule: preview.rule, time: fields.time }) : "";
+    part("next").innerHTML = issue === "time" || issue === "until" || issue === "count" ? "" : nextHtml(fields, issue ? undefined : preview);
     if (read) part("said").innerHTML = saidHtml(said);
     if (!redraw) return;
     const rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;

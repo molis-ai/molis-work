@@ -49,12 +49,13 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
       attrs: { "data-plugin-slot-account": true, "data-saved": slot.connection_id ?? "", "data-tenant": slot.tenant,
         "aria-label": uiText.text("workbench.settings-plugin-slots.account-used", { name }) },
     }) : "";
+    const connectLabel = uiText.text("workbench.settings-plugin-slots.connect-service", { service });
     const manage = selected?.enabled === false || Boolean(selected?.confirmation) || (!selected && accounts.length > 0);
     const label = manage ? uiText("workbench.settings-plugin-slots.manage-account", { service })
-      : uiText(selected ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service });
+      : selected ? uiText("workbench.settings-plugin-slots.reconnect-service", { service }) : e(connectLabel);
     const action = !needsAccount ? "" : !card || card.availability === "placeholder"
       ? `<span class="connection-unavailable">${uiText("workbench.settings-plugin-slots.unavailable")}</span>`
-      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connector-open="${e(slot.service_id)}">${label}</button>`;
+      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connect-label="${e(connectLabel)}" data-connector-open="${e(slot.service_id)}">${label}</button>`;
     const target = { install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id };
     return `<div class="settings-plugin-slot" data-plugin-slot="${e(JSON.stringify(target))}">
       ${renderObjectRow({ name, mark: p.mark(slot.service_id), hint: slot.reason, action: picker + action })}

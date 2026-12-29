@@ -226,8 +226,8 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   // through redraws. Keep the desktop blocks and any moved tab intact.
   const state = host.getState();
   const restoring = change === "keep-main" || (!change && !c.active);
-  const settings = state.exclusive === "settings" || state.exclusive === "project-settings";
-  const keepMain = phone.matches && (settings
+  const cover = Boolean(state.exclusive);
+  const keepMain = phone.matches && (cover
     ? restoring || change === "dismiss"
     : restoring && host.ops.sideFront(state)?.kind === "side");
   const front = side.open && !keepMain ? availableBlocks(c)[0] : undefined;

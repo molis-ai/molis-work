@@ -168,7 +168,7 @@
     "git.projection.waiting": "このプロジェクトにはまだフォルダーが連携されていません",
     "git.projection.working-tree-clean": "変更はありません",
     "git.projection.status-partial": "変更の一部のみを読み取りました。ターミナルで git status を実行すると全体を確認できます。",
-    "git.projection.create-directory": "先にこのフォルダを作成するか、既存のリポジトリのフォルダを選択してください。",
+    "git.projection.create-directory": "先にこのフォルダーを作成するか、既存のリポジトリのフォルダーを選択してください。",
     "git.result.reviews": "Git 操作確認",
     "git.result.save-failed": "保存できませんでした",
     "git.stage.manage": "フォルダーの設定",

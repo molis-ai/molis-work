@@ -21,6 +21,10 @@
 - [12 月 26 日评审的十项复核与修复](archive/review-fff6/spec.md) 列出各项修改的验证入口和桌面启动测试的计时方式。
 - [全局设置直达](settings-directory/spec.md) 将七个页面按用途放进个人、AI 和本机分组，按类别列出技能与工具，支持 @ 多个技能。
 
+- [花园与陶器（默认皮肤）](garden-pottery/spec.md) 将 `garden-pottery@1` 设为默认皮肤、统一 24 色与浅深配色，并持续跟进控件悬停/对比度复核。
+- [工作台和插件体验走查修复](ux-walkthrough-repairs/spec.md) 持续推进逐页走查发现的交互、动线、布局与表达修复。
+- [减少插件页面和项目选择页加载的脚本](plugin-frame-resource-budget/spec.md) 持续跟踪合入后工作台、选择页与插件包的资源体积复测与收紧。
+
 - [官方插件统一目录](official-plugin-directory/spec.md) 覆盖工作台搜索、正文完整列表与插件专用视图。
 
 - [三语用户文案与模型指令治理](language-quality/spec.md)

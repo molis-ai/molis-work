@@ -242,6 +242,29 @@ export function databaseFile(db: DatabaseSync): string | undefined {
   return file && file !== ":memory:" ? file : undefined;
 }
 
+const workHoldWatchers = new Map<string, Set<() => void>>();
+
+/** Wakes waiters when any live `AssistantStore` on the same SQLite file changes a work's hold, archive, or session state. */
+export function onAssistantWorkHoldChange(file: string, listener: () => void): () => void {
+  let set = workHoldWatchers.get(file);
+  if (!set) workHoldWatchers.set(file, set = new Set());
+  set.add(listener);
+  return () => {
+    set!.delete(listener);
+    if (set!.size === 0) workHoldWatchers.delete(file);
+  };
+}
+
+function notifyWorkHoldWatchers(db: DatabaseSync): void {
+  const file = databaseFile(db);
+  if (!file) return;
+  const listeners = workHoldWatchers.get(file);
+  if (!listeners?.size) return;
+  for (const listener of [...listeners]) {
+    try { listener(); } catch { /* A watcher never fails a store write. */ }
+  }
+}
+
 // The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
 // wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
 function objectTitlePrefix(partition: PartitionId, id: string) {
@@ -552,6 +575,7 @@ export class AssistantStore extends AssistantStoreEntries {
       .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
     if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     const keys = Object.keys(patch);
+    if (Object.hasOwn(patch, "continuation_hold") || Object.hasOwn(patch, "archived") || Object.hasOwn(patch, "session_id")) notifyWorkHoldWatchers(this.db);
     this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "draft_base" || key === "draft_view_base" || key === "held_drafts" || key === "question_drafts") ? "draft" : "changed");
     return next;
   }
@@ -745,6 +769,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.policies.close();
     this.ownedPermissions?.close();
     this.ownedPermissions = undefined;
+    notifyWorkHoldWatchers(this.db);
     this.db.close();
   }
 }

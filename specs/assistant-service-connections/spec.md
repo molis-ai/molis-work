@@ -36,7 +36,7 @@
 | 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)、[账号动作](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-account-actions.ts) |
 | 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/assistant/assistant-authority.ts) |
 
-现行实现可对照[连接目录](../../horizontal/connectors/src/directory.ts)、[CLI](../../horizontal/connectors/src/cli.ts)、[MCP 目录与调用](../../horizontal/connectors/src/outbound-mcp.ts)、[账号动作](../../horizontal/connectors/src/actions.ts)、[助理动作上下文](../../apps/local-host/src/assistant/assistant-round-actions.ts)和[连接授权](../../apps/local-host/src/assistant/assistant-action-policy.ts)。
+现行实现可对照[连接目录](../../horizontal/connectors/src/directory.ts)、[CLI](../../horizontal/connectors/src/cli.ts)、[MCP 目录与调用](../../horizontal/connectors/src/outbound-mcp.ts)、[账号动作](../../horizontal/connectors/src/actions.ts)、[助理动作上下文](../../horizontal/assistant/src/assistant-round-actions.ts)和[连接授权](../../horizontal/assistant/src/assistant-work-connections.ts)。
 
 ### 1.2 本次范围
 

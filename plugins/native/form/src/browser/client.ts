@@ -159,11 +159,18 @@ const COMMANDS: readonly Command[] = [
       const payload = await page.request<FormAnswer>("POST", "", {});
       if (page.host.scope.signal.aborted) return;
       if (page.editRev !== left && !await leaveEditing(page)) return loadList(page);
+      if (page.host.scope.signal.aborted) return;
+      const created = payload.form;
       setTab(page, "editor");
-      fillEditor(page, payload.form);
-      page.bench.setAttribute("data-stage-new", "");
-      placed({ verb: "created", title: formTitle(payload.form), object: { kind: "form", id: payload.form.id } });
+      fillEditor(page, created, created.version);
+      placed({ verb: "created", title: formTitle(created), object: { kind: "form", id: created.id } });
       await loadList(page);
+      if (page.host.scope.signal.aborted || page.sel !== created) return;
+      const fresh = page.directory.records.find(row => row.id === created.id);
+      if (fresh && fresh.version > created.version) {
+        if (page.tab === "editor" && !hasUnsaved(page) && !page.savePromise) fillEditor(page, fresh);
+        else page.bench.removeAttribute("data-stage-new");
+      }
     },
   },
   {
@@ -265,7 +272,8 @@ const COMMANDS: readonly Command[] = [
       const discard = found.hasAttribute("data-stage-discard-new");
       const version = open(page).version;
       let removed = false;
-      const same = () => seq === page.editorSeq && page.sel?.id === id && (!discard || page.bench.hasAttribute("data-stage-new"));
+      const sameEditor = () => seq === page.editorSeq && page.sel?.id === id;
+      const same = () => sameEditor() && (!discard || page.bench.hasAttribute("data-stage-new"));
       if (!await ask(page, uiText.text("form.dialog.delete-confirm", { title: page.titleInput.value || uiText.text("form.untitled") }), uiText.text("form.action.delete"), async () => {
         if (same()) {
           clearTimeout(page.saveTimer);
@@ -275,10 +283,16 @@ const COMMANDS: readonly Command[] = [
           if (discard) throw new Error(uiText.text("form.error.discard-changed"));
           return;
         }
-        await page.request("POST", formPath(id, "/delete"), discard ? { discard_version: version } : {});
+        try {
+          await page.request("POST", formPath(id, "/delete"), discard ? { discard_version: version } : {});
+        } catch (error) {
+          if (discard && sameEditor() && (statusOf(error) === 409 || (error as FormFailure).code === "form.conflict"))
+            page.bench.removeAttribute("data-stage-new");
+          throw error;
+        }
         removed = true;
       }) || !removed) return;
-      if (same()) closeEditor(page);
+      if (sameEditor()) closeEditor(page);
       page.draft?.forget(id);
       await loadList(page);
     },

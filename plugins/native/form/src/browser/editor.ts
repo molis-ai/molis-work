@@ -204,8 +204,9 @@ const resetEditing = (page: FormPage) => {
   page.resultsSeq += 1;
 };
 
-export const fillEditor = (page: FormPage, record: FormRecord) => {
-  page.bench.removeAttribute("data-stage-new");
+export const fillEditor = (page: FormPage, record: FormRecord, createdVersion?: number) => {
+  if (createdVersion !== undefined && record.version === createdVersion) page.bench.setAttribute("data-stage-new", "");
+  else page.bench.removeAttribute("data-stage-new");
   resetEditing(page);
   const switching = page.sel?.id !== record.id;
   if (switching) {

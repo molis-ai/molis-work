@@ -18,14 +18,15 @@ const projects = [
 
 test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-D across zh/en/ja", () => {
   for (const [locale, expected] of [
-    ["zh", { title: "权限与授权", askMe: "需要我审批的事项", past: "审批记录", empty: "当前没有长期授权", floor: "密码、钥匙串和系统设置" }],
-    ["en", { title: "Permissions", askMe: "Require approval first", past: "Approval history", empty: "No ongoing permissions yet", floor: "Passwords, the keychain, and system settings" }],
-    ["ja", { title: "権限と許可", askMe: "事前に承認を求める操作", past: "承認履歴", empty: "常時許可はまだありません", floor: "パスワード、キーチェーン、システム設定" }],
+    ["zh", { title: "权限与授权", askMe: "需要我审批的事项", past: "审批记录", empty: "当前没有长期授权", floor: "密码、钥匙串和系统设置", spacePill: "单个空间" }],
+    ["en", { title: "Permissions", askMe: "Require approval first", past: "Approval history", empty: "No ongoing permissions yet", floor: "Passwords, the keychain, and system settings", spacePill: "One space" }],
+    ["ja", { title: "権限と許可", askMe: "事前に承認を求める操作", past: "承認履歴", empty: "常時許可はまだありません", floor: "パスワード、キーチェーン、システム設定", spacePill: "個別スペース" }],
   ] as const) {
     const html = runWithLocale(locale, () => renderAuthorizationSettings(projects, "proj-alpha", true));
     assert.ok(html.includes("data-authorization-settings"), locale);
     assert.ok(!html.includes("data-authorization-view="), locale + ": no legacy 3-tab view bar");
     assert.ok(html.includes("data-authorization-scope-bar"), locale + ": 4-way scope bar");
+    assert.ok(html.includes(`data-authorization-scope="space" aria-pressed="true">${expected.spacePill}</button>`), locale + ": 4th scope pill uses space wording");
     assert.ok(html.includes("data-authorization-project"), locale + ": compact scope/project dropdown");
     assert.ok(html.includes("data-authorization-summary"), locale + ": origin summary bar");
     assert.ok(html.includes("data-authorization-origin"), locale + ": origin filter");

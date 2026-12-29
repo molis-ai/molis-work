@@ -351,7 +351,8 @@ function collectComparisonChanges(local: unknown, remote: unknown) {
 }
 
 function comparisonTable(body: HTMLElement, view: Comparison, collection: Collection, { button }: Dialogs, localLabel: string, cloudLabel: string) {
-  const { changes, limited } = collectComparisonChanges(view.local, view.remote);
+  const local = "state" in view && view.local === null && !view.local_deletion ? undefined : view.local;
+  const { changes, limited } = collectComparisonChanges(local, view.remote);
   body.append(
     node(
       "p",

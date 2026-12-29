@@ -1,4 +1,4 @@
-import { type Dirent, lstatSync, promises as fs, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, type Stats, lstatSync, promises as fs, readdirSync, readFileSync } from "node:fs";
 import path, { basename, join } from "node:path";
 import { hasOnlyStorageOwnerFiles, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { lstatOrNull, readTextOrNull } from "@molis-ai/molis-work-host-base";
@@ -267,6 +267,28 @@ export function isUninitializedInstall(home: string, embedded: InstallManifest |
 }
 
 // ── Owned Home file & manifest operations ────────────────────────────────────
+
+/** Walks every segment of `relativePath` under `root` with `lstat` (rejecting any symlink) and verifies realpath containment. */
+export async function lstatContained(root: string, relativePath: string): Promise<Stats | null> {
+  const segments = relativePath.split(/[\\/]+/u).filter(Boolean);
+  if (!segments.length || segments.some(part => part === "." || part === "..")) return null;
+  let current = root;
+  let state: Stats | null = null;
+  for (let i = 0; i < segments.length; i += 1) {
+    current = path.join(current, segments[i]!);
+    state = await lstatOrNull(current);
+    if (!state || state.isSymbolicLink()) return null;
+    if (i < segments.length - 1 && !state.isDirectory()) return null;
+  }
+  try {
+    const [canonicalRoot, canonicalTarget] = await Promise.all([fs.realpath(root), fs.realpath(current)]);
+    const relative = path.relative(canonicalRoot, canonicalTarget);
+    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
+  } catch {
+    return null;
+  }
+  return state;
+}
 
 export async function ensureDirectory(directory: string): Promise<void> {
   const state = await lstatOrNull(directory);

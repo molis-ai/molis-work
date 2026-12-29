@@ -1103,9 +1103,15 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
       } });
       return;
     }
+    const select = find<HTMLSelectElement>("[data-model-connection]");
+    const removedSelected = select?.value === id;
     root.querySelectorAll<HTMLOptionElement>("[data-model-connection] option").forEach((option) => {
       if (option.value === id) option.remove();
     });
+    if (select && removedSelected) {
+      if (select.value === id) select.value = "";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
     box.hidden = true;
     view.status(message);
   } else if (button.matches("[data-model-provider], [data-model-add-provider], [data-model-template], [data-model-refresh], [data-model-discard], [data-model-back]")) {

@@ -1,14 +1,14 @@
 import { assistantErrors } from "./assistant-errors.js";
-import { RUNTIME, workPartition } from "./assistant-service-shared.js";
+import { belongsElsewhere, RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
-import { exactBoundActionView, type ActionReference, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { exactBoundActionView, findSubjectReaders, type ActionReference, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentActionOffer, AgentOfferCard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard, AssistantWorkCard, AssistantWorkCardItem } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
 import { cardView } from "./assistant-present.js";
 import { isExternalSessionObject, isExternalSessionSurface } from "./assistant-external-sessions.js";
 import { identity } from "./assistant-relations.js";
@@ -17,7 +17,7 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import type { SentWithTurn } from "./assistant-turn-context.js";
-import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type HomeCardItem, type HomePieceContent, type SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type HomeCardItem, type HomePieceContent, type SurfaceBlockOffer, type SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -44,6 +44,8 @@ interface OfferPorts {
   /** IANA zone the person works in, so a card's "today" is theirs. */
   readonly timeZone?: string;
   readSubject(work: StoredWork, subject: { kind: string; id: string }): Promise<ActionSubjectContext | "missing" | null>;
+  /** Whether the person keeps this subject from AI in the work's space (C-11 / kept_from_ai). */
+  keptFromAi?(work: StoredWork, subject: { kind: string; id: string }): boolean;
   /** `round`: the turn a pressed card was suggested in, whose page and materials its action may still read. */
   authority(work: StoredWork, round?: SentWithTurn): Promise<AgentStartAuthority>;
   /** The background jobs works follow: a card that starts one shows it running until it ends. */
@@ -122,20 +124,52 @@ export class AssistantOffers {
   }
 
   /**
-   * Several things a round puts on one card (decision 132). Each is checked by itself: an action exactly as a single suggestion is, an object by
-   * reading it as the person, a figure by its plugin offering it. What does not hold is left out and said; with fewer than two left there is no
-   * card, for one thing needs none. Everything is kept in one step, so a card never stands there with half of its actions.
+   * Several things a round puts on one card (decision 132). Each is checked by itself: an action exactly as a single suggestion is, an object and
+   * figure under the Assistant's own UPS authority and model-side `kept_from_ai` rules (never the person's authority). What does not hold is left
+   * out and said; with fewer than two left there is no card, for one thing needs none. Everything is kept in one step, so a card never stands there
+   * with half of its actions.
    */
   async recordWorkCard(work: StoredWork, card: AgentOfferCard, find: (reference: ActionReference) => Promise<ActionView | undefined>,
     beforeSave?: () => void): Promise<{ offer_id?: string; left_out: number[] }> {
     const card_id = `card-${randomUUID()}`, rules = { ...this.rules(work), check: (view: ActionView, input: unknown) => assertActionInput(view.action.input_schema, input) };
     const run_id = this.ports.store.rounds(work.work_id).at(-1)?.run_id ?? null, left_out: number[] = [], actions: StoredCard[] = [];
-    // What the plugins offer to be shown, asked for as the person who will look at it.
-    const blocks = card.items.some(item => item.kind === "figure")
-      ? await this.ports.personActions?.(work).then(actions => actions.invoke({ ...surfaceCompositionActions.blocks, provider_id: SURFACES_PROVIDER_ID }, {}), () => null) as { blocks: SurfaceBlockOffer[] } | null | undefined : undefined;
+    const needsAssistantRead = card.items.some(item => item.kind === "object" || item.kind === "figure");
+    const assistantActions = needsAssistantRead ? await (await this.ports.authority(work)).actions?.(RUNTIME) : undefined;
+    const blocks = card.items.some(item => item.kind === "figure") && assistantActions
+      ? await assistantActions.invoke({ ...surfaceCompositionActions.blocks, provider_id: SURFACES_PROVIDER_ID }, {}).catch(() => null) as { blocks: SurfaceBlockOffer[] } | null : undefined;
+    let viewsPromise: Promise<readonly ActionView[]> | undefined;
+    const views = () => (viewsPromise ??= assistantActions ? assistantActions.discover().catch(() => []) : Promise.resolve([]));
+    const modelReadableSubject = async (subject: { kind: string; id: string }): Promise<boolean | "no_reader"> => {
+      if (!assistantActions || this.ports.keptFromAi?.(work, subject)) return false;
+      const readers = findSubjectReaders(await views(), subject.kind).filter(view => view.availability.available);
+      if (readers.length === 0) return "no_reader";
+      if (readers.length !== 1) return false;
+      try {
+        const context = await assistantActions.invoke(actionReferenceOf(readers[0]!), { subject_id: subject.id, page_size: 1 }) as ActionSubjectContext;
+        return context.subject.kind === subject.kind && context.subject.id === subject.id && !belongsElsewhere(workPartition(work), context);
+      } catch {
+        return false;
+      }
+    };
     const items = await Promise.all(card.items.map(async (item): Promise<AssistantWorkCardItem | null> => {
-      if (item.kind === "object") { const read = await this.ports.readSubject(work, item.subject).catch(() => null); return read && read !== "missing" ? { kind: "object", subject: { kind: item.subject.kind, id: item.subject.id } } : null; }
-      if (item.kind === "figure") return blocks?.blocks.some(block => block.plugin_id === item.plugin_id && block.block_id === item.block_id && block.of === item.subject?.kind) ? { ...item } : null;
+      if (item.kind === "object") {
+        return (await modelReadableSubject(item.subject)) === true ? { kind: "object", subject: { kind: item.subject.kind, id: item.subject.id } } : null;
+      }
+      if (item.kind === "figure") {
+        if (!blocks?.blocks.some(block => block.plugin_id === item.plugin_id && block.block_id === item.block_id && block.of === item.subject?.kind)) return null;
+        if (item.subject) {
+          if (this.ports.keptFromAi?.(work, item.subject)) return null;
+          const readable = await modelReadableSubject(item.subject);
+          if (readable === false) return null;
+          if (readable === "no_reader") {
+            const read = await assistantActions?.invoke({ ...surfaceCompositionActions.readBlocks, provider_id: SURFACES_PROVIDER_ID }, {
+              blocks: [{ plugin_id: item.plugin_id, block_id: item.block_id, subject: item.subject }],
+            }).catch(() => null) as { results?: SurfaceBlockResult[] } | null;
+            if (read?.results?.[0]?.state !== "ok") return null;
+          }
+        }
+        return { ...item };
+      }
       const view = await find(item.offer.reference);
       // An action's own refusal is the round's to read and correct, as it is for a single suggestion; one that is not offered here is left out.
       if (!view?.availability.available) return null;

@@ -1,6 +1,7 @@
 import { webSurfaceSession, hostLog } from "@molis-ai/molis-work-host-base";
 import { homeLayoutChanged, pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -166,7 +167,13 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       bindActionHandler(surfaceCompositionActions.blocks, async (_input, caller) => ({ blocks: await listBlocks(forCall(caller)) })),
       bindActionHandler(surfaceCompositionActions.readBlocks, async ({ blocks }, caller) => ({ results: await readBlocks(blocks, forCall(caller)) })),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
-      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.save(input, control, now)); }),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => {
+        if (!isDirectLocalPerson(caller) && input.pieces?.some(piece => piece.content.kind === "card" || piece.content.kind === "page")) {
+          throw new ActionError("actions.forbidden", "Only the person can write card or page pieces to the home layout", { text_key: "common.error.forbidden" });
+        }
+        const { layouts, control, now } = layout(caller);
+        return arranged(caller, layouts.save(input, control, now));
+      }),
       bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now)); }),
       bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.reset(control, now)); }),
     ],

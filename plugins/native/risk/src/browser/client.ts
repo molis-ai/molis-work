@@ -248,11 +248,12 @@ function unreadable(page: RiskPage, riskId: string, error: unknown): boolean {
 async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal; created?: RiskRecord; editCreated?: boolean } = {}): Promise<void> {
   const { state } = page;
   leaveForm(page);
+  const same = state.record?.risk.risk_id === riskId;
+  if (!same) leaveNote(page);
   state.overviewEpoch += 1;
   const epoch = ++state.recordEpoch;
   const current = () => !options.refresh?.aborted && page.scope.alive && state.recordEpoch === epoch && state.view === "record"
     && (!options.refresh || (!state.editing && !state.pop && !state.busy));
-  const same = state.record?.risk.risk_id === riskId;
   Object.assign(state, { view: "record", recordError: null, editing: false, pop: "",
     ...(same ? {} : { record: null, review: null, reviewError: null, noteDraft: "" }), recordId: riskId });
   page.render(Boolean(options.refresh));
@@ -753,6 +754,26 @@ function onCalendarKey(page: RiskPage, key: KeyboardEvent): boolean {
   return true;
 }
 
+function hasUnsavedEdit(page: RiskPage): boolean {
+  const { state } = page;
+  if (state.view === "new") {
+    const form = page.body.querySelector<HTMLFormElement>('form[data-rk-form="new"]');
+    if (form) readDraft(page, form);
+    const blank = blankDraft();
+    return (Object.keys(blank) as (keyof RiskDraft)[]).some(key => page.draft[key] !== blank[key]);
+  }
+  if (state.editing && state.record) {
+    const form = page.body.querySelector<HTMLFormElement>('form[data-rk-form="edit"]');
+    if (form) readDraft(page, form);
+    return Object.keys(changes(state.record.risk, page.draft)).length > 0;
+  }
+  if (state.view === "record") {
+    const note = page.body.querySelector<HTMLInputElement | HTMLTextAreaElement>('form[data-rk-form="note"] [name="note"]');
+    if ((note?.value ?? state.noteDraft).trim()) return true;
+  }
+  return page.drafts.unsaved;
+}
+
 function bindEvents(page: RiskPage): void {
   const { scope, root, body } = page;
   scope.listen(body, "click", event => {
@@ -827,8 +848,19 @@ function bindEvents(page: RiskPage): void {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
-    const itemId = detail.itemId;
-    page.run(() => openRecord(page, itemId, { quiet: detail.quiet === true }));
+    const { state } = page, itemId = detail.itemId, quiet = detail.quiet === true;
+    if (state.busy) return;
+    const same = state.view === "record" && state.recordId === itemId;
+    const activeLayer = state.editing || state.view === "new" || Boolean(state.pop);
+    if ((quiet || same) && (activeLayer || hasUnsavedEdit(page))) return;
+    page.run(async () => {
+      if (hasUnsavedEdit(page)) {
+        const leave = await confirmDanger(page, globalThis.t.text("risk.leave.confirm-title"),
+          globalThis.t.text("risk.leave.confirm-body"), globalThis.t.text("risk.leave.confirm-action"));
+        if (!leave || !page.scope.alive || state.busy) return;
+      }
+      await openRecord(page, itemId, { quiet });
+    });
   });
 }
 

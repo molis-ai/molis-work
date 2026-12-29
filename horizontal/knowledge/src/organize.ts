@@ -469,6 +469,7 @@ export class KnowledgeOrganizer {
       const card = this.options.store.get(projectId, piece.subject);
       if (!card || !pendingFor(card, piece))
         throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
+      piece.assertRevision?.();
       fence?.();
       if (overQuota) throw new MaterialQuotaReached();
       return card;

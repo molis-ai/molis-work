@@ -26,6 +26,7 @@ const standard = "garden-pottery@1";
 test("the shared stylesheet applies each skin's own colors to the page, previews and a separately pinned terminal", async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!b) return;
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?settings=appearance` }, b.sessionId));
   const skins = installedAppearanceChoices().skins.filter(skin => skin.ref.id !== BASELINE_SKIN.ref.id);
   assert.ok(skins.length > 1);
   for (const { ref } of skins) {
@@ -33,7 +34,7 @@ test("the shared stylesheet applies each skin's own colors to the page, previews
     assert.ok(resolved);
     const separate = await tightenServedCss(renderSkinScope(resolved.skin));
     const id = `${ref.id}@${ref.revision}`;
-    const mismatches = await b.evaluate<string[]>(`(async () => {
+    const mismatches: string[] = await b.evaluate<string[]>(`(async () => {
       const response = await fetch("/assets/ui-skin/folio-1.css");
       if (!response.ok) throw Error("Could not load optional skins");
       const frame = document.body.appendChild(document.createElement("iframe"));

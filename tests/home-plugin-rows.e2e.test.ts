@@ -24,7 +24,7 @@ test("the brief version and home controls stay reachable in a narrow pane", { ti
     await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
     await b.waitFor("document.querySelector('[data-home-version] button')?.checkVisibility()", 30_000);
     // A click helper might scroll a clipped control into view. Check the initial positions.
-    const reachable = await b.evaluate<boolean[]>(`[...document.querySelectorAll('.mw-first-page__meta button')].map(button => {
+    const reachable: boolean[] = await b.evaluate<boolean[]>(`[...document.querySelectorAll('.mw-first-page__meta button')].map(button => {
       const r = button.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
         button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));

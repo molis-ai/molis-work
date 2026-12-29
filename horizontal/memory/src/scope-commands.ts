@@ -130,13 +130,14 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
   items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
-  // An AI is told where two of them say otherwise and the person has not settled which holds.
-  if (!caller.person) for (const [a, b] of openConflicts(ports.ledger.pairs(caller.actor_id), read))
+  // An AI is told where two of them say otherwise and the person has not settled which holds, also once they are used in different places: it reads both here, and the person is there to ask.
+  const now = ports.now(), used = read.filter(({ meta }) => meta.state === "active" && !isExpired(meta, now));
+  if (!caller.person) for (const [a, b] of openConflicts(ports.ledger.pairs(caller.actor_id), used))
     for (const [one, other] of [[a.entry.memory_id, b.entry.memory_id], [b.entry.memory_id, a.entry.memory_id]] as const) {
       const at = items.findIndex(item => item.memory_id === one);
       if (at >= 0) items[at] = { ...items[at]!, conflicts_with: [...items[at]!.conflicts_with ?? [], other] };
     }
-  const weekAgo = ports.now().getTime() - 7 * 24 * 60 * 60 * 1000, shownIn = wanted ?? (caller.person ? undefined : ctx.boundSpaces(caller));
+  const weekAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000, shownIn = wanted ?? (caller.person ? undefined : ctx.boundSpaces(caller));
   const auto_this_week = ports.ledger.changes(caller.actor_id, 500).filter(change => change.kind === "auto_kept" && change.state === "active"
     && usedIn(change.spaces, shownIn) && Date.parse(change.at) >= weekAgo).length;
   const pending = await ports.countPending(caller, wanted);
@@ -150,22 +151,23 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
 }
 
 type MemoryPairRecord = ReturnType<MemoryLedgerPort["pairs"]>[number];
-/** The contradictions among these that the person has not settled and is still asked about: two given different places since no longer meet. */
+/** The contradictions among these that the person has not settled. */
 const openConflicts = (pairs: readonly MemoryPairRecord[], found: readonly Located[]): Array<readonly [Located, Located]> => {
   const there = new Map(found.map(one => [one.entry.memory_id, one]));
   return pairs.flatMap(({ kind, state, a, b }) => {
     const one = there.get(a.memory_id), other = there.get(b.memory_id);
-    return kind === "conflict" && state === "pending" && one && other && stillMeet(one.meta, other.meta) ? [[one, other] as const] : [];
+    return kind === "conflict" && state === "pending" && one && other ? [[one, other] as const] : [];
   });
 };
 
 /**
  * Which of these hold until the person settles their contradictions: what is kept for this plugin, kind or object before what is general, then the
- * person's own words before what was gathered, then the latest changed. One gives way only to one that itself holds.
+ * person's own words before what was gathered, then the latest changed. One gives way only to one that itself holds, and only while the person is still
+ * asked about the two: given different places since, they no longer meet (`listPendingPairs`), and nothing would let what was held back out again.
  */
 function holding(pairs: readonly MemoryPairRecord[], found: readonly Located[]): ReadonlySet<string> {
   const against = new Map<string, string[]>(), note = (one: Located, other: Located) => against.set(one.entry.memory_id, [...against.get(one.entry.memory_id) ?? [], other.entry.memory_id]);
-  for (const [one, other] of openConflicts(pairs, found)) { note(one, other); note(other, one); }
+  for (const [one, other] of openConflicts(pairs, found)) if (stillMeet(one.meta, other.meta)) { note(one, other); note(other, one); }
   const rank = ({ meta }: Located) => (limited(meta.applies) ? 2 : 0) + (EXPLICIT_SOURCES.includes(meta.source) ? 1 : 0), holds = new Set<string>();
   const strongest = [...found].sort((a, b) => rank(b) - rank(a) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id));
   for (const { entry: { memory_id } } of strongest) if (!against.get(memory_id)?.some(id => holds.has(id))) holds.add(memory_id);

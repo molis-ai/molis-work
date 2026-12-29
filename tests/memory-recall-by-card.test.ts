@@ -131,13 +131,15 @@ test("one gives way only to one that holds, whichever contradiction was found fi
   }
 });
 
-test("a contradiction the person is no longer asked about, since the two are used in different places, keeps neither back and is told of neither", { timeout: 60_000 }, async t => {
+test("a contradiction the person is no longer asked about, since the two are used in different places, keeps neither back; an AI that reads both is still told, until one is switched off", { timeout: 60_000 }, async t => {
   const f = await home(t), older = await f.keep("晚上做", { card_id: BEDS }), newer = await f.keep("早上做", { card_id: BEDS });
   contradict(f, older, newer);
   const listed = async () => (await f.service.list({ ...outside, consumer: "assistant", spaces: ["*", "here"] }, { card_id: BEDS })).items.map(one => one.conflicts_with?.length ?? 0);
   assert.deepEqual([(await f.service.pairs(person())).length, await f.texts({ card_id: BEDS }), await listed()], [1, ["早上做"], [1, 1]]);
   await f.service.change(person(), { memory_id: newer.memory_id, action: "spaces", spaces: ["here"] });
-  assert.deepEqual([(await f.service.pairs(person())).length, (await f.texts({ card_id: BEDS })).sort(), await listed()], [0, ["早上做", "晚上做"].sort(), [0, 0]]);
+  assert.deepEqual([(await f.service.pairs(person())).length, (await f.texts({ card_id: BEDS })).sort(), await listed()], [0, ["早上做", "晚上做"].sort(), [1, 1]]);
+  await f.service.change(person("here"), { memory_id: newer.memory_id, action: "disable" });
+  assert.deepEqual(await listed(), [0, 0]);
 });
 
 test("a plugin's own AI is in that plugin wherever it asks from: what is kept for the plugin is there for it, and naming another plugin as the place changes nothing", { timeout: 60_000 }, async t => {

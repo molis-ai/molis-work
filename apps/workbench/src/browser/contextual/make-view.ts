@@ -259,7 +259,7 @@ function renderBody(view: MakeViewSnapshot): string {
   if (chosenOff) return `<div class="mw-make__off"><span>${uiText("workbench.make.off", { plugin: chosenOff.name })}</span>${button("turn-on", uiText.text("workbench.make.turn-on"), "secondary", { disabled: saving })}</div>${failure ? note(escapeHtml(failure), "error") : ""}`;
   const write = page ? `<input class="mw-input mw-make__say" data-make-say aria-label="${uiText("workbench.make.say")}" placeholder="${uiText("workbench.make.say")}" value="${escapeHtml(said)}">` : "";
   if (!rows.length) return write + (drafting ? `<div class="mw-make__wait" aria-busy="true" aria-label="${uiText("workbench.make.drafting")}"><span class="mw-skeleton"></span><span class="mw-skeleton"></span></div>`
-    : failure ? note(escapeHtml(failure), "error") : page ? note(uiText("workbench.make.say-hint")) : "");
+    : failure ? note(escapeHtml(failure), "error") : "");
   return write + (rows.length > 1 ? renderMany(rows) : renderOne(rows[0]!)) + renderStatus(view);
 }
 
@@ -277,8 +277,16 @@ export function renderMakeFoot(view: MakeViewSnapshot): string {
     focus && !several ? button("attach", uiText.text("workbench.make.attach")) : ""}`;
 }
 
+/** Keep the cost beside the controls even when a long list of drafts scrolls. */
+function draftNote(view: MakeViewSnapshot): string {
+  if (view.seek || view.saving || view.fallback?.reason === "unconfigured") return "";
+  if (view.focus) return note(uiText("workbench.make.selection-cost"));
+  return view.page && (!view.rows.length || view.fallback || view.several || view.rows[0]?.draft.multiple)
+    ? note(uiText("workbench.make.say-hint")) : "";
+}
+
 export function renderMakePanelHtml(view: MakeViewSnapshot): string {
-  return `${view.seek ? "" : renderWhere(view)}<div class="mw-make__body">${renderBody(view)}</div><footer>${renderMakeFoot(view)}</footer>`;
+  return `${view.seek ? "" : renderWhere(view)}<div class="mw-make__body">${renderBody(view)}</div>${draftNote(view)}<footer>${renderMakeFoot(view)}</footer>`;
 }
 
 export function renderSeekTargets(panel: HTMLElement, seek: MakeSeek | undefined, failure: string): void {

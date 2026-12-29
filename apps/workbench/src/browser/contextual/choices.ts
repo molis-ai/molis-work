@@ -110,7 +110,8 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
     });
     // The new panel takes the undo with it: what was made is taken back only once it has been made somewhere else.
     if (elsewhere) actions.push({ label: globalThis.t.text("workbench.make.move"), async run() { tokens = []; elsewhere(() => finished(report, undone)); } });
-    place.card(title, detail, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
+    const shown = elsewhere ? [detail, globalThis.t.text("workbench.make.move-hint")].filter(Boolean).join(" · ") : detail;
+    place.card(title, shown, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
   }
 
   /** One line about what letting go did, with the way back, clear of the place it went to. */

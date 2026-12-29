@@ -67,6 +67,12 @@ test("selected words open what will be made, with what it needs; made on one pre
   const openPanel = async (locale: "zh" | "en" | "ja" = "zh") => {
     const entry = "[...document.querySelectorAll('.mw-ctx:not([hidden]) button[data-key^=\"intake.\"]')][0]";
     await waitFor(entry);
+    const fee = pageText(locale)("workbench.make.selection-cost");
+    assert.ok(await evaluate(`(() => {
+      const note = ${entry}.querySelector('.mw-ctx__badge');
+      return note?.checkVisibility() && note.innerText.includes(${JSON.stringify(fee)}) &&
+        note.scrollWidth <= note.clientWidth && note.scrollHeight <= note.clientHeight;
+    })()`), `drafting scope and possible charge visible before choosing in ${locale}`);
     await evaluate(`${entry}.click()`);
     // With no model the bar offers the directory's first entry; the panel puts the same words into any other.
     const todo = `[...${PANEL}?.querySelectorAll('[data-make=to]') ?? []].find(item => item.title === ${JSON.stringify(pageText(locale, "todo")("todo.intake.todo.verb"))})`;
@@ -151,6 +157,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   const dates = `[...${PANEL}.querySelectorAll('.mw-make__item [data-field=due_date]')]`;
   await waitFor(`${dates}.length === 2 && ${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
   assert.deepEqual(await evaluate(`${dates}.map(field => [field.value, field.closest('.mw-make__need').querySelector('small').textContent])`), [["", "下周五"], ["", "下周五"]]);
+  assert.ok(await evaluate(`${PANEL}.innerText.includes(${JSON.stringify(pageText("zh")("workbench.make.selection-cost"))})`));
   await clean("several to be made");
   // The words have the whole line: what is under them starts no further left and ends no further right.
   assert.ok(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__item')].every(item => { const [words, need] = ['input[data-field=title]', '.mw-make__need'].map(at => item.querySelector(at).getBoundingClientRect()); return Math.abs(words.left - need.left) < 1 && Math.abs(words.right - need.right) < 1; })`));

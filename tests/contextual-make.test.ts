@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 async function panel(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -176,4 +176,60 @@ test("the creation panel shows unrenderable dates beside the field, leaves optio
   assert.equal(ui.incomplete(edited), false);
   assert.equal(ui.sending(edited).due_date, "2026-09-30");
   assert.equal(ui.sending(ui.rowOf(draft("2024-02-29", false, "ready"))).due_date, "2024-02-29");
+});
+
+test("only entries that open a drafting panel show its possible charge on the bar, in More and on a move receipt", () => {
+  const { viewOf } = browserModule("contextual/view");
+  for (const language of ["zh", "en", "ja"]) {
+    const text = pageTextForPacks(language, [shippedPagePack("workbench", language)]);
+    const cost = text("workbench.make.selection-cost");
+    const entry = { key: "a", title: "A", origin: "intake", provider_title: "Notes", source: { provider_id: "notes" }, available: true };
+    const render = (delta: object = {}) => {
+      const plan = { primary: ["a"], more: [], candidates: [{ ...entry, ...delta }] };
+      const bar = viewOf({ plan, receipt: {} }, "judged", "other", text);
+      return [bar.actions[0].badge, bar.more[0].items[0].note];
+    };
+    for (const hint of render()) assert.ok(hint.includes(cost) && hint.includes(entry.provider_title));
+    for (const delta of [{ always_card: true }, { origin: "attach" }, { origin: "subject" }]) {
+      assert.deepEqual(render(delta), ["Notes", "Notes"]);
+    }
+    const card: string[] = [];
+    const document = new EventTarget();
+    const { createCards, listenToStarters } = browserModule("contextual/choices", {
+      document, CustomEvent, t: { text }, molisPlacement: { card: (_title: string, detail: string) => card.push(detail) },
+    });
+    const suggestions: string[] = [];
+    document.addEventListener("molis:assistant-starters", event => suggestions.push((event as CustomEvent).detail.items[0].kind));
+    listenToStarters(null, {}, { current: () => ({ focus: { context_id: "focus", plugin_id: "other" } }) },
+      { plan: { context_id: "focus", primary: ["a"], more: [], candidates: [entry] } }, {}, assert.fail);
+    document.dispatchEvent(new CustomEvent("molis:assistant-starters-request", { detail: { request_id: "ask" } }));
+    assert.deepEqual(suggestions, [render()[0]]);
+    const cards = createCards({}, {}, assert.fail);
+    const receipt = { title: "A", detail: "原稿  🍵", made: [{}] };
+    cards.finished(receipt);
+    cards.finished({ ...receipt, elsewhere: assert.fail });
+    assert.equal(card[0], receipt.detail);
+    assert.ok(card[1]?.includes(receipt.detail) && card[1].includes(text("workbench.make.move-hint")));
+  }
+});
+
+test("a draft names the material on the page, on split or retry, and leaves a lookup or missing model alone", () => {
+  for (const language of ["zh", "en", "ja"]) {
+    const text = pageTextForPacks(language, [shippedPagePack("workbench", language)]);
+    const ui = browserModule("contextual/make-view", { t: Object.assign(text, { text }) });
+    const row = ui.rowOf({ form: [{ kind: "line", field: "title", value: "原稿" }] });
+    const render = (delta: object) => ui.renderMakePanelHtml({ rows: [row], said: "原稿", destinations: [], off: [], ...delta });
+    const sentence = text("workbench.make.say-hint"), selection = text("workbench.make.selection-cost");
+    for (const mode of [{ page: true, rows: [] }, { page: true, several: true }, { page: true, fallback: { reason: "failed" } }]) {
+      assert.ok(render(mode).includes(sentence));
+      assert.ok(!render(mode).includes(selection));
+    }
+    for (const mode of [{ focus: true }, { focus: true, several: true }, { focus: true, failure: "offline" }]) {
+      assert.ok(render(mode).includes(selection));
+      assert.ok(!render(mode).includes(sentence));
+    }
+    for (const mode of [{ focus: true, seek: { label: "Name", query: "" } }, { focus: true, fallback: { reason: "unconfigured" } }, { page: true }]) {
+      assert.ok(!render(mode).includes(selection) && !render(mode).includes(sentence));
+    }
+  }
 });

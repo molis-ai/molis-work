@@ -49,8 +49,10 @@ function basisOf({ plan, judgment, receipt: { fallback } }: ContextualJudgeRespo
 /** A selection and an Assistant starter can run the same action with one press. */
 export function actionNote(item: ContextualCandidate, mine: string, text: Text) {
   const provider = item.source.provider_id !== mine ? item.provider_title : "";
-  if (!item.metered) return provider;
-  const cost = text("common.presentation.cost");
+  // Opening an intake can ask the model for a draft even when the eventual write is local.
+  const cost = item.metered ? text("common.presentation.cost")
+    : item.origin === "intake" && !item.always_card ? text("workbench.make.selection-cost") : "";
+  if (!cost) return provider;
   return provider ? text("common.punctuation.label-value", { label: provider, value: cost }) : cost;
 }
 

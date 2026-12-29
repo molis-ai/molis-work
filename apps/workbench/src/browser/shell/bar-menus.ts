@@ -8,7 +8,7 @@ export { trackWindowActive } from "./window-focus.js";
 interface MenuHooks {
   opened?(): void;
   closed?(): void;
-  keepOpenOnPlaceChange?(): boolean;
+  keepOpenOnItemRestore?: boolean;
 }
 
 /**
@@ -64,6 +64,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     hooks.get(id)?.opened?.();
     place();
     const first =
+      node.querySelector<HTMLElement>("[data-project-choose]") ??
       node.querySelector<HTMLElement>("textarea") ??
       node.querySelector<HTMLElement>("input, [aria-current], a[href], button");
     first?.focus({ preventScroll: true });
@@ -107,15 +108,17 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
       node.querySelector("[data-plugin-strip]")?.contains(document.activeElement)
     )
       return;
-    const rows = [...node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input")].filter((row) =>
+    // A heading focused after expanding a row is a starting point, not another stop on the way through.
+    const rows = [...node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input, :focus")].filter((row) =>
       row.checkVisibility(),
     );
     const next = rows[rows.indexOf(document.activeElement as HTMLElement) + (event.key === "ArrowDown" ? 1 : -1)];
     event.preventDefault();
     next?.focus();
   });
-  document.addEventListener("molis-work:place-changed", () => {
-    if (!hooks.get(shown)?.keepOpenOnPlaceChange?.()) close();
+  document.addEventListener("molis-work:place-changed", (event) => {
+    if ((event as CustomEvent).detail?.restoringItem && hooks.get(shown)?.keepOpenOnItemRestore) return;
+    close();
   });
   addEventListener("molis:surface-interaction", () => close(false));
   addEventListener("blur", () => close(false));

@@ -405,7 +405,7 @@ test("Todo aligns sources, editable links and backlinks before and after wrappin
       title: "运输报价已更新", open: { surface: inbox, id: "quote" } }] }, access);
     id = item.id;
     const next = store.create({ title: "按装箱清单核对 24 件样品" }, access).item;
-    const other = store.create({ title: "安排同车配送" }, access).item;
+    const other = store.create({ title: "安排同车配送", status: "doing" }, access).item;
     for (const [from, to] of [[item, next], [other, item]] as const) {
       store.link(from.id, { add: { kind: "todo", title: to.title, subject: { kind: "todo_item", id: to.id }, relation: "related" } }, access);
     }
@@ -417,7 +417,12 @@ test("Todo aligns sources, editable links and backlinks before and after wrappin
   const row = `[data-todo-row="${id}"] .todo-title`;
   await view.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   await view.click(row);
-  await view.waitFor("document.querySelectorAll('[data-todo-links] [data-mw-state]').length === 2");
+  // The state ring adds its own SVG with data-mw-state inside the status. Check one status per link.
+  await view.waitFor("document.querySelectorAll('[data-todo-links] .todo-link > .todo-ref-value[data-mw-state]').length === 2");
+  const zh = pageText("zh", "todo");
+  assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-todo-links] .todo-link')].map(line => [
+    line.querySelector('[data-todo-open-linked]').innerText, line.querySelector('.todo-ref-value').innerText
+  ])`), [["按装箱清单核对 24 件样品", zh("todo.status.open")], ["安排同车配送", zh("todo.status.doing")]]);
   const aligned = `(() => {
     const boxes = s => [...document.querySelectorAll('.todo-section ' + s)].map(el => el.getBoundingClientRect());
     const names = boxes('.todo-ref-name'), labels = boxes('.todo-tag'), values = boxes('.todo-ref-value');

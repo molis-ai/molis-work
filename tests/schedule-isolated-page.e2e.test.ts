@@ -154,10 +154,14 @@ test("Schedule saves only edited fields when another caller updates the same tas
 test("Schedule reopens the updated task when it changed while deletion was being confirmed", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, caller, client } = page;
-  const task = await page.create("月报", { at: new Date(Date.now() + 3_600_000).toISOString() });
+  const year = new Date().getFullYear() + 2;
+  const task = await page.create("月报", { at: new Date(year, 3, 8, 14, 22).toISOString() });
   await page.open();
   await child.click(row(task.id));
   await child.waitFor(`document.querySelector('${act("delete")}')`);
+  assert.ok((await page.text(`${row(task.id)} .sch-when`)).includes(String(year)));
+  assert.ok((await page.text(".sch-open .sch-muted")).includes(String(year)));
+  assert.ok(await child.evaluate(`Array.from(document.querySelectorAll('.sch-when')).every(el => el.scrollWidth <= el.clientWidth)`));
   await child.click(act("delete"));
   await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
   await client.invoke(caller, scheduleActions.update, { task_id: task.id, title: "季度报告" });
@@ -552,9 +556,13 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await child.click(act("new"));
   await shot(browser, "say");
   await child.waitFor(`document.activeElement === ${field}`);
+  const words = pageText("zh", "schedule");
+  assert.ok((await page.text(".sch-hint")).includes(words("schedule.sentence.hint")));
+  assert.equal(asked.length, 0);
   await say(said);
   await child.waitFor(`document.querySelector('${act("yes")}')`, 20_000);
   await shot(browser, "sentence");
+  assert.ok((await page.text(".sch-read")).includes(words("schedule.sentence.who")));
   assert.match(await page.text(".sch-read"), /周六天气.*看一眼周六的天气.*08:00/u);
   assert.ok(asked.some(text => text.includes(said)));
   assert.deepEqual(await page.list(), [], "nothing is kept before the yes");

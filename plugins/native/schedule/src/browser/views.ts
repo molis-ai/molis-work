@@ -26,11 +26,13 @@ export interface ScheduleState {
 }
 
 const date = (at: string, style: Parameters<typeof dateArg>[1]): string => uiText.text("common.generated.formatted", { value: dateArg(at, style) });
+const thisYear = (at: string): boolean => new Date(at).getFullYear() === new Date().getFullYear();
+const calendarTime = (at: string): string => date(at, thisYear(at) ? "month-day-time" : "datetime");
 const daysAway = (at: string): number => Math.round((Date.parse(`${localDate(new Date(at))}T12:00:00Z`) - Date.parse(`${localDate()}T12:00:00Z`)) / 86_400_000);
 /** A time to come or gone by, as short as it can be said: today's by the clock alone. */
 export function whenLabel(at: string): string {
   const away = daysAway(at), time = date(at, "time");
-  return away === 0 ? uiText.text("schedule.when.today", { time }) : away === 1 ? uiText.text("schedule.when.tomorrow", { time }) : away === -1 ? uiText.text("schedule.when.yesterday", { time }) : date(at, "month-day-time");
+  return away === 0 ? uiText.text("schedule.when.today", { time }) : away === 1 ? uiText.text("schedule.when.tomorrow", { time }) : away === -1 ? uiText.text("schedule.when.yesterday", { time }) : calendarTime(at);
 }
 /** Its rule or its one time, in words. */
 export function timingLabel(item: Pick<ScheduleItem, "run_at" | "repeat">): string {
@@ -66,8 +68,8 @@ const GROUP_KEY = { ask: "schedule.group.ask", today: "schedule.group.today", to
 export const rowKey = (row: AutomaticRow): string => `${row.source.provider_id}:${row.id}`;
 const byDay = (at: string): Group => { const away = daysAway(at); return away <= 0 ? "today" : away === 1 ? "tomorrow" : "later"; };
 /** In a group of one day the clock is enough; further on the weekday comes with it, and past a week the date. */
-const shortWhen = (at: string): string => { const away = daysAway(at); return away <= 1 ? date(at, "time") : away < 7 ? uiText.text("schedule.when.weekday", { day: date(at, "weekday"), time: date(at, "time") }) : date(at, "month-day-time"); };
-const gone = (at: string, said: string): string => uiText.text("schedule.last.at", { time: daysAway(at) === 0 ? date(at, "time") : date(at, "month-day"), result: said });
+const shortWhen = (at: string): string => { const away = daysAway(at); return away <= 1 ? date(at, "time") : away < 7 ? uiText.text("schedule.when.weekday", { day: date(at, "weekday"), time: date(at, "time") }) : calendarTime(at); };
+const gone = (at: string, said: string): string => uiText.text("schedule.last.at", { time: daysAway(at) === 0 ? date(at, "time") : date(at, thisYear(at) ? "month-day" : "date"), result: said });
 
 const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => !state.modelReady && item.state === "on";
 function ownLine(item: ScheduleItem, state: ScheduleState): Line {

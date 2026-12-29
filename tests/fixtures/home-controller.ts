@@ -117,8 +117,9 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
         requests.push(choice);
         return { figures: { fig: await source.read(choice) } };
       }
+      const snapshot = { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] }, ...rows };
       await source.reload();
-      return { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] }, ...rows };
+      return snapshot;
     },
   });
   t.after(() => { doc.activeElement = null; handle.dispose(); });

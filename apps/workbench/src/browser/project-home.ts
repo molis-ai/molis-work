@@ -566,20 +566,28 @@ export function mountHome(host: HomeHost) {
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
 
+  let drawingWrite: HomeLayoutSave["replacing"], drawingRevision = 0;
   async function sync(invalidate = false) {
     needsRead = true;
     if (!visible()) return;
     if (invalidate) cancel(true);
     abortSlices(); shared[1]?.abort();
-    const request = shared[1] = new AbortController();
+    const request = shared[1] = new AbortController(), revision = drawingRevision;
     if (!shared[0]) caption("workbench.home.loading");
     try {
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
       const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
-      const result = withUnsaved(keepWhileReading(shared[0], read));
+      let result = withUnsaved(keepWhileReading(shared[0], read));
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
+      // A refresh can still show the original page while its replacement is being saved. The write returns the
+      // authoritative layout and all its pieces. A read started before that receipt must not replace them either.
+      const shown = shared[0], pending = drawingWrite;
+      if (shown && (revision !== drawingRevision || pending && result.layout?.layout?.blocks.some(block =>
+        block.id === pending.block_id && block.kind === "piece" && block.piece_id === pending.piece_id))) {
+        result = { ...result, layout: shown.layout, pieces: shown.pieces, stays_here: shown.stays_here };
+      }
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
@@ -618,9 +626,11 @@ export function mountHome(host: HomeHost) {
     if (change.change === "read" && (unsaved || needsCheck)) return;
     if (change.change === "save") undone = false;
     holdingText = change.change === "reset" || change.change === "undo" ? new Map() : null;
+    drawingWrite = change.change === "save" ? change.replacing : undefined;
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
       sync: () => sync(), repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
+        if (drawingWrite) { drawingRevision++; drawingWrite = undefined; }
         finishTyping();
         if (unsaved && review(recoverLayout(base, unsaved, layout, plugins(), choices), true)) return false;
         const held = unsaved;
@@ -639,6 +649,7 @@ export function mountHome(host: HomeHost) {
         showFailure(error); redraw();
       },
     });
+    drawingWrite = undefined;
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.

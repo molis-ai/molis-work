@@ -230,3 +230,25 @@ test("a newer page first reported by save restores the request and leaves no old
   assert.deepEqual(view.piece("web"), page("updated").content);
   assert.deepEqual([view.sent, view.calls], [[request], ["save"]]);
 });
+
+for (const late of [false, true]) test("a refresh reading the original page cannot retire a " + (late ? "saved" : "saving") + " drawing", async t => {
+  const view = await drawing(t), save = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();
+  const next: HomeDrawAsk[] = [];
+  view.source.draw = async ask => { next.push(ask); return { ...answer, html: "<p>Final</p>" }; };
+  view.source.save = () => save.promise;
+  await view.field.submit({ text: "Next", delivery: "after-run" });
+  view.reply.resolve(answer); await setImmediate();
+  view.source.reload = () => read.promise;
+  const reading = view.refresh();
+  if (!late) { read.resolve(); await reading; }
+  save.resolve(); await setImmediate();
+  read.resolve(); await reading;
+  assert.deepEqual(next.map(a => [a.request, a.current?.html]), [["Next", answer.html]]);
+  assert.equal(await view.draft.read(), "");
+  assert.ok(!view.html().includes(view.word("workbench.home.draw.changed")));
+  assert.ok(view.html().includes("data-home-custom-block"));
+  view.click("cell:open:web"); view.click("cell:open:web");
+  view.source.draw = async ask => { next.push(ask); return answer; };
+  await view.receiver()!.submit({ text: "One last change" }); await setImmediate();
+  assert.equal(next[1]?.current?.html, "<p>Final</p>");
+});

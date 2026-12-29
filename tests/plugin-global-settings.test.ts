@@ -932,6 +932,31 @@ test("embedded rereads preserve deep link, hash and project without leaking layo
   ]);
 });
 
+test("a diagnostic service reread preserves the open form, its query and its scope even on read failure", async () => {
+  const address = "/settings/diagnostics?project=p2&call=old";
+  let response = "stopped";
+  const shell = createSettingsAddressHarness([], {
+    read: async () => {
+      if (!response) throw new Error("offline");
+      return response;
+    },
+  });
+  assert.equal(shell.open(address), address);
+  await nextTurn();
+  const page = shell.bindings[0]!;
+
+  response = "running";
+  const results: string[] = [];
+  await shell.reread(page, fresh => results.push(fresh.html));
+  response = "";
+  await assert.rejects(shell.reread(page, fresh => results.push(fresh.html)), /offline/u);
+  assert.deepEqual(results, ["running"]);
+  assert.equal(page.isConnected, true);
+  assert.equal(shell.bindings[0], page);
+  assert.equal(shell.bindings.length, 1);
+  assert.deepEqual(shell.requests, Array(3).fill(address + "&embed=1"));
+});
+
 test("HTML-detected subscription waits for its code and a stale reread failure cannot reopen the previous page", async () => {
   const ready = Promise.withResolvers<void>(), late = Promise.withResolvers<string>();
   let reads = 0;

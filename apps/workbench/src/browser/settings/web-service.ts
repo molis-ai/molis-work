@@ -14,7 +14,9 @@ interface Confirmation {
 
 // The page can be replaced in place. Keep delegation and the current decision on the document.
 let dialog: HTMLDialogElement;
-let busy = false;
+let leave: (() => void) | undefined;
+// The directory can put the very same diagnostic controls back after visiting another section.
+document.addEventListener("molis-work:settings-embed", () => leave?.());
 let settle: ((decision: Decision) => void) | null = null;
 const ensureDialog = () => {
   if (dialog) return dialog;
@@ -41,7 +43,7 @@ const ensureDialog = () => {
     event.preventDefault();
     choose("declined");
   });
-  dialog.addEventListener("close", () => choose("declined"));
+  dialog.addEventListener("close", () => { if (!dialog.open) choose("declined"); });
   return dialog;
 };
 const waitForRestart = async (previousProcessId: number) => {
@@ -72,22 +74,44 @@ const post = <T>(suffix: string, body: object) =>
   });
 document.addEventListener("click", async (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>("[data-web-service-action]");
-  if (!button || busy) return;
+  if (!button || leave) return;
   ensureDialog();
   const cancel = dialog.querySelector<HTMLButtonElement>("[data-service-cancel]")!;
   const apply = dialog.querySelector<HTMLButtonElement>("[data-service-apply]")!;
   const error = document.querySelector<HTMLElement>("[data-web-service-error]")!;
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-web-service-action]")];
-  busy = true;
   const disabled = buttons.map((item) => item.disabled);
   buttons.forEach((item) => {
     item.disabled = true;
   });
   if (error) error.hidden = true;
+  let stale = false, changing = false;
+  const current = () => !stale && button.checkVisibility();
+  const finish = () => {
+    if (leave !== left) return;
+    leave = undefined;
+    buttons.forEach((item, index) => { item.disabled = disabled[index]; });
+    if (current() && (!document.activeElement || document.activeElement === document.body)) button.focus();
+  };
+  const left = () => {
+    stale = true;
+    if (dialog.open) dialog.close();
+    if (!changing) finish();
+  };
+  leave = left;
+  const reread = () => globalThis.molisWorkRereadSettings?.(button, fresh => {
+    if (!current()) return;
+    const section = '[aria-labelledby="web-service-title"]';
+    const next = fresh.querySelector(section);
+    if (!next) throw new Error(globalThis.t.text("common.error.setting-unreadable"));
+    button.closest(section)?.replaceWith(document.importNode(next, true));
+  });
   try {
     const plan = await post<Plan>("plan", { action: button.dataset.webServiceAction });
+    if (!current()) return;
     if (plan.status === "no_change") {
       window.molisToast?.(plan.message);
+      await reread();
       return;
     }
     if (plan.status !== "ready") {
@@ -126,6 +150,8 @@ document.addEventListener("click", async (event) => {
       dialog.showModal();
       cancel.focus();
     });
+    if (!current()) return;
+    changing = true;
     const result = await post<Confirmation>("confirm", { plan_id: plan.plan_id, decision });
     if (decision === "confirmed") {
       if (result.status === "restarting") {
@@ -133,21 +159,18 @@ document.addEventListener("click", async (event) => {
         await waitForRestart(result.previous_process_id);
         window.molisToast?.(globalThis.t.text("workbench.settings-web-service.service-restarted-connection-restored"), { tone: "success" });
       } else window.molisToast?.(result.message, { tone: "success" });
-      // The service page shows the service as it is now: read again in place (the toast stays, it is the shell's).
-      await globalThis.molisWorkRereadSettings?.(button);
+      changing = false;
+      if (current()) await reread();
     }
   } catch (caught) {
+    if (!changing && !current()) return;
     window.molisToast?.(molisWorkRequest.text(caught), { tone: "error" });
-    if (error) {
+    if (error && current()) {
       molisWorkRequest.show(error, caught);
       error.hidden = false;
     }
   } finally {
-    buttons.forEach((item, index) => {
-      item.disabled = disabled[index];
-    });
-    busy = false;
-    button.focus();
+    finish();
   }
 });
 

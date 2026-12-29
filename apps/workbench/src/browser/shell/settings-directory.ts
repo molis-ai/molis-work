@@ -1,3 +1,4 @@
+import type { SettingsReread } from "../settings/reread.js";
 import {
   PROJECT_ID_HASH_SECTION,
   PROJECT_SETTINGS_QUERY_EXTRAS,
@@ -371,7 +372,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
   };
   const loadSection = (section: string, fetchPath?: string, load?: SectionLoad) =>
     fetchSettingsSection(panel, section, fetchPath, load);
-  const reread = async (root: HTMLElement) => {
+  const reread = async (root: HTMLElement, replace?: SettingsReread["replace"]) => {
     const section = root.dataset.settingsPanel!,
       source = root.dataset.settingsSource || options.sectionPath(section);
     const keep = {
@@ -386,19 +387,22 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     try {
       const embedded = await readEmbeddedSection(section, source, current);
       if (!current() || embedded === undefined) return;
+      if (replace) return replace(embedded.wrap);
       const scroll = body.scrollTop;
       panel.mountSection(section, embedded, root.dataset.settingsAddress, true, keep);
       body.scrollTop = scroll;
-    } catch {
-      if (current()) void loadSection(section, root.dataset.settingsAddress, { fresh: true });
+    } catch (error) {
+      if (!current()) return;
+      if (replace) throw error;
+      void loadSection(section, root.dataset.settingsAddress, { fresh: true });
     }
   };
   body.addEventListener("molis-work:settings-reread", (event) => {
     const root = [...caches.values()].find((page) => page.contains(event.target as HTMLElement));
     if (!root) return;
     event.preventDefault();
-    if ((event as CustomEvent).detail && typeof (event as CustomEvent).detail === "object")
-      (event as CustomEvent).detail.read = reread(root);
+    const { detail } = event as CustomEvent<SettingsReread>;
+    if (detail && typeof detail === "object") detail.read = reread(root, detail.replace);
   });
   nav?.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-settings-section]");

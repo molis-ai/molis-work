@@ -8,6 +8,8 @@ import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fi
 
 // DOM ports exercise the shipped script, not a substitute for the native App test.
 class Element {
+  visible = true;
+  checkVisibility() { return this.visible; }
   textContent = ""; hidden = false; disabled = false; open = false; focused = false;
   className = ""; innerHTML = ""; dataset = { webServiceAction: "restart" };
   children: Element[] = [];
@@ -26,6 +28,7 @@ class Element {
   close() { this.open = false; this.fire("close"); }
   focus() { this.focused = true; }
   closest(_selector: string): Element | null { return null; }
+  replaceWith(next: Element) { this.children = next.children; }
 }
 const packs = chinesePagePacks();
 const readText = pageTextForPacks("zh", packs);
@@ -37,9 +40,14 @@ function pageRequest(fakeFetch: (url: string, init: UiFetchInit) => Promise<Resp
   return Object.assign(call, { text: view.text, show: view.show, toast: view.toast });
 }
 const answer = (body: unknown, ok = true) => new Response(JSON.stringify(body), { status: ok ? 200 : 409 });
-function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unowned") {
+function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unowned" | "unchanged", hold?: { plan?: Promise<void>; read?: Promise<void> }) {
   const button = new Element(); button.textContent = "重启";
-  button.closest = (selector: string) => selector === "[data-web-service-action]" ? button : null;
+  const service = new Element(), updated = new Element();
+  service.append(button);
+  const stop = new Element(); stop.dataset.webServiceAction = "stop";
+  updated.append(stop);
+  const section = '[aria-labelledby="web-service-title"]';
+  button.closest = (selector: string) => selector === "[data-web-service-action]" ? button : selector === section ? service : null;
   const documentListeners = new Map<string, (event: { target: Element; preventDefault(): void }) => unknown>();
   const body = new Element(); const error = new Element(); error.hidden = true;
   const notices: { message: string; tone?: string }[] = [], rereads: Element[] = [];
@@ -47,13 +55,19 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
   let clock = 0; let healthReads = 0;
   vm.runInNewContext(pageTextScriptForPacks("zh", packs) + "\n" + WEB_SERVICE_SETTINGS_SCRIPT, {
     // The script delegates clicks from document to [data-web-service-action], as in the real page.
-    document: { body, documentElement: {}, createElement: () => new Element(),
+    document: { body, documentElement: {}, createElement: () => new Element(), importNode: (node: Element) => node,
       addEventListener: (type: string, callback: (event: { target: Element; preventDefault(): void }) => unknown) => { documentListeners.set(type, callback); },
       querySelectorAll: (s: string) => s === "[data-web-service-action]" ? [button] : [],
       querySelector: (s: string) => s === "[data-web-service-error]" ? error : null },
     setTimeout: (f: () => void, ms: number) => { if (ms === 500) { clock += 1000; f(); } },
     // A confirmed change reads the service page again in place, never the whole page.
-    molisWorkRereadSettings: async (node: Element) => { rereads.push(node); },
+    molisWorkRereadSettings: async (node: Element, replace?: (fresh: Element) => void) => {
+      rereads.push(node);
+      await hold?.read;
+      const fresh = new Element();
+      fresh.nodes.set(section, updated);
+      replace?.(fresh);
+    },
     Date: { now: () => clock }, AbortSignal,
     window: {
       confirm() { throw new Error("Native confirm must not be used"); },
@@ -70,6 +84,10 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
       assert.equal(init.headers["x-molis-work-page-session"], "token");
       const suffix = path.split("/").at(-1)!; const input = JSON.parse(String(init.body!));
       requests.push({ suffix, body: input });
+      if (suffix === "plan") {
+        await hold?.plan;
+        if (failure === "unchanged") return answer({ status: "no_change", message: "服务已运行" });
+      }
       const failed = failure === "preview" && suffix === "plan" || failure === "confirm" && suffix === "confirm";
       return answer(failed ? { error: "服务状态已变化，请重新预览" }
         : suffix === "plan" ? { status: "ready", plan_id: "plan-actual", message: "重启 Web", confirmation: "确认重启", changes: [{ operation: "restart", target: "<img src=x onerror=alert(1)>" }] }
@@ -77,7 +95,8 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
     }),
   });
   const click = () => documentListeners.get("click")?.({ target: button, preventDefault() {} });
-  return { button, click, dialog: () => body.children[0]!, error, notices, requests, rereads };
+  const reenter = () => documentListeners.get("molis-work:settings-embed")?.({ target: body, preventDefault() {} });
+  return { service, reenter, button, click, dialog: () => body.children[0]!, error, notices, requests, rereads };
 }
 
 for (const scenario of ["restart", "timeout", "unowned"] as const) {
@@ -146,4 +165,65 @@ test("when the start button leads to a restart plan, the title and decision name
   apply.fire("click");
   await pending;
   assert.deepEqual(f.requests.map(row => row.body), [{ action: "start" }, { plan_id: "plan-actual", decision: "confirmed" }]);
+});
+
+test("an already running service only rereads its section and shows current actions", async () => {
+  const f = fixture("unchanged");
+  f.button.dataset.webServiceAction = "start";
+  await f.click();
+  assert.deepEqual(f.requests, [{ suffix: "plan", body: { action: "start" } }]);
+  assert.deepEqual(f.rereads, [f.button]);
+  assert.deepEqual(f.service.children.map(child => child.dataset.webServiceAction), ["stop"]);
+  assert.equal(f.dialog().open, false);
+  assert.equal(f.button.disabled, false);
+});
+
+test("a late preview cannot open a confirmation after leaving or reopening diagnostics", async () => {
+  for (const again of [false, true]) {
+    const plan = Promise.withResolvers<void>(), f = fixture(undefined, { plan: plan.promise });
+    const pending = f.click();
+    f.button.visible = false;
+    if (again) { f.button.visible = true; f.reenter(); }
+    plan.resolve();
+    await flush();
+    assert.equal(f.dialog().open, false);
+    await pending;
+    assert.equal(f.button.disabled, false);
+    assert.equal(f.button.focused, false);
+    assert.equal(f.requests.length, 1);
+  }
+});
+
+test("a service read after reentry cannot replace a newer diagnostic result or reopen its action", async () => {
+  const read = Promise.withResolvers<void>(), hold: { read?: Promise<void> } = { read: read.promise };
+  const f = fixture("unchanged", hold);
+  const first = f.click();
+  await flush();
+  assert.equal(f.rereads.length, 1);
+  f.reenter();
+  hold.read = undefined;
+  await f.click();
+  assert.equal(f.rereads.length, 2);
+  const newButton = new Element();
+  f.service.children = [newButton];
+  read.resolve();
+  await first;
+  assert.equal(f.service.children[0], newButton);
+  assert.deepEqual(f.requests.map(item => item.suffix), ["plan", "plan"]);
+});
+
+test("a failed read after confirmation keeps the receipt and never repeats the action", async () => {
+  const read = Promise.withResolvers<void>();
+  const f = fixture(undefined, { read: read.promise });
+  const pending = f.click();
+  await flush();
+  f.dialog().querySelector("[data-service-apply]").fire("click");
+  await flush();
+  read.reject(new Error("offline"));
+  await pending;
+  assert.deepEqual(f.requests.map(item => item.suffix), ["plan", "confirm"]);
+  assert.equal(f.rereads.length, 1);
+  assert.deepEqual(f.notices.map(item => item.tone), ["success", "error"]);
+  assert.equal(f.error.hidden, false);
+  assert.equal(f.button.disabled, false);
 });

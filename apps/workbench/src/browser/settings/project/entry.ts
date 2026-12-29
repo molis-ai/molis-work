@@ -8,9 +8,6 @@ interface Runtime {
   runtimes: { runtime_id: string; display_name: string }[];
   problem?: string;
 }
-declare global {
-  var molisWorkRereadSettings: ((node: HTMLElement) => Promise<void>) | undefined;
-}
 
 const embeds = new WeakSet<HTMLDetailsElement>();
 const embedSeq = new WeakMap<HTMLDetailsElement, number>();

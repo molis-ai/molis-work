@@ -131,13 +131,17 @@ export function createSettingsAddressHarness(pluginSections: readonly SettingsAd
       retry = undefined;
       click({ type: "click" });
     },
-    reread(root: Panel) {
-      const detail: { read?: Promise<void> } = {};
-      root.parentElement?.handlers.get("molis-work:settings-reread")?.({
-        type: "molis-work:settings-reread", target: root, detail, preventDefault() {},
-      });
-      if (!detail.read) throw new Error("No settings reread handled");
-      return detail.read;
+    reread(root: Panel, replace?: (fresh: Panel) => void) {
+      return realm.molisWorkRereadSettings({
+        isConnected: root.isConnected,
+        dispatchEvent(event: CustomEvent) {
+          root.parentElement?.handlers.get(event.type)?.({
+            type: event.type, target: root, detail: event.detail, preventDefault() { event.preventDefault(); },
+          });
+          if (!event.defaultPrevented || !event.detail?.read) throw new Error("No settings reread handled");
+          return false;
+        },
+      }, replace) as Promise<void>;
     },
     replaceNavigation(next: readonly SettingsAddressSection[]) { rows = next; },
     open(href: string, via: "event" | "link" = "event"): string | null {

@@ -15,7 +15,7 @@ interface Node {
   dataset: Record<string, string>; style: Record<string, string>; children: Node[];
   listeners: Record<string, (event: unknown) => void>;
   classList: { toggle(): void; add(): void; remove(): void; contains(): boolean };
-  setAttribute(name?: string, value?: string): void; getAttribute(): string | null; removeAttribute(): void;
+  setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name: string): boolean; removeAttribute(name?: string): void;
   append(...nodes: Node[]): void; replaceChildren(...nodes: Node[]): void;
   querySelector(selector?: string): Node | null; querySelectorAll(selector?: string): Node[];
   closest(selector?: string): Node | null; matches(selector?: string): boolean; contains(): boolean; focus(): void; click(): void; scrollIntoView(): void;
@@ -30,7 +30,8 @@ function element(): Node {
     type: "button", checked: false, placeholder: "", title: "", id: "", htmlFor: "", maxLength: 0,
     dataset: {}, style: {}, children: [] as Node[], listeners: {} as Record<string, (event: unknown) => void>,
     classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
-    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    setAttribute() {}, getAttribute(_name?: string): string | null { return null; }, removeAttribute() {},
+    hasAttribute(name: string) { return this.getAttribute(name) !== null; },
     append(...nodes: Node[]) { node.children.push(...nodes); },
     replaceChildren(...nodes: Node[]) { node.children = nodes.flat(); },
     querySelector(): Node | null { return element(); },
@@ -196,6 +197,10 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
   let version = 1;
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   const confirmCalls: string[] = [];
+  let confirmAnswer = true;
+  const dialog = bench.querySelector("[data-form-confirm]")!;
+  const confirmText = trackedElement(), confirmButton = trackedElement();
+  dialog.querySelector = selector => selector === "[data-confirm-text]" ? confirmText : selector === "[data-confirm-ok]" ? confirmButton : null;
   class FakeHTMLElement {
     dataset: Record<string, string> = {};
   }
@@ -262,6 +267,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
       },
       confirmBox: async (dialog: Node, _ok: Node, run?: () => Promise<unknown>) => {
         confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
+        if (!confirmAnswer) return false;
         if (run) await run();
         return true;
       },
@@ -320,7 +326,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "back after confirm exits failed-save editor");
     assert.ok(confirmCalls.length >= 1, "back asked discard confirmation");
 
-    // 4. Delete while saveError is active calls /delete directly without calling save first.
+    // 4. A failed save neither forces deletion nor makes the user retry the save before deleting.
     await openRow("f1");
     failSave = true;
     title.value = "待删除失败稿";
@@ -328,12 +334,29 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     flushTimers();
     await settleMicro();
     calls.length = 0;
+    confirmAnswer = false;
     const delBtn = trackedElement();
     delBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-delete]" ? delBtn : null;
     await bench.listeners.click?.({ target: delBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
+    const deletion = pageTextForPacks("zh", packs)("form.dialog.delete-confirm", { title: "待删除失败稿" });
+    assert.equal(confirmCalls.at(-1), deletion, "the dialog identifies the form and the impact of deletion");
+    assert.equal(confirmButton.textContent, pageTextForPacks("zh", packs)("form.action.delete"));
+    assert.equal(calls.some(c => c.method === "POST"), false, "cancelling neither saves nor deletes");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, false);
+    assert.equal(title.value, "待删除失败稿");
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
+    confirmAnswer = true;
+    await bench.listeners.click?.({ target: delBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.deepEqual(confirmCalls.slice(-2), [deletion, deletion], "each delete needs confirmation");
     assert.ok(calls.some(c => c.url.includes("/forms/f1/delete")), "delete succeeds despite saveError");
-    assert.equal(calls.some(c => c.method === "POST" && c.url.endsWith("/forms/f1")), false, "delete does not invoke save before deleting");
+    const writes = calls.filter(c => c.method === "POST").map(c => new URL(c.url, "http://localhost"));
+    assert.deepEqual(writes.map(url => url.pathname), ["/forms/f1/delete"]);
+    assert.equal(writes[0]?.searchParams.get("project_id"), "p");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "only a confirmed deletion closes the editor");
+    assert.equal(writes.some(url => url.pathname === "/forms/f1"), false, "delete does not invoke save before deleting");
 
     // 5. What is typed while the model drafts stays: the drafted questions come in beside it, after the save already out is answered.
     failSave = false;

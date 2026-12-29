@@ -16,7 +16,8 @@ import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { NEWS, type StoredNotice } from "../notifications/person-notices.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
-import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as subjectKey, findSubjectReader, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import type { PersonActions } from "./assistant-executor.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
@@ -272,7 +273,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     try { actions = await scopeActions?.(group[0]!) ?? null; } catch (error) { actions = null; looked.problem = savedFailure(error); }
     if (!actions) continue;
     const views = await actions.discover().catch((error: unknown) => { looked.problem = savedFailure(error); return [] as ActionView[]; });
-    const providers = views.filter(view => view.action.input_type === WORK_EVENTS_INPUT_TYPE && view.action.output_type === WORK_EVENTS_OUTPUT_TYPE && view.availability.available);
+    const providers = views.filter(view => isWorkEventSource(view) && view.availability.available);
     looked.capabilities = views.length; looked.sources = providers.length;
     const read = async (subject: { kind: string; id: string }): Promise<ActionSubjectContext | null> => {
       const lookup = findSubjectReader(views, subject.kind);
@@ -292,7 +293,6 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     // What each live work is about: the objects other objects attach to (a Goal: any kind an owner declares as the other end of a
     // relation placement keeps, `placement_relation`) among the objects it relates to, and the ones their owners attach them to.
     const targets = new Set(views.flatMap(({ action }) => action.placement_relation?.role === "list" && action.placement_relation.target ? [action.placement_relation.target.kind] : []));
-    const subjectKey = (subject: { kind: string; id: string }) => JSON.stringify([subject.kind, subject.id]);
     const aboutOf = (subject: { kind: string; id: string }, context: ActionSubjectContext | null) =>
       [...(targets.has(subject.kind) ? [subjectKey(subject)] : []), ...(context?.attached_to ?? []).map(subjectKey)];
     const goals = new Map<string, Set<string>>();

@@ -1,5 +1,5 @@
 import { STATE_RING_FAMILIES, type StateRingState } from "../platform/ui-core-types.js";
-import type { ActionSubject, WorkEventWindow } from "../platform/actions.js";
+import { actionSubjectKey, type ActionSubject, type WorkEventWindow } from "../platform/actions.js";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, Mainline, WorkLineEvent } from "./mainline.js";
 import type { NotificationPutOff } from "./notifications.js";
 
@@ -27,7 +27,6 @@ export const stoppedForPerson = (state: StateRingState | undefined): boolean => 
 export const taskStopped = ({ waiting, state }: Pick<BackgroundTaskRow, "waiting" | "state">): boolean => waiting || state !== "failed" && stoppedForPerson(state);
 
 type Told = Pick<BackgroundTaskRow, "subject" | "waiting" | "state" | "carried_in"> & { readonly commands: readonly unknown[] };
-const oneKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 
 /**
  * What a plugin does for whoever handed it over is told once: by the row that says it is `carried_in` an object of that plugin's. While that row stands, the
@@ -35,11 +34,11 @@ const oneKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject
  * object's own that can be stopped. Every reader of a whole table runs this; a part read of one source is put into the table as it came first.
  */
 export function toldOnce<Task extends Told, Event extends Pick<WorkLineEvent, "subject" | "wing" | "line_state" | "needs_attention">>({ tasks, events }: { readonly tasks: readonly Task[]; readonly events: readonly Event[] }): { tasks: Task[]; events: Event[] } {
-  const by = new Map(tasks.flatMap(task => task.carried_in && oneKey(task.carried_in) !== oneKey(task.subject) ? [[oneKey(task.carried_in), task] as const] : []));
+  const by = new Map(tasks.flatMap(task => task.carried_in && actionSubjectKey(task.carried_in) !== actionSubjectKey(task.subject) ? [[actionSubjectKey(task.carried_in), task] as const] : []));
   if (!by.size) return { tasks: [...tasks], events: [...events] };
-  const said = (subject: ActionSubject, asks: boolean, own: boolean) => { const teller = by.get(oneKey(subject)); return teller !== undefined && (asks ? taskStopped(teller) : !own); };
-  const kept = tasks.filter(task => !said(task.subject, taskStopped(task), task.commands.length > 0)), apart = new Set(kept.map(task => oneKey(task.subject)));
-  return { tasks: kept, events: events.filter(event => event.wing === "done" || apart.has(oneKey(event.subject))
+  const said = (subject: ActionSubject, asks: boolean, own: boolean) => { const teller = by.get(actionSubjectKey(subject)); return teller !== undefined && (asks ? taskStopped(teller) : !own); };
+  const kept = tasks.filter(task => !said(task.subject, taskStopped(task), task.commands.length > 0)), apart = new Set(kept.map(task => actionSubjectKey(task.subject)));
+  return { tasks: kept, events: events.filter(event => event.wing === "done" || apart.has(actionSubjectKey(event.subject))
     || !said(event.subject, event.needs_attention || event.line_state !== undefined && WORK_LINE_ASKING.has(event.line_state), false)) };
 }
 
@@ -47,7 +46,7 @@ export function toldOnce<Task extends Told, Event extends Pick<WorkLineEvent, "s
 export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]> {
   const bySubject = new Map<string, BackgroundTaskRow[]>();
   for (const task of table.tasks) for (const served of task.serves) {
-    const key = JSON.stringify([served.kind, served.id]);
+    const key = actionSubjectKey(served);
     const rows = bySubject.get(key) ?? [];
     rows.push(task);
     bySubject.set(key, rows);
@@ -59,7 +58,7 @@ export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<st
 export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent {
   if (event.suggestion) return event;
   // What was settled on the way is behind now, whatever its subject is doing: the subject's own event says that.
-  const tasks = event.along_the_way ? [] : bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
+  const tasks = event.along_the_way ? [] : bySubject.get(actionSubjectKey(event.subject)) ?? [];
   const stopped = tasks.filter(taskStopped), waiting = stopped.length, running = tasks.filter(task => !taskStopped(task) && underway.includes(task.state)).length;
   const wing = { occurred: "done", active: "now", today: "next" } as const;
   const { line_state: _prior, ...source } = event;
@@ -200,10 +199,10 @@ export function mergeInOrder<Step>(line: readonly Step[], more: readonly Step[],
  */
 export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
   const { events, tasks } = toldOnce(line);
-  const keyOf = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]), today = dayOf(now);
+  const today = dayOf(now);
   const asking = taskStopped, wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
   const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
-  const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject)));
+  const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => actionSubjectKey(one) === actionSubjectKey(subject)));
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
   const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), now: [], ahead: [], idle: [] };
   const { waits, turns } = ordersNow(mainline), waited = new Map<string, string>();
@@ -214,7 +213,7 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   /** What something for the person is by the orders they gave: now, and why, or behind another matter. */
   const stands = (step: WorkPathStep, reason?: Said): WorkPathReason | WorkPathAfter | undefined => {
     const item = step.item_id ?? "", first = waits.get(item), after = turns.get(item);
-    return mainline.first && keyOf(mainline.first) === step.key ? { code: "chosen" } : first !== undefined ? { code: "after", first }
+    return mainline.first && actionSubjectKey(mainline.first) === step.key ? { code: "chosen" } : first !== undefined ? { code: "after", first }
       : after !== undefined ? { code: "turn", after, ...(reason && reason.code !== "waited" ? { of: reason } : {}) } : reason;
   };
   /** Something for the person: put off, behind another matter, or now. */
@@ -226,7 +225,7 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   };
   const seen = new Set<string>();
   const put = (subject: ActionSubject, title: string, behind: readonly BackgroundTaskRow[], event?: WorkLineEvent) => {
-    const key = keyOf(subject);
+    const key = actionSubjectKey(subject);
     if (seen.has(key)) return;
     const asks = behind.filter(asking), failed = behind.find(task => wrong(task.state)), running = behind.find(task => !asking(task) && underWay(task)), at = event?.scheduled_at;
     const item = [subject, ...behind.flatMap(task => [task.subject, ...task.serves, ...(task.carried_in ? [task.carried_in] : [])])].map(itemOf).find(id => id !== undefined);
@@ -249,8 +248,8 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   };
   for (const event of events) if (event.wing !== "done" && !event.suggestion) put(event.subject, event.title, about(event.subject), event);
   // What is behind now does not stand for a task that still asks: something settled in a conversation is about the same subject as the conversation.
-  const onLine = new Set(events.filter(event => event.wing !== "done" && !event.suggestion).map(event => keyOf(event.subject)));
-  for (const task of tasks) if (!task.serves.some(served => onLine.has(keyOf(served)))) put(task.subject, task.title, [task]);
+  const onLine = new Set(events.filter(event => event.wing !== "done" && !event.suggestion).map(event => actionSubjectKey(event.subject)));
+  for (const task of tasks) if (!task.serves.some(served => onLine.has(actionSubjectKey(served)))) put(task.subject, task.title, [task]);
 
   // A matter in an order with nothing of it here goes by its name: it is said to wait, it is its turn, or another one waits for it and nobody is on it.
   // A day of its own changes none of the last two. What is under way comes by itself. What they passed over until something changes does not: with
@@ -261,7 +260,7 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
     if (steps.some(step => step.item_id === id && (waits.has(id) || comesUp(step, id))) || named.has(id)) return;
     named.add(id);
     const subject = { kind: "work_item", id };
-    theirs({ key: keyOf(subject), subject, title: nameOf?.(id) ?? "", item_id: id, asks: [] }, reason);
+    theirs({ key: actionSubjectKey(subject), subject, title: nameOf?.(id) ?? "", item_id: id, asks: [] }, reason);
   };
   for (const id of [...waits.keys(), ...turns.keys()]) byName(id);
   for (const [first, then] of waited) byName(first, { code: "waited", by: then });

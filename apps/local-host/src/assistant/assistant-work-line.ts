@@ -1,4 +1,4 @@
-import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, type WorkEvent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, type WorkEvent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, toldOnce, waitingAsks, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -133,10 +133,9 @@ export async function readPersonPath(client: Client, putOffs: WorkPathInput["put
   const [line, { mainline: whole, ...read }] = await Promise.all([
     client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
     client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
-  const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-  const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
+  const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [actionSubjectKey(one.subject), one.item_id]));
   const matters = plugin ? { ...whole, orders: [] } : whole, names = await namesInOrder(client, matters);
-  return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
+  return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(actionSubjectKey(subject)),
     nameOf: id => names.get(id),
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
 }

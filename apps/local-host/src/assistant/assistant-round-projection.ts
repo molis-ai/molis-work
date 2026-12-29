@@ -1,5 +1,5 @@
 import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -188,9 +188,9 @@ async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, 
   const named = new Map<string, string>();
   for (const round of store.rounds(work.work_id)) {
     const object = round.context?.object;
-    if (object?.title) named.set(JSON.stringify([object.kind, object.id]), object.title);
+    if (object?.title) named.set(actionSubjectKey(object), object.title);
   }
-  const nameOf = (object: { kind: string; id: string }) => named.get(JSON.stringify([object.kind, object.id])) || store.objectTitle(actorId, workPartition(work), object) || object.id;
+  const nameOf = (object: { kind: string; id: string }) => named.get(actionSubjectKey(object)) || store.objectTitle(actorId, workPartition(work), object) || object.id;
   let actions: PersonActions | null = null;
   let views: readonly ActionView[] = [];
   try {

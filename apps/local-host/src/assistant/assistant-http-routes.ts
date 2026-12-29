@@ -3,7 +3,7 @@ import { spaceName } from "../personal-space.js";
 import { randomUUID } from "node:crypto";
 import { createReadStream, fstatSync, openSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { agentDelegationActions, type AgentActionReviewControl, type AgentDelegationActionChoice, type AgentDelegationGrantInput, type AgentDelegationProposal } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -46,7 +46,6 @@ import { assistantConnectionCard } from "./assistant-work-connections.js";
 
 export const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
 export const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
-const key = (object: ActionSubject) => JSON.stringify([object.kind, object.id]);
 const changed = () => new ActionError("actions.provider_changed", "Conversation reference changed", { text_key: "workbench.assistant.error.conversation-changed" });
 export const questionDrafts = (store: AssistantStore) => createQuestionDrafts(store, WEB_ACTOR);
 
@@ -483,7 +482,7 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     const relations = store.relations.forWork(identity(workHere()));
     const unique = new Map<string, ActionSubject>(), witnesses = new Map<string, string[]>();
     const include = ({ kind, id }: ActionSubject, evidence: readonly unknown[]) => {
-      const item = key({ kind, id });
+      const item = actionSubjectKey({ kind, id });
       unique.set(item, { kind, id });
       if (!capture) return;
       const original = witnesses.get(item);
@@ -504,12 +503,12 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     return { request, witnesses };
   };
   const guard = (subject: ActionSubject, expected: string[] | undefined) => {
-    const id = key(subject);
+    const id = actionSubjectKey(subject);
     if (!expected?.length) throw changed();
     const stamp = JSON.stringify(expected);
     return { current() {
       const actual = read(false, true);
-      if (!actual.request.subjects.some(subject => key(subject) === id) || JSON.stringify(actual.witnesses.get(id)) !== stamp) throw changed();
+      if (!actual.request.subjects.some(subject => actionSubjectKey(subject) === id) || JSON.stringify(actual.witnesses.get(id)) !== stamp) throw changed();
     } };
   };
   return { read, current: () => { workHere(); }, guard };
@@ -538,7 +537,7 @@ export function handleAssistantSurfaceHttp(request: IncomingMessage, response: S
     }
     return withPositionOfferWindow(scope, needsPositionWindow(click?.target.kind), window => {
       const { request: selection, witnesses } = source.read(body.expanded === true, Boolean(window)), stamp = JSON.stringify(selection);
-      const capture: CaptureOfferSource = (_owner, subject) => source.guard(subject, witnesses.get(key(subject)));
+      const capture: CaptureOfferSource = (_owner, subject) => source.guard(subject, witnesses.get(actionSubjectKey(subject)));
       const exactSource = () => { if (JSON.stringify(source.read(body.expanded === true).request) !== stamp) throw changed(); };
       return host.surfacePosition(reference, selection, "/projects/" + encodeURIComponent(reference.project_id), signal,
         correction?.subject ? exactSource : source.current, async access => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createFrameAssetPicker } from "../plugins/native/goals/src/browser/frame-surface.js";
 import { fillBody, type FrameBlock } from "../plugins/native/goals/src/browser/frame-blocks.js";
 import { frameContainerClient } from "../plugins/native/goals/src/browser/frame-container.js";
 import { GOALS_PLUGIN_ID } from "../plugins/native/goals/src/identity.js";
@@ -212,4 +213,73 @@ test("a refused frame block shows a retry without bypassing the frame service", 
   await fillBody(article, block, read, true);
   assert.equal(requests, 2);
   assert.equal(body.dataset.loaded, "notes:note-1");
+});
+
+test("Goal frame picker adds just the latest choice and keeps a failed choice available", async t => {
+  class Part {
+    open = false;
+    disabled = false;
+    isConnected = true;
+    value = "";
+    dataset = {};
+    children: Part[] = [];
+    listeners = new Map<string, (event: { isTrusted: boolean }) => void>();
+    addEventListener(key: string, fn: (event: { isTrusted: boolean }) => void) { this.listeners.set(key, fn); }
+    emit(key: string) { if (!this.disabled) this.listeners.get(key)?.({ isTrusted: true }); }
+    showModal() { this.open = true; }
+    close() { this.open = false; setImmediate(() => this.emit("close")); }
+    checkVisibility() { return true; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 400 }; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    append(...nodes: Part[]) { this.children.push(...nodes); }
+    replaceChildren(...nodes: Part[]) { for (const old of this.children) old.isConnected = false; this.children = nodes; }
+    setAttribute() {}
+    focus() {}
+  }
+  const before = { document: globalThis.document, t: globalThis.t, requestAnimationFrame: globalThis.requestAnimationFrame };
+  t.after(() => { Object.assign(globalThis, before); });
+  Object.assign(globalThis, { document: { createElement: () => new Part(), querySelectorAll: () => [] },
+    t: { text: (key: string) => key }, requestAnimationFrame: queueMicrotask });
+  const surface = new Part() as unknown as HTMLElement;
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  for (const action of ["first reply", "second reply", "both replies", "choose first again", "close", "search", "source", "earlier failure", "retry"]) {
+    await t.test(action, async () => {
+      const picker = new Part(), list = new Part(), search = new Part(), source = new Part();
+      const saved: string[] = [], notices: string[] = [];
+      const replies: PromiseWithResolvers<void>[] = [];
+      const open = createFrameAssetPicker(surface, surface, surface, picker as unknown as HTMLDialogElement,
+        search as unknown as HTMLInputElement, source as unknown as HTMLSelectElement, list as unknown as HTMLElement, {
+          showToast: message => { notices.push(message); }, readBlock: async () => assert.fail("no reading"),
+          frameAssets: async () => ({
+            list: async () => ["A", "B"].map(id => ({ kind: "feed", id, title: id, caption: "", source: { sourceId: id } })),
+            async resolve(asset) { const ready = Promise.withResolvers<void>(); replies.push(ready); await ready.promise; return asset; },
+            drag: async () => undefined,
+          }),
+        }, () => "goal", () => "goal", () => 1, () => ({ blocks: [], camera: { x: 0, y: 0, z: 1 }, expanded: "" }),
+        () => asset => { saved.push(asset.id); return true; });
+      await open(surface, surface);
+      const choose = async (index: number) => { list.children[index]!.emit("click"); await turn(); };
+      await choose(0);
+      if (action === "close") picker.close();
+      else if (action === "search") { search.value = "B"; search.emit("input"); }
+      else if (action === "source") { source.value = "feed"; source.emit("change"); }
+      else await choose(1);
+      if (action === "first reply") { replies[0]!.resolve(); await turn(); assert.deepEqual(saved, []); }
+      if (action === "earlier failure") { replies[0]!.reject(new Error("offline")); await turn(); }
+      if (action === "second reply") { replies[1]!.resolve(); await turn(); }
+      if (action === "choose first again") { await choose(0); assert.equal(replies.length, 3); }
+      if (action === "retry") {
+        replies[1]!.reject(new Error("offline")); await turn();
+        assert.equal(picker.open, true);
+        assert.equal(notices.length, 1);
+        assert.equal(list.children[1]!.disabled, false);
+        await choose(1);
+      }
+      for (const pending of replies) pending.resolve();
+      await turn();
+      assert.deepEqual(saved, ["search", "source", "close"].includes(action) ? [] : action === "choose first again" ? ["A"] : ["B"]);
+      assert.equal(notices.length, action === "retry" ? 1 : 0);
+    });
+  }
 });

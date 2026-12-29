@@ -61,6 +61,11 @@ export function createFrameAssetPicker(
   let pickerSurface: HTMLElement = surfaceEl;
   let pickerGoal = "";
   let pickerRead: AbortController | null = null;
+  const startRead = () => {
+    pickerRead?.abort();
+    pickerRead = new AbortController();
+    return pickerRead.signal;
+  };
 
   const pickAsset = async (button: HTMLButtonElement, asset: FrameAsset, event: MouseEvent) => {
     if (asset.source && !event.isTrusted) return;
@@ -69,16 +74,19 @@ export function createFrameAssetPicker(
     const rect = targetCanvas.getBoundingClientRect();
     const accept = captureAsset(rect.left + rect.width / 2 - 70, rect.top + Math.min(rect.height / 2, 120), pickerSurface, pickerGoal);
     if (!accept) return;
-    const signal = pickerRead?.signal;
+    // The dialog adds one reference. A new choice releases the previous button even if its read is still pending.
+    const signal = startRead();
+    const current = () => !signal.aborted && picker.open && button.isConnected;
     button.disabled = true;
+    signal.addEventListener("abort", () => { button.disabled = false; }, { once: true });
     const failed = () => {
-      if (signal?.aborted || !button.isConnected) return;
+      if (!current()) return;
       button.disabled = false;
       host.showToast(globalThis.t.text("goals.frame-container-client.drop-content-unreadable"), true);
     };
     try {
       const fresh = asset.source ? await (await host.frameAssets()).resolve(asset, signal) : asset;
-      if (signal?.aborted || !button.isConnected) return;
+      if (!current()) return;
       if (!fresh || !accept(fresh)) { failed(); return; }
       picker.close();
     } catch { failed(); return; }
@@ -114,9 +122,7 @@ export function createFrameAssetPicker(
   const openPicker = async (targetSurface: HTMLElement, button: HTMLElement) => {
     const goalId = goalOfSurface(targetSurface);
     if (!goalId || !targetSurface.checkVisibility({ visibilityProperty: true })) return;
-    pickerRead?.abort();
-    pickerRead = new AbortController();
-    const signal = pickerRead.signal, version = receivingVersion();
+    const signal = startRead(), version = receivingVersion();
     pickerOpener = button;
     pickerSurface = targetSurface;
     pickerGoal = goalId;
@@ -146,8 +152,9 @@ export function createFrameAssetPicker(
     picker.showModal();
   };
 
-  pickQuery.addEventListener("input", drawPicker);
-  pickerKind.addEventListener("change", drawPicker);
+  const filter = () => { pickerRead?.abort(); drawPicker(); };
+  pickQuery.addEventListener("input", filter);
+  pickerKind.addEventListener("change", filter);
   picker.querySelectorAll("[data-frame-picker-close]").forEach((button) => button.addEventListener("click", () => picker.close()));
   picker.addEventListener("close", () => {
     pickerRead?.abort();

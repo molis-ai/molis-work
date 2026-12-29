@@ -280,7 +280,7 @@ test("MLC-07 the store keeps names, references and the arrangement only: no obje
   await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mainline_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name);
-    assert.deepEqual(tables, ["mainline_arrangements", "mainline_holds", "mainline_items", "mainline_links"]);
+    assert.deepEqual(tables, ["mainline_arrangements", "mainline_holds", "mainline_items", "mainline_links", "mainline_suggestions"]);
     const columns = tables.flatMap(table => (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(column => column.name));
     assert.deepEqual(columns.filter(name => /title|status|state|body|content|summary|due|next/u.test(name)), [], "no column for anything the owner keeps");
     const dump = JSON.stringify(tables.map(table => db.prepare(`SELECT * FROM ${table}`).all()));

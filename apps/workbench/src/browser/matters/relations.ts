@@ -20,13 +20,14 @@ export const otherOf = ({ a, b }: Linked, id: string): string => a === id ? b : 
 /** The same two as they stand once the person said who goes first, before the service has answered. */
 export const asOrdered = ({ relation }: Linked, first: string): Linked => {
   const [a, b] = relation.a.item_id === first ? [relation.a, relation.b] : [relation.b, relation.a];
-  return asLinked({ ...relation, kind: "order", state: "linked", a, b });
+  const { read: _read, ...rest } = relation;
+  return asLinked({ ...rest, kind: "order", state: "linked", a, b });
 };
 
 /** The one the page draws: the one the person asked for or just put away, else what is for them to settle, else the order they gave last. Both matters have to be open. */
 export function linkedNow(found: RelationsFindResult | undefined, view: MainlineViewResponse, wanted: string, passed: Relation | undefined): Linked | undefined {
   const open = new Set(view.mainline.groups.flatMap(group => group.items.map(({ item_id }) => item_id))), shows = ({ a, b }: Relation) => open.has(a.item_id) && open.has(b.item_id);
-  const all = (found?.relations ?? []).filter(shows), asks = ({ kind, state }: Relation) => state === "open" && (kind === "contention" || kind === "affected");
+  const all = (found?.relations ?? []).filter(shows), asks = ({ kind, state }: Relation) => state === "open" && (kind === "contention" || kind === "affected" || kind === "order");
   const one = all.find(({ relation_id }) => relation_id === wanted);
   if (one) return asLinked(one);
   if (passed && shows(passed)) return asLinked(passed, true);
@@ -42,6 +43,7 @@ const around = (words: string, name: string): MatterLinkView["words"] => { const
 export function linkView({ relation, a, passed }: Linked, nameOf: NameOf): MatterLinkView {
   const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
   if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };
+  if (relation.read) return { id, suggested: true, words: ["", "", reason.words ?? ""] };
   if (kind === "order") return { id, order: true, words: around(t.text("workbench.matters.link-first", { name: SLOT }), nameOf(a)) };
   return { id, words: around(kind === "affected" ? t.text("workbench.matters.link-basis", { thing: SLOT }) : t.text("workbench.matters.link-both", { thing: SLOT }), thing) };
 }
@@ -59,19 +61,36 @@ function byWhom({ who, did, by, item_id }: RelationEvidence, nameOf: NameOf): st
   return by ? t.text("workbench.matters.link-by-talk", { talk: by.title }) : t.text("workbench.matters.link-by-matter", { name: nameOf(item_id) });
 }
 
+const primary = (label: string, what: string) => renderButton({ variant: "primary", size: "sm", label, attrs: { "data-mt-scene": what } });
+/** What an assistant read in both: under each name where it is written, across from it the words themselves. Settled, it says for how long. */
+function readView(linked: Linked, read: NonNullable<Relation["read"]>, on: string, nameOf: NameOf): MatterSceneView {
+  const { relation: { kind, reason }, a, b, passed } = linked, parts = new Map(read.parts.map(part => [part.item_id, part])), checks = kind === "affected";
+  const names = [a, b].map(id => ({ id, name: nameOf(id), mark: t.text("workbench.matters.read-in", { thing: parts.get(id)!.subject.title }), on: id === on }));
+  if (passed) return { label: linkView(linked, nameOf).words.join(""), names, caption: "", title: t.text(checks ? "workbench.matters.link-checked" : "workbench.matters.link-no-order"),
+    says: [{ id: "", lines: [t.text("workbench.matters.read-settled")] }], actions: renderSceneChoice("unset", t.text("workbench.mainline.undo")) };
+  const caption = t.text("workbench.matters.read-why", { words: reason.words ?? "" });
+  return { label: caption, names, caption, reads: [a, b].map(id => { const { quote, mark } = parts.get(id)!; return { id, quote, mark }; }),
+    says: checks ? [{ id: "", lines: [t.text("workbench.matters.read-goes")] }] : [a, b].map(id => ({ id, lines: [t.text("workbench.matters.link-choose", { name: nameOf(id), other: nameOf(otherOf(linked, id)) })] })),
+    actions: checks ? primary(t.text("workbench.matters.link-open", { thing: parts.get(on)!.subject.title }), "thing") + renderSceneChoice("pass", t.text("workbench.matters.link-mark-checked"))
+      : primary(t.text("workbench.matters.link-first", { name: nameOf(on) }), "choose") + renderSceneChoice("pass", t.text("workbench.matters.link-no-order")) };
+}
+
 /** The two matters side by side and what the person can do about them. `on`: the one that is looked at. */
 export function sceneView(linked: Linked, on: string, nameOf: NameOf): MatterSceneView {
+  if (linked.relation.read) return readView(linked, linked.relation.read, on, nameOf);
   const { relation: { kind, reason, evidence }, a, b } = linked, order = kind === "order", clash = kind === "contention", thing = reason.subject?.title, said = new Map(evidence.map(one => [one.item_id, one]));
   const mark = (id: string) => { const one = said.get(id); return order ? id === a ? t.text("workbench.matters.link-goes-first") : t.text("workbench.matters.when-after") : one ? underName(one) : ""; };
   const who = (id: string) => { const one = said.get(id); return one ? [byWhom(one, nameOf)] : []; };
   return {
     label: linkView(linked, nameOf).words.join(""), names: [a, b].map(id => ({ id, name: nameOf(id), mark: mark(id), on: id === on })), ...(thing === undefined ? {} : { thing }),
-    caption: order ? t.text("workbench.matters.link-title-order") : clash ? t.text("workbench.matters.link-title-both") : t.text("workbench.matters.link-title-basis", { name: nameOf(b) }),
+    // An order made of what was read is about no one thing.
+    ...(order && reason.code === "read" ? { title: t.text("workbench.matters.read-ordered") } : {}),
+    caption: order ? reason.code === "read" ? "" : t.text("workbench.matters.link-title-order") : clash ? t.text("workbench.matters.link-title-both") : t.text("workbench.matters.link-title-basis", { name: nameOf(b) }),
     says: order ? [{ id: "", lines: [t.text("workbench.matters.link-ordered", { first: nameOf(a), then: nameOf(b) })] }]
       : [a, b].map(id => ({ id, lines: [...who(id), clash ? t.text("workbench.matters.link-choose", { name: nameOf(id), other: nameOf(otherOf(linked, id)) }) : t.text("workbench.matters.link-check", { name: nameOf(b) })] })),
     actions: order ? renderSceneChoice("swap", t.text("workbench.matters.link-swap")) + renderSceneChoice("unset", t.text("workbench.matters.link-unset"))
-      : clash ? renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-first", { name: nameOf(on) }), attrs: { "data-mt-scene": "choose" } }) + renderSceneChoice("pass", t.text("workbench.matters.link-no-order"))
-        : renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-open", { thing: thing ?? "" }), attrs: { "data-mt-scene": "thing" } }) + renderSceneChoice("pass", t.text("workbench.matters.link-mark-checked")),
+      : clash ? primary(t.text("workbench.matters.link-first", { name: nameOf(on) }), "choose") + renderSceneChoice("pass", t.text("workbench.matters.link-no-order"))
+        : primary(t.text("workbench.matters.link-open", { thing: thing ?? "" }), "thing") + renderSceneChoice("pass", t.text("workbench.matters.link-mark-checked")),
   };
 }
 
@@ -79,11 +98,11 @@ const KIND = { order: "workbench.matters.rel-order", contention: "workbench.matt
 
 function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
   const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
-  const words = kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
+  const words = relation.read ? t.text("workbench.matters.rel-read", { name, words: relation.reason.words ?? "" }) : kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
     : kind === "contention" ? t.text("workbench.matters.rel-both", { other: name, thing })
     : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { thing }) : t.text("workbench.matters.rel-uses", { name, thing });
   return { id: other.item_id, words, ...(state === "linked" ? { unlink: relation.relation_id } : {}), ...(state === "open" && kind !== "related" || state === "linked" && !first_done ? { link: relation.relation_id } : {}),
-    kind: kind === "order" ? t.text(state === "linked" ? "workbench.matters.rel-order-yours" : "workbench.matters.rel-order-board") : t.text(KIND[kind]) };
+    kind: relation.read ? t.text("workbench.matters.rel-suggested") : kind === "order" ? t.text(state === "linked" ? "workbench.matters.rel-order-yours" : "workbench.matters.rel-order-board") : t.text(KIND[kind]) };
 }
 
 const act = (label: string, attrs: Record<string, string>) => renderButton({ variant: "ghost", size: "sm", label, attrs });

@@ -24,7 +24,7 @@ import { startProjectPlugins } from "./plugin-callers.js";
 export const NOTES_PLUGIN_ID = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const READ = "notes:read", WRITE = "notes:write";
 
-export interface Note { id: string; revision?: string; title: string; status: "open" | "review" | "done"; due_at?: string; happened_at?: string }
+export interface Note { id: string; revision?: string; title: string; text?: string; status: "open" | "review" | "done"; due_at?: string; happened_at?: string }
 
 export function notesPlugin() {
   const state = {
@@ -66,7 +66,7 @@ export function notesPlugin() {
       bindActionHandler(reader, (input, caller) => {
         if (state.unreadable) throw new ActionError("notes.busy", "稍后再读", { text_key: "", kind: "unavailable" });
         const found = note(input.subject_id);
-        return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}` }, input, caller);
+        return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: found.text ?? `正文：${found.title}` }, input, caller);
       }),
       bindActionHandler(memoReader, (input, caller) => {
         const id = input.subject_id;

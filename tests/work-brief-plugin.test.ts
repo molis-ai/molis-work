@@ -414,6 +414,29 @@ test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version
   assert.equal(moved.version.version, 2);
 });
 
+test("WBR-10 repeated citations and separate decisions about the same item do not create versions on every refresh", async t => {
+  const { call, risk } = await fixture(t);
+  const subject = { kind: "risk", id: (await risk("Late delivery")).risk_id };
+  const attention = [{ subject, why: "Select a supplier" }, { subject, why: "Review the cost" }];
+  const text = "Confirm delivery";
+  const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: {
+    claims: [{ text, cites: [subject, subject] }], attention,
+  } });
+  const brief_id = saved.brief.brief_id, claim_id = saved.version!.claims[0]!.claim_id;
+  const unchanged = await call<BriefRefreshed>(workBriefActions.refresh, { brief_id });
+  assert.deepEqual([unchanged.changed, unchanged.changes, unchanged.brief.current_version], [false, [], saved.brief.current_version]);
+  assert.equal(unchanged.version.claims[0]!.cites.length, 2);
+  assert.deepEqual(unchanged.version.attention.map(item => item.why), attention.map(item => item.why));
+  const next = await call<BriefSaved>(workBriefActions.save, { brief_id, request_id: once(), draft: {
+    claims: [{ text, claim_id, cites: [subject] }], attention: attention.slice(0, 1),
+  } });
+  const compare = async (version: number, compare_with: number) =>
+    (await call<BriefView>(workBriefActions.get, { brief_id, version, compare_with })).changes;
+  const expected = (change: string) => [{ kind: "cite", claim_id, subject, change }, { kind: "attention", subject, change }];
+  assert.deepEqual(await compare(next.version!.version, saved.version!.version), expected("removed"));
+  assert.deepEqual(await compare(saved.version!.version, next.version!.version), expected("added"));
+});
+
 test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-brief saves and marks a sentence with no basis or an unreadable basis, a repeated request saves once", { timeout: 90_000 }, async t => {
   const { call, risk } = await fixture(t);
   const made = await risk("供应商延期");

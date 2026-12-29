@@ -246,6 +246,7 @@ function installToolDrafts(page: DatasetPage) {
         if (discard && s.selected) drafts.edit(key(s.selected.id, field), null);
       }
       if (el.importInput) el.importInput.value = "";
+      for (const option of el.restoreQuotes) option.checked = false;
     },
     restore: (id: string) => restore(id).catch(() => { /* The store exposes the read failure and retry. */ }),
   };

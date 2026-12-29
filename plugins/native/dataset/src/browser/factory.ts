@@ -1,4 +1,4 @@
-import { icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, renderButton, renderCheckbox, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
@@ -9,6 +9,7 @@ import { installTable } from "./table.js";
 import type { DatasetHost } from "./types.js";
 
 function mountDatasetWorkbench(root: HTMLElement): void {
+  const restoreQuotes = renderCheckbox({ label: uiText.text("dataset.import.restore-quotes"), attrs: { "data-dataset-restore-quotes": "", autocomplete: "off" } });
   mountPluginStage(root, {
     label: uiText.text("dataset.directory.name"),
     dataset: "dataset",
@@ -77,6 +78,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
               <button class="mw-btn mw-btn--secondary" type="button" data-dataset-import-file>${icon("upload")}<span>${uiText("dataset.import.choose-file")}</span></button>
               <button class="mw-btn mw-btn--secondary" type="button" data-dataset-paste-open>${uiText("dataset.import.paste")}</button>
             </div>
+            ${restoreQuotes}
           </div>
           <p class="dataset-table-empty" data-dataset-filter-empty hidden>${uiText("dataset.filter.empty")}</p>
           <table class="mw-table" data-dataset-table hidden></table>
@@ -103,6 +105,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
           </details>
           <details class="dataset-panel">
             <summary>${icon("chevron-down")}<span>${uiText("dataset.import.summary")}</span></summary>
+            ${restoreQuotes}
             <textarea class="mw-textarea" data-dataset-csv rows="4" aria-label="${uiText("dataset.import.paste")}" placeholder="${uiText("dataset.import.placeholder")}"></textarea>
             <div class="dataset-tool-actions">
               <button class="mw-btn mw-btn--secondary" type="button" data-dataset-import>${uiText("dataset.import.pasted")}</button>

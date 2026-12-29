@@ -93,6 +93,23 @@ test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every 
   assert.throws(() => store.rollback(id, "missing"), { code: "dataset.not_found", text_key: "dataset.error.version-not-found" });
 });
 
+test("Dataset CSV restoration is explicit, validates the flag and keeps the replaced text for rollback", async t => {
+  const { bound } = await fixture(t);
+  const { id } = (await bound.invoke(actions.create, {})).dataset;
+  const csv = "=Total,'=Total\n@team,'@team";
+  const guarded = "'=Total,''=Total\n'@team,''@team";
+  const first = await bound.invoke(actions.import, { id, csv });
+  assert.equal(toCsv(first.dataset), csv);
+  assert.equal((await bound.invoke(actions.export, { id })).csv, guarded);
+  await assert.rejects(bound.invoke(actions.import, { id, csv: guarded, restore_export_quotes: "true" } as never), { code: "actions.input_invalid" });
+  assert.equal((await bound.invoke(actions.get, { id })).dataset.version, first.dataset.version);
+  assert.equal(toCsv((await bound.invoke(actions.import, { id, csv: guarded, restore_export_quotes: false })).dataset), guarded);
+  const restored = await bound.invoke(actions.import, { id, csv: guarded, restore_export_quotes: true });
+  assert.equal(toCsv(restored.dataset), csv);
+  assert.ok(restored.replaced_version_id);
+  assert.equal(toCsv((await bound.invoke(actions.rollback, { id, version_id: restored.replaced_version_id })).dataset), guarded);
+});
+
 test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CSV follow the table, fixed versions stay independent", async t => {
   const f = await fixture(t);
   const { invoke } = f;
@@ -679,6 +696,7 @@ class DatasetDomNode {
   readonly attrs = new Map<string, string>();
   readonly listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
   value = "";
+  checked = false;
   type = "";
   href = "";
   title = "";
@@ -1302,9 +1320,79 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     assert.equal(fileMsg, words("dataset.import.done", { count: 1 }));
     if (acceptLanguage === "en") assert.ok(fileMsg.endsWith("1 row"));
     assert.equal(note.hidden, true);
+    const options = f.bench.querySelectorAll("[data-dataset-restore-quotes]");
+    assert.equal(options.length, 2);
+    const setRestore = () => {
+      options[1]!.checked = true;
+      options[1]!.dispatchEvent({ type: "input" });
+      assert.equal(options[0]!.checked, true);
+    };
+    assert.ok(options.every(option => !option.checked));
+    paste.value = "'=Total\n''@team";
+    find("import").click();
+    await f.wait(() => ready() && f.toasts.length >= 3, "external paste");
+    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["'=Total", [["''@team"]]]);
+    setRestore();
+    paste.value = "'=Total\n''@team";
+    find("import").click();
+    await f.wait(() => ready() && f.toasts.length >= 4, "restored paste");
+    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["=Total", [["'@team"]]]);
+    assert.ok(options.every(option => !option.checked));
+    const file = Uint8Array.from(Buffer.from("\uFEFF''=Total\n'@team"));
+    input.files = [{ size: file.byteLength, arrayBuffer: async () => file.buffer }];
+    setRestore();
+    input.dispatchEvent({ type: "change" });
+    await f.wait(() => ready() && f.toasts.length >= 5, "restored file");
+    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["'=Total", [["@team"]]]);
+    assert.ok(options.every(option => !option.checked));
+    input.files = [{ size: file.byteLength, arrayBuffer: async () => file.buffer }];
+    input.dispatchEvent({ type: "change" });
+    await f.wait(() => ready() && f.toasts.length >= 6, "external file");
+    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["''=Total", [["'@team"]]]);
+    setRestore();
+    f.bench.querySelector('[data-dataset-back]')!.click();
+    await f.wait(() => ready() && find("stage-workspace").hidden, "leave import options");
+    assert.ok(options.every(option => !option.checked));
     assert.deepEqual(f.readStored(f.b.id), f.b, "another table is not replaced");
   });
 }
+
+test("a queued CSV paste uses the text and restore choice at the press and keeps the next draft", { timeout: 45_000 }, async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let waiting = false;
+  const f = await mountDatasetClient(t, {
+    intercept: async (url, init, next) => {
+      if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/versions")) {
+        waiting = true;
+        await release.promise;
+      }
+      return next();
+    },
+  });
+  const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
+  const ready = () => f.bench.getAttribute("aria-busy") === "false";
+  f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
+  await f.wait(() => ready() && find("title").value === "表 A", "open table");
+  find("snapshot").click();
+  await f.wait(() => waiting, "pending snapshot");
+  const paste = find("csv"), check = find("restore-quotes");
+  paste.value = "'=Total\n''@team";
+  paste.dispatchEvent({ type: "input" });
+  check.checked = true;
+  check.dispatchEvent({ type: "input" });
+  find("import").click();
+  assert.equal(check.checked, false);
+  paste.value = "Name\n'=Other";
+  paste.dispatchEvent({ type: "input" });
+  release.resolve();
+  await f.wait(() => ready() && f.toasts.length === 1, "queued import");
+  assert.equal(toCsv(f.readStored(f.a.id)), "=Total\n'@team");
+  assert.equal(paste.value, "Name\n'=Other");
+  find("import").click();
+  await f.wait(() => ready() && f.toasts.length === 2, "external paste");
+  assert.equal(toCsv(f.readStored(f.a.id)), "Name\n'=Other");
+});
 
 test("W2-18-DATASET-01/02: a file import finishes before the next press, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
   const csv = "名称,说明\n导入行,来自真实文件";

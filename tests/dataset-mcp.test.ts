@@ -74,6 +74,18 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   // A project named in the arguments is dropped before the handler (W1-b): the table is made in the writer's own project, never in B.
   const scoped = (await call(writer, "create", { title: "本项目", project_id: "b" })).dataset;
   assert.ok((await call(reader, "list")).items.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).items, []);
+  const raw = "=Total,'=Total\n@team,'@team", guarded = "'=Total,''=Total\n'@team,''@team";
+  const imported = (await call(writer, "import", { id: scoped.id, csv: raw })).dataset;
+  assert.deepEqual(imported.columns.map((column: { name: string }) => column.name), ["=Total", "'=Total"]);
+  assert.deepEqual(Object.values(imported.rows[0].cells), ["@team", "'@team"]);
+  const download = (await call(reader, "export", { id: scoped.id })).csv;
+  assert.equal(download, guarded);
+  const restore = { id: scoped.id, csv: download, restore_export_quotes: true };
+  assert.equal((await answer(reader, "import", restore)).isError, true);
+  assert.equal((await call(reader, "get", { id: scoped.id })).dataset.version, imported.version);
+  const restored = (await call(writer, "import", restore)).dataset;
+  assert.deepEqual(restored.columns.map((column: { name: string }) => column.name), ["=Total", "'=Total"]);
+  assert.deepEqual(restored.rows[0].cells, imported.rows[0].cells);
   await call(writer, "delete", { id: scoped.id });
   dataset = (await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' })).dataset;
   const csv = (await call(reader, "export", { id: dataset.id })).csv;

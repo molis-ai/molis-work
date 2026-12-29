@@ -165,13 +165,33 @@ test("a downloaded table keeps its numbers, and a cell a spreadsheet would run s
   assert.equal(toCsv(text, true), "t\n'=1+1\n'+cmd\n'@x\n'-1+cmd\n'-5 kg");
   assert.equal(toCsv(text), "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg", "only the file is guarded");
   // What the guard added comes off again; a ' the person wrote stays.
-  const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s");
+  const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s", true);
   assert.deepEqual(back.rows.map(row => Object.values(row.cells)[0]), ["=1+1", "+cmd", "@x", "-1+cmd", "-5 kg", "'70s"]);
   const headers = store.importCsv(store.create({}).id, "=Total,'70s,-2\n1,2,3");
   const downloaded = toCsv(headers, true);
   assert.equal(downloaded, "'=Total,'70s,-2\n1,2,3");
-  const reimported = store.importCsv(store.create({}).id, downloaded);
+  const reimported = store.importCsv(store.create({}).id, downloaded, true);
   assert.deepEqual(reimported.columns.map(column => column.name), ["=Total", "'70s", "-2"]);
+});
+
+test("Dataset preserves apostrophes on external CSV and decodes one layer only for its own downloads", t => {
+  const { store } = openStore(t);
+  const cells = ["=Total", "'=Total", "''=Total", "'@team", "'''@team", "''-cmd", "'+cmd", "'70s", "'-3", "-3", "'''", "'x", "🧭"];
+  const csv = cells.join(",") + "\n" + cells.join(",");
+  const external = store.importCsv(store.create({}).id, csv);
+  const guarded = ["'=Total", "''=Total", "'''=Total", "''@team", "''''@team", "'''-cmd", "''+cmd", "'70s", "'-3", "-3", "'''", "'x", "🧭"];
+  assert.equal(toCsv(external), csv);
+  const file = toCsv(external, true);
+  assert.equal(file, guarded.join(",") + "\n" + guarded.join(","));
+  assert.equal(toCsv(store.importCsv(store.create({}).id, file)), file, "a file cannot prove its own origin");
+  const restored = store.importCsv(store.create({}).id, "\uFEFF" + file, true);
+  assert.equal(toCsv(restored), csv);
+  assert.equal(toCsv(restored, true), file);
+  const multi = "n\n\"'=1,\"\"quoted\"\"\nend\"\n\"''\tstart\"\n\"'\rreturn\"";
+  const original = store.importCsv(store.create({}).id, multi);
+  const downloaded = toCsv(original, true);
+  assert.equal(downloaded, "n\n\"''=1,\"\"quoted\"\"\nend\"\n'''\tstart\n\"''\rreturn\"");
+  assert.equal(toCsv(store.importCsv(store.create({}).id, downloaded, true)), toCsv(original));
 });
 
 test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {

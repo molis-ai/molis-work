@@ -58,6 +58,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
     rowsEmpty: required(bench, "[data-dataset-rows-empty]"),
     aiPrompt: required(bench, "[data-dataset-ai-prompt]"),
     csvInput: required(bench, "[data-dataset-csv]"),
+    restoreQuotes: [...bench.querySelectorAll<HTMLInputElement>("[data-dataset-restore-quotes]")],
     note: optional("[data-dataset-note]"),
     versionsEl: required(bench, "[data-dataset-versions]"),
     versionNote: required(bench, "[data-dataset-version-note]"),

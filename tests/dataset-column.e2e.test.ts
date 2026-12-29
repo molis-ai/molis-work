@@ -233,14 +233,24 @@ test("Dataset builds its empty table in the frame, takes a paste and filters the
     assert.ok(await evaluate(`document.querySelector('[data-dataset-table-empty] [data-dataset-${button}]').checkVisibility()`));
   }
   assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
+  const quotes = "[data-dataset-restore-quotes]";
+  assert.equal(await evaluate("document.querySelector('[data-dataset-table-empty] [data-dataset-restore-quotes]').checked"), false);
+  await click(quotes);
+  assert.equal(await evaluate("document.querySelector('.dataset-panel [data-dataset-restore-quotes]').checked"), true);
+  await click(quotes);
+  assert.equal(await evaluate("document.querySelector('.dataset-panel [data-dataset-restore-quotes]').checked"), false);
+  await click(quotes);
   await click("[data-dataset-paste-open]");
   await waitFor("document.activeElement.matches('[data-dataset-csv]')");
   const words = pageTextForPacks("zh", [shippedPagePack("dataset", "zh")]);
   assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), words("dataset.import.summary"));
-  await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
+  await frameCommand("Input.insertText", { text: "'=Total\n''@team\nB\nC\nD\nE\nF\nG\nH" });
   await click("[data-dataset-import]");
   await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-dataset-confirm]').open"), false, "an import is undone, not confirmed first");
+  assert.equal(await evaluate("document.querySelector('[data-column-name]').value"), "=Total");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-row] [data-cell]').value"), "'@team");
+  assert.equal(await evaluate("[...document.querySelectorAll('[data-dataset-restore-quotes]')].some(input => input.checked)"), false);
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");

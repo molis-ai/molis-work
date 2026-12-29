@@ -167,7 +167,15 @@ async function takeVersion(page: DatasetPage, id: string, versionId: string | un
   return reply;
 }
 
-async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<{ csv: string } | null>): Promise<{ table: Dataset; version?: string } | null> {
+type CsvBody = { csv: string; restore_export_quotes?: boolean };
+/** One choice for the empty table and the import panel, consumed before waiting on a save or file read. */
+function importOptions({ el }: DatasetPage): Pick<CsvBody, "restore_export_quotes"> {
+  const restore = el.restoreQuotes.some(option => option.checked);
+  for (const option of el.restoreQuotes) option.checked = false;
+  return restore ? { restore_export_quotes: true } : {};
+}
+
+async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<CsvBody | null>): Promise<{ table: Dataset; version?: string } | null> {
   return page.replacing(async () => {
     await page.save();
     if (!current()) return null;
@@ -178,17 +186,20 @@ async function replaceWithCsv(page: DatasetPage, id: string, current: () => bool
   });
 }
 
-async function importPasted(page: DatasetPage): Promise<void> {
-  const { el, s } = page;
-  const seq = s.editorSeq, id = s.selected!.id, csv = el.csvInput.value;
-  const current = () => page.scope.alive && seq === s.editorSeq;
-  const taken = await replaceWithCsv(page, id, current, async () => ({ csv }));
-  if (!taken || !current() || s.selected?.id !== id) return;
-  await page.fillEditor(taken.table);
-  page.scope.assertCurrent();
-  page.submitted(id, "csvInput", csv);
-  sayReplaced(page, id, uiText.text("dataset.import.done", { count: taken.table.row_count }), taken.version);
-  await page.loadList();
+async function importPasted(page: DatasetPage, button: HTMLElement, { id }: Dataset): Promise<void> {
+  const { el, s } = page, csv = el.csvInput.value, body = { csv, ...importOptions(page) };
+  await page.work.press(button.closest("button"), () => page.work.inTurn(async () => {
+    if (s.selected?.id !== id || !page.scope.alive) return;
+    const seq = s.editorSeq;
+    const current = () => page.scope.alive && seq === s.editorSeq;
+    const taken = await replaceWithCsv(page, id, current, async () => body);
+    if (!taken || !current() || s.selected?.id !== id) return;
+    await page.fillEditor(taken.table);
+    page.scope.assertCurrent();
+    page.submitted(id, "csvInput", csv);
+    sayReplaced(page, id, uiText.text("dataset.import.done", { count: taken.table.row_count }), taken.version);
+    await page.loadList();
+  }));
 }
 
 function chooseImportFile(page: DatasetPage): void {
@@ -202,7 +213,7 @@ function chooseImportFile(page: DatasetPage): void {
  * Importing a CSV file. It takes its turn after the commands pressed before it; `editorSeq` invalidates pending reads and results when
  * placement closes the editor, so a late answer never opens an editor the person has left.
  */
-async function importFile(page: DatasetPage, input: HTMLInputElement, file: File, id: string): Promise<void> {
+async function importFile(page: DatasetPage, input: HTMLInputElement, file: File, id: string, options: Pick<CsvBody, "restore_export_quotes">): Promise<void> {
   const { s } = page;
   if (s.selected?.id !== id) return;
   let seq = s.editorSeq;
@@ -216,7 +227,7 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
       catch { throw new Error(uiText.text("dataset.import.read-failed")); }
       const csv = fileText(new Uint8Array(buffer));
       if (csv === null) throw new Error(uiText.text("dataset.import.encoding"));
-      const body = { csv };
+      const body: CsvBody = { csv, ...options };
       if (!current()) return null;
       assertTableSize(bodyBytes(body));
       return body;
@@ -360,7 +371,7 @@ const COMMANDS: readonly Command[] = [
   withOpen("[data-row-remove]", (page, found, open) => grid.removeRow(page, open, found), "here"),
   withOpen("[data-dataset-generate]", (page) => generateColumn(page, false)),
   withOpen("[data-dataset-generate-ai]", (page) => generateColumn(page, true), "beside"),
-  withOpen("[data-dataset-import]", importPasted),
+  withOpen("[data-dataset-import]", importPasted, "here"),
   withOpen("[data-dataset-import-file]", chooseImportFile, "here"),
   withOpen("[data-dataset-export-csv]", exportCsv),
   withOpen("[data-dataset-export-json]", exportJson),
@@ -447,6 +458,10 @@ export function installCommands(page: DatasetPage): void {
   bench.addEventListener("click", (event) => void onClick(page, event), options);
   bench.addEventListener("input", (event) => {
     const target = event.target as Element;
+    if (target.matches("[data-dataset-restore-quotes]")) {
+      for (const option of el.restoreQuotes) option.checked = (target as HTMLInputElement).checked;
+      return;
+    }
     if (target === el.filterInput) {
       clearTimeout(finding);
       finding = setTimeout(() => {
@@ -466,6 +481,9 @@ export function installCommands(page: DatasetPage): void {
   }, options);
   el.importInput?.addEventListener("change", () => {
     const file = el.importInput?.files?.[0], id = s.selected?.id;
-    if (file && id) void page.work.inTurn(() => importFile(page, el.importInput!, file, id));
+    if (file && id) {
+      const options = importOptions(page);
+      void page.work.inTurn(() => importFile(page, el.importInput!, file, id, options));
+    }
   }, options);
 }

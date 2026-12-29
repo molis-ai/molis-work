@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems, fromSpreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -414,12 +414,15 @@ export class DatasetStore {
     return this.update(id, { columns: [...current.columns, column] });
   }
 
-  importCsv(id: string, csv: string): DatasetRecord {
+  importCsv(id: string, csv: string, restoreExportQuotes = false): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
+    // A CSV from elsewhere can contain the very same apostrophes. Only undo a download guard on request.
+    if (!restoreExportQuotes) return this.update(id, parsed);
+    const restore = (text: string) => quotedFormula(text) ? text.slice(1) : text;
     return this.update(id, {
-      columns: parsed.columns.map(column => ({ ...column, name: fromSpreadsheetCell(column.name) })),
-      rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, fromSpreadsheetCell(value)])) })),
+      columns: parsed.columns.map(column => ({ ...column, name: restore(column.name) })),
+      rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, restore(value)])) })),
     });
   }
 
@@ -626,9 +629,19 @@ export function readFixedDataset(value: unknown): FixedDataset {
   return { title: value.title, description: value.description, columns: value.columns, rows: value.rows };
 }
 
+/** A download must distinguish =x, '=x, ''=x, etc. Keep the SDK's C-05 test, including its numeric exception. */
+function quotedFormula(text: string): boolean {
+  let start = 0;
+  while (text[start] === "'") start++;
+  if (!start) return false;
+  const rest = text.slice(start);
+  return spreadsheetCell(rest) !== rest;
+}
+
 export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n", spreadsheet = false): string {
   // C-05: only a downloaded spreadsheet can interpret data as a formula. Keep published data unmodified.
-  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet ? spreadsheetCell(cell) : cell);
+  const download = (cell: string) => quotedFormula(cell) ? "'" + cell : spreadsheetCell(cell);
+  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet ? download(cell) : cell);
   const header = content.columns.map(column => escape(column.name)).join(",");
   return [header, ...content.rows.map(row => row.map(escape).join(","))].join(newline);
 }

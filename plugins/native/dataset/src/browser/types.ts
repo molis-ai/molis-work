@@ -58,6 +58,7 @@ export interface Elements {
   readonly rowsEmpty: HTMLElement;
   readonly aiPrompt: HTMLInputElement;
   readonly csvInput: HTMLTextAreaElement;
+  readonly restoreQuotes: readonly HTMLInputElement[];
   readonly note: HTMLElement | null;
   readonly versionsEl: HTMLElement;
   readonly versionNote: HTMLInputElement;

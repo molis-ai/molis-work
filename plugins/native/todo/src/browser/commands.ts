@@ -11,22 +11,25 @@ async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDeci
   const choices = decisions
     ? decisions.map(decision => page.state.choices.get(choiceKey(batch, decision.candidate_id))!)
     : batch.candidates.filter(item => !item.decision).map(item => choiceFor(page, batch, item));
-  if ((decisions && !choices.length) || choices.some(choice => choice.submitting)) return;
+  const { closingBatches } = page.state;
+  if (closingBatches.has(batch.batch_id) || (decisions && !choices.length) || choices.some(choice => choice.submitting)) return;
+  // A batch can contain only an unstructured reply and no choices at all.
+  if (!decisions) closingBatches.add(batch.batch_id);
   for (const choice of choices) choice.submitting = true;
   page.renderReview();
   const path = `/organize/${encodeURIComponent(batch.batch_id)}`;
-  let payload: ApplyPayload | { batch: TodoBatch };
+  let payload: ApplyPayload | { batch: TodoBatch } | undefined;
   try {
     payload = decisions ? await page.request<ApplyPayload>("POST", path + "/apply", { decisions })
       : await page.request<{ batch: TodoBatch }>("POST", path + "/close", {});
-  } catch (error) {
+  } finally {
+    if (!decisions) closingBatches.delete(batch.batch_id);
     for (const choice of choices) choice.submitting = false;
-    if (page.host.scope.alive) page.renderReview();
-    throw error;
+    if (!payload && page.host.scope.alive) page.renderReview();
   }
   if (!page.host.scope.alive) return;
   // Keep the person's draft for Undo, never an earlier acceptance of a protected change.
-  for (const choice of choices) { choice.submitting = false; choice.accept.clear(); }
+  for (const choice of choices) choice.accept.clear();
   showAppliedBatch(page, payload.batch);
   if (!("change_batch_id" in payload)) return showAfterChange(page, text);
   const undo = { batch_id: payload.change_batch_id };

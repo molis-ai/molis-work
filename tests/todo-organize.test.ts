@@ -360,7 +360,7 @@ test("TDF-05 a conflict shows the other changes that accepting it writes, includ
       const review = runInNewContext(script + "\nreview", { t: { text }, format: { list: { text: (parts: string[]) => parts.join(" ") } },
         document: { createElement: (tag: string) => new MiniElement(tag) } });
       const reviewEl = new MiniElement("div");
-      const page = { host: { scope: { signal: new AbortController().signal } }, state: { batches: [batch], choices: new Map() }, el: { reviewEl }, settled: (draw: () => void) => draw(),
+      const page = { host: { scope: { signal: new AbortController().signal } }, state: { batches: [batch], closingBatches: new Set(), choices: new Map() }, el: { reviewEl }, settled: (draw: () => void) => draw(),
         dayLabel: (day: string) => day, timeLabel: () => "", renderReview() {} };
       review.installReview(page);
       page.renderReview();

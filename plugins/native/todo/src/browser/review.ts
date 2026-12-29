@@ -217,7 +217,7 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   const close = make("button", "mw-btn mw-btn--ghost", uiText.text("todo.review.put-away"));
   close.type = "button";
   close.dataset.todoCloseBatch = batch.batch_id;
-  close.disabled = submitting.length > 0;
+  close.disabled = submitting.length > 0 || page.state.closingBatches.has(batch.batch_id);
   foot.append(apply, ignoreRest, close);
   section.append(foot);
   return section;

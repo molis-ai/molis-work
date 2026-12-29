@@ -13,8 +13,8 @@ const changed = "After  clicking\nもう一度";
 test("a fast rejection on blur keeps Done under the pointer and the text available for retry", async t => {
   const view = await homeController(t, "en", layout());
   view.source.save = offline;
+  view.write("A", changed, { focused: true });
   view.pressDone();
-  view.write("A", changed);
   await setImmediate();
   assert.deepEqual(view.calls, [], "a redraw here would remove the pressed button");
   view.click("layout:done");
@@ -27,6 +27,54 @@ test("a fast rejection on blur keeps Done under the pointer and the text availab
   assert.equal(view.saved()[0]?.body, changed);
 });
 
+for (const other of ["changed", "removed", "unrelated"]) test("Done during a layout read with " + other + " text elsewhere", async t => {
+  const view = await homeController(t, "en", layout()), reading = Promise.withResolvers<void>();
+  view.write("A", changed, { focused: true });
+  const remote = layout(other === "changed" ? "other A" : "first", "other B");
+  if (other === "removed") remote.blocks.shift();
+  view.away(remote);
+  view.source.wait = () => reading.promise;
+  view.invalidate();
+  assert.deepEqual(view.calls, ["read"]);
+  view.pressDone();
+  if (other === "unrelated") {
+    reading.resolve(); await setImmediate();
+    assert.deepEqual(view.calls, ["read"], "the response must leave Done under the pointer");
+  }
+  view.click("layout:done");
+  if (other !== "unrelated") reading.resolve();
+  await setImmediate();
+  assert.ok(!view.html().includes('data-home-control="layout:done"'));
+  assert.ok(view.html().includes(changed));
+  if (other === "unrelated") {
+    assert.deepEqual(view.calls, ["read", "save"]);
+    assert.deepEqual(view.saved().map(b => b.body), [changed, "other B"]);
+    return;
+  }
+  const otherText = other === "removed" ? ["other B"] : ["other A", "other B"];
+  assert.deepEqual(view.saved().map(b => b.body), otherText);
+  assert.deepEqual(view.calls, ["read"]);
+  assert.ok(view.status().includes(view.word(other === "removed" ? "workbench.home.layout.text-removed" : "workbench.home.layout.text-changed", { position: 1 })));
+  view.click("layout:save-new"); await setImmediate();
+  assert.deepEqual(view.calls, ["read", "read", "save"]);
+  assert.deepEqual(view.saved().map(b => b.body), [...otherText, changed]);
+  assert.notEqual(view.saved().at(-1)?.id, "A");
+});
+
+test("a layout notice saves the title already left but not the body still being typed", async t => {
+  const view = await homeController(t, "en", layout());
+  view.away(layout("first", "other B"));
+  view.invalidate();
+  view.write("A", "new title", { title: true });
+  view.write("A", changed, { focused: true });
+  await setImmediate();
+  assert.deepEqual(view.saved().map(b => b.body), ["first", "other B"]);
+  assert.equal(view.saved()[0]?.name, "new title");
+  view.pressDone(); view.click("layout:done"); await setImmediate();
+  assert.deepEqual(view.saved().map(b => b.body), [changed, "other B"]);
+  assert.deepEqual(view.calls, ["read", "save", "save"]);
+});
+
 async function uncertain(t: TestContext, locale = "en") {
   const view = await homeController(t, locale, layout());
   view.source.save = offline;
@@ -36,19 +84,19 @@ async function uncertain(t: TestContext, locale = "en") {
   return view;
 }
 
-for (const choice of ["discard", "save-new"]) test("an edit after " + choice + " needs a new choice before it can affect either copy", async t => {
+for (const [choice, value] of [["discard", changed], ["save-new", changed], ["discard", "first"]] as const) test("a new edit after " + choice + " requires a choice" + (value === "first" ? " even for the original text" : ""), async t => {
   const view = await uncertain(t), reading = Promise.withResolvers<void>();
   view.away(layout("different A"));
   view.click("layout:retry"); await setImmediate();
   view.source.wait = () => reading.promise;
   view.click("layout:" + choice);
-  view.write("A", changed);
+  view.write("A", value);
   reading.resolve(); await setImmediate();
   assert.deepEqual(view.calls, ["save", "read", "read"]);
   assert.equal(view.saved()[0]?.body, "different A");
-  assert.ok(view.html().includes(changed));
+  assert.ok(view.html().includes(value));
   view.click("layout:save-new"); await setImmediate();
-  assert.deepEqual(view.saved().map(b => b.body), ["different A", "second", changed]);
+  assert.deepEqual(view.saved().map(b => b.body), ["different A", "second", value]);
 });
 
 test("editing an earlier conflict revokes only its decision", async t => {
@@ -66,11 +114,12 @@ test("editing an earlier conflict revokes only its decision", async t => {
   assert.equal(view.saves.length, 2);
 });
 
-for (const action of ["reset", "undo"]) test("text being edited while " + action + " completes survives until the person chooses", async t => {
+for (const action of ["reset", "undo", "read"]) test("text being edited while " + action + " completes survives until the person chooses", async t => {
   const view = await homeController(t, "en", layout()), pending = Promise.withResolvers<void>();
   if (action === "undo") { view.away(layout("restored A")); view.away(layout()); }
   view.source.wait = () => pending.promise;
-  view.click("layout:" + action);
+  if (action === "read") { view.away(layout("restored A")); view.invalidate(); }
+  else view.click("layout:" + action);
   view.write("A", "新标题", { title: true });
   view.write("A", changed, { focused: true });
   pending.resolve(); await setImmediate();
@@ -80,7 +129,7 @@ for (const action of ["reset", "undo"]) test("text being edited while " + action
   assert.equal(view.saved().at(-1)?.body, changed);
   assert.equal(view.saved().at(-1)?.name, "新标题");
   assert.deepEqual(view.calls, [action, "read", "save"]);
-  if (action === "undo") assert.equal(view.saved()[0]?.body, "restored A");
+  if (action !== "reset") assert.equal(view.saved()[0]?.body, "restored A");
 });
 
 for (const locale of ["zh", "en", "ja"]) test("reset stays visible but cannot save uncertain edits in " + locale, async t => {
@@ -100,16 +149,6 @@ for (const locale of ["zh", "en", "ja"]) test("reset stays visible but cannot sa
   view.click("layout:reset"); await setImmediate();
   assert.deepEqual(view.saved(), []);
   assert.deepEqual(view.calls, ["save", "read", "save", "reset"]);
-});
-
-test("reset already queued when a save fails does not turn into another save", async t => {
-  const view = await homeController(t, "zh", layout()), pending = Promise.withResolvers<void>();
-  view.source.save = () => pending.promise;
-  view.write("A", changed);
-  view.click("layout:reset");
-  pending.reject(new Error("Offline")); await setImmediate();
-  assert.deepEqual(view.calls, ["save"]);
-  assert.ok(view.html().includes(changed));
 });
 
 test("newer text waits for a deliberate retry even when an earlier retry was clicked twice", async t => {
@@ -142,27 +181,18 @@ for (const step of ["first save", "retry"]) test("another window changes the sec
   assert.deepEqual(view.calls, retry ? ["save", "read", "save", "read", "save"] : ["save", "read", "save"]);
 });
 
-test("typing the original text again is still an edit after an earlier choice", async t => {
-  const view = await uncertain(t), reading = Promise.withResolvers<void>();
-  view.away(layout("different A"));
-  view.click("layout:retry"); await setImmediate();
-  view.source.wait = () => reading.promise;
-  view.click("layout:discard");
-  view.write("A", "first");
-  reading.resolve(); await setImmediate();
-  assert.ok(view.html().includes("first"));
-  view.click("layout:save-new"); await setImmediate();
-  assert.deepEqual(view.saved().map(b => b.body), ["different A", "second", "first"]);
-});
-
-test("a new text block changed elsewhere after a missing receipt can still be kept separately", async t => {
+async function newText(t: TestContext) {
   const view = await homeController(t, "en", layout());
   view.source.save = offline;
   view.click("add:text"); await setImmediate();
-  const added = view.saves[0]!.blocks.find(b => b.kind === "text" && b.body === "")!;
-  view.away({ blocks: [...layout().blocks, { id: added.id, kind: "text", body: "different" }] });
-  view.write(added.id, changed); await setImmediate();
   view.source.save = async () => {};
+  return { view, id: view.saves[0]!.blocks.find(b => b.kind === "text" && b.body === "")!.id };
+}
+
+test("a new text block changed elsewhere after a missing receipt can still be kept separately", async t => {
+  const { view, id } = await newText(t);
+  view.away({ blocks: [...layout().blocks, { id, kind: "text", body: "different" }] });
+  view.write(id, changed); await setImmediate();
   view.click("layout:retry"); await setImmediate();
   view.click("layout:save-new"); await setImmediate();
   assert.deepEqual(view.saved().map(b => b.body), ["first", "second", "different", changed]);
@@ -214,12 +244,8 @@ for (const decision of ["discard", "save-new"]) {
   });
 
   test(decision + " on a new text block also stands if the other window removes it", async t => {
-    const view = await homeController(t, "en", layout()), reading = Promise.withResolvers<void>();
-    view.source.save = offline;
-    view.click("add:text"); await setImmediate();
-    const id = view.saves[0]!.blocks.find(b => b.kind === "text" && b.body === "")!.id;
+    const { view, id } = await newText(t), reading = Promise.withResolvers<void>();
     view.write(id, changed); await setImmediate();
-    view.source.save = async () => {};
     view.away({ blocks: [...layout().blocks, { kind: "text", id, body: "another version" }] });
     view.click("layout:retry"); await setImmediate();
     view.source.wait = () => reading.promise;
@@ -280,11 +306,11 @@ for (const locale of ["zh", "en", "ja"]) {
   });
 }
 
-test("an ordinary undo queued before a failed save never discards local edits", async t => {
-  const view = await homeController(t, "en", layout()), pending = Promise.withResolvers<void>();
+for (const action of ["reset", "undo"]) test(action + " queued before a failed save never discards local edits", async t => {
+  const view = await homeController(t, action === "reset" ? "zh" : "en", layout()), pending = Promise.withResolvers<void>();
   view.source.save = () => pending.promise;
   view.write("A", changed);
-  view.click("layout:undo");
+  view.click("layout:" + action);
   pending.reject(new Error("Offline")); await setImmediate();
   assert.deepEqual(view.calls, ["save"]);
   assert.ok(view.html().includes(changed));
@@ -343,12 +369,8 @@ test("if discarding fails, newer and earlier edits are still in the window", asy
 });
 
 test("a newly added block keeps only what was typed after discard and still needs an explicit choice", async t => {
-  const view = await homeController(t, "en", layout()), reading = Promise.withResolvers<void>();
-  view.source.save = offline;
-  view.click("add:text"); await setImmediate();
-  const id = view.saves[0]!.blocks.find(b => b.kind === "text" && b.body === "")!.id;
+  const { view, id } = await newText(t), reading = Promise.withResolvers<void>();
   view.write(id, "old heading", { title: true }); await setImmediate();
-  view.source.save = async () => {};
   view.source.wait = () => reading.promise;
   view.click("layout:abandon");
   view.write(id, changed);

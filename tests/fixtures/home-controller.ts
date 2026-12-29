@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { browserBundle } from "./workbench-browser-module.js";
 import { buildSync } from "esbuild";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { HomeBlock, HomeLayout, HomeLayoutSave, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeDrawAsk, HomeDrawing, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
@@ -59,7 +60,8 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   class Select extends Node { value = ""; }
   class Observer { observe() {} disconnect() {} }
   const elements = new Map(["groups", "status", "bar", "margin", "peek", "peek-content"].map(name => ["[data-home-" + name + "]", new Node()]));
-  const root = new Node(), location = new URL("http://localhost/projects/p/"), window = Object.assign(new EventTarget(), { location });
+  const molisShellStreams = new Map<string, { readers: Set<{ frame(frame: ShellEventFrame): void }> }>();
+  const root = new Node(), location = new URL("http://localhost/projects/p/"), window = Object.assign(new EventTarget(), { location, molisShellStreams });
   const doc = Object.assign(new EventTarget(), {
     activeElement: null as Area | null, location, defaultView: window, documentElement: { lang: locale, dataset: {} }, body: new Node(), querySelector: () => null, querySelectorAll: () => [],
     createElement: (tag: string) => tag === "input" ? pick : tag === "template" ? { content: new Node(), set innerHTML(html: string) { column = html; } } : new Node(),
@@ -176,7 +178,17 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
     pluginsChanged: () => doc.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: {} })),
-    pressDone: () => { const button = new Node(); button.dataset.homeControl = "layout:done"; root.send("pointerdown", button); },
+    invalidate() {
+      for (const stream of molisShellStreams.values()) for (const reader of stream.readers)
+        reader.frame({ kind: "invalidate", plugin_uuid: "system.surfaces", partition_id: "p", topics: ["home"], seq: 1 });
+    },
+    pressDone() {
+      const field = doc.activeElement;
+      assert.ok(field);
+      const button = new Node(); button.dataset.homeControl = "layout:done"; root.send("pointerdown", button);
+      doc.activeElement = null;
+      elements.get("[data-home-groups]")!.send("change", field);
+    },
     receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, replacements, refresh, write, status, calls, html, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };

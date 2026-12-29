@@ -147,6 +147,12 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
   assert.equal(await b.evaluate(`document.querySelector('${body}').value`), lines);
 });
 
+const invalidate = (b: Browser) => b.evaluate(`(() => {
+  for (const stream of window.molisShellStreams.values()) for (const reader of stream.readers) {
+    reader.frame({ kind: "invalidate", plugin_uuid: "system.surfaces", partition_id: ${JSON.stringify(b.projectId)}, topics: ["home"], seq: 1 });
+  }
+})()`);
+
 test("retrying a failed layout read keeps subsequent edits without repeating an undo or reset", { timeout: 120_000 }, async t => {
   const b = await layoutBrowser(t);
   if (!b) return;
@@ -172,13 +178,7 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
     const draft = "修改尚未保存 " + action;
     if (action !== "read") await openText(b, id);
     await b.evaluate(`window.changes = []; window.blocked = "${action}"; window.failChange = null`);
-    if (action === "read") {
-      await b.evaluate(`(() => {
-        for (const stream of window.molisShellStreams.values()) for (const reader of stream.readers) {
-          reader.frame({ kind: "invalidate", plugin_uuid: "system.surfaces", partition_id: ${JSON.stringify(b.projectId)}, topics: ["home"], seq: 1 });
-        }
-      })()`);
-    } else await b.click(".home-edit[role=toolbar] " + ctl("layout:" + action));
+    if (action === "read") await invalidate(b); else await b.click(".home-edit[role=toolbar] " + ctl("layout:" + action));
     await b.waitFor("typeof window.failChange === 'function'");
     await replace(body, draft);
     await b.click(ctl("layout:done"));
@@ -235,8 +235,8 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
   assert.equal(await b.evaluate("document.querySelectorAll('.home-text-block').length"), 0);
 });
 
-// A second window changes the same layout before the first learns the result of its save.
-async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflict" | "title") {
+// A second window edits the layout before the first learns the result of a read or save.
+async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflict" | "title" | "refresh") {
   await b.evaluate(`(() => {
     const send = window.fetch;
     const mode = "${mode}";
@@ -246,22 +246,25 @@ async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflic
       if (!String(url).endsWith("/api/host/surface-home") || typeof init?.body !== "string") return send(url, init);
       const data = JSON.parse(init.body);
       if (data.layout) requests.push(data.layout.change);
-      if (!first || data.layout?.change !== "save") return send(url, init);
+      if (!first || data.layout?.change !== (mode === "refresh" ? "read" : "save")) return send(url, init);
       first = false;
-      if (mode !== "not-sent" && !(await send(url, init)).ok) throw new Error("First edit failed");
+      if (mode !== "not-sent" && mode !== "refresh" && !(await send(url, init)).ok) throw new Error("First edit failed");
       // The other window edits its own read, even when our edit has already reached the Host.
       const other = layout => send(url, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), "x-molis-work-idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ layout }) });
       const { layout: reviewed_layout } = await (await other({ change: "read" })).json();
       const layout = structuredClone(reviewed_layout);
       const blocks = layout.blocks, block = blocks.find(row => row.kind === "text");
-      if (mode === "title") block.body = "别处的正文";
+      if (mode === "title" || mode === "refresh") block.body = "别处的正文";
       else {
         if (mode === "conflict") block.body = "另一处编辑的正文";
         block.name = "另一处改的标题 " + mode;
         blocks.push({ kind: "text", id: crypto.randomUUID(), name: "新文本块", body: mode });
       }
       window.otherSaved = (await other({ change: "save", layout, reviewed_layout })).ok;
-      throw new TypeError("Lost reply");
+      if (mode !== "refresh") throw new TypeError("Lost reply");
+      const read = await send(url, init);
+      await new Promise(resolve => { window.releaseRead = resolve; });
+      return read;
     };
   })()`);
 }
@@ -298,30 +301,41 @@ test("retrying a save preserves concurrent changes and never repeats an acknowle
   }
 });
 
-test("a layout retry also protects a later edit to a field changed in another window", { timeout: 120_000 }, async t => {
+for (const mode of ["title", "refresh"] as const) test("a layout " + (mode === "title" ? "retry" : "refresh") + " protects a later edit to a field changed in another window", { timeout: 120_000 }, async t => {
   const b = await layoutBrowser(t);
   if (!b) return;
   const { id, navigate, enter } = await addText(b);
   const position = await b.evaluate<number>(`molisWorkRequest("/projects/${b.projectId}/api/host/surface-home", {method:"POST",body:{layout:{change:"read"}}}).then(answer => 1 + answer.layout.blocks.findIndex(block => block.id === "${id}"))`);
   await b.waitFor(`document.querySelector('${title}')`);
-  await saveElsewhere(b, "title");
-  await b.click(title);
-  await enter("第一行\n第二行");
-  await b.click(body);
-  await b.waitFor(`window.otherSaved !== undefined && document.querySelector('${ctl("layout:retry")}')`);
+  if (mode === "title") {
+    await saveElsewhere(b, mode);
+    await b.click(title);
+    await enter("第一行\n第二行");
+    await b.click(body);
+    await b.waitFor(`window.otherSaved !== undefined && document.querySelector('${ctl("layout:retry")}')`);
+    await enter("本窗口的新正文");
+  } else {
+    await b.click(body);
+    await enter("本窗口的新正文");
+    await saveElsewhere(b, mode);
+    await invalidate(b);
+    await b.waitFor("typeof window.releaseRead === 'function'");
+  }
   assert.equal(await b.evaluate("window.otherSaved"), true);
-  await enter("本窗口的新正文");
   await b.click(ctl("layout:done"));
-  await b.click(ctl("layout:retry"));
+  if (mode === "title") await b.click(ctl("layout:retry"));
+  else await b.evaluate("window.releaseRead()");
   await b.waitFor(`document.querySelector('${ctl("layout:save-new")}')`);
   assert.equal(await b.evaluate("document.querySelector('.home-text-block p')?.textContent"), "本窗口的新正文");
   assert.equal(await b.evaluate("document.querySelector('[data-home-status] p')?.textContent"), pageText("zh")("workbench.home.layout.text-changed", { position }));
   await b.click(ctl("layout:save-new"));
   await b.waitFor(settled + " && !document.querySelector('.home-edit[role=toolbar]')");
+  assert.equal(await b.evaluate("requests.filter(action => action === 'save').length"), mode === "title" ? 2 : 1);
   await navigate();
   await b.waitFor("document.querySelectorAll('.home-text-block').length === 2", 25_000);
-  assert.deepEqual(await b.evaluate(displayed),
-    [["第一行\n第二行", "别处的正文"], ["第一行\n第二行", "本窗口的新正文"]]);
+  const blocks = await b.evaluate<string[][]>(displayed);
+  assert.deepEqual(blocks.map(([, value]) => value), ["别处的正文", "本窗口的新正文"]);
+  if (mode === "title") assert.deepEqual(blocks.map(([name]) => name), ["第一行\n第二行", "第一行\n第二行"]);
 });
 
 test("Home retries a rejected oversized field with the corrected text, keeping other changes", { timeout: 90_000 }, async t => {

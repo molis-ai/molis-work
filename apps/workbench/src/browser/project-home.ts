@@ -992,11 +992,11 @@ export function mountHome(host: HomeHost) {
     const row = focus.matches(peekTitle) ? focus.closest<HTMLElement>("[data-home-row-peek]") : null;
     const opener = { element: focus, row: row?.dataset.homeRowPeek, group: row?.closest<HTMLElement>("[data-home-group]")?.dataset.homeGroup };
     // Retrying belongs to this dialog. Dismissing it frees the page even if the reply is still being decoded.
-    const retry = key === "retry-peek", request = retry ? peekRequest() : new AbortController();
+    const retryPeek = key === "retry-peek", request = retryPeek ? peekRequest() : new AbortController();
     if (!request) return;
     clicking = request;
     const navigate = host.navigationFrom(root);
-    const current = () => !request.signal.aborted && clicking === request && visible() && (!retry || (peek.open && peek.contains(focus)));
+    const current = () => !request.signal.aborted && clicking === request && visible() && (!retryPeek || (peek.open && peek.contains(focus)));
     focus.setAttribute("aria-busy", "true");
     try {
       const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);

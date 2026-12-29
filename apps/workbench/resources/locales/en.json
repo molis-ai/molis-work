@@ -3496,7 +3496,7 @@
     "common.agent.compaction.replaced": "Progress summary updated, condensing {count} earlier entries. Current instructions still apply and the original conversation is kept.",
     "common.agent.compaction.skipped": "The summary did not shorten the conversation, so the original history remains in use.",
     "common.agent.compaction.cancelled": "Conversation summarization was canceled. The original history was not replaced.",
-    "common.agent.compaction.failed": "Summarization failed. Continuing with the original history; this turn will stop if it exceeds the model’s input limit.",
+    "common.agent.compaction.failed": "The summary couldn’t be updated. The original conversation is saved. This turn can continue even if some earlier entries have to be left out of the next request.",
     "common.agent.recovered.notice": "This turn ended after an interruption. No actions were repeated. Saved replies, tool steps, and verified results are intact. Unrecorded final steps and total usage are unknown; check your files before continuing.",
     "common.agent.recovered.operation.completed": "Done: {summary}",
     "common.agent.recovered.operation.failed": "Failed, may have partly taken effect: {summary}",

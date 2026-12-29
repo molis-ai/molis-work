@@ -3291,7 +3291,7 @@
     "common.agent.compaction.replaced": "進捗の要約を更新し、過去の記録 {count} 件をまとめました。現在の指示は引き続き有効で、元の会話も保持されています。",
     "common.agent.compaction.skipped": "要約しても会話が短くならなかったため、元の履歴をそのまま使用します。",
     "common.agent.compaction.cancelled": "会話履歴の要約をキャンセルしました。元の履歴は置き換えられていません。",
-    "common.agent.compaction.failed": "要約に失敗したため、元の履歴で続行します。モデルが一度に処理できる上限を超えた場合、このターンは停止します。",
+    "common.agent.compaction.failed": "要約を更新できませんでした。元の会話は残っており、このターンは続けられます。一度に読み切れない場合は、古い記録の一部を省いてモデルに送ります。",
     "common.agent.recovered.notice": "中断したターンは終了し、操作は自動で再実行されていません。保存済みの返信、ツールの実行記録、確認結果は残っています。未記録の最終手順や合計使用量は不明です。続行前にファイルを確認してください。",
     "common.agent.recovered.operation.completed": "実行済み：{summary}",
     "common.agent.recovered.operation.failed": "実行失敗（一部反映されている可能性あり）：{summary}",

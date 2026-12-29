@@ -319,7 +319,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   const scope = await observedScopeInstallations(source, project);
   // The project may not have been opened yet, so its plugins are asked by what they declare and what it has switched on, not by what runs.
   const checksPage = [...scope.installations.flatMap(({ manifest }) => manifest ?? []), ...PREINSTALLED_LIST.map(({ manifest }) => manifest)]
-    .find(manifest => manifest.ui.views?.some(view => view.settings_checks) && projectAllows(manifest.plugin_uuid) === true)?.plugin_id;
+    .find(manifest => manifest.ui.views?.some(view => view.settings_checks) && projectAllows(manifest.plugin_uuid) === true)?.plugin_uuid;
   if (definitions) {
     const installations = new Map(scope.installations.map(row => [row.record.install_id, row]));
     const track = (id: string) => {

@@ -65,8 +65,12 @@ export interface NextOption {
   text: string;
   why: string;
   subject?: ActionSubject;
+  /** Saved with the subject, withheld from the page. An empty owner cannot establish a match later. */
+  source_owner?: string;
+  /** Only on a caller's view. The saved wording remains, but no card or handoff is offered. */
+  source_unreadable?: true;
   /** `unavailable`: the drafted action was not offered, or its input did not fit, when the brief was saved; the step is kept and shown so (WBR-03). */
-  act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" };
+  act: { kind: "card"; card: ActionCard; target_owner?: string } | { kind: "assistant" } | { kind: "unavailable" };
 }
 export interface BriefBody { sources: SourceRow[]; claims: Claim[]; attention: AttentionItem[]; next: NextOption[] }
 export const emptyBriefBody = (): BriefBody => ({ sources: [], claims: [], attention: [], next: [] });

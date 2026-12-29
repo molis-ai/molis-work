@@ -323,6 +323,11 @@ function changes(view: BriefView): string {
 }
 
 function nextCard(page: BriefPage, option: NextOption, mark: NextMark | undefined, primary: boolean): string {
+  if (option.source_unreadable) {
+    return renderCard({ className: "wb-step", title: option.text, action: unavailableMark(),
+      body: `<p class="wb-step__why">${esc(option.why)}</p><p class="wb-muted">${esc(uiText.text("work-brief.next.source-unreadable"))}</p>`,
+      footer: act(uiText.text("work-brief.next.do"), "run-next", { value: option.option_id, disabled: true }) });
+  }
   const busy = Boolean(page.state.busy), card = mark?.card ?? (option.act.kind === "card" ? option.act.card : null);
   const state = mark?.state, unavailable = option.act.kind === "unavailable";
   const kicker = option.act.kind === "card" ? uiText.text("work-brief.next.kicker", { provider: option.act.card.provider }) : unavailable ? uiText.text("work-brief.sec.next") : uiText.text("work-brief.next.kicker-assistant");
@@ -345,7 +350,7 @@ function next(page: BriefPage, view: BriefView): string {
   if (!version.next.length && !interrupted.length) return `<p class="wb-muted">${esc(uiText.text("work-brief.next.none"))}</p>`;
   const marks = new Map(view.marks.map(mark => [mark.option_id, mark]));
   // One ink-blue button on a screen: the first step still open, and none while a proposal waits.
-  const first = view.proposal ? undefined : version.next.find(option => !marks.has(option.option_id))?.option_id;
+  const first = view.proposal ? undefined : version.next.find(option => !option.source_unreadable && !marks.has(option.option_id))?.option_id;
   const cards = version.next.map(option => nextCard(page, option, marks.get(option.option_id), option.option_id === first));
   for (const mark of interrupted) {
     const target = mark.card?.target;

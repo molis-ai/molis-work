@@ -135,7 +135,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   });
 
 /** Only the local mark remembers the step's source. The step may no longer exist in the requested version. */
-export type StoredNextMark = Omit<NextMark, "card"> & { card?: NextCard & { option_subject?: ActionSubject } };
+export type StoredNextMark = Omit<NextMark, "card"> & { card?: NextCard & { option_subject?: ActionSubject; source_owner?: string; target_owner?: string } };
 
 export interface BriefView {
   brief: BriefRecord | null;
@@ -467,7 +467,10 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
   for (const value of syncList(body.next)) {
     const row = syncObject(value, ["option_id", "text", "why", "act"]);
     requireBriefSync(isId(row.option_id) && isText(row.text) && isText(row.why));
-    if (row.subject !== undefined) checkSubject(row.subject);
+    if (row.subject !== undefined) {
+      checkSubject(row.subject);
+      requireBriefSync(row.source_owner === "" || isIdentifier(row.source_owner));
+    }
     if (fromLocal) row.act = { kind: "assistant" };
     else requireBriefSync(syncObject(row.act, ["kind"]).kind === "assistant");
   }

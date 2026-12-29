@@ -78,10 +78,12 @@ async function readBriefSubjects(directory: BriefDirectory, views: readonly Acti
   return new Map(distinct.map((subject, index) => [briefSubjectKey(subject), reads[index]!]));
 }
 
-const readSubjectForCard = (directory: BriefDirectory, views: readonly ActionView[]) => async (subject: ActionSubject) => {
-  const found = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject));
-  return found?.state === "ok" ? found.context : found?.state === "gone" ? "missing" : null;
-};
+/** A step and its receipt require the same readers that supplied the original objects, even when the IDs match. */
+function originalSource(reads: Map<string, SubjectRead>, subject: ActionSubject | undefined, owner: string | undefined): boolean {
+  if (!subject) return true;
+  const read = reads.get(briefSubjectKey(subject));
+  return read?.state === "ok" && read.owner_plugin_id === owner;
+}
 
 /** The plugins that offer a home overview to this caller now, other than Work Brief itself, by plugin id. */
 function overviewReaders(views: readonly ActionView[]): Map<string, ActionView[]> {
@@ -205,7 +207,8 @@ async function checkedDraft(draft: Draft, current: BriefVersion | null, views: r
   for (const [index, claim] of draft.claims.entries()) {
     if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("An owner-supplied claim cannot have citations", { key: "work-brief.error.owner-citations" }, { claim: index });
   }
-  const subjects = [...draft.claims.flatMap(claim => claim.cites ?? []), ...(draft.attention ?? []).map(item => item.subject)];
+  const subjects = [...draft.claims.flatMap(claim => claim.cites ?? []), ...(draft.attention ?? []).map(item => item.subject),
+    ...(draft.next ?? []).flatMap(option => option.subject ? [option.subject] : [])];
   const reads = await readBriefSubjects(directory, views, subjects);
   const cited = (subject: ActionSubject): Cite => {
     const found = reads.get(briefSubjectKey(subject));
@@ -229,18 +232,28 @@ async function checkedDraft(draft: Draft, current: BriefVersion | null, views: r
   const unavailableStep = () => workBriefErrors.unavailable("Draft action unavailable", { key: "work-brief.next.unavailable-note" }, { draft_unavailable: true });
   const next: NextOption[] = [];
   for (const option of draft.next ?? []) {
-    const base = { option_id: ports.newId("o"), text: option.text, why: option.why, ...(option.subject ? { subject: copyBriefSubject(option.subject) } : {}) };
+    const source = option.subject && reads.get(briefSubjectKey(option.subject));
+    const base = { option_id: ports.newId("o"), text: option.text, why: option.why,
+      ...(option.subject ? { subject: copyBriefSubject(option.subject), source_owner: source?.state === "ok" ? source.owner_plugin_id : "" } : {}) };
     if (option.act.kind === "assistant") { next.push({ ...base, act: { kind: "assistant" } }); continue; }
     try {
+      let target_owner: string | undefined;
       const card = await draftActionCard(base.option_id, { title: option.text, summary: option.why, reference: option.act.reference, input: option.act.input }, views, {
         now: () => new Date(at), refuse: unavailableStep,
         check: async (view, input) => {
           try { await directory.check(actionReferenceOf(view), input); }
           catch (error) { throw error instanceof ActionError ? unavailableStep() : error; }
         },
-        readSubject: readSubjectForCard(directory, views),
+        readSubject: async subject => {
+          const key = briefSubjectKey(subject);
+          const read = reads.get(key) ?? await readBriefSubject(directory, views, subject);
+          reads.set(key, read);
+          if (read.state !== "ok") return read.state === "gone" ? "missing" : null;
+          target_owner = read.owner_plugin_id;
+          return read.context;
+        },
       });
-      next.push({ ...base, act: { kind: "card", card } });
+      next.push({ ...base, act: { kind: "card", card, target_owner } });
     } catch (error) {
       if (!(error instanceof ActionError && error.details?.draft_unavailable === true)) throw error;
       next.push({ ...base, act: { kind: "unavailable" } });
@@ -264,11 +277,8 @@ function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[
 
 const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.target ? [copyBriefSubject(card.target)] : [];
 
-function cardVisible(card: ActionCard, optionSubject: ActionSubject | undefined, views: readonly ActionView[], readable: (subject: ActionSubject) => boolean): boolean {
-  if (optionSubject && !readable(optionSubject)) return false;
-  if (card.target && !readable(card.target)) return false;
-  return views.some(view => isExactAction(view, card.reference)
-    && view.availability.available);
+function cardOffered(card: ActionCard, views: readonly ActionView[]): boolean {
+  return views.some(view => isExactAction(view, card.reference) && view.availability.available);
 }
 
 /** What this caller may see of a stored version now: a source it cannot read keeps only its name, an object it cannot read only a gap. */
@@ -282,23 +292,21 @@ function shownTo<T extends BriefBody>(version: T, views: readonly ActionView[], 
     claims: version.claims.map(claim => ({ ...claim, cites: claim.cites.map(cite => readForItem(reads, cite)?.state === "ok" ? cite
       : { subject: cite.subject, owner_plugin_id: "", revision: "", title: "", read_at: cite.read_at, gap: gap(cite.subject) }) })),
     attention: version.attention.filter(item => readForItem(reads, item)?.state === "ok"),
-    next: version.next.map(option => {
-      const subject = option.subject && !readable(option.subject) ? undefined : option.subject;
-      const act = option.act.kind === "card" && !cardVisible(option.act.card, option.subject, views, readable)
-        ? { kind: "unavailable" as const } : option.act;
-      return subject === option.subject && act === option.act ? option : { ...option, subject, act };
+    next: version.next.map(({ subject, source_owner, act, ...words }): NextOption => {
+      if (!originalSource(reads, subject, source_owner) || act.kind === "card" && !originalSource(reads, act.card.target, act.target_owner))
+        return { ...words, source_unreadable: true, act: { kind: "unavailable" } };
+      return { ...words, ...(subject ? { subject } : {}), act: act.kind !== "card" ? act
+        : cardOffered(act.card, views) ? { kind: "card", card: act.card } : { kind: "unavailable" } };
     }) };
 }
 
-/** Strip action card payloads from marks targeting objects or providers this caller may not read. */
-function shownMarks(marks: readonly StoredNextMark[], options: readonly NextOption[] | undefined, views: readonly ActionView[], reads: Map<string, SubjectRead>): NextMark[] {
-  const readable = (subject: ActionSubject) => isReadable(reads, subject);
-  const optionById = new Map((options ?? []).map(option => [option.option_id, option]));
-  return marks.map(mark => {
-    const { card: saved, ...rest } = mark;
+/** The receipt can outlive the option or appear when an earlier version is open. Check its own saved sources. */
+function shownMarks(marks: readonly StoredNextMark[], views: readonly ActionView[], reads: Map<string, SubjectRead>): NextMark[] {
+  return marks.map(({ card: saved, ...rest }) => {
     if (!saved) return rest;
-    const { option_subject, ...card } = saved;
-    return cardVisible(card, option_subject ?? optionById.get(mark.option_id)?.subject, views, readable) ? { ...rest, card } : rest;
+    const { option_subject, source_owner, target_owner, ...card } = saved;
+    return originalSource(reads, option_subject, source_owner) && originalSource(reads, card.target, target_owner) && cardOffered(card, views)
+      ? { ...rest, card } : rest;
   });
 }
 
@@ -325,7 +333,7 @@ async function briefViewReader(directory: BriefDirectory, bodies: readonly (Brie
   const reads = await readBriefSubjects(directory, views, subjects);
   return {
     body: <T extends BriefBody>(body: T) => shownTo(body, views, reads),
-    marks: (items: readonly StoredNextMark[], options?: readonly NextOption[]) => shownMarks(items, options, views, reads),
+    marks: (items: readonly StoredNextMark[]) => shownMarks(items, views, reads),
   };
 }
 
@@ -495,7 +503,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       const { brief, shown, compared, proposal, edits, marks } = stored;
       const visibleToCaller = await briefViewReader(ports.directory(), [shown, compared, proposal?.body], marks);
       const visible = shown && visibleToCaller.body(shown), before = compared && visibleToCaller.body(compared);
-      return { brief, version: visible, edits, marks: visibleToCaller.marks(marks, shown?.next),
+      return { brief, version: visible, edits, marks: visibleToCaller.marks(marks),
         proposal: proposal && { ...proposal, body: visibleToCaller.body(proposal.body) },
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
@@ -565,23 +573,23 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if (actionCardRunInFlight(key)) throw refuseDealt(option_id, "running");
       return trackActionCardRun(key, async () => {
         // Read the current step and claim it in one write. A replacement draft may have removed it while the write waited.
-        const { start, subject } = await write(store => {
+        const { start, sources, prior } = await write(store => {
           const found = option(store, brief_id, option_id);
           if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("Step was unavailable when the brief was saved", { key: "work-brief.next.unavailable-note" }, { option_id });
           if (found.act.kind !== "card") throw workBriefErrors.invalid("An assistant handoff has no runnable action", { key: "work-brief.error.step-handoff" }, { option_id });
           const now = store.marks(brief_id).find(entry => entry.option_id === option_id);
           if (now && now.state !== "later" && now.state !== "failed") throw refuseDealt(option_id, now.state === "running" ? "unknown" : now.state);
-          const { failure: _previous, option_subject: _local, ...prepared }: NonNullable<StoredNextMark["card"]> = now?.card ?? found.act.card;
-          const card = { ...prepared, option_subject: found.subject };
-          store.mark(brief_id, { option_id, state: "running", card, actor_id: caller.actor_id, at: ports.now() });
-          return { start: prepared, subject: found.subject };
+          const { failure: _previous, option_subject: _subject, source_owner: _source, target_owner: _target, ...start }: NonNullable<StoredNextMark["card"]> = now?.card ?? found.act.card;
+          const sources = { option_subject: found.subject, source_owner: found.source_owner, target_owner: found.act.target_owner };
+          store.mark(brief_id, { option_id, state: "running", card: { ...start, ...sources }, actor_id: caller.actor_id, at: ports.now() });
+          return { start, sources, prior: now };
         });
         let card: NextCard, invoked = false, failure: unknown;
         try {
           const views = await directory.discover();
-          // The SDK rechecks the action's target. A separate source attached to the step must still be readable too.
-          if (subject && (!start.target || briefSubjectKey(start.target) !== briefSubjectKey(subject))
-            && (await readBriefSubject(directory, views, subject)).state !== "ok")
+          // Recheck both readers independently of any page read. The SDK checks the target revision against this same reading.
+          const reads = await readBriefSubjects(directory, views, [...cardSubjects(start), ...(sources.option_subject ? [sources.option_subject] : [])]);
+          if (!originalSource(reads, sources.option_subject, sources.source_owner) || !originalSource(reads, start.target, sources.target_owner))
             throw workBriefErrors.option_stale("Step source is no longer readable", { key: "work-brief.next.unavailable-note" }, { option_id });
           card = await runActionCard(start, { revision: start.revision, values: {} }, { store: memoryCards(), now: () => new Date(ports.now()),
             authority: async () => ({ discover: async () => views, invoke: async (reference, input) => {
@@ -589,7 +597,10 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
               try { return await directory.invoke(reference, input); }
               catch (error) { failure = error; throw error; }
             }, check: (view, input) => directory.check(actionReferenceOf(view), input) }),
-            readSubject: readSubjectForCard(directory, views),
+            readSubject: async subject => {
+              const read = reads.get(briefSubjectKey(subject));
+              return read?.state === "ok" ? read.context : null;
+            },
             refuse: reason => reason === "conflict" ? workBriefErrors.conflict("Prepared step changed", { key: "work-brief.error.step-changed" })
               : workBriefErrors.option_stale("Prepared step cannot run", { key: reason === "invalid" ? "work-brief.error.step-invalid" : "work-brief.next.unavailable-note" }, { option_id, reason }) });
           // The card runner settles the status. Replace diagnostics from the call or the directory before returning or saving the card.
@@ -601,14 +612,23 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         } catch (error) {
           // Refused before anything ran: the option is free again (only while still active). Once invoked or aborted, write nothing more (C-09).
           const aborted = Boolean(caller.signal?.aborted || caller.execution_signal?.aborted);
-          if (!invoked && !aborted) await write(store => store.mark(brief_id, { option_id, state: null })).catch(() => undefined);
+          if (!invoked && !aborted) await write(store => store.mark(brief_id, prior ?? { option_id, state: null })).catch(() => undefined);
           throw error;
         }
-        const result: NextMark = { option_id, state: stateOf(card), card, actor_id: caller.actor_id, at: ports.now() };
+        const mark: NextMark = { option_id, state: stateOf(card), actor_id: caller.actor_id, at: ports.now() };
+        const result = { ...mark, card: { ...card, ...sources } };
         // `unknown` is a read-time state, not a stored one: keep the `running` claim until the person clears it after checking at the owner's.
-        if (result.state !== "unknown") await write(store => store.mark(brief_id, { ...result, card: { ...card, option_subject: subject } }));
+        if (result.state !== "unknown") await write(store => store.mark(brief_id, result));
         if (card.status === "stale") throw workBriefErrors.option_stale("Prepared brief step is stale", staleStepText(card, invoked), { option_id });
-        return { brief_id, mark: result };
+        // Access can change while the owner handles the request. Only return the receipt the caller can still read.
+        // A failed lookup after the write must not suggest running the action again.
+        try {
+          const visible = await briefViewReader(directory, [], [result]);
+          return { brief_id, mark: visible.marks([result])[0]! };
+        } catch (error) {
+          if (!(error instanceof ActionError) || caller.signal?.aborted || caller.execution_signal?.aborted) throw error;
+          return { brief_id, mark };
+        }
       });
     }),
     bindActionHandler(workBriefActions.setNext, async ({ brief_id, option_id, state }, caller) => {
@@ -620,11 +640,13 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const mark = settledMarks(brief_id, store.marks(brief_id)).find(entry => entry.option_id === option_id);
         const clearingUnknown = state === null && mark?.state === "unknown";
         if (!clearingUnknown && !version?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("Step missing from the current brief version", { key: "work-brief.error.step-removed" }, { brief_id, option_id });
+        if (state === "handed" && version && visible.body(version).next.find(entry => entry.option_id === option_id)?.source_unreadable)
+          throw workBriefErrors.option_stale("Step source is no longer readable", { key: "work-brief.next.source-unreadable" }, { option_id });
         // An unconfirmed run can only be cleared, by the person, after they checked at the owner's: the option is then free again.
         if (mark && mark.state !== "later" && mark.state !== "handed" && !clearingUnknown)
           throw workBriefErrors.conflict("Cannot change the mark after a step has started", { key: "work-brief.error.step-locked" }, { option_id, state: mark.state });
         store.mark(brief_id, state === null ? { option_id, state } : { option_id, state, actor_id: caller.actor_id, at: ports.now() });
-        return { brief_id, marks: visible.marks(settledMarks(brief_id, store.marks(brief_id)), version?.next) };
+        return { brief_id, marks: visible.marks(settledMarks(brief_id, store.marks(brief_id))) };
       });
     }),
   ];

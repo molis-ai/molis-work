@@ -421,7 +421,7 @@ async function fix(page: BriefPage, version: number): Promise<void> {
 /** A next step: run the prepared action as the person, set it aside, take that back, or hand it to the Assistant with the brief it is from. */
 async function nextStep(page: BriefPage, action: string, optionId: string): Promise<void> {
   const head = page.state.head, brief = head?.brief, option = head?.version?.next.find(entry => entry.option_id === optionId);
-  if (!brief) return;
+  if (!brief || option?.source_unreadable) return;
   if (!option && (action !== "undo-next" || !head.marks.some(mark => mark.option_id === optionId && mark.state === "unknown"))) return;
   const input = { brief_id: brief.brief_id, option_id: optionId };
   if (action === "run-next") {
@@ -431,7 +431,8 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
     try {
       const { mark } = await page.call<{ mark: NextMark }>("work-brief.next.run", input);
       if (selection !== page.state.selection || page.scope.signal.aborted) return;
-      page.toast(uiText.text(mark.state === "done" ? "work-brief.next.done-toast" : mark.state === "unknown" ? "work-brief.next.unknown-toast" : "work-brief.next.failed-toast"), mark.state !== "done");
+      if (!mark.card) page.toast(uiText.text("work-brief.next.source-unreadable"), true);
+      else page.toast(uiText.text(mark.state === "done" ? "work-brief.next.done-toast" : mark.state === "unknown" ? "work-brief.next.unknown-toast" : "work-brief.next.failed-toast"), mark.state !== "done");
     } finally { if (selection === page.state.selection) await rereadQuiet(page); }
     return;
   }

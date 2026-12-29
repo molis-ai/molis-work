@@ -486,7 +486,7 @@ function wireAssistantCollaborators(
     },
     notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     // A part starts once per key: a repeated settle finds it claimed.
-    dispatch: async (work, event, materialsList, request, stillCurrent) => {
+    dispatch: async (work, event, materialsList, request, stillCurrent, run) => {
       assertSendCurrent(stillCurrent);
       if (!store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
       let handed = false;
@@ -497,7 +497,7 @@ function wireAssistantCollaborators(
       try {
         // A Skill the person named is read for the part as for a message of theirs, or the part does not begin.
         const { chosen, categories, bindings, handoff } = await materials.chosenMethods(work, materialsList);
-        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.brief, chosen, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, connector_categories: categories, bindings, handed: () => { handed = true; }, unsent: () => { handed = false; } }, handoff));
+        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.source === "delegation" ? event.brief : event.person_said.join("\n\n"), chosen, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, ...(run ? { id: request, steer_run_id: run } : {}), connector_categories: categories, bindings, handed: () => { handed = true; }, unsent: () => { handed = false; } }, handoff));
         if (!signal.aborted) store.requests.finishRequest(actorId, request, result);
         return result;
       } catch (error) {

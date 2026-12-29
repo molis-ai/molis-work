@@ -54,8 +54,8 @@ export interface DelegationPorts {
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
   acceptance?(work: StoredWork, signal?: AbortSignal): Promise<WorkAcceptancePort | undefined>;
   prepare(work: StoredWork, current: () => void): Promise<StoredWork>;
-  /** Start (or add to) a round of a part this work hands out. `request` makes the start happen once. */
-  dispatch(work: StoredWork, event: Extract<DelegationEvent, { source: "delegation" }>, materials: AssistantMaterial[], request: string, stillCurrent: () => boolean): Promise<unknown>;
+  /** Start a round of a part this work hands out, or add the person's words to `run`, the one it is at work in. `request` makes it happen once. */
+  dispatch(work: StoredWork, event: Extract<DelegationEvent, { source: "delegation" | "correction" }>, materials: AssistantMaterial[], request: string, stillCurrent: () => boolean, run?: string): Promise<unknown>;
   answer: import("./assistant-outcomes.js").AssistantOutcomes["answer"];
   givenText: import("./assistant-round-materials.js").AssistantRoundMaterials["givenText"];
   /** Tell the person, once per key. */
@@ -176,17 +176,16 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       }
       return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.size ? { skills: [...skills.values()] } : {}), ...(left_out.length ? { left_out } : {}) } : undefined;
     },
+    async stands(parent, { materials = [], left_out = [], ...rest }) {
+      const texts = await Promise.all(materials.map(one => givenText(parent.id, one.at))), here = materials.filter((_, at) => texts[at] !== undefined), gone = materials.flatMap((one, at) => texts[at] === undefined ? [one.title] : []);
+      return { ...rest, ...(here.length ? { materials: here } : {}), ...(left_out.length || gone.length ? { left_out: [...left_out, ...gone] } : {}) };
+    },
+    async tell(part, original, { run_id }, request, check) {
+      await ports.dispatch(work(part), { source: "correction", person_said: original.said.map(({ text }) => text) }, await givenTo(part, original), request, () => { check(); return true; }, run_id);
+    },
     start: async (part, { original, brief, acceptance, materials, scene }, request, check) => {
-      const child = work(part), from = above(part);
+      const child = work(part), given = await givenTo(part, original);
       if (part.taken) hear(part);
-      // What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent.
-      const given = await Promise.all((original?.materials ?? []).map(async ({ at }, index): Promise<AssistantMaterial> => {
-        const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = from && store.round(from.work_id, run_id);
-        const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
-        const text = kept && await ports.givenText(from!, kept);
-        if (!text) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
-        return { ...kept, text, material_id: `given-${index + 1}` };
-      }));
       // The texts a part is handed go whole: the part's round splits a long one into parts.
       return ports.dispatch(child, { source: "delegation", ...(original ? { person_said: original.said.map(({ text }) => text) } : {}), brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
         [...given, ...(original?.skills ?? []).map(({ title, ref }, index) => ({ material_id: `named-${index + 1}`, kind: "method" as const, title, explicit: true, method: { kind: "skill" as const, ref, name: title } })),
@@ -239,6 +238,22 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
+  /** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
+  async function givenText(from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
+    const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
+    const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
+    const text = kept && await ports.givenText(work({ id: from }), kept);
+    return text ? { ...kept, text } : undefined;
+  }
+  /** What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent. */
+  async function givenTo(part: DispatchConversation, original: AgentHandoutOriginal | undefined): Promise<AssistantMaterial[]> {
+    const from = above(part);
+    return Promise.all((original?.materials ?? []).map(async ({ at }, index): Promise<AssistantMaterial> => {
+      const given = from && await givenText(from.work_id, at);
+      if (!given) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
+      return { ...given, material_id: `given-${index + 1}` };
+    }));
+  }
   /** The part's conversation in the plugin that takes it: a session of that plugin's this work is carried by. */
   async function handedThere(child: StoredWork, from: DispatchConversation, given: AgentHandoutInput, as: DispatchRole, there: DispatchPlace, assertCurrent: () => void): Promise<StoredWork> {
     const standing = await takers!.standing(from.space, there.plugin_id), { session_id, runtime_session_id } = await openPart({ host, takers: takers! }, from, given, as, there, assertCurrent);

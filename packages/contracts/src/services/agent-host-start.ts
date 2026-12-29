@@ -744,6 +744,12 @@ export interface AgentDelegation {
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
   follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
   /**
+   * What the person has said since the part was last given anything of theirs goes to it as they wrote it: into the round it is at work in, or beside its
+   * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Refused where nothing of the
+   * part's own is under way that could take it in: it is kept for the part then, and goes along with its next `follow_up`. Absent, a part is told more once it has ended.
+   */
+  pass_on?(workId: string, signal?: AbortSignal, call_id?: string): Promise<AgentDelegatedWork>;
+  /**
    * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
    * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
    * nothing half done. It is given all that `start` is, so the person reads what goes. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.

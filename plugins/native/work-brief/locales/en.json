@@ -113,7 +113,7 @@
     "work-brief.next.retry": "Retry",
     "work-brief.next.skip": "Not now",
     "work-brief.next.skipped-toast": "Marked for later. You can clear the mark at any time.",
-    "work-brief.next.stale-note": "The target item has changed, so this step is out of date. Ask the Assistant to prepare a new step.",
+    "work-brief.next.stale-note": "This step is out of date. Ask the Assistant to prepare a new one.",
     "work-brief.next.state.done": "Done",
     "work-brief.next.state.failed": "Failed",
     "work-brief.next.state.handed": "Marked for the Assistant",

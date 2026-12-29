@@ -107,7 +107,7 @@
     "work-brief.next.retry": "重试",
     "work-brief.next.skip": "稍后处理",
     "work-brief.next.skipped-toast": "已标记为稍后处理，可随时清除标记。",
-    "work-brief.next.stale-note": "目标内容已变化，此步骤已失效。请让助理按最新情况重新准备。",
+    "work-brief.next.stale-note": "此步骤已失效。请让助理根据最新情况重新准备。",
     "work-brief.next.state.done": "已完成",
     "work-brief.next.state.failed": "执行失败",
     "work-brief.next.state.handed": "已标记为交给助理",

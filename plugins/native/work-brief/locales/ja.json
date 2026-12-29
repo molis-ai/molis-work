@@ -112,7 +112,7 @@
     "work-brief.next.retry": "再試行",
     "work-brief.next.skip": "あとで",
     "work-brief.next.skipped-toast": "後で対応する項目として記録しました。いつでも解除できます。",
-    "work-brief.next.stale-note": "対象の内容が変わったため、このステップは実行できません。アシスタントに最新の内容で準備し直すよう依頼してください。",
+    "work-brief.next.stale-note": "このステップは無効になりました。最新の状況に合わせて準備し直すようアシスタントに依頼してください。",
     "work-brief.next.state.done": "完了",
     "work-brief.next.state.failed": "失敗",
     "work-brief.next.state.handed": "アシスタントへの依頼として記録済み",

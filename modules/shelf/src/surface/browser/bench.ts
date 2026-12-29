@@ -3,9 +3,9 @@ import { joinClips, saveSettings } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
 import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { expandShelfStage, flushEdit, focusEditor, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
+import { expandShelfStage, flushEdit, focusEditor, paintPreview, syncShelfStage } from "./preview.js";
 import { putClick } from "./put.js";
-import { applySnapshot, paintLists } from "./rows.js";
+import { applySnapshot, stopEdit, paintLists } from "./rows.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
 

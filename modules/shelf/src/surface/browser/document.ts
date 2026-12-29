@@ -5,8 +5,8 @@ import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { isChildPreview, isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { focusEditor, stopEdit, turnSlide } from "./preview.js";
-import { applySnapshot, followElsewhere, load } from "./rows.js";
+import { focusEditor, turnSlide } from "./preview.js";
+import { applySnapshot, stopEdit, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
 
@@ -87,8 +87,15 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     try { await stopEdit(page); } catch { focusEditor(page); }
     return;
   }
-  if (page.editing) return;
   if (closest(event, INPUTS + ",select,.mw-media-zoom")) return;
+  if (page.editing) {
+    if (!matchesPanelKey(page, event, "delete")) return;
+    event.preventDefault();
+    const id = page.selected?.item_id;
+    try { await stopEdit(page); } catch { focusEditor(page); return; }
+    if (id && page.selected?.item_id === id && !page.editing && page.lifetime.alive) await deleteSelection(page);
+    return;
+  }
   if (stageBusy(page)) return;
   if (page.bench.dataset.expanded === "true" && event.key === "Escape") {
     event.preventDefault();

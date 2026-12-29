@@ -4,8 +4,8 @@ import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit
 import { benchClick } from "./bench.js";
 import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
 import { actionOrder, clipById, itemById, renderBar, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfContext, syncShelfStage, turnSlide } from "./preview.js";
-import { applySnapshot, paintLists, setMultiMode, updateFoot } from "./rows.js";
+import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, syncShelfContext, syncShelfStage, turnSlide } from "./preview.js";
+import { applySnapshot, stopEdit, paintLists, setMultiMode, updateFoot } from "./rows.js";
 import { cancelJob, runJob } from "./run.js";
 
 const uiText = globalThis.t;

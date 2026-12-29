@@ -4,7 +4,7 @@ import { escText, escapeAttr, read } from "./dom.js";
 import { chordLabel } from "../../hotkeys.js";
 import { useNote } from "./material-use.js";
 import { batch, cap, clipById, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type ShelfTab, type Snapshot } from "./model.js";
-import { paintPreview, syncOpenRow, syncShelfStage } from "./preview.js";
+import { flushEdit, paintPreview, syncOpenRow, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
 const CLIP_PREVIEW = 3;
@@ -209,6 +209,16 @@ function keepSelection(page: ShelfPage): void {
   }
 }
 
+/** The list can have moved on while an unchanged editor kept the copy it opened. */
+export async function stopEdit(page: ShelfPage): Promise<void> {
+  const base = page.editBase;
+  await flushEdit(page);
+  if (!page.editing || base !== page.editBase || !page.lifetime.alive) return;
+  page.editing = false;
+  if (page.selected && itemById(page, page.selected.item_id) !== page.selected) applySnapshot(page, page.snapshot);
+  else paintPreview(page);
+}
+
 export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {
   if (!page.lifetime.alive) return;
   page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!.hidden = true;
@@ -260,7 +270,10 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
     const { shelfItem, shelfClip } = row.dataset;
     page.directory.querySelector<HTMLElement>(shelfItem ? `[data-shelf-item="${CSS.escape(shelfItem)}"]` : `[data-shelf-clip="${CSS.escape(shelfClip!)}"]`)?.focus({ preventScroll: true });
   }
-  if (inHand) return;
+  if (inHand) {
+    if (page.editing && page.selected) page.textCache.delete(page.selected.item_id);
+    return;
+  }
   if (openPart(page) === before) { renderBar(page, page.lastBarKind); return; }
   if (page.bench.dataset.expanded === "true") syncShelfStage(page);
   page.textVersion++;

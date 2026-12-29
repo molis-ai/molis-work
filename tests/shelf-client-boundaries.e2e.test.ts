@@ -584,6 +584,34 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
+test("Leaving an unchanged editor uses the new copy or closes a removed preview", async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, requests, shelf } = browser;
+  const first = (await shelf.snapshot()).materials[0]!;
+  const refresh = () => evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+  const edit = async () => {
+    await evaluate("document.querySelector('[data-shelf-edit]').click()");
+    await waitFor("document.querySelector('[data-shelf-editor]')");
+  };
+  const done = () => evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await evaluate(`document.querySelector('[data-shelf-item="${first.item_id}"]').click()`);
+  await waitFor("document.querySelector('[data-shelf-edit]').checkVisibility()");
+  await edit();
+  await shelf.writeCopy(first.item_id, "other window", hashBytes(shelf.readFile(first.item_id).bytes));
+  await refresh();
+  assert.notEqual(await evaluate("document.querySelector('[data-shelf-editor]').value"), "other window");
+  await done();
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('other window')");
+  await edit();
+  await shelf.hide(first.item_id);
+  await refresh();
+  assert.equal(await evaluate("document.querySelector('[data-shelf-editor]').value"), "other window");
+  await done();
+  await waitFor("document.querySelector('[data-shelf-stage-workspace]').hidden");
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
+  assert.equal(requests.includes("POST /api/platform/shelf/items/" + first.item_id + "/edit"), false);
+});
+
 test("Finishing a shelf edit keeps typing during the first save, including when a file lands", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { evaluate, waitFor, delayFile, requests, shelf } = browser;
@@ -601,7 +629,7 @@ test("Finishing a shelf edit keeps typing during the first save, including when 
     firstDraft.value = 'first'; firstDraft.dispatchEvent(new Event('input', { bubbles:true })); ${edit}.click()`);
   await held.started;
   await evaluate(`firstDraft.value += ' + later'; firstDraft.dispatchEvent(new Event('input', { bubbles:true }));
-    ${edit}.dispatchEvent(new KeyboardEvent('keydown', { key:'Backspace', code:'Backspace', bubbles:true, cancelable:true }));
+    firstDraft.dispatchEvent(new KeyboardEvent('keydown', { key:'Backspace', code:'Backspace', bubbles:true, cancelable:true }));
     const drop = new DataTransfer(); drop.items.add(new File(['new'], 'second.txt', { type:'text/plain' }));
     firstDraft.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:drop }))`);
   await waitFor(`document.querySelector('[data-shelf-name="second.txt"]')`);
@@ -663,8 +691,11 @@ test("an editor nobody sees never writes one material into another: left before 
   await open();
   await evaluate(`${edit}.click()`);
   await waitFor(editor);
+  await evaluate("(() => { const box = document.querySelector('[data-shelf-editor]'); box.value = 'typed before hiding'; box.dispatchEvent(new Event('input', {bubbles:true})); })()");
   await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true, cancelable: true }))");
   await waitFor(`!${row(first.item_id)} && ${row(second.item_id)}?.checkVisibility()`);
+  const savedAt = requests.indexOf(`POST /api/platform/shelf/items/${first.item_id}/edit`);
+  assert.ok(savedAt >= 0 && savedAt < requests.indexOf(`POST /api/platform/shelf/items/${first.item_id}/hide`));
   await pick(second.item_id);
   await evaluate(`${row(third.item_id)}.querySelector('[data-shelf-row-action=hide]').click()`);
   await waitFor(`!${row(third.item_id)}`);

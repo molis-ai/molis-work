@@ -556,12 +556,6 @@ export async function flushEdit(page: ShelfPage): Promise<void> {
   }
 }
 
-export async function stopEdit(page: ShelfPage): Promise<void> {
-  await flushEdit(page);
-  page.editing = false;
-  paintPreview(page);
-}
-
 export async function startEdit(page: ShelfPage): Promise<void> {
   const item = page.selected;
   if (!item || !isEditable(item) || stageBusy(page) || page.editLoading) return;

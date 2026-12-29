@@ -1,6 +1,6 @@
 {
-  "revision": "92cb69e088f056236024e40769dc150272e73646",
-  "generatedAt": "2026-12-29T07:50:49Z",
+  "revision": "2bbebbeef19cb6332e063ea18620165ca1b69aed",
+  "generatedAt": "2026-12-29T07:53:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/92cb69e088f056236024e40769dc150272e73646/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2bbebbeef19cb6332e063ea18620165ca1b69aed/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10139,10 +10139,6 @@
     {
       "number": 4591,
       "title": "终端首次启动不再让同一份安装被判为有变化"
-    },
-    {
-      "number": 4592,
-      "title": "仅在项目选择页等待键盘提示，恢复项目主页的搜索回归测试"
     },
     {
       "number": 4594,

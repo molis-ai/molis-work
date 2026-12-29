@@ -417,7 +417,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const viewListeners = new Set<() => void>();
   const leaveMenu = () => { if (host.menus.isOpen("projects")) close(); };
   const actions = host.matters;
-  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
+  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, stream: (path, signal, onProgress) => request.stream(host.route(path), { body: {}, signal, onProgress }), toast: (message, isErr) => host.showToast(message, isErr),
     undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast),
     openObject: host.openObject, openPage: () => { const opened = openMatters(); leaveMenu(); return opened; },
     openPlace: place => { actions.openPlace(place); leaveMenu(); },

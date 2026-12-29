@@ -29,6 +29,8 @@ import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@mol
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { answerPluginRouteStream } from "./plugin-route-operations.js";
+import { responseAbortSignal } from "./web-entry-actions.js";
 import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { handlePersonActionRoutes, invokePersonPageAction } from "./side-files-http.js";
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-home-http.js";
@@ -319,6 +321,17 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["relations/undo", relationActions.undo as ActionDefinition],
 ]);
 
+/** 「检查事项关联」: the page is told which matter is being read, line by line, and leaving it or pressing 「停止」 stops the reading. */
+async function handleRelationsCheck(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
+  if (url.pathname !== "/api/mainline/relations/check" || request.method !== "POST") return false;
+  const signal = responseAbortSignal(response);
+  await readLocalWebBody(request, 1_000);
+  return answerPluginRouteStream(response, async emit => {
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot have the person's work items read", { text_key: "common.error.forbidden" });
+    return { status: 200, body: await invokePersonPageAction(host, project, relationActions.check, {}, signal, false, emit) as unknown as Record<string, unknown> };
+  });
+}
+
 
 /** Enough for a page to know whether what it shows of the matters is still so. */
 export interface MainlineSummary { readonly revision: string; readonly has_items: boolean; readonly current: string | null; readonly source_kinds: readonly string[] }
@@ -424,6 +437,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
 export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
+  if (await handleRelationsCheck(request, response, url, host, project)) return true;
   return handlePersonActionRoutes(request, response, url, host, project, {
     prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person",
     readsMaterial: (definition, body) => definition === mainlineItemActions.holdsBind && projectMaterial((body as { subject?: ActionSubject } | null)?.subject?.kind),

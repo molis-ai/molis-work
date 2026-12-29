@@ -14,33 +14,45 @@ const button = (label: string, attrs: Record<string, string>, variant: "primary"
 
 /**
  * How two matters bear on each other, in one line of words at the end of the later one's row: pressed, both come to the front (`renderMatterScene`).
- * `words`: what is said, with the name in it apart. `order`: that is which of the two goes first. `undo`: it was just put away.
+ * `words`: what is said, with the name in it apart. `order`: that is which of the two goes first. `suggested`: an assistant says so, from what it read.
+ * `undo`: it was just put away.
  */
-export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly undo?: true }
-/** A row that is one of the two, by its `matter_id`. `link`: the words, on both: the later one says them, and where there is no room at its end the first one does, under it. */
+export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly suggested?: true; readonly undo?: true }
+/** `matter_id`: the matter a row is of, on the first row of each. `pair`: it is one of the two that are drawn together. `link`: the words, on both: the later one says them, and where there is no room at its end the first one does, under it. */
 export interface Linkable { readonly pair?: "first" | "later"; readonly matter_id?: string; readonly link?: MatterLinkView }
-const pairOf = ({ pair, matter_id = "" }: Linkable) => pair ? ` data-mt-pair="${pair}" data-mt-matter="${e(matter_id)}"` : "";
+const pairOf = ({ pair, matter_id }: Linkable) => (pair ? ` data-mt-pair="${pair}"` : "") + (matter_id === undefined ? "" : ` data-mt-matter="${e(matter_id)}"`);
 /** Two threads that come together, where the rows themselves are not drawn together. */
 const THREADS = `<svg viewBox="0 0 40 20" aria-hidden="true">${[0, 1, 2, 3].map(at => `<path d="M1 ${3 + at * .6}C14 ${2 + at * 3} 20 ${14 - at * 2} 39 ${9.4 + at * .5}M1 ${17 - at * .6}C14 ${18 - at * 3} 20 ${6 + at * 2} 39 ${10.6 - at * .5}"/>`).join("")}</svg>`;
 export function renderMatterLink({ pair, link }: Linkable): string {
   if (!pair || !link) return "";
-  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}<span>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
-  return link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false">${words}</button>`;
+  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}${link.suggested ? icon("sparkles") : ""}<span>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
+  return link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false"${link.suggested ? ` aria-label="${e(t.text("workbench.matters.link-suggested", { words: link.words.join("") }))}"` : ""}>${words}</button>`;
 }
 
-/** Two matters side by side over the page they are on, and across from them what it is about and what can be done. `mark`: what is said under a name. `says`: what the one that is `on` says; without an id, it is said whichever is. */
+/**
+ * Two matters side by side over the page they are on, and across from them what it is about and what can be done. `mark`: what is said under a name.
+ * `says`: what the one that is `on` says; without an id, it is said whichever is. `reads`: what is written in each, word for word, with the few words
+ * in it to hold against the other's. `title`: what it came to, once it is answered.
+ */
 export interface MatterSceneView {
   readonly label: string;
   readonly names: readonly { readonly id: string; readonly name: string; readonly mark: string; readonly on: boolean }[];
   readonly caption: string;
   readonly thing?: string;
+  readonly title?: string;
+  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string }[];
   readonly says: readonly { readonly id: string; readonly lines: readonly string[] }[];
   readonly actions: string;
 }
 export const renderSceneChoice = (what: string, label: string): string => `<button class="mt-scene-choice" type="button" data-mt-scene="${what}">${e(label)}</button>`;
 export const renderSceneSays = (says: MatterSceneView["says"]): string => says.map(({ id, lines }) => `<div data-of="${e(id)}">${lines.map(line => `<p>${e(line)}</p>`).join("")}</div>`).join("");
-export const renderMatterScene = ({ names, caption, thing, says, actions }: MatterSceneView): string => names.map(one => `<button class="mt-scene-name" type="button" data-mt-scene-of="${e(one.id)}" tabindex="${one.on ? 0 : -1}" aria-pressed="${one.on}" aria-label="${e([one.name, one.mark].filter(Boolean).join(" · "))}"><span class="mt-scene-word">${e(one.name)}</span><small>${e(one.mark)}</small></button>`).join("")
-  + `<div class="mt-scene-side"><p>${e(caption)}</p>${thing === undefined ? "" : `<button class="mt-scene-thing" type="button" data-mt-scene="thing" aria-label="${e(t.text("workbench.matters.link-open", { thing }))}"><span>${e(thing)}</span>${icon("external")}</button>`}<div class="mt-scene-says" aria-live="polite">${renderSceneSays(says)}</div><div class="mt-scene-acts">${actions}</div></div>`
+/** What an assistant read in one of the two: the words to compare, large, and the sentence they are in. */
+const renderSceneReads = (reads: NonNullable<MatterSceneView["reads"]>): string => reads.map(({ id, quote, mark }) => {
+  const at = quote.indexOf(mark);
+  return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p>${at < 0 ? e(quote) : `${e(quote.slice(0, at))}<b>${e(mark)}</b>${e(quote.slice(at + mark.length))}`}</p></div>`;
+}).join("");
+export const renderMatterScene = ({ names, caption, thing, title, reads, says, actions }: MatterSceneView): string => names.map(one => `<button class="mt-scene-name" type="button" data-mt-scene-of="${e(one.id)}" tabindex="${one.on ? 0 : -1}" aria-pressed="${one.on}" aria-label="${e([one.name, one.mark].filter(Boolean).join(" · "))}"><span class="mt-scene-word">${e(one.name)}</span><small>${e(one.mark)}</small></button>`).join("")
+  + `<div class="mt-scene-side"><p>${e(caption)}</p>${thing === undefined ? "" : `<button class="mt-scene-thing" type="button" data-mt-scene="thing" aria-label="${e(t.text("workbench.matters.link-open", { thing }))}"><span>${e(thing)}</span>${icon("external")}</button>`}${title === undefined ? "" : `<strong class="mt-scene-title" role="status">${e(title)}</strong>`}${reads ? `<div class="mt-scene-reads">${renderSceneReads(reads)}</div>` : ""}<div class="mt-scene-says" aria-live="polite">${renderSceneSays(says)}</div><div class="mt-scene-acts">${actions}</div></div>`
   + renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("common.control.close"), attrs: { "data-mt-scene": "close" } });
 
 export interface PathSourceView { readonly icon: PluginIconName; readonly plugin: string; readonly title: string }
@@ -238,6 +250,13 @@ export const renderAwayGroups = (groups: readonly AwayGroupView[]): string => gr
   + awayNotes(group.notes) + `</div></section>`).join("");
 /** The end of either face in the personal space: which projects are on it, and the way to choose them. */
 export const renderAwayFoot = (joined: string, notes: readonly string[]): string => `${awayNotes(notes)}<div class="mt-away">${joined ? `<span>${e(joined)}</span>` : ""}<button type="button" data-mt-away aria-expanded="false">${e(t.text(joined ? "workbench.matters.away-change" : "workbench.matters.away-open"))}</button></div>`;
+
+/** The end of either face: how the person has their matters read and compared, what that is at, or what came of it. */
+export interface MatterCheckView { readonly words: string; readonly name?: string; readonly action?: { readonly do: "check" | "stop"; readonly label: string }; readonly state: "idle" | "going" | "done" }
+export const renderMatterCheck = ({ words, name, action, state }: MatterCheckView): string => {
+  const press = action ? `<button type="button" data-mt-check="" data-do="${action.do}">${e(action.label)}</button>` : "", said = `<span${state === "idle" ? "" : ' role="status"'}>${e(words)}${name ? `<b>${e(name)}</b>` : ""}</span>`;
+  return `<div class="mt-check" data-state="${state}">${state === "idle" ? press + said : said + press}</div>`;
+};
 
 /** The projects at the front of the page: their names, and across from them what the one looked at has now and what joining it means. */
 export interface AwaySceneView {

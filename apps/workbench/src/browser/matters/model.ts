@@ -117,15 +117,14 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
 /** The words at the end of the later one already say what it waits for, unless whether that is done is not known. */
 const saysOrder = (view: MainlineViewResponse, { pair, matter_id, link }: Linkable) => pair === "later" && link?.order === true && !view.mainline.orders.some(({ then, first_unread }) => then === matter_id && first_unread);
 
-/** Which rows are the two that are drawn together: the first row of each matter, as they stand on the page. With one of them not there, neither is. */
+/** Which row stands for each matter, the first one it has on the page, and which are the two that are drawn together. With one of them not there, neither is. */
 function pairing(linked: Linked | undefined, view: MainlineViewResponse, matters: readonly (string | undefined)[]): (matter: string | undefined) => Linkable {
   const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], link = linked && linkView(linked, id => itemName(view, id)), taken = new Set<string>();
-  if (!linked || at.some(one => one < 0)) return () => ({});
-  const first = at[0]! < at[1]! ? linked.a : linked.b;
+  const first = linked && at.every(one => one >= 0) ? at[0]! < at[1]! ? linked.a : linked.b : undefined;
   return matter => {
-    if (matter === undefined || matter !== linked.a && matter !== linked.b || taken.has(matter)) return {};
+    if (matter === undefined || taken.has(matter)) return {};
     taken.add(matter);
-    return { pair: matter === first ? "first" : "later", matter_id: matter, ...(link ? { link } : {}) };
+    return first === undefined || matter !== linked!.a && matter !== linked!.b ? { matter_id: matter } : { pair: matter === first ? "first" : "later", matter_id: matter, ...(link ? { link } : {}) };
   };
 }
 
@@ -268,7 +267,7 @@ export function buildPathView(input: PathProjectionInput): PathView {
   // A matter behind another one is one row, whatever is asked in it: it comes up as a whole.
   const waits = new Set<string>(), coming = read.ahead.filter(({ way, key, item_id = key }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
   const pair = pairing(input.linked, view, [stage?.item_id, ...rest.map(step => step.item_id), ...coming.map(step => step.item_id), ...still.flat()]);
-  const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.matter_id === undefined ? "" : itemName(view, it.matter_id); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
+  const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.pair === undefined || it.matter_id === undefined ? "" : itemName(view, it.matter_id); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
   const nowPaired = now && stage ? pair(stage.item_id) : {};
   // One whose turn has come says so where it stands, though something else is before the person.
   const next = rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));

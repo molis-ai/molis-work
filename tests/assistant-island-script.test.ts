@@ -811,6 +811,46 @@ class MiniElement {
   getClientRects() { return []; }
 }
 
+test("an ordinary conversation result opens in its own space before a same-ID local preview can take it", () => {
+  const thread = Object.assign(new MiniElement("div"), { closest: () => null });
+  const work = { ...assistantWorkFixture, scope: { kind: "project", project_id: "personal" } };
+  const subject = { kind: "todo_item", id: "same/id & number" };
+  const item = { subject, open: { surface: "todo", id: subject.id }, title: "Personal note" };
+  const session = { signal: new AbortController().signal, project: { id: "project-b" }, works: [work], curId: work.work_id,
+    view: { work, rounds: [], objects: [item], cards: [], reviews: [] } };
+  const doc = Object.assign(new EventTarget(), { activeElement: null, body: new MiniElement("body"), createElement: (tag: string) => new MiniElement(tag) });
+  const visited: string[] = [], local: string[] = [], notices: string[] = [];
+  const preview = (event: Event) => { local.push("preview"); event.preventDefault(); };
+  doc.addEventListener("molis:side-open", preview);
+  const conv = assistantModule("conversation", {
+    t, document: doc, window: listener, location: { assign: (url: string) => visited.push(url) },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, HTMLElement: MiniElement, Element: MiniElement, AbortController, CustomEvent, crypto,
+  }).createConversation({
+    paintJump: noop, reaskQuestion: noop, showError: noop, reviews: {}, adoptView: () => true, poll: noop, render: noop, reload: noop,
+    input: new MiniElement("textarea"), showWorkError: noop, connection: { connectionCard: noop }, api: noop, readText: t.text,
+    redoWithSkills: noop, when: noop, getWork: () => work, receipts: {}, thread, kit: {}, session, reading: noop,
+    host: { route: String, openItem: (_surface: string, id: string) => local.push(id), showToast: (text: string) => notices.push(text) },
+  });
+  conv.showObject(item);
+  assert.deepEqual(local, []);
+  assert.equal(visited.length, 1);
+  const url = new URL(visited[0]!, "https://work.invalid");
+  assert.equal(url.pathname, "/projects/personal/");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { openObject: subject.kind, openItem: subject.id });
+  conv.showObject({ ...item, open: undefined });
+  conv.showObject({ ...item, subject: { kind: "web_page", id: "https://example.invalid/" } });
+  assert.equal(notices.length, 2);
+  assert.equal(visited.length, 1);
+  session.project.id = work.scope.project_id;
+  conv.showObject(item);
+  doc.removeEventListener("molis:side-open", preview);
+  conv.showObject(item);
+  session.curId = "new-work";
+  conv.showObject(item);
+  assert.deepEqual(local, ["preview", subject.id]);
+  assert.equal(visited.length, 1);
+});
+
 test("a card with the same words uses the new revision on the next click", async () => {
   const thread = new MiniElement("div"), input = new MiniElement("textarea");
   const work = { ...assistantWorkFixture, work_id: "card-owner" };

@@ -17,6 +17,12 @@ interface Options {
   objects: { row(subject: Subject): Promise<string | null>; peek(subject: Subject, trigger: HTMLElement): Promise<void> | void; here(): boolean };
 }
 
+/** Resolve the subject with its original owner. A web page is not a workbench destination. */
+export function openWorkSubject(project: string, { kind, id }: Subject, host: Host, readText: ReadText) {
+  if (webPageAddress({ kind, id })) { host.showToast?.(readText("workbench.initialization.object-has-no-page")); return; }
+  location.assign(objectLink(project, { kind, id }));
+}
+
 /**
  * Several things on one card, in the round that made it (decision 132). Its actions are the round's own action cards, shown here instead of
  * under one another; its objects are looked at through the conversation's own list.
@@ -32,11 +38,7 @@ export function createWorkCards({ session, api, host, readText, renderCard, rend
   function mount(node: HTMLElement, work: AssistantWork, id: string): WorkCardView | undefined {
     const project = work.scope.project_id, held = () => cardOf(session.view, id), path = workApiPath(work.work_id, "/work-cards/" + encodeURIComponent(id));
     const cardFor = (card: string) => session.view?.cards.find(one => one.card_id === card);
-    const openThere = ({ kind, id }: Subject) => {
-      // Only the original project can resolve this object. A web page is not a workbench destination.
-      if (webPageAddress({ kind, id })) { host.showToast?.(readText("workbench.initialization.object-has-no-page")); return; }
-      location.assign(objectLink(project, { kind, id }));
-    };
+    const openThere = (subject: Subject) => openWorkSubject(project, subject, host, readText);
     return host.positions?.workCard?.(node, {
       row: objects.row,
       look: (subject, trigger) => objects.here() ? void objects.peek(subject, trigger) : openThere(subject),

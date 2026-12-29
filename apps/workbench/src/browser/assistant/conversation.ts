@@ -1,5 +1,6 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -17,7 +18,7 @@ import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
-import { createWorkCards } from "./work-cards.js";
+import { createWorkCards, openWorkSubject } from "./work-cards.js";
 import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, Subject, View } from "./types.js";
 
 // CUI-03 and D-41 measure the laid out message, independent of script or line count.
@@ -494,21 +495,26 @@ export function createConversation(options: Options) {
   const sidePanelHere = () => document.body.hasAttribute("data-side-open");
   const sidePreview = (target: object) => !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "files", target, focus: false }, cancelable: true }));
   const openOnItsPage = (open: NonNullable<AssistantWorkObject["open"]>, title: string, where: string) => {
-    const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin);
-    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id);
-    // A server refuses an address that is too long, and then nothing opens: the name is what can be left out.
-    if (encodeURIComponent(title).length <= ADDRESS_NAME_LIMIT) url.searchParams.set("openTitle", title);
-    location.assign(url.pathname + url.search);
+    // Only a local fallback needs a display name. The destination reads its own title when changing projects.
+    const named = session.project?.id === where && encodeURIComponent(title).length <= ADDRESS_NAME_LIMIT;
+    location.assign(objectLink(where, { surface: open.surface, id: open.id, ...(named ? { title } : {}) }));
   };
   let follow: ReturnType<NonNullable<typeof window.molisFollow>> | undefined;
   const scrollOwner = () => follow ??= window.molisFollow?.(thread, { onChange: paintJump });
   const nearBottom = () => scrollOwner()?.state !== "detached";
   const sources = answerSources(thread, session, host, api, readText, () => scrollOwner()?.release());
   const showObject = (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => {
+    const work = session.view?.work;
+    if (!work || work.work_id !== session.curId) return;
+    const project = work.scope.project_id;
+    if (session.project?.id !== project) {
+      if (!object.open) { host.showToast?.(readText("workbench.assistant-reading.no-look"), true); return; }
+      return openWorkSubject(project, object.subject, host, readText);
+    }
     const origin = thread.closest("[data-max], [data-pair-requested]") && sidePanelHere() ? sources.objectOrigin() : undefined;
     if (sidePreview({ subject: object.subject, title: object.title, open: object.open, origin })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title);
-    else if (object.open) openOnItsPage(object.open, object.title, session.view?.work.scope.project_id || "personal");
+    else if (object.open) openOnItsPage(object.open, object.title, project);
   };
   const { copyFrom, bindReviewCode, bindText, drawReply, appendReply, clearBubble } = createReplyBindings(options, sources, showObject);
   const { materialTitle, materialGlyph, attachmentChip, sayUse } = createAttachmentChips(kit, readText, sources, ({ object }, trigger) => { if (object) void options.openGiven({ kind: object.kind, id: object.id }, trigger); }, options.readAgain, () => !options.getWork()?.archived);

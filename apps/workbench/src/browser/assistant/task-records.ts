@@ -1,7 +1,7 @@
 import type { AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderRecordPath, renderRecordTabs, renderStepWork, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "./stage.js";
-import type { createSubtaskEntry } from "./subtask-entry.js";
+import type { AssistantTaskPage, createSubtaskEntry } from "./subtask-entry.js";
 import type { Api, Host, ReadText, Session } from "./types.js";
 import { boardOf, childOf, childTitle, childWho, verified, type Child } from "./work-stream.js";
 
@@ -18,6 +18,7 @@ interface RecordLink {
 }
 
 export interface TaskRecordOptions {
+  openOnItsPage: AssistantTaskPage["openSession"];
   session: Session; host: Host; api: Api; workKind: string; island: HTMLElement; panel: HTMLElement; thread: HTMLElement;
   say: ReadText; signal: AbortSignal; subtasks: ReturnType<typeof createSubtaskEntry>;
   jump(target: HTMLElement): void; release(): void; paint(): void; show(): void; earlier(): Promise<void>; endTerminal(): void;
@@ -263,6 +264,10 @@ export function taskRecords(options: TaskRecordOptions) {
     const task = find(id), view = session.view;
     if (!task || !view || !verified(session.board)) return;
     const elsewhere = task.holder?.kind === "external" || task.holder?.kind === "job" ? task.holder.open : undefined;
+    if (elsewhere && view.work.scope.project_id !== session.project?.id) {
+      options.openOnItsPage(elsewhere, task.title, view.work.scope.project_id);
+      return;
+    }
     if (elsewhere && host.openItem) { host.openItem(elsewhere.surface, elsewhere.id, task.title); return; }
     const key = taskKeyOf(task);
     select(key, { ...links.get(key), key, id, title: task.title, binding: taskBinding(task), child: childOf(task, view), origin: from });

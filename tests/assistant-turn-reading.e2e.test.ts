@@ -5,6 +5,7 @@ import test from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { openWork, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -28,6 +29,44 @@ export async function say(page: SendBrowser, text: string, work_id?: string, mat
   assert.ok(sent.work, JSON.stringify(sent));
   return { work: sent.work.work_id, run: sent.run_id };
 }
+
+test("CUI-27: a result in a personal conversation viewed from a project opens the personal to-do", { timeout: 120_000 }, async t => {
+  const title = "核对我的报名资料";
+  const page = await sendBrowser(t, true, ["todo"], { script: [
+    change("todo.items.create", TODO_PLUGIN_ID, { title }), { text: "已记下。" },
+  ] });
+  if (!page) return;
+  await enablePersonalPlugin(page.web, TODO_PLUGIN_ID);
+  const { work } = await page.web.post<{ work: { work_id: string } }>("/api/assistant/send",
+    { text: "帮我记一条个人待办，核对我的报名资料", request_id: "personal-result-open", scope: "personal" });
+  const id = work.work_id;
+  const pending = await waitWork(page, id, view => !!view.reviews.length || view.work.state === "completed");
+  for (const review of pending.reviews) {
+    await page.web.post(`/api/assistant/works/${id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
+  }
+  const view = await waitWork(page, id, current => current.work.state === "completed");
+  const result = view.rounds[0]!.made?.find(item => item.subject.kind === "todo_item");
+  assert.ok(result);
+  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
+  await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  await openWork(page, id);
+  const trigger = `[data-round="${view.rounds[0]!.run_id}"] [data-made-open]`;
+  await page.waitFor(`document.querySelector('${trigger}')?.checkVisibility()`);
+  assert.equal(await page.evaluate("document.body.dataset.projectId"), page.projectId);
+  const child = await pluginFrameBrowser(t, page, TODO_PLUGIN_ID);
+  const opened: string[] = [];
+  await page.command("Network.enable", {}, page.sessionId);
+  const off = page.on("Network.requestWillBeSent", event => {
+    const request = event.request as { url: string; postData?: string };
+    if (request.url.endsWith("/api/mainline/open") && request.postData && JSON.parse(request.postData).subject?.id === result.subject.id)
+      opened.push(new URL(request.url).pathname);
+  });
+  try {
+    await page.navigate(() => page.click(trigger));
+    await child.waitFor(`document.querySelector('[data-todo-field=title]')?.value === ${JSON.stringify(title)}`, 20_000);
+    assert.deepEqual(opened, ["/projects/personal/api/mainline/open"]);
+  } finally { off(); }
+});
 
 test("134-4 what a round made stays under its own answer, a refusal is no failure, and nothing follows a round that did nothing", { timeout: 120_000 }, async t => {
   let document_id = "";

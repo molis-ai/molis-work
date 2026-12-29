@@ -17,7 +17,7 @@ test("122-3 what usually changes along and has not this time is told in the two 
   await f.open(0);
   await show("all");
   assert.deepEqual(await f.kinds(), ["affected open"]);
-  const inside = (id: string) => `${FACE} [data-mt-item="${id}"] [data-mt-link]`, press = async (id: string) => { await click(`${FACE} [data-mt-refs="${id}"]`); await waitFor(`!!document.querySelector('${inside(id)}')`); };
+  const inside = (id: string) => `${FACE} [data-mt-item="${id}"] [data-mt-link]`, press = async (id: string) => { await click(`${FACE} [data-mt-open="${id}"]`); await waitFor(`!!document.querySelector('${inside(id)}')`); };
 
   await t.test("it is a hint: the page draws nothing for it, and each matter says it of its own thing", async () => {
     await press(signup);
@@ -30,7 +30,7 @@ test("122-3 what usually changes along and has not this time is told in the two 
     await click(inside(signup)); await waitFor(stands);
     assert.deepEqual(await said(`${SCENE} .mt-scene-word`), ["更新入场指引", "报名页加场次"]);
     assert.deepEqual(await said(`${SCENE} .mt-scene-side > p`), ["最近 5 次修改「入场指引」，有 4 次在 30 分钟内也修改了「报名页」"]);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-times')].map(one => [one.querySelectorAll('span').length, [...one.querySelectorAll('[data-not]')].map(time => time.textContent)])`), [[5, []], [5, ["30 分钟内未修改"]]]);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-times')].map(one => [one.querySelectorAll('span').length, [...one.querySelectorAll('[data-not]')].map(time => time.textContent.replace(/^\\d+月\\d+日/u, 'M月D日'))])`), [[5, []], [5, ["M月D日 30 分钟内未修改"]]]);
     assert.match((await said(`${SCENE} .mt-scene-times b`)).join("|"), /^今天 \d{2}:\d{2} 修改\|这次尚未修改$|^昨天 \d{2}:\d{2} 修改\|这次尚未修改$/u);
     assert.deepEqual([await said(`${SCENE} .mt-scene-says p`), await said(`${SCENE} .mt-scene-acts button`)], [["请核对「报名页」这次是否需要修改。"], ["打开「报名页」", "这次无需修改"]]);
     assert.equal(await evaluate(KEPT_IN), true);
@@ -60,6 +60,13 @@ test("122-3 what usually changes along and has not this time is told in the two 
     await click(inside(signup)); await waitFor(stands);
     assert.deepEqual([await evaluate("document.documentElement.scrollWidth <= innerWidth"), await evaluate(KEPT_IN)], [true, true]);
     await shot("along-4-narrow");
+    // What can be done stands below the fold there: it comes clear of the bar at the bottom.
+    await evaluate(`document.querySelector('${SCENE}').scrollTop = 10000`);
+    await shot("along-5-narrow-end");
+    await click(`${SCENE} [data-mt-scene=pass]`);
+    await waitFor(`${away} && !!document.querySelector('${FACE} [data-mt-link-undo]')`);
+    await click(`${FACE} [data-mt-link-undo]`);
+    await waitFor(`!!document.querySelector('${inside(signup)}')`);
   });
 
   await t.test("once it is changed as well, nothing is said any more", async () => {

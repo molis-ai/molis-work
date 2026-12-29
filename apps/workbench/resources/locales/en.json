@@ -17132,7 +17132,7 @@
     "workbench.matters.rel-goes-along": "“{theirs}” changed, and “{mine}” usually changes with it",
     "workbench.matters.rel-goes-other": "“{theirs}” in “{name}” usually changes with “{mine}” and hasn’t yet",
     "workbench.matters.habit-counted": "Of the last {of} times “{first}” changed, “{then}” changed within 30 minutes {n} times",
-    "workbench.matters.habit-not": "Not within 30 minutes",
+    "workbench.matters.habit-not": "{day}, not within 30 minutes",
     "workbench.matters.habit-not-yet": "Not changed this time",
     "workbench.matters.habit-check": "Check whether “{thing}” needs a change this time.",
     "workbench.matters.habit-skip": "No change needed this time",

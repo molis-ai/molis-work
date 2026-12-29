@@ -15833,7 +15833,7 @@
     "workbench.matters.rel-goes-along": "常与「{mine}」一起修改的「{theirs}」已修改",
     "workbench.matters.rel-goes-other": "常与「{mine}」一起修改的「{theirs}」尚未修改，在「{name}」中",
     "workbench.matters.habit-counted": "最近 {of} 次修改「{first}」，有 {n} 次在 30 分钟内也修改了「{then}」",
-    "workbench.matters.habit-not": "30 分钟内未修改",
+    "workbench.matters.habit-not": "{day} 30 分钟内未修改",
     "workbench.matters.habit-not-yet": "这次尚未修改",
     "workbench.matters.habit-check": "请核对「{thing}」这次是否需要修改。",
     "workbench.matters.habit-skip": "这次无需修改",

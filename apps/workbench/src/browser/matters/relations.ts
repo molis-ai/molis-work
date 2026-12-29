@@ -113,7 +113,7 @@ function habitView(linked: Linked, { days, things, now }: NonNullable<Relation["
     // The first of the two was changed, and the other one was not this time, whichever stands at the top.
     const [first, then] = things, went = then.times.filter(at => at !== null).length, day = (at: string) => format.date(at, "month-day");
     return { label: said, names, caption: t.text("workbench.matters.habit-counted", { of: first.times.length, n: went, first: first.subject.title, then: then.subject.title }),
-      reads: [a, b].map(id => { const { subject, times } = thingOf(id); return { id, quote: "", mark: subject.title, times: times.map(at => at === null ? t.text("workbench.matters.habit-not") : day(at)), not: new Set(times.flatMap((at, index) => at === null ? [index] : [])),
+      reads: [a, b].map(id => { const { subject, times } = thingOf(id); return { id, quote: "", mark: subject.title, times: times.map((at, index) => at === null ? t.text("workbench.matters.habit-not", { day: day(first.times[index]!) }) : day(at)), not: new Set(times.flatMap((at, index) => at === null ? [index] : [])),
         now: id === first.item_id ? t.text("workbench.matters.link-changed", { when: moment(now) }) : t.text("workbench.matters.habit-not-yet") }; }),
       says: [{ id: "", lines: [t.text("workbench.matters.habit-check", { thing: then.subject.title })] }], actions: primary(t.text("workbench.matters.link-open", { thing: then.subject.title }), "thing") + renderSceneChoice("pass", t.text("workbench.matters.habit-skip")) };
   }

@@ -9,7 +9,7 @@ declare global {
 }
 
 import { createHash } from "node:crypto";
-export { createExecutionLifetime, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
+export { createExecutionLifetime, createKeyedQueue, type KeyedQueue, readBoundedBody, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
@@ -82,7 +82,7 @@ export { askForRecord, judgmentNotAnswered, ruleStillServes } from "./judgments.
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
-export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, isExactAction, sameActionReference, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
+export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, isExactAction, sameActionReference, sha256CanonicalJson, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, createPluginRouteBinder, projectRouteFields, routeJsonObject, routePageQuery, type PluginRouteBinder, type PluginRouteBinderOptions } from "./routes.js";

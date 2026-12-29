@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   AgentMemoryCandidateCapability, AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryCaller,
   AgentMemoryChange, AgentMemoryEntry, AgentMemoryFormationInput, AgentMemoryFormationResult,
@@ -33,7 +33,7 @@ export function formatMemoryDate(locale: string | (() => string | undefined) | u
 
 /** Check whether an unknown thrown value carries a specific string `code`. */
 export const isErrorCode = (error: unknown, code: string): boolean =>
-  !!error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === code;
+  errorCode(error) === code;
 
 /** One stored row that cannot be read, damaged or written in a newer shape. The rows next to it still can. */
 export const isUnreadableRow = (error: unknown): boolean =>

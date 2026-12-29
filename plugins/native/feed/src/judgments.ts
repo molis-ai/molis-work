@@ -1,7 +1,7 @@
 import { ActionError, modelReadsAction, objectLink, sameSlotRule, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { askForRecord, redactSecrets, ruleStillServes, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { askForRecord, redactSecrets, ruleStillServes, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PLUGIN_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "./constants.js";
 import type { FeedHydrate } from "./helpers.js";
@@ -115,7 +115,7 @@ export function createFeedJudgments({ projectId, feed, judgments, hydrate, commi
           if (!await stands(provenance!.function)) continue;
           let item;
           try { item = await read(subject.id); }
-          catch (error) { if (error instanceof Error && "code" in error && error.code === "feed.item_not_found") continue; throw error; }
+          catch (error) { if (errorCode(error) === "feed.item_not_found") continue; throw error; }
           if (feedCaptureSubjectRevision(item) === provenance!.subject_revision) recommendations.push({ item_id: item.item_id, suggested_behavior_ids: [...suggested_behavior_ids] });
         }
         return { recommendations };

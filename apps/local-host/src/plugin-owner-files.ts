@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmdirSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
 import { open as openAsync } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { type PluginDefinition, pluginErrors, type PluginOwnerFilesClient, type PluginOwnerFilesDeclaration, type PluginOwnerFilesWriter, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginOrPlatformId, isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -16,7 +16,7 @@ export const ownerFileErrors = defineErrorCodes("host", {
   owner_file_invalid: "invalid", owner_file_unsafe: "forbidden", owner_file_exists: "conflict", owner_file_changed: "conflict",
   owner_file_no_space: "unavailable", owner_file_busy: "conflict",
 });
-export const ownerFileHasCode = (error: unknown, code: string) => error instanceof Error && "code" in error && error.code === code;
+export const ownerFileHasCode = (error: unknown, code: string) => errorCode(error) === code;
 export const unsafeOwnerFile = () => ownerFileErrors.owner_file_unsafe("Unsafe owner file path or node type", { key: "workbench.plugin-owner-files.error.unsafe" });
 
 export function ownerFileSegments(relative: string): string[] {

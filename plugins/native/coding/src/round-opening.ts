@@ -1,7 +1,7 @@
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { QUESTION_REASK, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
 import { codingData } from "./model-data.js";
 import { noticeFields, requestWords } from "./words.js";
@@ -20,7 +20,7 @@ const ANSWERED_GO_ON = JSON.stringify({ source: "outcome-answer", written_by: "p
 function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
   if (body.continued_from === undefined) return undefined;
   const value = body.continued_from;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+  if (!isRecord(value)) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
   const ref = value as Record<string, unknown>;
   if (Object.keys(ref).some(key => key !== "session_id" && key !== "run_id") || ref.session_id !== sessionId
     || typeof ref.run_id !== "string" || !ref.run_id || ref.run_id.length > 200) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });

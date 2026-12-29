@@ -1,3 +1,4 @@
+import { isRecord } from "./json-value.js";
 import { isDeepStrictEqual } from "node:util";
 import type { JsonValue, JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 
@@ -9,7 +10,7 @@ export function assertJson(value: unknown, fail: JsonSchemaFailure): asserts val
 }
 
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
@@ -51,7 +52,7 @@ function assertSchemaAtDepth(schema: unknown, fail: JsonSchemaFailure, depth: nu
 }
 
 function assertSchemaShape(schema: unknown, fail: JsonSchemaFailure, depth: number): asserts schema is JsonSchema {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema) || depth > 24) fail("invalid_schema", "Expected a bounded schema object");
+  if (!isRecord(schema) || depth > 24) fail("invalid_schema", "Expected a bounded schema object");
   const shape = schema as Record<string, unknown>;
   if (Object.hasOwn(shape, "anyOf")) {
     for (const key of Object.keys(shape)) if (key !== "anyOf" && key !== "description" && key !== "enum" && key !== "const") fail("invalid_schema", `Unsupported schema keyword: ${key}`);
@@ -85,7 +86,7 @@ function assertSchemaShape(schema: unknown, fail: JsonSchemaFailure, depth: numb
   if (shape.type === "array") assertSchemaAtDepth(shape.items, fail, depth + 1);
   if (shape.type === "object") {
     const properties = shape.properties, required = shape.required;
-    if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+    if (!isRecord(properties)) {
       fail("invalid_schema", "Objects require properties");
     }
     if (!Array.isArray(required) || required.some(key => typeof key !== "string" || !Object.hasOwn(properties, key)) || new Set(required).size !== required.length) {
@@ -157,7 +158,7 @@ function matchValue(schema: JsonSchema, value: unknown, fail: JsonSchemaFailure,
       value.forEach((item, index) => matchValue(schema.items, item, fail, `${path}[${index}]`));
       break;
     case "object": {
-      if (!value || typeof value !== "object" || Array.isArray(value)) mismatch("expected object");
+      if (!isRecord(value)) mismatch("expected object");
       const record = value as Record<string, unknown>;
       for (const key of schema.required) if (!Object.hasOwn(record, key)) mismatch(`missing ${key}`);
       for (const key of Object.keys(record)) {

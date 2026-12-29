@@ -297,6 +297,12 @@ export function isValidPortName(value: unknown): value is string {
   return typeof value === "string" && PORT_TOKEN.test(value);
 }
 
+/** Whether two records or declarations name one artifact type at one schema version. */
+export function sameArtifactType(left: ArtifactTypeAt, right: ArtifactTypeAt): boolean {
+  return left.artifact_type_id === right.artifact_type_id && left.schema_version === right.schema_version;
+}
+type ArtifactTypeAt = { readonly artifact_type_id: string; readonly schema_version: number };
+
 export function portTypeKey(artifactTypeId: string, schemaVersion: number): string {
   return `${artifactTypeId}@${schemaVersion}`;
 }

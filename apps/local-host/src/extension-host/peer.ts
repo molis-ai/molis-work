@@ -12,6 +12,7 @@
  *
  * Bundled into the worker: nothing but this directory.
  */
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { decode, encode, FunctionTable, sendError, type Answer, type CallMessage } from "./marshal.js";
 
 type Call = CallMessage & { readonly t: "call" };
@@ -61,8 +62,6 @@ export interface PeerSide<Binding> {
   receiveResult?(value: unknown, binding: Binding | undefined): unknown;
 }
 
-const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
-  && typeof (value as { then?: unknown }).then === "function";
 
 export class Peer<Binding> {
   /** This side's functions the other side holds. */
@@ -324,7 +323,7 @@ export class Peer<Binding> {
       this.side.send({ t: "answer", id: call.id, answer: { error: sendError(error, accepted ? accepted.binding : null) } });
       return;
     }
-    if (!thenable(result)) {
+    if (!isThenable(result)) {
       this.#answer(call.id, () => ({ value: encode(result, this.table, accepted!.binding) }), accepted.binding);
       return;
     }

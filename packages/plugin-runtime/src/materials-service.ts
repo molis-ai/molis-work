@@ -3,7 +3,7 @@ import { ActionError, defineErrorCodes, type ActionExecutionContext } from "@mol
 import type { MaterialSourceContent, PluginLocalPageRequest, PluginManifest, PluginMaterialDocumentsRequest, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialsClient, PluginOriginalContent, PluginOriginalRangeContent, PluginOriginalRangeRequest, PluginOriginalRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialExtractorEntry, MaterialExtractorQuery, MaterialDocumentBatch, MaterialExtraction, MaterialSource, MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { currentPluginAction, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
+import { currentPluginAction, inPluginInstance, pluginInvocationReadOnly, type PluginInstance, effectWithin, joinedSignal } from "./action-scope.js";
 
 const errors = defineErrorCodes("plugin", {
   materials_action_required: "forbidden", materials_permission_undeclared: "forbidden", materials_action_not_concurrent: "forbidden",
@@ -104,7 +104,7 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     const limits = request.limits && { ...request.limits };
     const ocrLanguages = Array.isArray(request.ocrLanguages) ? [...request.ocrLanguages] : request.ocrLanguages;
     // Use `scope.signal` (merged caller + activation/revocation signal, C-09), never raw `caller.signal`.
-    const signal = AbortSignal.any([scope.signal, requested].filter(item => item !== undefined));
+    const signal = joinedSignal(scope.signal, requested);
     const current = () => {
       // Caller/request abort first, then the instance's own error (SHF-IO-S05 / RAC-27), then activation revocation (`scope.signal`, C-09).
       caller.signal?.throwIfAborted();
@@ -113,7 +113,7 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
       gate.requireGrant(permission);
       scope.signal?.throwIfAborted();
     };
-    const beforeEffect = async () => { current(); await caller.beforeEffect(); current(); };
+    const beforeEffect = effectWithin(scope, current);
     await beforeEffect();
     let result: T;
     try {

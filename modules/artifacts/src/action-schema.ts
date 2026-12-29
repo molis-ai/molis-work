@@ -1,7 +1,7 @@
 // Shared schemas and input projections for artifact module actions and the plugin-facing artifact client.
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, nullableSchema as nullable, objectSchema as object, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1, pattern: "\\S" } as const;
@@ -93,7 +93,7 @@ const CONSUMABLE_FILTER_KEYS = new Set(Object.keys(pluginArtifactContracts.list.
 /** Strips `undefined` values from declared optional filter keys before schema validation while keeping invalid or undeclared fields intact. */
 export function normalizeConsumableFilter(value: unknown): unknown {
   if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  if (!isRecord(value)) return value;
   const normalized: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (entry === undefined && CONSUMABLE_FILTER_KEYS.has(key)) continue;

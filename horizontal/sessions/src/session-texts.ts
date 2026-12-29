@@ -13,7 +13,7 @@ import {
   type ExternalSessionTextSearchInput,
   type ExternalSessionTextSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, subjectContextPage, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type { SessionsPorts } from "./ports.js";
@@ -47,7 +47,7 @@ export class SessionTexts {
     assertPersonalCaller(caller);
     const { session, tool } = await precheckHistoryRead({ session_key: request.subject_id }, caller, true, this.store, this.ports).catch(error => {
       // A mention does not say more about a session it may not read than that it is not there.
-      throw (error as { code?: string }).code === "sessions.not_allowed" ? errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" }) : error;
+      throw errorCode(error) === "sessions.not_allowed" ? errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" }) : error;
     });
     const entry = buildSearchEntry(session, tool);
     const head = [`Tool: ${tool.display_name}`, ...(session.directory_path ? [`Directory: ${session.directory_path}`] : []), `Last activity: ${session.last_activity_at}`].join("\n");

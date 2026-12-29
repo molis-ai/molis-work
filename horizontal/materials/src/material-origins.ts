@@ -16,7 +16,7 @@ import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-cont
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
-import { createInFlightCoalescer, pageCursor, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { createInFlightCoalescer, pageCursor, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, type HomeTables, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { activationPartition } from "./activation-partition.js";
 
@@ -88,7 +88,7 @@ function registration(home: string, identity: string[]): Registration {
 }
 
 function fileFailure(error: unknown): never {
-  const code = (error as NodeJS.ErrnoException)?.code;
+  const code = errorCode(error);
   if (code === "ENOENT" || code === "ENOTDIR") throw materialOriginalErrors.missing("Original file moved or deleted", { key: "workbench.material.error.original-missing" });
   throw materialOriginalErrors.unreadable("Cannot read original file", { key: "workbench.material.error.original-unreadable" });
 }

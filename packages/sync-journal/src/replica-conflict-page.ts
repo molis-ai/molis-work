@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createHash } from 'node:crypto';
 import type { SyncLocalProtection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -39,7 +40,7 @@ export function readReplicaConflictPage(adapter: SyncReplicaAdapter, after?: Rep
 
 // The public multi-owner cursor predates SQLite paging and compares JavaScript UTF-16 code units.
 function compare(a: { key: string; waiting?: boolean }, b: { key: string; waiting?: boolean }): number {
-  return Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key));
+  return Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key);
 }
 
 export function forwardConflictPages<T extends SyncReplicaAdapter>(source: SyncReplicaAdapter, wrapper: T): T {

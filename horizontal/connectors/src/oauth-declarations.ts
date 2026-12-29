@@ -1,7 +1,8 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, urlCarriesCredentials, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
   OAuthClientAuth,
   OAuthContextDeclaration,
@@ -392,7 +393,7 @@ function textAt(value: unknown, pointer: string): string {
   let current = value;
   for (const token of oauthPointerTokens(pointer)) {
     if (Array.isArray(current) && /^\d+$/u.test(token)) current = current[Number(token)];
-    else if (current && typeof current === "object" && !Array.isArray(current) && Object.hasOwn(current, token)) current = (current as OAuthDeclarationJson)[token];
+    else if (isRecord(current) && Object.hasOwn(current, token)) current = (current as OAuthDeclarationJson)[token];
     else return "";
   }
   if (typeof current === "string") return current.trim();
@@ -411,7 +412,7 @@ function valuesAt(value: unknown, path: readonly string[]): string[] | null {
     for (const item of value) all.push(...(valuesAt(item, rest) ?? []));
     return all;
   }
-  const next = value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, head) ? (value as OAuthDeclarationJson)[head] : undefined;
+  const next = isRecord(value) && Object.hasOwn(value, head) ? (value as OAuthDeclarationJson)[head] : undefined;
   return next === undefined ? null : valuesAt(next, rest);
 }
 
@@ -568,7 +569,7 @@ export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfigu
   if (server?.endpointPattern && endpoint.origin !== new URL(server.endpoint).origin) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint origin differs from the confirmed origin", { key: "workbench.connectors.error.endpoint-origin" });
   const localAllowed = isLoopbackHttpUrl(endpoint) && (custom || testing || server?.loopback === true);
   if (endpoint.protocol !== "https:" && !localAllowed) throw connectorErrors["connector.mcp.configuration"]("MCP transport requires HTTPS or local HTTP", { key: "workbench.connectors.error.address-invalid" });
-  const host = endpoint.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(endpoint.hostname);
   if (endpoint.protocol === "https:" && !testing && isIP(host) && !publicAddress(host)) throw connectorErrors["connector.mcp.configuration"]("Remote MCP endpoint is private", { key: "workbench.connectors.error.address-public" });
   return endpoint.href;
 }

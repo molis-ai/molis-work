@@ -46,9 +46,9 @@ function page(locale = "zh") {
 }
 
 const conflict = (revision: string) => "<<<<<<< Main\nmain-" + revision + "\n=======\ncopy-" + revision + "\n>>>>>>> Copy\n";
-const view = (revision: string, selectable = false, workspace_id = "main") => ({
+const view = (revision: string | undefined, selectable = false, workspace_id = "main") => ({
   workspace_id, source_path: "Copy", target_path: "Main", branch: "feature",
-  files: [{ path: ["story.txt"], revision, selectable, target: "modified", ...(!selectable ? { conflict: { clean: false, merged_text: conflict(revision) } } : {}) }],
+  files: [{ path: ["story.txt"], ...(revision ? { revision } : {}), selectable, target: "modified", ...(!selectable && revision ? { conflict: { clean: false, merged_text: conflict(revision) } } : {}) }],
 });
 
 async function integrate(locale?: string) {
@@ -158,4 +158,36 @@ for (const reason of ["other workspace", "missing file", "close", "dispose"]) te
     assert.ok(!list.querySelectorAll("textarea").some(node => node.value.includes("Not for")));
   }
   assert.equal(posts.length, 0);
+});
+
+test("Coding C6: a skipped file without a revision cannot join the selected file or stop it going for review", async () => {
+  const { list, prepare, posts, refresh } = await integrate();
+  const preview = view("chosen", true);
+  const skipped = { ...view(undefined).files[0]!, path: ["logo.png"], reason: "Binary file" };
+  const omitted = { ...preview.files[0]!, path: ["not-now.txt"] };
+  await refresh(Promise.resolve({ ...preview, files: [skipped, omitted, ...preview.files] }));
+  const checks = list.querySelectorAll("input");
+  assert.ok(checks[0]!.disabled && !checks[0]!.checked);
+  assert.ok(list.querySelectorAll("p").some(node => node.textContent === skipped.reason));
+  checks[1]!.choose(true);
+  checks[2]!.choose(true);
+  checks[1]!.choose(false);
+  assert.ok(!prepare.disabled);
+  prepare.click();
+  await setImmediate();
+  assert.deepEqual(posts.map(post => post.files), [[{ path: ["story.txt"], revision: "chosen" }]]);
+});
+
+test("Coding C6: no file with a reviewable version leaves preparation unavailable", async () => {
+  const { list, prepare, posts, refresh, use } = await integrate();
+  await refresh(Promise.resolve(view("chosen", true)));
+  use().choose(true);
+  assert.ok(!prepare.disabled);
+  const skipped = view(undefined);
+  await refresh(Promise.resolve({ ...skipped, files: [...skipped.files, { ...view(undefined, true).files[0]!, path: ["other.txt"] }] }));
+  assert.ok(list.querySelectorAll("input").every(node => node.disabled && !node.checked));
+  assert.ok(prepare.disabled);
+  prepare.click();
+  await setImmediate();
+  assert.deepEqual(posts, []);
 });

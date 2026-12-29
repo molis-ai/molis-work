@@ -216,7 +216,7 @@ export function worktrees(ports: WorktreePorts): Worktrees {
 /** One file changed in the worktree, as `GET …/integration` lists it. */
 interface IntegrationFile {
   readonly path: readonly string[];
-  readonly revision: string;
+  readonly revision?: string;
   readonly selectable: boolean;
   readonly target: "added" | "modified" | "deleted";
   readonly reason?: string;
@@ -310,12 +310,12 @@ function drawPicks(state: Integration, picks: HTMLElement, editor: HTMLTextAreaE
 }
 
 /** The editor a person finishes a conflicted file in; a conflict block still in it keeps the file out of the hand-over. */
-function openMerge(state: Integration, key: string, file: IntegrationFile, conflict: NonNullable<IntegrationFile["conflict"]>, merge: HTMLElement, restore?: boolean) {
+function openMerge(state: Integration, key: string, revision: string, conflict: NonNullable<IntegrationFile["conflict"]>, merge: HTMLElement, restore?: boolean) {
   const { lifetime } = state.ports;
   const editor = el("textarea", "", "mw-textarea coding-merge-editor"), status = el("p"), use = el("label", "", "mw-check-row"), useCheck = el("input");
   editor.rows = Math.min(18, Math.max(6, conflict.merged_text.split("\n").length + 1));
   editor.spellcheck = false;
-  editor.value = state.drafts.get(key)?.get(file.revision) ?? conflict.merged_text;
+  editor.value = state.drafts.get(key)?.get(revision) ?? conflict.merged_text;
   editor.setAttribute("aria-label", uiText.text("coding.integration.merge-label", { path: key }));
   useCheck.type = "checkbox";
   useCheck.checked = restore === true;
@@ -330,12 +330,12 @@ function openMerge(state: Integration, key: string, file: IntegrationFile, confl
     useCheck.disabled = blocked;
     if (edited) {
       const versions = state.drafts.get(key) ?? new Map<string, string>();
-      versions.set(file.revision, editor.value);
+      versions.set(revision, editor.value);
       state.drafts.set(key, versions);
       state.operation = "";
     }
     if (blocked) useCheck.checked = false;
-    if (useCheck.checked) state.selection.set(key, file.revision);
+    if (useCheck.checked) state.selection.set(key, revision);
     else state.selection.delete(key);
     if (edited) rememberIntegration(state);
     update(state);
@@ -380,12 +380,14 @@ function fileRow(state: Integration, file: IntegrationFile, previous: ReadonlyMa
   const label = el("label", "", "mw-check-row"), check = el("input");
   check.type = "checkbox";
   check.className = "mw-check";
-  check.disabled = !file.selectable;
-  check.checked = file.selectable && previous.get(key) === file.revision;
+  const { revision } = file;
+  check.disabled = !file.selectable || !revision;
+  check.checked = !check.disabled && previous.get(key) === revision;
   check.setAttribute("aria-label", uiText.text("coding.integration.file-label", { path: key }));
-  if (check.checked) state.selection.set(key, file.revision);
+  if (check.checked && revision) state.selection.set(key, revision);
   lifetime.listen(check, "change", () => {
-    if (check.checked) state.selection.set(key, file.revision);
+    if (check.disabled || !revision) return;
+    if (check.checked) state.selection.set(key, revision);
     else state.selection.delete(key);
     state.operation = "";
     rememberIntegration(state);
@@ -399,8 +401,8 @@ function fileRow(state: Integration, file: IntegrationFile, previous: ReadonlyMa
   // Both sides changed this file: a three-way merge a person finishes, never the worktree's version over the main one.
   const conflict = file.conflict;
   const drafts = state.drafts.get(key);
-  for (const [revision, text] of drafts ?? []) {
-    if (conflict && revision === file.revision) continue;
+  for (const [version, text] of drafts ?? []) {
+    if (conflict && version === revision) continue;
     const previousDraft = el("details", "", "coding-integration-diff");
     const copy = el("textarea", "", "mw-textarea coding-merge-editor");
     copy.readOnly = true;
@@ -410,18 +412,18 @@ function fileRow(state: Integration, file: IntegrationFile, previous: ReadonlyMa
     previousDraft.append(el("summary", title), copy);
     row.append(previousDraft);
   }
-  if (conflict) {
+  if (conflict && revision) {
     const merge = el("div", "", "coding-merge"), open = el("button", conflict.clean ? uiText.text("coding.integration.merge-view") : uiText.text("coding.integration.merge-resolve"), "mw-btn");
     open.type = "button";
     row.append(merge);
-    if (drafts?.has(file.revision)) {
-      openMerge(state, key, file, conflict, merge, previous.get(key) === file.revision);
+    if (drafts?.has(revision)) {
+      openMerge(state, key, revision, conflict, merge, previous.get(key) === revision);
       return row;
     }
     merge.append(open);
     lifetime.listen(open, "click", () => {
       open.remove();
-      openMerge(state, key, file, conflict, merge);
+      openMerge(state, key, revision, conflict, merge);
     });
   }
   return row;
@@ -442,7 +444,7 @@ async function refreshIntegration(state: Integration) {
       state.drafts.clear();
       state.selection.clear();
     }
-    const readable = new Set(data.files.filter(file => file.selectable || file.conflict).map(file => file.path.join("/")));
+    const readable = new Set(data.files.filter(file => file.revision && (file.selectable || file.conflict)).map(file => file.path.join("/")));
     for (const key of state.drafts.keys()) if (!readable.has(key)) state.drafts.delete(key);
     state.view = data;
     state.workspace = data.workspace_id;
@@ -474,15 +476,19 @@ async function refreshIntegration(state: Integration) {
 async function prepare(state: Integration) {
   const { ports, message } = state, { lifetime, api } = ports, view = state.view;
   if (state.busy || state.reading || !view) return;
+  const files = view.files.flatMap(({ path, revision, conflict, selectable }) => {
+    const key = path.join("/");
+    if (!revision || state.selection.get(key) !== revision) return [];
+    const resolution = conflict ? state.drafts.get(key)?.get(revision) : undefined;
+    if (!selectable && resolution === undefined) return [];
+    return [{ path, revision, ...(resolution !== undefined ? { resolution } : {}) }];
+  });
+  if (!files.length) return;
   state.busy = true;
   message.textContent = uiText.text("coding.integration.preparing");
   update(state);
   state.operation ||= crypto.randomUUID();
   const at = state.ticket;
-  const files = view.files.filter(file => state.selection.get(file.path.join("/")) === file.revision).map(file => {
-    const resolution = file.conflict ? state.drafts.get(file.path.join("/"))?.get(file.revision) : undefined;
-    return { path: file.path, revision: file.revision, ...(resolution !== undefined ? { resolution } : {}) };
-  });
   try {
     await postChunkedJson({ operation_id: state.operation, files }, body => api(state.endpoint, "POST", body));
     state.operation = "";

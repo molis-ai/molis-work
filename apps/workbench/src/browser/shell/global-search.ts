@@ -149,6 +149,8 @@ interface SearchState {
   ime: boolean;
   from: HTMLElement | null;
   res: SearchResults;
+  memoryRead?: Promise<SearchResults["memories"]>;
+  appending?: boolean;
   seq: number;
   openSeq: number;
   tDeb: ReturnType<typeof setTimeout> | undefined;
@@ -173,7 +175,6 @@ const searchRequest = <T>(s: SearchState, path: string, body: unknown) =>
 const MEMORIES = 5;
 /** Found where they are kept, and opened beside the page; a page without that place lists none. */
 async function findMemories(s: SearchState, query: string): Promise<SearchResults["memories"]> {
-  if (!document.querySelector("[data-side-memory]")) return [];
   const spaces = s.scope === "personal" ? [MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID]
     : s.scope === "project" && s.host.projectId ? [s.host.projectId] : undefined;
   const input = { query, limit: MEMORIES, spaces };
@@ -187,6 +188,26 @@ async function findMemories(s: SearchState, query: string): Promise<SearchResult
     return "failed";
   }
 }
+
+/** Memories belong to the query and scope, independently of which page of hits is arriving. */
+function readMemories(s: SearchState) {
+  if (!document.querySelector("[data-side-memory]")) {
+    s.res = { ...s.res, memories: [] };
+    return;
+  }
+  const read = findMemories(s, s.res.query);
+  s.memoryRead = read;
+  s.res = { ...s.res, memories: "loading" };
+  void read.then((memories) => {
+    if (read !== s.memoryRead || !s.dlg.open) return;
+    s.memoryRead = undefined;
+    s.res = { ...s.res, memories };
+    renderPalette(s);
+  });
+}
+
+const needsRetry = (res: SearchResults) =>
+  res.status === "error" || res.sources.some((source) => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
 
 const openMobileDoc = (host: SearchHost) => {
   if (matchMedia("(max-width: 600px)").matches) host.setMobileView("document");
@@ -248,6 +269,8 @@ function resetQuery(s: SearchState) {
   s.hover = false;
   s.tries = 0;
   s.note = "";
+  s.memoryRead = undefined;
+  s.appending = false;
   s.res = emptyResults(s.input.value.trim());
   renderPalette(s);
   if (s.res.query) s.tDeb = setTimeout(() => void runQuery(s), 140);
@@ -307,16 +330,15 @@ function renderPalette(s: SearchState) {
     ...content,
     ...(s.home ? [] : buildLocalGroups(query)),
   ];
-  const incomplete =
-    s.res.status === "error" ||
-    s.res.sources.some((source) => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
+  const incomplete = needsRetry(s.res) || s.res.memories === "failed";
+  const waiting = s.res.status === "loading" || s.res.memories === "loading";
   const retryButton =
     incomplete && s.res.status !== "loading"
       ? '<button type="button" class="mw-btn mw-btn--ghost" data-global-search-retry>' +
         escapeHtml(globalThis.t.text("common.control.retry")) +
         "</button>"
       : "";
-  const noContent = Boolean(query && !content.length && s.res.status === "done" && !incomplete);
+  const noContent = Boolean(query && !content.length && !waiting && !incomplete);
   const widen =
     noContent && s.scope !== "everywhere" && s.scopes.includes("everywhere")
       ? '<button class="mw-btn mw-btn--ghost global-search-ask" type="button" data-global-search-widen>' +
@@ -369,7 +391,7 @@ function renderPalette(s: SearchState) {
   }
   if (!ordered.length) {
     s.list.innerHTML =
-      (query && s.res.status === "loading") || incomplete
+      waiting || incomplete
         ? retryButton
         : '<p class="global-search-empty">' +
           escapeHtml(globalThis.t.text("workbench.global-search.no-matching-items")) +
@@ -380,27 +402,24 @@ function renderPalette(s: SearchState) {
     s.input.removeAttribute("aria-activedescendant");
     return;
   }
-  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, create + ask);
+  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen + ask, create);
   paintSelection(s);
   presentDrawn(s);
 }
 
 async function runQuery(s: SearchState, append = false) {
   const { query } = s.res;
-  clearTimeout(s.tRet);
   if (!query || !s.dlg.open) return;
+  if (append && (!s.res.next || s.appending || s.res.status === "loading")) return;
+  clearTimeout(s.tRet);
   const seq = ++s.seq;
+  s.appending = append;
+  if (!append && !s.memoryRead) readMemories(s);
   if (!append && s.res.status !== "loading") {
     s.res = { ...s.res, status: "loading", error: "" };
     renderPalette(s);
   }
   try {
-    if (!append)
-      void findMemories(s, query).then((memories) => {
-        if (seq !== s.seq || !s.dlg.open) return;
-        s.res = { ...s.res, memories };
-        renderPalette(s);
-      });
     const result = await searchRequest<SearchQueryResponse>(s, "/api/search/query", {
       query,
       scope: s.scope,
@@ -432,6 +451,8 @@ async function runQuery(s: SearchState, append = false) {
     if (seq !== s.seq || !s.dlg.open) return;
     s.res = { ...s.res, status: "error", error, failedAppend: append };
     renderPalette(s);
+  } finally {
+    if (seq === s.seq) s.appending = false;
   }
 }
 
@@ -565,6 +586,11 @@ function bindSearchPaletteEvents(s: SearchState) {
     if (target.closest<HTMLButtonElement>("[data-global-search-retry]")) {
       event.preventDefault();
       input.focus();
+      if (s.res.memories === "failed") {
+        readMemories(s);
+        renderPalette(s);
+        if (!needsRetry(s.res)) return;
+      }
       void runQuery(s, s.res.failedAppend === true);
       return;
     }

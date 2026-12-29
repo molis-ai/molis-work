@@ -17,7 +17,7 @@ export type PaletteItem = { id: string; title: string; plugin: string } & (
 export type PaletteGroup = { label: string; items: PaletteItem[] };
 export interface SearchResults extends Pick<SearchQueryResponse, "hits" | "sources"> {
   /** The person's memories with these words in them, asked of their owner each time: the search index keeps no copy of a memory. */
-  memories: readonly PaletteItem[] | "failed";
+  memories: readonly PaletteItem[] | "loading" | "failed";
   projects: NonNullable<SearchQueryResponse["projects"]>;
   next: string | null;
   query: string;
@@ -45,7 +45,7 @@ export function buildRemoteGroups(remote: SearchResults): PaletteGroup[] {
     byPlugin.get(label)!.push({ kind: "hit", id: hit.subject.id, title: hit.title, plugin: label, hit });
   }
   const groups = [...byPlugin.entries()].map(([label, items]) => ({ label, items }));
-  return remote.memories.length && remote.memories !== "failed"
+  return typeof remote.memories !== "string" && remote.memories.length
     ? [...groups, { label: globalThis.t.text("workbench.memory-page.title"), items: [...remote.memories] }]
     : groups;
 }
@@ -106,6 +106,7 @@ export function formatSearchStatus(
         ),
       }),
     ];
+  if (remote.memories === "loading") return ["running", globalThis.t.text("workbench.global-search.searching")];
   // A project that is not open is not woken for a keystroke: say which ones were left out, so opening one is the person's choice.
   const closed = (remote.projects || []).filter((project) => !project.searched).map((project) => project.title);
   if (closed.length)
@@ -138,8 +139,8 @@ export function renderPaletteResultsHtml(
   selected: number,
   retryButton: string,
   next: string | null,
-  widen: string,
-  ask: string,
+  emptyActions: string,
+  create: string,
 ) {
   let index = 0;
   return (
@@ -197,13 +198,13 @@ export function renderPaletteResultsHtml(
         "</button>"
       : "") +
     // Tools matched but content did not: say so about content only, not as if nothing matched.
-    (ask || widen
+    (emptyActions
       ? '<p class="global-search-empty">' +
         escapeHtml(globalThis.t.text("workbench.global-search.no-content-matches")) +
         "</p>" +
-        widen +
-        ask
-      : "")
+        emptyActions
+      : "") +
+    create
   );
 }
 

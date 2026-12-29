@@ -59,21 +59,21 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     saved = current?.source_id ?? "";
     root.dataset.webSearchDefault = view.default_source;
     const name = current ? webSearchSourceLabel(current, globalThis.t.text) : globalThis.t.text("workbench.connection-lines.source-gone");
-    let selected = [...pick.options].find(entry => entry.value === saved);
-    if (!selected) {
-      selected = new Option(name, saved);
-      pick.add(selected);
+    // A service with no account becomes one or more accounts, and can go back again in another window.
+    const options = view.sources.map(source => {
+      const option = new Option(webSearchSourceLabel(source, globalThis.t.text), source.source_id);
+      option.dataset.state = source.state;
+      if (source.service_id) option.dataset.service = source.service_id;
+      option.disabled = source.kind === "service" && !forms.some(form => form.dataset.webSearchKey === source.service_id);
+      return option;
+    });
+    if (!current) {
+      const gone = new Option(name, "");
+      gone.disabled = true;
+      options.unshift(gone);
     }
-    selected.textContent = name;
-    selected.disabled = !current;
-    if (current) selected.dataset.state = current.state;
+    pick.replaceChildren(...options);
     root.querySelector(".connection-say.is-needed")?.remove();
-    // The Host forgets that the built-in search ran out once another source is chosen.
-    for (const left of pick.querySelectorAll<HTMLOptionElement>('option[data-state="quota_exhausted"]')) {
-      if (left.value === saved) continue;
-      left.dataset.state = "ready";
-      left.textContent = globalThis.t.text("workbench.connection-lines.builtin-search");
-    }
     const message = !current || view.default_unusable
       ? globalThis.t.text("workbench.connection-lines.search-stopped")
       : globalThis.t.text("workbench.connection-lines.search-now", { source: name });

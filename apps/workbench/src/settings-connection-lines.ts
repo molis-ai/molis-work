@@ -194,7 +194,9 @@ export function renderWebSearchSentence(view: WebSearchSettingsView | undefined,
   const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(webSearchSourceLabel(source, uiText.text))}</option>`;
   const gone = view.default_unusable && !view.sources.some(source => source.is_default) ? `<option value="" selected disabled>${uiText("workbench.connection-lines.source-gone")}</option>` : "";
   const pick = renderSelect({ optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });
-  const keys = view.sources.filter(source => source.kind === "service").map(source => {
+  // The last account can disappear while the picker is open. Keep one form per known service.
+  const services = new Map(view.sources.filter(source => source.service_id).map(source => [source.service_id, source]));
+  const keys = [...services.values()].map(source => {
     const card = cards.find(row => row.connector_id === source.service_id), label = uiText.text("workbench.connection-lines.key-of", { name: source.title });
     const help = "web-search-help-" + e(source.service_id);
     return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden>

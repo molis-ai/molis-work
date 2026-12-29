@@ -900,9 +900,10 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   const help = "Tavily 通过查询用量验证密钥，验证时不执行搜索。";
   cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined, auth_help: help });
   const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready" } as const, brave = { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave", state: "ready" } as const;
-  setSearch({ default_source: WORK, default_unusable: true, last_use: { source_id: "builtin:anysearch", title: "AnySearch", used_at: new Date().toISOString(), audience: "agent" }, sources: [{ ...builtin, is_default: false }, { ...brave, is_default: false },
+  const others = [{ ...brave, is_default: false },
     { source_id: ORPHAN, kind: "connection", service_id: "deepseek-search", title: "DeepSeek", state: "needs_attention", is_default: false },
-    { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false }] });
+    { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false }] as const;
+  setSearch({ default_source: WORK, default_unusable: true, last_use: { source_id: "builtin:anysearch", title: "AnySearch", used_at: new Date().toISOString(), audience: "agent" }, sources: [{ ...builtin, is_default: false }, ...others] });
   await open("notion");
   const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]", said = "document.querySelector('[data-web-search-said]')", engine = "document.querySelector('[data-browser-search-engine]')";
   const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
@@ -913,7 +914,7 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   await choose("builtin:anysearch");
   const first = await next();
   assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");
-  answer(first, { default_source: "builtin:anysearch", default_unusable: false, sources: [{ ...builtin, is_default: true }] });
+  answer(first, { default_source: "builtin:anysearch", default_unusable: false, sources: [{ ...builtin, is_default: true }, ...others] });
   await page.wait(`!${pick}.disabled`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
   assert.equal(await text(page, said), "网页搜索已切换为 内置搜索。");
@@ -1015,7 +1016,8 @@ test("ASC-54 web search reports the current account from the reply, including la
   const requested = { source_id: WORK, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: false } as const;
   const other = { source_id: HOME, kind: "connection", service_id: "tavily", title: "Tavily", account_label: "Design", state: "ready", is_default: true } as const;
   const pick = "document.querySelector('[data-web-search-pick]')", said = "document.querySelector('[data-web-search-said]')";
-  setSearch({ default_source: builtin.source_id, default_unusable: false, last_use: null, sources: [builtin, requested] });
+  const add = { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false } as const;
+  setSearch({ default_source: builtin.source_id, default_unusable: false, last_use: null, sources: [builtin, requested, add] });
   for (const locale of ["zh", "en", "ja"] as const) {
     setLocale(locale);
     await open("");
@@ -1024,8 +1026,10 @@ test("ASC-54 web search reports the current account from the reply, including la
       const change = await next();
       assert.deepEqual([change.url, JSON.parse(change.body)], ["/api/settings/web-search/default", { source_id: WORK }]);
       answer(change, { default_source: HOME, default_unusable: unavailable, last_use: null,
-        sources: [{ ...builtin, is_default: false }, requested, { ...other, state: unavailable ? "needs_attention" : "ready" }] });
+        sources: [{ ...builtin, is_default: false }, { ...requested, account_label: "Studio" }, { ...other, state: unavailable ? "needs_attention" : "ready" }] });
       await page.wait(`!${pick}.disabled && ${pick}.value === '${HOME}'`);
+      assert.deepEqual(await page.evaluate(`Array.from(${pick}.options, item => item.value)`), [builtin.source_id, WORK, HOME]);
+      assert.ok((await text(page, `${pick}.options[1]`)).includes("Studio"));
       const label = await text(page, `${pick}.selectedOptions[0]`);
       assert.ok(label.includes("Design") && label.includes("Tavily"));
       const message = await text(page, said);
@@ -1033,6 +1037,14 @@ test("ASC-54 web search reports the current account from the reply, including la
       else assert.ok(message.includes(label) && !message.includes("Brave"));
       assert.equal(pending(), 0);
     }
+    // Another window removes the last Brave account. The same picker can reconnect it without selecting it first.
+    await page.evaluate(`(${pick}.value = '${builtin.source_id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+    answer(await next(), { default_source: builtin.source_id, default_unusable: false, last_use: null, sources: [
+      builtin, { ...requested, source_id: "service:brave-search", kind: "service", state: "not_connected" }, { ...other, is_default: false }] });
+    await page.wait(`!${pick}.disabled && ${pick}.value === '${builtin.source_id}'`);
+    await page.evaluate(`(${pick}.value = 'service:brave-search', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+    assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-web-search-key=brave-search] input')"), true);
+    assert.equal(pending(), 0);
   }
   assert.deepEqual(exceptions, []);
 });
@@ -1054,6 +1066,7 @@ test("the built-in search that ran out of its free quota stops saying so as soon
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"), "a change that was not saved leaves it");
   await choose();
   answer(await next(), { default_source: HOME, default_unusable: false, sources: [
+    { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready", is_default: false },
     { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: true }] });
   await page.wait(`!${pick}.disabled && ${pick}.value === '${HOME}'`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);

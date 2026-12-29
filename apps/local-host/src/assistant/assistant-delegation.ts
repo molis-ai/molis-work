@@ -9,7 +9,7 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import type { NoticeContent } from "../notifications/person-notices.js";
+import type { NoticeContent } from "@molis-ai/molis-work-service-notifications";
 import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
 import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThere } from "./assistant-errors.js";
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";

@@ -1,10 +1,10 @@
+import { refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { ASSISTANT_WORK_KIND, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
 import { RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
-import { refusedAsUnreadable } from "@molis-ai/molis-work-app-workbench";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
@@ -20,7 +20,6 @@ import { pluginBehind } from "@molis-ai/molis-work-service-mainline";
 import { createActionDefinition, type ActionShape, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { checkedRoleSelection } from "./assistant-attachments.js";
 import type { AssistantService } from "./assistant-service.js";
-import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantThreads } from "./assistant-threads.js";
 
@@ -447,12 +446,9 @@ export const ASSISTANT_METHOD_ACTIONS = {
 /** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`). */
 const callingWork = (context: { audit_actor_id?: string }) => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
 
-export function registerAssistantRuleActions(registry: ActionRegistryPort, service: () => AssistantService, homeDirectory: string, extra: { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } = { definitions: [], handlers: [] }): () => void {
-  // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
-  // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
-  const records = computerRecordFileSource(homeDirectory);
+export function registerAssistantRuleActions(registry: ActionRegistryPort, service: () => AssistantService, extra: { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } = { definitions: [], handlers: [] }): () => void {
   const handlers: ActionHandlerBinding[] = [
-    ...records.handlers, ...extra.handlers,
+    ...extra.handlers,
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.list, async (_input, context) => ({ followups: service().followUps.shown(callingWork(context) ?? undefined) })),
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {
       const work = callingWork(context);
@@ -482,7 +478,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     }),
   ];
   return registry.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "助理", title_text: { owner: "workbench", key: "workbench.provider.assistant" }, kind: "system" },
-    definitions: [...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS), ...records.definitions, ...extra.definitions], handlers });
+    definitions: [...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS), ...extra.definitions], handlers });
 }
 
 type RelatedWork = AssistantRelatedWork & { readonly results?: readonly AssistantWorkObject[] };

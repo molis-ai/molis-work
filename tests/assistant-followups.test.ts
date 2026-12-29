@@ -19,7 +19,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { HostAssistantService as AssistantService } from "../apps/local-host/dist/assistant/assistant-host-service.js";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
@@ -63,7 +63,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     // Added the way the Assistant adds it: through its own action, attached to the work its round acts for.
     const actions = new ActionService();
-    registerAssistantRuleActions(actions, () => service, home);
+    registerAssistantRuleActions(actions, () => service);
     const caller = { actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` } as const;
     // A millisecond timestamp mistaken for a delay can be a valid JS Date outside the registry's format.
     await assert.rejects(actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "核对场地费", label: "稍后", after_seconds: 1_800_000_000_000 }),

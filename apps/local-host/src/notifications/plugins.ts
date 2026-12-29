@@ -1,19 +1,13 @@
-import type { NotificationChannelDeclaration, PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
+import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
+import type { PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginInstanceRecord, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginInvocation, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InstallationDirectoryClient } from "../installed-stage-identity.js";
 import { NOTIFICATIONS_WRITE_PERMISSION } from "../plugin-callers.js";
 import { withPersonNotices } from "./person-notices.js";
-
-/** The kind a plugin says something under: only one its own Manifest declares (S-notification-source). */
-export function declaredChannel(manifest: Pick<PluginManifest, "notifications" | "name">, channelId: unknown): NotificationChannelDeclaration {
-  const channel = manifest.notifications?.channels.find(one => one.channel_id === channelId);
-  if (!channel) throw pluginErrors.notification_channel_not_declared(`${manifest.name} does not declare notification kind ${String(channelId)} in notifications.channels`, { key: "common.error.invalid" });
-  return channel;
-}
 
 /** What a plugin says itself is kept apart by its key from what the Host says for it. */
 const OWN_KEY = "own:";

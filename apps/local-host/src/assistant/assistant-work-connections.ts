@@ -1,17 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import { type ActionReference, ActionError, type ActionDefinition, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionReference, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { connectorManagementActions, connectorRecordActions, listConnectorSettingsCards, type ManagedConnectorView, accountQuestion, isAccountQuestionId } from "@molis-ai/molis-work-service-connectors";
-import { homeCategoryAccounts, withWorkSkillConnections } from "../agent-definitions/skill-catalog.js";
+import { connectorManagementActions, connectorRecordActions, type ManagedConnectorView, accountQuestion, isAccountQuestionId, type CategoryAccounts } from "@molis-ai/molis-work-service-connectors";
 import { assistantErrors, assistantFailureWords, unavailableWords } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
-import type { AssistantCard, AssistantWorkConnection, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { HostPersonEntry } from "../project-host-ports.js";
-import { localWebActionContext, LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
-import { RUNTIME, workReference } from "./assistant-service-shared.js";
+import type { AssistantWorkConnection, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
+import { RUNTIME } from "./assistant-service-shared.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { pageByKey, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -22,25 +18,33 @@ import type { AssistantServicePorts } from "./assistant-service.js";
 
 export const workConnectionsKey = (workId: string) => `connection-choice:${workId}`;
 
+/** The person's connected accounts, as what a work does with them is bound to the ones it chose. */
+export interface WorkAccounts {
+  /** The accounts of each kind of connection the person has. */
+  byCategory(): Promise<CategoryAccounts>;
+  /** Reads Skills under one work's choices: `chosen` is its account of a kind, `used` hears each kind a Skill asks for. */
+  reading<T>(work: { chosen(category: string): string | null; used(category: string): void }, read: () => T): T;
+}
+
 type Choices = Pick<AssistantStore, "setting" | "setSetting">;
 
 function choicesOf(store: Choices, work: StoredWork): Record<string, string> {
   return JSON.parse(store.setting(work.actor_id, workConnectionsKey(work.work_id)) ?? "{}");
 }
 
-export function readWorkSkills<T>(store: Choices, work: StoredWork, categories: Set<string>, read: () => T): T {
+export function readWorkSkills<T>(accounts: WorkAccounts, store: Choices, work: StoredWork, categories: Set<string>, read: () => T): T {
   const chosen = choicesOf(store, work);
-  return withWorkSkillConnections({ chosen: category => chosen[category] ?? null, used: category => { categories.add(category); } }, read);
+  return accounts.reading({ chosen: category => chosen[category] ?? null, used: category => { categories.add(category); } }, read);
 }
 
 /** The round sees the work's actual choices, and its account reads obey them. The user's other works have their own choices. */
-export function assistantWorkConnections(home: string, store: Choices, work: StoredWork, named: ReadonlySet<string> | undefined) {
+export function assistantWorkConnections(connected: WorkAccounts, store: Choices, work: StoredWork, named: ReadonlySet<string> | undefined) {
   const categories = new Set(named);
   async function visibility(supplemented?: ReadonlySet<string>) {
     const chosen = choicesOf(store, work);
     const active = new Set([...categories, ...(supplemented ?? []), ...Object.keys(chosen)]);
     if (!active.size) return;
-    const accounts = await homeCategoryAccounts(home);
+    const accounts = await connected.byCategory();
     return (id: string) => {
       const now = choicesOf(store, work);
       return [...active].every(category => {
@@ -53,13 +57,13 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
     supplemented?: ReadonlySet<string>): Promise<unknown> => {
     if (action.provider_id === SKILLS_PROVIDER_ID && (action.capability_id === skillCatalogActions.readBodies.capability_id
       || action.capability_id === skillCatalogActions.readResource.capability_id))
-      return readWorkSkills(store, work, categories, invoke);
+      return readWorkSkills(connected, store, work, categories, invoke);
     if (action.provider_id === CONNECTOR_PROVIDER_ID && action.capability_id === connectorRecordActions.read.capability_id
       && input && typeof input === "object" && "connection_id" in input) {
       const chosen = choicesOf(store, work);
       const active = new Set([...categories, ...(supplemented ?? []), ...Object.keys(chosen)]);
       if (!active.size) return invoke();
-      const accounts = await homeCategoryAccounts(home);
+      const accounts = await connected.byCategory();
       const requested = "connector_category" in input ? input.connector_category : undefined;
       const matching = [...active].filter(category => accounts.get(category)?.some(account => account.connection_id === input.connection_id));
       if (requested !== undefined && !matching.includes(String(requested)))
@@ -80,7 +84,7 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
 
 /** A model can ask the question. The original answer's commit binds one current account to this work. Whether the question also offered
  * 「其他」 does not matter (Prologue opens it on a choice unless told not to): what binds is one listed account picked, no words of the person's own. */
-export async function prepareWorkConnectionAnswer(home: string, store: Choices, work: StoredWork, questions: readonly AgentQuestion[],
+export async function prepareWorkConnectionAnswer(connected: WorkAccounts, store: Choices, work: StoredWork, questions: readonly AgentQuestion[],
   answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void> {
   const [question] = questions, [answer] = answers ?? [];
   if (questions.length !== 1 || answers?.length !== 1 || !question || !isAccountQuestionId(question.id)
@@ -88,7 +92,7 @@ export async function prepareWorkConnectionAnswer(home: string, store: Choices, 
     || answer?.question !== question.index || answer.indexes?.length !== 1 || answer.other !== undefined || answer.value !== undefined) {
     throw assistantErrors.invalid("Account selection required for this work", { key: "workbench.assistant.error.account-required" });
   }
-  const accounts = await homeCategoryAccounts(home);
+  const accounts = await connected.byCategory();
   const matched = [...accounts].map(([category, candidates]) => ({ category, current: accountQuestion(category, candidates) }))
     .find(row => row.current.id === question.id);
   if (!matched) throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
@@ -105,46 +109,6 @@ export async function prepareWorkConnectionAnswer(home: string, store: Choices, 
       throw assistantErrors.conflict("Account already selected for this category", { key: "workbench.assistant.error.account-selected" });
     store.setSetting(work.actor_id, workConnectionsKey(work.work_id), JSON.stringify({ ...chosen, [category]: choice.connection_id }));
   };
-}
-
-type Say = (text: string, values?: Record<string, string | number>) => string;
-
-type Setup = { service_id: string; method: string; display_name: string; connection_id?: string };
-
-/** What the page needs to go on in the card: the card itself, and the non-secret plan the person's own connections routes take. */
-export type AssistantConnectionCardView = { state: "link" }
-  | { state: "prepared" | "pending" | "connected" | "cancelled"; html: string; setup?: Setup & { setup_id: string } };
-
-/**
- * The connection card of an Assistant result that declared a pending connection (`ActionResultView.pending_connection`, C5, ASC-69):
- * the same card a plugin page gets, drawn here from the request's real state. The request is read and cancelled only through the
- * registered actions, as the person in the work's own project and runtime session, so `requireConnectorInitiator` lets only whoever
- * prepared it through: another session's request id draws no card (the page keeps the 「继续接入」 link) and cannot be cancelled. The
- * id comes from the card the Host kept, never from the request. Expired or failed, the card gives way to the link too.
- */
-export async function assistantConnectionCard(host: HostPersonEntry, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
-  const id = card.status === "done" ? card.presentation?.pending_connection?.authorization_id : undefined;
-  if (!id) throw assistantErrors.not_found("Card has no pending connection", { key: "workbench.assistant.error.no-connection" });
-  const reference = workReference(work);
-  const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {}), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
-  const client = host.actionClient(reference);
-  const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
-  let status: Awaited<ReturnType<typeof call>>;
-  // Cancelling someone else's request is refused as it is (the caller hears why); reading one only falls back to the link.
-  if (step === "cancel") status = await call(connectorManagementActions.cancel);
-  else try { status = await call(connectorManagementActions.authorization); } catch (error) { if (error instanceof ActionError) return { state: "link" }; throw error; }
-  const setup = status.setup, state = status.status;
-  // Only a login in the browser or one pasted key is done in the card; every other way stays on the connections page.
-  if (!setup || !["prepared", "pending", "connected", "cancelled"].includes(state) || !["oauth", "token"].includes(setup.method)) return { state: "link" };
-  const title = (await listConnectorSettingsCards(home)).find(row => row.connector_id === setup.service_id)?.title ?? setup.display_name;
-  const done = state === "connected" || state === "cancelled";
-  const view: ConnectionNeedView & { read: NonNullable<ConnectionNeedView["read"]> } = {
-    stage: done ? "line" : state === "pending" ? "running" : setup.method === "oauth" ? "ask" : "key", note: "", danger: false, busy: false, answered: done, accounts: [],
-    read: { service_title: title, connection: null },
-    ...(done ? { line: state === "connected" ? say("workbench.assistant-connection-card.connected-to-name", { name: title }) : say("workbench.assistant-connection-card.not-connected-nothing-changed-here") } : {}),
-  };
-  return { state: state as "prepared", html: connectionNeedHtml(say, say("workbench.assistant-connection-card.assistant"), view),
-    ...(done ? {} : { setup: { service_id: setup.service_id, method: setup.method, display_name: setup.display_name, setup_id: id, ...(setup.connection_id ? { connection_id: setup.connection_id } : {}) } }) };
 }
 
 /** One answer serves the panel's redraws for this long, while the work stays at the same revision. */

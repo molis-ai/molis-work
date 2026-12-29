@@ -9,7 +9,7 @@ import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-hos
 import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard, AssistantWorkCard, AssistantWorkCardItem } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
-import { assistantCardHtml, cardView } from "./assistant-view-html.js";
+import { cardView } from "./assistant-present.js";
 import { isExternalSessionObject, isExternalSessionSurface } from "./assistant-external-sessions.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -401,10 +401,8 @@ export class AssistantOffers {
     return card;
   }
 
-  /** The card drawn for the page, its moments in the zone the card's dates are checked in. */
-  html(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string): string {
-    return assistantCardHtml(card, say, this.ports.timeZone);
-  }
+  /** The zone the cards' dates are checked in, and their moments shown in. */
+  get timeZone(): string | undefined { return this.ports.timeZone; }
 
   dismissCard(workId: string, cardId: string): AssistantCard {
     const work = this.ports.store.get(this.ports.actorId, workId);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { absorbBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
-import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, replaceSelectedBlock, replaceSpan, setComment } from "../plugins/native/pages/src/commands.js";
+import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, replaceSelectedBlock, replaceSpan, setComment, setLink } from "../plugins/native/pages/src/commands.js";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
 import { pagesSchema as s } from "../plugins/native/pages/src/schema.js";
 import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/native/pages/src/proofread.js";
@@ -441,6 +441,38 @@ for (const [edit, original, replacement] of [
     assert.deepEqual(view.state.doc.toJSON(), passage(...replacement).toJSON());
     assert.equal((shown[1] as HTMLTextAreaElement).value, "改写候选");
     assert.equal(shown[0]?.textContent, "pages.editor.this-content-changed-while-waiting-so-nothing-was-written");
+  });
+}
+
+for (const edit of ["link", "format", "comment", "outside"] as const) {
+  test("a pending rewrite respects rich text edits with the same words: " + edit, async t => {
+    const original = s.mark("link", { href: "https://example.org/old" });
+    const doc = passage(s.text("原文", edit === "link" ? [original] : []));
+    const { view, popup, accept, shown } = candidateEditor(t, doc);
+    const from = edit === "outside" ? 2 : 1, to = edit === "outside" ? 4 : 5;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from, to)));
+    const response = Promise.withResolvers<{ text: string }>();
+    const { runAiCommand } = createEditorAi(popup as never, { translate: key => key, runAi: () => response.promise });
+    const pending = runAiCommand(view as never, "rewrite");
+    const bold = s.mark("strong");
+    if (edit === "link") assert.ok(setLink(2, 4, "https://example.org/new")(view.state, view.dispatch));
+    if (edit === "comment") assert.ok(setComment(2, 4, "备注\n  原样", "review")(view.state, view.dispatch));
+    if (edit === "format") view.dispatch(view.state.tr.addMark(2, 4, bold));
+    if (edit === "outside") view.dispatch(view.state.tr.addMark(1, 2, bold).addMark(4, 5, bold));
+    const edited = view.state.doc;
+    assert.equal(edited.textContent, doc.textContent);
+    assert.ok(!edited.eq(doc));
+    response.resolve({ text: "改写候选" });
+    await pending;
+    await accept();
+    if (edit === "outside") {
+      const line = view.state.doc.child(0);
+      assert.equal(line.textContent, "甲改写候选乙");
+      assert.ok(line.firstChild?.marks[0]?.eq(bold) && line.lastChild?.marks[0]?.eq(bold));
+    } else {
+      assert.deepEqual(view.state.doc.toJSON(), edited.toJSON());
+      assert.equal((shown[1] as HTMLTextAreaElement).value, "改写候选");
+    }
   });
 }
 

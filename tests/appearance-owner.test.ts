@@ -14,6 +14,7 @@ import { APPEARANCE_HOME_TABLES, createAppearanceOwner, UI_LOCALE_RELATIVE_PATH 
 import { isSelection } from "../horizontal/appearance/dist/state.js";
 import { ensureStorageSpace, personalStorageSpace, registerHomeTables, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 registerHomeTables(APPEARANCE_HOME_TABLES);
 
@@ -61,7 +62,7 @@ function overwriteSelection(path: string, text: string | null): void {
 }
 
 /** The settings page sends its choices to the real owner here. Hold each reply independently. */
-async function settings(t: TestContext) {
+async function settings(t: TestContext, locale = "en") {
   const setup = await isolatedHome(t), client = setup.client();
   const { builtins } = await client.invoke(actions.get, {});
   const read = () => ({ ...setup.owner.current({ tag: "en", source: "explicit" }), stylesheet: null });
@@ -73,11 +74,15 @@ async function settings(t: TestContext) {
     closest(selector: string) { return selector === "button" || this.dataset.lookCard ? this : null; }
   }
   let click!: (event: { target: Button }) => void;
+  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const message = { textContent: "" }, retry = Object.assign(new EventTarget(), { hidden: true });
   function querySelector(key: string): unknown {
     if (key === "[data-appearance-choices]") return { textContent: JSON.stringify(choices) };
+    if (key === "[data-appearance-message]") return message;
+    if (key === "[data-appearance-read]") return retry;
     return key === "[data-appearance-settings]" ? root : node;
   }
-  const node = { querySelector, addEventListener() {}, classList: { toggle() {} }, dataset: {}, setAttribute() {} };
+  const node = { querySelector, hidden: true, addEventListener() {}, classList: { toggle() {} }, dataset: {}, setAttribute() {} };
   const root = { querySelector, querySelectorAll: () => [], addEventListener(_name: string, fn: typeof click) { click = fn; } };
   const document = { querySelector, getElementById: () => data, documentElement: { dataset: {} }, addEventListener() {} };
   const Observer = class { observe() {} };
@@ -86,7 +91,7 @@ async function settings(t: TestContext) {
   const page = {
     document, window: Object.assign(new EventTarget(), { top: {}, molisToast: (_message: string, notice: typeof notices[number]) => notices.push(notice) }),
     Element: Button, CustomEvent, AbortController, matchMedia: () => ({ addEventListener() {} }), MutationObserver: Observer, IntersectionObserver: Observer,
-    t: { text: (key: string) => key }, say: { text: (value: unknown) => value }, molisWorkLookFade: (run: () => void) => run(),
+    t: { text }, say: { text: (value: unknown) => value }, molisWorkLookFade: (run: () => void) => run(),
     molisWorkRequest(path: string, { body }: { body?: UiAppearanceApplyInput }) {
       assert.equal(path, "/api/ui/appearance");
       const reply = Promise.withResolvers<unknown>();
@@ -96,7 +101,7 @@ async function settings(t: TestContext) {
   };
   browserModule("appearance-entry", page);
   return {
-    requests, notices, read,
+    requests, notices, read, text, retry, message: () => node.hidden ? "" : message.textContent,
     pick: (data: Record<string, string>) => click({ target: new Button(data) }),
     reset: () => (page as typeof page & { molisWorkRestoreAppearance(): void }).molisWorkRestoreAppearance(),
     shown: () => JSON.parse(data.dataset.selection),
@@ -183,6 +188,34 @@ test("FSS-68 going back to default monospace during restore saves the default on
   assert.deepEqual(ui.reopen(), baseline);
 });
 
+for (const locale of ["zh", "en", "ja"]) {
+  test("FSS-68 a missing appearance reply checks what was saved and retries only the read in " + locale, async t => {
+    const ui = await settings(t, locale);
+    const checking = ui.text("workbench.appearance-entry.checking-save");
+    ui.pick({ lookCard: studio.id });
+    await ui.answer(0, "lost");
+    assert.deepEqual(ui.saved().skin, studio);
+    assert.equal(ui.message(), checking);
+    assert.ok(ui.retry.hidden);
+    await ui.answer(1, "failed");
+    assert.equal(ui.message(), ui.text("workbench.appearance-entry.appearance-settings-unreadable"));
+    assert.ok(!ui.retry.hidden);
+    ui.retry.dispatchEvent(new Event("click"));
+    assert.equal(ui.message(), checking);
+    await ui.answer(2);
+    assert.deepEqual(ui.shown().skin, studio);
+    assert.equal(ui.message(), "");
+    assert.ok(ui.retry.hidden);
+    ui.pick({ lookCard: baseline.skin.id });
+    await ui.answer(3, "failed");
+    assert.equal(ui.message(), checking);
+    await ui.answer(4);
+    assert.equal(ui.message(), ui.text("workbench.appearance-entry.save-failed"));
+    assert.deepEqual(ui.requests.map(request => request.body), [select({ ...baseline, skin: studio }), undefined, undefined, select(baseline), undefined]);
+    assert.deepEqual(ui.reopen().skin, studio);
+  });
+}
+
 for (const result of ["lost", "failed"] as const) {
   test("FSS-68 a late reread after a " + result + " write cannot overwrite the new selection", async t => {
     const ui = await settings(t);
@@ -199,6 +232,8 @@ for (const result of ["lost", "failed"] as const) {
     assert.deepEqual(ui.shown(), expected);
     ui.requests[1]!.reply.resolve({ current: stale });
     await setImmediate();
+    assert.equal(ui.message(), "");
+    assert.ok(ui.retry.hidden);
     assert.deepEqual(ui.shown(), expected);
     assert.deepEqual(ui.reopen(), expected);
   });

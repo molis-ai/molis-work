@@ -4712,6 +4712,7 @@
     "workbench.agent-skills-prompt.skills-trial.title": "スキルのテスト",
     "workbench.agent-skills-prompt.skills-trial.used-by-1": "スキル編集中の試用とテスト",
     "workbench.appearance-entry.appearance-settings-unreadable": "外観設定を現在読み込めません。",
+    "workbench.appearance-entry.checking-save": "外観設定が保存されたか確認しています…",
     "workbench.appearance-entry.save-failed": "外観を保存できませんでした。再度お試しください。",
     "workbench.appearance-entry.pages-session-has-ended": "このページのセッションは終了しました。",
     "workbench.appearance-entry.partial-appearance": "一部の外観設定を利用できないため、利用可能な設定を適用しました。",

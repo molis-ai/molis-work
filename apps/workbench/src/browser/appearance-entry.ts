@@ -138,10 +138,11 @@ function mount(initial: WorkbenchAppearance): void {
   const signal = staleSignal("appearance"), top = window === window.top;
   let current = initial, lifetime = new AbortController(), refused = false;
   let readError = "", renderError = "";
-  let unconfirmed: UiAppearanceChoice | undefined;
+  let unconfirmed: { choice: UiAppearanceChoice; checking: boolean } | undefined;
 
   function drawNotice(): void {
-    message.textContent = renderError || readError || (unconfirmed ? uiText.text("workbench.appearance-entry.save-failed") : "");
+    message.textContent = renderError || readError || (unconfirmed ? uiText.text(unconfirmed.checking
+      ? "workbench.appearance-entry.checking-save" : "workbench.appearance-entry.save-failed") : "");
     notice.hidden = !message.textContent;
     notice.classList.toggle("is-visible", !notice.hidden);
     reread.hidden = refused || !(readError || renderError);
@@ -149,8 +150,12 @@ function mount(initial: WorkbenchAppearance): void {
 
   function present(next: WorkbenchAppearance): void {
     current = next;
-    if (unconfirmed && (unconfirmed.kind === "selection" ? sameSelection(next.selection, unconfirmed.selection)
-      : next.stylesheet === null && next.selection.font.policy === "follow-skin" && next.selection.mono === null)) unconfirmed = undefined;
+    if (unconfirmed) {
+      const { choice } = unconfirmed;
+      if (choice.kind === "selection" ? sameSelection(next.selection, choice.selection)
+        : next.stylesheet === null && next.selection.font.policy === "follow-skin" && next.selection.mono === null) unconfirmed = undefined;
+      else unconfirmed.checking = false;
+    }
     readError = "";
     picker?.present(next);
     page.present(next);
@@ -168,6 +173,7 @@ function mount(initial: WorkbenchAppearance): void {
   async function reading(): Promise<void> {
     if (refused) return;
     if (writing) { rereadAfterWrite = true; return; }
+    if (unconfirmed?.checking) { readError = ""; drawNotice(); }
     const seq = ++readSeq, { signal } = lifetime;
     try {
       const reply = await request<{ current: WorkbenchAppearance }>(path, { control: true, signal });
@@ -208,8 +214,7 @@ function mount(initial: WorkbenchAppearance): void {
         if (lifetime.signal.aborted) break;
         if (ended(error)) { failed(error); break; }
         // The reply can be lost even after the Home committed. Reconcile it with the next authorized read.
-        unconfirmed = choice;
-        drawNotice();
+        unconfirmed = { choice, checking: true };
         rereadAfterWrite = true;
       }
     }

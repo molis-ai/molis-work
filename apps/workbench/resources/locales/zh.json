@@ -4717,6 +4717,7 @@
     "workbench.agent-skills-prompt.skills-trial.title": "测试技能",
     "workbench.agent-skills-prompt.skills-trial.used-by-1": "编辑技能时的试用与测试",
     "workbench.appearance-entry.appearance-settings-unreadable": "暂时无法读取外观设置。",
+    "workbench.appearance-entry.checking-save": "正在确认外观设置是否已保存…",
     "workbench.appearance-entry.save-failed": "外观未保存，可以再试一次。",
     "workbench.appearance-entry.pages-session-has-ended": "这个页面的会话已结束。",
     "workbench.appearance-entry.partial-appearance": "部分外观设置不可用，已应用其余可用设置。",

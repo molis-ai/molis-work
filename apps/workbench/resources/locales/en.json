@@ -5115,6 +5115,7 @@
     "workbench.agent-skills-prompt.skills-trial.title": "Test a Skill",
     "workbench.agent-skills-prompt.skills-trial.used-by-1": "Trying and testing a Skill while editing it",
     "workbench.appearance-entry.appearance-settings-unreadable": "Appearance settings can’t be read right now.",
+    "workbench.appearance-entry.checking-save": "Checking whether your appearance settings were saved…",
     "workbench.appearance-entry.save-failed": "Appearance wasn’t saved. You can try again.",
     "workbench.appearance-entry.pages-session-has-ended": "This page’s session has ended.",
     "workbench.appearance-entry.partial-appearance": "Some appearance settings are unavailable. Only supported settings were applied.",

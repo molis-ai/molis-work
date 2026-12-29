@@ -38,6 +38,9 @@ export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows, reaso
   if (subjects.length) ui.invalidate({ topics, subjects, ...(reason === "category-deleted" ? { objects: "same" } : {}) });
 }
 
+export const clockLabel = (minutes: number | null): string =>
+  minutes === null ? "" : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
 export const excerpt = (body: string) => [...body.replace(/\s+/gu, " ").trim()].slice(0, 200).join("");
 
 /** Display only. Only a block prefix followed by whitespace or a matching pair around a whole line is formatting. */

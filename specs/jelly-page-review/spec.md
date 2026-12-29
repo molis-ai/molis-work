@@ -10,8 +10,11 @@
 
 无标题随手记在目录和列表以首行命名。以往逐个删除井号、星号、下划线和大于号会把编号、算式和文件名写错。沿用行首的 Markdown 排版及整行的成对标记，其他符号和手写标题保持原文。列表只在摘要确实以完整标题开头时去重，文字继续按纯文本转义。保持原文、搜索、导出与现有摘要长度。
 
+固定日程时，预览原先把 09:30 显示成从午夜算起的 570 分钟，单次改期也直接拼接内部字段。预览沿用日历的钟面时间和平台日期、重复规则格式。单日显示一次日期，跨日分别显示起止日期和时间，全天沿用现有名称。单次改动按原来的日期标出变更，已完成项显示对应日期和完成时间。只调整预览，不改变固定内容、项目副本、授权或已固定的版本。
+
 ## 验收标准
 
 1. **JPRV-01** 月历选中月末、相邻月份的可见日期或跨年日期，切到周历、列表，再回月历。核对所加载范围覆盖选中的当天，列表从选中日算起共十四天。运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-local-day.test.ts`。在 CI 用 `tests/jelly-actions.e2e.test.ts` 核对宽窄页面与三种语言下的实际选中日期和列表标题。
 2. **JPRV-02** 在隔离项目里，用页面控制器和实际动作交错修改正文及日期。核对正文编辑没有撤销另一个窗口的移日或取消日期，重新打开仍一致。当日便笺切回当天剩下的笔记，正文冲突保留两人的原文。两人改过日期以及保存中继续编辑的场景也分别验证。运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=JPRV-02 tests/jelly-actions.test.ts`。
 3. **JPRV-03** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-directory-list.test.ts`。核对目录名、列表标题与后文、动作重读的原文。覆盖编号、运算符、下划线、尖括号、完整 Markdown 标题和手写标题仅与首词前缀相同的情况。
+4. **JPRV-04** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern="published notes" tests/jelly-actions.test.ts`。用隔离个人区和项目核对单日、跨日、单次改期、全天及完成状态的预览。重新打开早先的版本，验证项目副本保留原来的日期、时刻和重复规则，不带个人分类或提醒。

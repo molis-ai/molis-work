@@ -5,11 +5,11 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, ObjectChanges, overviewRows, type OverviewRowsWriter, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CATEGORY_COLORS, dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATEGORY_COLORS, dateArg, format, recurrenceTimingText, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
-import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
+import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyDaysBetween, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
-import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./ui.js";
+import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, clockLabel } from "./ui.js";
 
 /**
  * The Jelly store's one current schema (repository-anti-corruption §4.1): one row per category, entry, repeating series and note, each with
@@ -483,6 +483,39 @@ function calendarSnapshot(row: JellyItem | JellySeries) {
   }
   return { ...fields, rule: row.rule, exceptions, completions: row.completions };
 }
+/** Keep wall times in the calendar's zone. A civil date must not move with the reader's clock. */
+function previewSpan({ start_date, end_date, start_time, end_time }: Pick<JellyItem, "start_date" | "end_date" | "start_time" | "end_time">) {
+  const start = format.date(start_date, "date"), end = end_date === start_date ? "" : format.date(end_date, "date");
+  if (start_time === null) return (end ? start + " – " + end : start) + " " + t.text("jelly.item.all-day");
+  const from = start + " " + clockLabel(start_time);
+  return from + (end ? " – " + end + " " : "–") + clockLabel(end_time);
+}
+
+function calendarPreview(value: ReturnType<typeof calendarSnapshot>): string {
+  const lines = [value.title, previewSpan(value), value.time_zone, value.notes];
+  if ("rule" in value) {
+    lines.push(recurrenceTimingText({ rule: value.rule }));
+    const length = jellyDaysBetween(value.start_date, value.end_date);
+    for (const [day, { deleted, patch }] of Object.entries(value.exceptions)) {
+      const original = format.date(day, "date");
+      if (deleted) { lines.push(original + " ×"); continue; }
+      if (!patch || !Object.keys(patch).length) continue;
+      let when = original;
+      if (patch.start_date || patch.end_date || patch.start_time !== undefined || patch.end_time !== undefined) {
+        const span = previewSpan({ ...value, start_date: day, end_date: jellyAddDays(day, length), ...patch });
+        when = patch.start_date && patch.start_date !== day ? original + " → " + span : span;
+      }
+      const kind = patch.kind && t.text(patch.kind === "task" ? "jelly.kind.task" : "jelly.kind.event");
+      lines.push([when, patch.title, kind, patch.notes].filter(Boolean).join(" "));
+    }
+    for (const day of Object.keys(value.completions).sort()) {
+      const actual = value.exceptions[day]?.patch?.start_date ?? day;
+      lines.push("✓ " + format.date(actual, "date") + " · " + format.date(value.completions[day]!, "datetime"));
+    }
+  } else if (value.completed_at) lines.push("✓ " + format.date(value.completed_at, "datetime"));
+  return lines.filter(Boolean).join("\n");
+}
+
 const pubPermissions = { read: ["jelly:read"], write: ["jelly:write"] };
 const notePub = definePublishedKind<ReturnType<typeof noteSnapshot>>({
   ...pubPermissions, kind: JELLY_NOTE_SUBJECT_KIND, artifact_type_id: "jelly.note", title: "随手记", title_text: { key: "jelly.note.artifact" },
@@ -508,13 +541,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
     }),
     ...calendarPub.bind(fixed, {
       snapshot: id => stores.read(store => calendarSnapshot(store.get("item", id) ?? store.require("series", id))),
-      preview: value => ({ media_type: "text/plain", text: [value.title, value.start_date, value.end_date, value.time_zone,
-        value.start_time, value.end_time, value.notes, ...("rule" in value
-          ? [recurrenceText(value.rule), value.rule.until, ...Object.entries(value.exceptions).map(([day, change]) =>
-              day + " " + (change.deleted ? "×" : Object.values(change.patch ?? {}).join(" "))),
-            ...Object.keys(value.completions).sort().map(day => `✓ ${value.exceptions[day]?.patch?.start_date ?? day} · ${value.completions[day]}`)]
-          : [value.completed_at]),
-      ].filter(part => part != null).join("\n") }),
+      preview: value => ({ media_type: "text/plain", text: calendarPreview(value) }),
       save: (value, _caller, id) => stores.write(store => {
         const fields = { ...createdStamp(id), category_id: JELLY_UNCATEGORIZED_ID, reminder_minutes: null };
         const row = "rule" in value

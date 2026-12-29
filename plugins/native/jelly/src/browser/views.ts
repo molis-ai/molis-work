@@ -16,9 +16,8 @@ import {
   renderSelectionBar,
   renderSwitch,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { noteRest } from "../ui.js";
+import { clockLabel, noteRest } from "../ui.js";
 import {
-  clockLabel,
   dateLabel,
   dayDate,
   monthLabel,

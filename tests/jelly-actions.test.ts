@@ -15,6 +15,8 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createNotesController, type NotesDeps } from "../plugins/native/jelly/src/browser/notes.js";
@@ -864,30 +866,56 @@ test("published notes and calendar entries are independent, including a series w
   const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
   const { item } = await personal.invoke(a.createItem, { item: event });
   await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, rule: { unit: "week", every: 1, weekdays: [1] } } }), { code: "jelly.invalid" });
-  const one = await (await publish("jelly_item", item.id)).save();
+  // JPRV-04 The reader sees the same clock times as the calendar, while copies keep the minute values.
+  const single = await publish("jelly_item", item.id);
+  const date = (day: string, locale = "zh") => formatDate(day, "date", locale);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { file } = await runWithLocale(locale, () => me.invoke(publishingActions.open, single.here));
+    const start = date(event.start_date, locale);
+    assert.ok(file.data.includes(start + " 09:30–09:45"), file.data);
+    assert.equal(file.data.split(start).length, 2, "the same day is not printed twice");
+  }
+  const one = await single.save();
   const saved = (await project.invoke(a.item, { id: one })).item!;
   assert.deepEqual([saved.category_id, saved.reminder_minutes, saved.start_time], ["uncategorized", null, 570]);
+  const end = "2026-09-08";
+  const night = await personal.invoke(a.createItem, { item: { ...event, end_date: end, start_time: 1380, end_time: 30, time_zone: zone } });
+  const overnight = await publish("jelly_item", night.item.id);
+  assert.ok(overnight.file.data.includes(date(event.start_date) + " 23:00 – " + date(end) + " 00:30"), overnight.file.data);
+  assert.ok(overnight.file.data.includes(zone));
+  const savedNight = (await project.invoke(a.item, { id: await overnight.save() })).item!;
+  assert.deepEqual([savedNight.start_date, savedNight.start_time, savedNight.end_date, savedNight.end_time], [event.start_date, 1380, end, 30]);
   const { series } = await personal.invoke(a.createSeries, { series: { ...event, rule: { unit: "week", every: 1, weekdays: [1, 3] } } });
   await assert.rejects(personal.invoke(a.createItem, { item: { ...event, id: series.id } }), { code: "jelly.invalid" });
   const day = "2026-09-09";
   await personal.invoke(a.updateSeries, { id: series.id, original_date: day, scope: "onlyThis",
     patch: { title: "Remote", category_id: category.id, reminder_minutes: 15 } });
+  const moved = "2026-09-16", newDay = "2026-09-17", allDay = "2026-09-21";
+  await personal.invoke(a.updateSeries, { id: series.id, original_date: moved, scope: "onlyThis",
+    patch: { start_date: newDay, start_time: 600, end_time: 675, notes: "A > B" } });
+  await personal.invoke(a.updateSeries, { id: series.id, original_date: allDay, scope: "onlyThis", patch: { start_time: null, end_time: null } });
   const weekly = await publish("jelly_item", series.id);
+  assert.ok(weekly.file.data.includes(date(day) + " Remote"), weekly.file.data);
+  assert.ok(weekly.file.data.includes(date(moved) + " → " + date(newDay) + " 10:00–11:15 A > B"), weekly.file.data);
+  assert.ok(weekly.file.data.includes(date(allDay) + " " + pageText("zh", "jelly")("jelly.item.all-day")), weekly.file.data);
   assert.ok(!weekly.file.data.includes(category.id));
   const repeated = (await project.invoke(a.item, { id: await weekly.save() })).series!;
   assert.deepEqual(repeated.rule, { unit: "week", every: 1, weekdays: [1, 3] });
   assert.deepEqual(repeated.exceptions[day]?.patch, { title: "Remote" });
+  assert.deepEqual(repeated.exceptions[moved]?.patch, { start_date: newDay, end_date: newDay, start_time: 600, end_time: 675, notes: "A > B" });
+  assert.deepEqual(repeated.exceptions[allDay]?.patch, { start_time: null, end_time: null });
 
   const completed = "2026-09-14";
   await personal.invoke(a.updateSeries, { id: series.id, original_date: completed, scope: "onlyThis", patch: { completed: true } });
   const { here, version_uuid } = await publish("jelly_item", series.id);
   const latest = await me.invoke(publishingActions.open, { ...here, version_uuid });
-  assert.ok(latest.file.data.includes("✓ " + completed));
+  assert.ok(latest.file.data.includes("✓ " + date(completed)), latest.file.data);
   assert.equal((await me.invoke(publishingActions.open, here)).file.data, weekly.file.data);
-  assert.ok(!weekly.file.data.includes(completed));
+  assert.ok(!weekly.file.data.includes(date(completed)));
   const { object } = await me.invoke(publishingActions.saveCopy, { ...here, version_uuid, request_id: "series-with-completion" });
   const updated = (await project.invoke(a.item, { id: object.id })).series!;
   assert.ok(updated.completions[completed]);
+  assert.ok(latest.file.data.includes(formatDate(updated.completions[completed], "datetime", "zh")));
   assert.deepEqual(repeated.completions, {});
 });
 

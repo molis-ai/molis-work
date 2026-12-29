@@ -285,6 +285,7 @@ test("SSC-18 (runtime half): the starts an overview returns only pick among the 
   const summary = { literal: "三篇草稿" };
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [note], start: [ownStart] }), []);
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [] }), []);
+  assert.deepEqual(presentationOverviewProblems(declaration.overview, { revision: "", summary, subjects: [], start: [] }), ["revision is empty: leave it out when there is none"]);
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [ownStart, { capability_id: "notes.publish" }, ownStart] }),
     ["start[1] notes.publish is not in the declared overview.start", "start[2] notes.create is repeated"]);
   assert.deepEqual(presentationOverviewProblems({ capability_id: "notes.presentation.overview" }, { summary, subjects: [], start: [ownStart] }),

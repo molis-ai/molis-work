@@ -8,7 +8,8 @@ import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/place
 import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { HomeLayouts, SurfaceCorrections } from "./stores.js";
+import type { HomeLayouts } from "./home-layouts.js";
+import type { SurfaceCorrections } from "./stores.js";
 import type { SurfaceFallbackProof, SurfaceSubjectReader, startDeadline } from "./values.js";
 
 export const surfaceErrors = defineErrorCodes("surfaces", {

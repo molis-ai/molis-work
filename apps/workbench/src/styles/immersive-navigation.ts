@@ -120,87 +120,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .immersive-plugin-stage > .desktop-work-surface:not(.plugin-stage-shell, .immersive-home) { min-height: 0; background: var(--paper); padding: 32px clamp(18px, 4%, 56px); }
   body.immersive-workbench .immersive-plugin-stage > .plugin-stage-shell { padding: 0; overflow: hidden; }
   body.immersive-workbench .immersive-plugin-stage > .document-pane { padding: 0; }
-  body.immersive-workbench :is(.immersive-plugin-stage > .immersive-market, .tab-workspace-exclusive > .immersive-market, .tab-pane-body > .immersive-market) { overflow: hidden; display: flex; flex-direction: column; padding: 0; background: var(--paper); }
-  body.immersive-workbench .plugin-market-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; container: market / inline-size; width: 100%; padding: 32px clamp(20px, 4%, 48px) 48px; }
-  body.immersive-workbench .plugin-market-body > * { width: 100%; max-width: 960px; margin-left: auto; margin-right: auto; }
-  body.immersive-workbench .plugin-market-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-  body.immersive-workbench .plugin-market-heading h1 { margin: 0; font-size: 30px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; line-height: 1.15; }
-  body.immersive-workbench .plugin-market-heading p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-  body.immersive-workbench .plugin-market-destination { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; flex: none; }
-  body.immersive-workbench .plugin-market-destination label { flex: none; white-space: nowrap; }
-  body.immersive-workbench .plugin-market-project-trigger {
-    appearance: none; display: inline-flex; align-items: center; gap: 8px; flex: none;
-    max-width: 220px; min-width: 140px; min-height: 32px; padding: 0 12px 0 12px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--rail); color: var(--ink);
-    font: inherit; font-size: 13px; cursor: pointer;
-  }
-  body.immersive-workbench .plugin-market-project-trigger strong { min-width: 0; overflow: hidden; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
-  body.immersive-workbench .plugin-market-project-trigger svg { width: 12px; height: 12px; flex: none; color: var(--muted); transform: var(--market-trigger-turn, none); transition: transform 130ms var(--ease-quint); }
-  body.immersive-workbench .plugin-market-project-trigger[aria-expanded="true"],
-  body.immersive-workbench .plugin-market-destination:has([data-market-project-popover]:popover-open) .plugin-market-project-trigger { --market-trigger-turn: rotate(180deg); background: var(--nav-hover); border-color: var(--line-strong); }
-  body.immersive-workbench .plugin-market-project-trigger:hover:not(:disabled) { background: var(--nav-hover); }
-  body.immersive-workbench .plugin-market-project-trigger:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none; }
-  body.immersive-workbench .plugin-market-project-popover {
-    position: fixed; inset: unset; margin: 0; padding: 8px; overflow: auto;
-    max-height: min(280px, 50vh); border: 0; border-radius: 12px; background: var(--paper); color: var(--ink);
-    box-shadow: var(--lift-3);
-  }
-  body.immersive-workbench .plugin-market-project-popover:popover-open { display: block; }
-  body.immersive-workbench .plugin-market-project-popover nav { display: grid; gap: 1px; }
-  body.immersive-workbench .plugin-market-project-option {
-    appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    width: 100%; min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px;
-    background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
-  }
-  body.immersive-workbench .plugin-market-project-option:hover,
-  body.immersive-workbench .plugin-market-project-option.is-current { background: var(--nav-hover); }
-  body.immersive-workbench .plugin-market-project-option:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none; }
-  body.immersive-workbench .plugin-market-project-option strong { min-width: 0; overflow: hidden; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
-  body.immersive-workbench .plugin-market-project-option svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
-  body.immersive-workbench .plugin-market-search { margin-top: 24px; min-height: 40px; width: 100%; box-sizing: border-box; }
-  body.immersive-workbench .plugin-market-search svg { width: 16px; height: 16px; color: var(--muted); }
-  body.immersive-workbench .plugin-market-search input {
-    width: 100%; border: 0; outline: 0; background: transparent; box-shadow: none;
-    font: inherit; font-size: 13px;
-  }
-  body.immersive-workbench .plugin-market-search input::placeholder { color: var(--muted); opacity: 1; }
-  body.immersive-workbench .plugin-market-status-row { display: flex; align-items: center; gap: 12px; min-height: 20px; margin-top: 12px; }
-  body.immersive-workbench .plugin-market-status-row:not(:has([data-market-status]:not([hidden]):not(:empty), [data-market-retry]:not([hidden]))) { min-height: 0; margin-top: 0; }
-  body.immersive-workbench .plugin-market-status { margin: 0; font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .plugin-market-installed { margin-top: 32px; }
-  body.immersive-workbench .plugin-market-section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 12px; }
-  body.immersive-workbench .plugin-market-section-head h2 { margin: 0; font-size: 13px; font-weight: var(--weight-title, 600); }
-  body.immersive-workbench .plugin-market-installed-row { display: flex; flex-wrap: wrap; gap: 8px; }
-  body.immersive-workbench .plugin-market-installed-item { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; transition: background 130ms var(--ease-quint); }
-  body.immersive-workbench .plugin-market-installed-item:hover { background: var(--nav-active); }
-  body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 20px; height: 20px; background: transparent; }
-  body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 32px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
-  body.immersive-workbench .plugin-market-catalog { margin-top: 24px; }
-  body.immersive-workbench .plugin-market-catalog:not([hidden]) { display: flex; flex-direction: column; gap: 32px; }
-  body.immersive-workbench .plugin-market-group:not(:has([data-market-plugin]:not([hidden]))) { display: none; }
-  body.immersive-workbench .plugin-market-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px 24px; }
-  body.immersive-workbench .plugin-market-list article:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 84px; padding: 12px; }
-  body.immersive-workbench .plugin-market-list article[hidden] { display: none; }
-  body.immersive-workbench .plugin-market-list article:hover { background: var(--nav-hover); }
-  body.immersive-workbench .plugin-market-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--rail); color: var(--plugin-tint, var(--ink)); }
-  body.immersive-workbench .plugin-market-icon svg { width: 20px; height: 20px; stroke-width: 1.6; }
-  body.immersive-workbench .plugin-market-copy { min-width: 0; flex: 1 1 158px; overflow-wrap: anywhere; }
-  body.immersive-workbench .plugin-market-list h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.immersive-workbench .plugin-market-list h3 { margin: 0; font-size: 15px; font-weight: var(--weight-title, 600); }
-  body.immersive-workbench .plugin-market-list p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
-  body.immersive-workbench .plugin-market-list .plugin-market-version:not([hidden]) { display: block; margin-top: 4px; color: var(--ink); font-size: 11px; line-height: 1.3; }
-  body.immersive-workbench .plugin-market-list .plugin-market-sites { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
-  [data-plugin-events] { margin-block: 24px; color: var(--ink); }
-  .plugin-event-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; border-bottom: 1px solid var(--line); }
-  .plugin-event-row > div { min-width: 0; overflow-wrap: anywhere; }
-  .plugin-event-row strong { font-weight: 400; }
-  .plugin-event-row p, .plugin-event-row small { color: var(--muted); font-size: 12px; margin-block: 4px; }
-  [data-plugin-events-history] { margin-block: 16px; font-size: 12px; overflow-wrap: anywhere; }
-  [data-plugin-event-form] .mw-form__footer { flex-wrap: wrap; }
-  @media (max-width: 600px) { .plugin-event-row { align-items: flex-start; flex-direction: column; } [data-plugin-events] .mw-btn { min-height: 44px; } }
-  body.immersive-workbench .plugin-market-list .mw-btn:not([hidden]) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  body.immersive-workbench .plugin-market-empty, body.immersive-workbench .plugin-market-note { margin-top: 24px; font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .plugin-market-note { margin-top: 32px; }
   body.immersive-workbench [data-artifact-directory] { flex: none; height: auto; min-height: 0; overflow: visible; }
   body.immersive-workbench .artifact-version-list .mw-dir-row,
   body.immersive-workbench .artifact-version-list .mw-stage-entry { width: 100%; }
@@ -262,17 +181,110 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench :is(input, textarea) { caret-color: var(--blue); }
   body.immersive-workbench button:disabled { cursor: default; opacity: .45; }
   @media (max-width: 600px) {
-    body.immersive-workbench .plugin-market-search input,
     body.immersive-workbench .global-search-field input { font-size: 16px; }
-    body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
-    body.immersive-workbench .plugin-market-destination { width: 100%; }
-    body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; min-height: 40px; }
-    body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; }
     body.immersive-workbench .global-search-field kbd,
     body.immersive-workbench .global-search-hit kbd { display: none; }
     body.immersive-workbench .tree-node { min-height: 38px; }
     body.immersive-workbench .global-search-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 24px); border-radius: 14px; }
     body.immersive-workbench .global-search-hit { min-height: 44px; }
+  }
+  .global-search-scope { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  @media (min-width: 761px) {
+    body.immersive-workbench { --plugin-rail-width: 160px; }
+
+  }
+`;
+
+export const PLUGIN_MARKET_STYLES = `
+  body.immersive-workbench :is(.immersive-plugin-stage > .immersive-market, .tab-workspace-exclusive > .immersive-market, .tab-pane-body > .immersive-market) { overflow: hidden; display: flex; flex-direction: column; padding: 0; background: var(--paper); }
+  body.immersive-workbench .plugin-market-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; container: market / inline-size; width: 100%; padding: 32px clamp(20px, 4%, 48px) 48px; }
+  body.immersive-workbench .plugin-market-body > * { width: 100%; max-width: 960px; margin-left: auto; margin-right: auto; }
+  body.immersive-workbench .plugin-market-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  body.immersive-workbench .plugin-market-heading h1 { margin: 0; font-size: 30px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; line-height: 1.15; }
+  body.immersive-workbench .plugin-market-heading p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  body.immersive-workbench .plugin-market-destination { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; flex: none; }
+  body.immersive-workbench .plugin-market-destination label { flex: none; white-space: nowrap; }
+  body.immersive-workbench .plugin-market-project-trigger {
+    appearance: none; display: inline-flex; align-items: center; gap: 8px; flex: none;
+    max-width: 220px; min-width: 140px; min-height: 32px; padding: 0 12px 0 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--rail); color: var(--ink);
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  body.immersive-workbench .plugin-market-project-trigger strong { min-width: 0; overflow: hidden; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
+  body.immersive-workbench .plugin-market-project-trigger svg { width: 12px; height: 12px; flex: none; color: var(--muted); transform: var(--market-trigger-turn, none); transition: transform 130ms var(--ease-quint); }
+  body.immersive-workbench .plugin-market-project-trigger[aria-expanded="true"],
+  body.immersive-workbench .plugin-market-destination:has([data-market-project-popover]:popover-open) .plugin-market-project-trigger { --market-trigger-turn: rotate(180deg); background: var(--nav-hover); border-color: var(--line-strong); }
+  body.immersive-workbench .plugin-market-project-trigger:hover:not(:disabled) { background: var(--nav-hover); }
+  body.immersive-workbench .plugin-market-project-trigger:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none; }
+  body.immersive-workbench .plugin-market-project-popover {
+    position: fixed; inset: unset; margin: 0; padding: 8px; overflow: auto;
+    max-height: min(280px, 50vh); border: 0; border-radius: 12px; background: var(--paper); color: var(--ink);
+    box-shadow: var(--lift-3);
+  }
+  body.immersive-workbench .plugin-market-project-popover:popover-open { display: block; }
+  body.immersive-workbench .plugin-market-project-popover nav { display: grid; gap: 1px; }
+  body.immersive-workbench .plugin-market-project-option {
+    appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  }
+  body.immersive-workbench .plugin-market-project-option:hover,
+  body.immersive-workbench .plugin-market-project-option.is-current { background: var(--nav-hover); }
+  body.immersive-workbench .plugin-market-project-option:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none; }
+  body.immersive-workbench .plugin-market-project-option strong { min-width: 0; overflow: hidden; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
+  body.immersive-workbench .plugin-market-project-option svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+  body.immersive-workbench .plugin-market-search { margin-top: 24px; min-height: 40px; width: 100%; box-sizing: border-box; }
+  body.immersive-workbench .plugin-market-search svg { width: 16px; height: 16px; color: var(--muted); }
+  body.immersive-workbench .plugin-market-search input {
+    width: 100%; border: 0; outline: 0; background: transparent; box-shadow: none;
+    font: inherit; font-size: 13px;
+  }
+  body.immersive-workbench .plugin-market-search input::placeholder { color: var(--muted); opacity: 1; }
+  body.immersive-workbench .plugin-market-status-row { display: flex; align-items: center; gap: 12px; min-height: 20px; margin-top: 12px; }
+  body.immersive-workbench .plugin-market-status-row:not(:has([data-market-status]:not([hidden]):not(:empty), [data-market-retry]:not([hidden]))) { min-height: 0; margin-top: 0; }
+  body.immersive-workbench .plugin-market-status { margin: 0; font-size: 12px; color: var(--muted); }
+  body.immersive-workbench .plugin-market-installed { margin-top: 12px; }
+  body.immersive-workbench .plugin-market-installed > summary { width: fit-content; padding: 6px 0; cursor: pointer; color: var(--ink-soft); font-size: 13px; }
+  body.immersive-workbench [data-plugin-events][data-empty] { display: none; }
+  body.immersive-workbench .plugin-market-section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 12px; }
+  body.immersive-workbench .plugin-market-section-head h2 { margin: 0; font-size: 13px; font-weight: var(--weight-title, 600); }
+  body.immersive-workbench .plugin-market-installed-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  body.immersive-workbench .plugin-market-installed-item { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; transition: background 130ms var(--ease-quint); }
+  body.immersive-workbench .plugin-market-installed-item:hover { background: var(--nav-active); }
+  body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 20px; height: 20px; background: transparent; }
+  body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 12px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
+  body.immersive-workbench .plugin-market-catalog { margin-top: 24px; }
+  body.immersive-workbench .plugin-market-catalog:not([hidden]) { display: flex; flex-direction: column; gap: 32px; }
+  body.immersive-workbench .plugin-market-group:not(:has([data-market-plugin]:not([hidden]))) { display: none; }
+  body.immersive-workbench .plugin-market-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px 24px; }
+  body.immersive-workbench .plugin-market-list article:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 84px; padding: 12px; }
+  body.immersive-workbench .plugin-market-list article[hidden] { display: none; }
+  body.immersive-workbench .plugin-market-list article:hover { background: var(--nav-hover); }
+  body.immersive-workbench .plugin-market-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--rail); color: var(--plugin-tint, var(--ink)); }
+  body.immersive-workbench .plugin-market-icon svg { width: 20px; height: 20px; stroke-width: 1.6; }
+  body.immersive-workbench .plugin-market-copy { min-width: 0; flex: 1 1 158px; overflow-wrap: anywhere; }
+  body.immersive-workbench .plugin-market-list h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.immersive-workbench .plugin-market-list h3 { margin: 0; font-size: 15px; font-weight: var(--weight-title, 600); }
+  body.immersive-workbench .plugin-market-list p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  body.immersive-workbench .plugin-market-list .plugin-market-version:not([hidden]) { display: block; margin-top: 4px; color: var(--ink); font-size: 11px; line-height: 1.3; }
+  body.immersive-workbench .plugin-market-list .plugin-market-sites { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
+  [data-plugin-events] { margin-block: 24px; color: var(--ink); }
+  .plugin-event-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; border-bottom: 1px solid var(--line); }
+  .plugin-event-row > div { min-width: 0; overflow-wrap: anywhere; }
+  .plugin-event-row strong { font-weight: 400; }
+  .plugin-event-row p, .plugin-event-row small { color: var(--muted); font-size: 12px; margin-block: 4px; }
+  [data-plugin-events-history] { margin-block: 16px; font-size: 12px; overflow-wrap: anywhere; }
+  [data-plugin-event-form] .mw-form__footer { flex-wrap: wrap; }
+  @media (max-width: 600px) { .plugin-event-row { align-items: flex-start; flex-direction: column; } [data-plugin-events] .mw-btn { min-height: 44px; } }
+  body.immersive-workbench .plugin-market-list .mw-btn:not([hidden]) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  body.immersive-workbench .plugin-market-empty, body.immersive-workbench .plugin-market-note { margin-top: 24px; font-size: 12px; color: var(--muted); }
+  body.immersive-workbench .plugin-market-note { margin-top: 32px; }
+  @media (max-width: 600px) {
+    body.immersive-workbench .plugin-market-search input { font-size: 16px; }
+    body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
+    body.immersive-workbench .plugin-market-destination { width: 100%; }
+    body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; min-height: 40px; }
+    body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; }
   }
   @container market (max-width: 720px) {
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
@@ -280,12 +292,10 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; }
     body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; grid-auto-rows: auto; }
   }
-  .global-search-scope { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-  @media (min-width: 761px) {
-    body.immersive-workbench { --plugin-rail-width: 160px; }
-
+  @media (max-width: 600px), (pointer: coarse) {
+    body.immersive-workbench .plugin-market-installed > summary,
+    body.immersive-workbench .plugin-market-installed-item { min-height: 44px; align-content: center; }
   }
-
   @media (pointer: coarse) {
     body.immersive-workbench .plugin-market-body :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger, .plugin-market-project-option, .plugin-market-search input) { min-height: 44px; }
   }

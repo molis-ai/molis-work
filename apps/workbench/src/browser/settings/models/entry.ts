@@ -628,9 +628,11 @@ function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {
   slot("[data-managed-used]").textContent = creditLabel(value?.monthly_used_credits);
   slot("[data-managed-usage]").textContent = value?.monthly_request_count == null || value.monthly_used_credits == null
     ? text("workbench.settings-models.managed-monthly-usage-unavailable")
-    : text("workbench.settings-models.managed-monthly-usage", {
-      count: value.monthly_request_count, ratio: Math.round((value.cache_hit_ratio ?? 0) * 100),
-    });
+    : value.cache_hit_ratio == null
+      ? text("workbench.settings-models.managed-monthly-count", { count: value.monthly_request_count })
+      : text("workbench.settings-models.managed-monthly-usage", {
+        count: value.monthly_request_count, ratio: Math.round(value.cache_hit_ratio * 100),
+      });
   const warning = slot("[data-managed-warning]");
   if (!value?.balance_insufficient && value?.available_credits !== "0") warning.replaceChildren();
   else if (!warning.firstElementChild) {

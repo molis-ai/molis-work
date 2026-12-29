@@ -192,6 +192,18 @@ test("pending credits keep the controls and empty update positions until a real 
   assert.match(settled, /data-managed-notice><p[^>]*>暂时无法读取平台积分状态/);
 });
 
+test("an unreported monthly cache hit rate is distinct from a measured zero", () => {
+  const usage = (cache_hit_ratio: number | null) => {
+    const html = creditPage({ monthly_request_count: 12, cache_hit_ratio });
+    const hint = /data-managed-usage=""[^>]*>([^<]+)/.exec(html)?.[1];
+    assert.ok(hint);
+    return hint;
+  };
+  assert.equal(usage(0), p.readText("workbench.settings-models.managed-monthly-usage", { count: 12, ratio: 0 }));
+  assert.match(usage(null), /12/);
+  assert.doesNotMatch(usage(null), /%/);
+});
+
 test("pending cached credits preserve decimal precision, usage and active warnings", () => {
   const cached = creditPage({
     status_pending: true, available_credits: "900719925474099312000000",

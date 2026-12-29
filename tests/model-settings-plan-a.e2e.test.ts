@@ -578,6 +578,20 @@ async function pendingList(browser: ModelBrowser) {
   assert.deepEqual(await evaluate("mc.reads.map(read => read.query)"), [""]);
 }
 
+test("the live monthly credit hint keeps the request count when the hit rate disappears", async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { evaluate } = browser;
+  await pendingList(browser);
+  await evaluate("mc.reply(0, { cache_hit_ratio: 0 })");
+  const hint = "mc.find('[data-managed-usage]').textContent";
+  assert.equal(await evaluate(hint), await evaluate("t.text('workbench.settings-models.managed-monthly-usage', { count: 12, ratio: 0 })"));
+  await evaluate("mc.card().dataset.managedPending = '1'; mc.bind(); mc.reply(1, { cache_hit_ratio: null })");
+  const refreshed = await evaluate<string>(hint);
+  assert.match(refreshed, /12/);
+  assert.doesNotMatch(refreshed, /%/);
+});
+
 test("managed credits resume once after detachment, expire at 15s and keep the active picker", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;

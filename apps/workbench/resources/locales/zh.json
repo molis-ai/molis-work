@@ -15595,6 +15595,7 @@
     "workbench.settings-models.managed-credits-unavailable": "—",
     "workbench.settings-models.managed-credits-value": "{credits} 积分",
     "workbench.settings-models.managed-monthly-usage-unavailable": "—",
+    "workbench.settings-models.managed-monthly-count": "{count} 次调用",
     "workbench.settings-models.managed-monthly-usage": "{count} 次调用 · 缓存命中率 {ratio}%",
     "workbench.settings-models.managed-billed-tenant": "团队",
     "workbench.settings-models.managed-billed-user": "个人（本人）",

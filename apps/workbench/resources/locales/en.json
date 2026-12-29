@@ -16905,6 +16905,13 @@
     "workbench.settings-models.managed-credits-unavailable": "—",
     "workbench.settings-models.managed-credits-value": "{credits} Credits",
     "workbench.settings-models.managed-monthly-usage-unavailable": "—",
+    "workbench.settings-models.managed-monthly-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} call",
+        "other": "{count} calls"
+      }
+    },
     "workbench.settings-models.managed-monthly-usage": {
       "plural_arg": "count",
       "forms": {

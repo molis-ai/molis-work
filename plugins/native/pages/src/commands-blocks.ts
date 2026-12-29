@@ -1,5 +1,5 @@
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
-import { convertedBlocks, convertedNodes } from "./convert.js";
+import { convertedBlocks, convertedNodes, withNote } from "./convert.js";
 import { Fragment, Node } from "prosemirror-model";
 import { deleteAtPos, deleteSpan as deleteSpanDoc, duplicateAtPos, duplicateSpan as duplicateSpanDoc, placeCopySpan, placeDragged, placeSpan, reorderTopLevel, spanRoots } from "./reorder.js";
 import { pagesSchema } from "./schema.js";
@@ -174,9 +174,12 @@ export function replaceEnclosingRow(state: EditorState, node: Node) {
   const $pos = state.doc.resolve(rowPos);
   const parent = $pos.parent;
   const index = $pos.index();
-  const fragment = Fragment.from(node);
-  if (parent.canReplace(index, index + 1, fragment)) {
-    const tr = state.tr.replaceWith(rowPos, rowPos + row.nodeSize, node);
+  // A lone paragraph in a list item or toggle belongs to the same row as its wrapper.
+  const inner = row.childCount === 1 && row.firstChild?.isTextblock ? withNote(node, row.firstChild.attrs.note) : node;
+  const replacement = inner && withNote(inner, row.attrs.note);
+  if (!replacement) return null;
+  if (parent.canReplace(index, index + 1, Fragment.from(replacement))) {
+    const tr = state.tr.replaceWith(rowPos, rowPos + row.nodeSize, replacement);
     return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(rowPos + 1, tr.doc.content.size))));
   }
   const list = parent.type === pagesSchema.nodes.bullet_list
@@ -189,9 +192,11 @@ export function replaceEnclosingRow(state: EditorState, node: Node) {
     if (childIndex < index) before.push(child);
     else if (childIndex > index) after.push(child);
   });
+  const block = parent.childCount === 1 ? withNote(replacement, parent.attrs.note) : replacement;
+  if (!block) return null;
   const pieces: Node[] = [];
   if (before.length) pieces.push(parent.type.create(parent.attrs, before));
-  pieces.push(node);
+  pieces.push(block);
   if (after.length) pieces.push(listTail(parent, after));
   const listPos = $pos.before();
   const grand = state.doc.resolve(listPos);

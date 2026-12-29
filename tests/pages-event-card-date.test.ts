@@ -98,17 +98,22 @@ test("leaving a typed name or a code decorator preserves its text", () => {
   }
 });
 
-const { history, undo } = await import(new URL("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js", import.meta.url).href) as typeof import("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js");
+const { history, undo, redo, closeHistory } = await import(new URL("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js", import.meta.url).href) as typeof import("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js");
 
-function menuEditor(t: TestContext, first = pagesSchema.node("paragraph"), from = first.nodeSize - 1, to = from) {
+function menuEditor(t: TestContext, first = pagesSchema.node("paragraph"), from = first.nodeSize - 1, to = from, translate = (key: string) => key) {
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => ({}) } });
   t.after(() => Reflect.deleteProperty(globalThis, "document"));
   const doc = pagesSchema.node("doc", null, [first, pagesSchema.node("paragraph", null, pagesSchema.text("另段"))]);
-  const slash = slashPlugin(key => key), mention = mentionPlugin({});
+  const slash = slashPlugin(translate), mention = mentionPlugin({});
   return {
     state: EditorState.create({ doc, selection: TextSelection.create(doc, from, to), plugins: [history(), slash, mention] }),
     dispatch(tr: Transaction) { this.state = this.state.apply(tr); },
     leave() { this.dispatch(this.state.tr.setSelection(TextSelection.atEnd(this.state.doc))); },
+    focus() {},
+    enter() {
+      const keyDown = slash.props.handleKeyDown!;
+      return keyDown.call(slash, this as unknown as Parameters<typeof keyDown>[0], { key: "Enter", preventDefault() {} } as KeyboardEvent);
+    },
     escape(composing = false) {
       const menu: Plugin = slashKey.getState(this.state)?.open ? slash : mention;
       const keyDown = menu.props.handleKeyDown!;
@@ -116,6 +121,55 @@ function menuEditor(t: TestContext, first = pagesSchema.node("paragraph"), from 
     },
   };
 }
+
+test("a slash conversion keeps the original notes of the row and any removed wrapper", t => {
+  const p = pagesSchema.node("paragraph", { note: "本行\n  备注" });
+  const row = pagesSchema.node("list_item", null, p);
+  const task = pagesSchema.node("task_item", { checked: true }, p);
+  const note = "外层\n本行\n  备注";
+  const translate = pageTextForPacks("zh", [shippedPagePack("pages", "zh")]);
+  for (const [source, pos, command, kind, expected] of [
+    [p, 1, "heading2", "heading", p.attrs.note],
+    [pagesSchema.node("bullet_list", { note: "外层" }, row), 3, "code_block", "code_block", note],
+    [pagesSchema.node("ordered_list", { note: "外层" }, row), 3, "table", "table", note],
+    [pagesSchema.node("task_list", { note: "外层" }, task), 3, "callout", "callout", note],
+    [pagesSchema.node("toggle", { note: "外层" }, p), 2, "columns", "column_list", note],
+  ] as const) {
+    const editor = menuEditor(t, source, pos, pos, translate);
+    const before = editor.state.doc;
+    editor.dispatch(editor.state.tr.insertText("/"));
+    assert.ok(editor.escape());
+    assert.ok(editor.state.doc.eq(before));
+    editor.dispatch(editor.state.tr.insertText("/" + command));
+    const typed = editor.state.doc;
+    editor.dispatch(closeHistory(editor.state.tr));
+    assert.ok(editor.enter());
+    const after = editor.state.doc;
+    assert.equal(after.firstChild?.type.name, kind);
+    assert.equal(after.firstChild?.attrs.note, expected);
+    assert.equal(after.lastChild, before.lastChild);
+    assert.ok(undo(editor.state, tr => editor.dispatch(tr)) && editor.state.doc.eq(typed));
+    assert.ok(redo(editor.state, tr => editor.dispatch(tr)) && editor.state.doc.eq(after));
+  }
+});
+
+test("a slash insertion leaves existing notes on the surviving list and paragraph", t => {
+  const p = pagesSchema.node("paragraph", { note: "行" });
+  const next = pagesSchema.node("list_item", null, pagesSchema.node("paragraph", null, pagesSchema.text("乙")));
+  const source = pagesSchema.node("bullet_list", { note: "外层" }, [pagesSchema.node("list_item", null, p), next]);
+  const changed = menuEditor(t, source, 3);
+  changed.dispatch(changed.state.tr.insertText("/heading2"));
+  assert.ok(changed.enter());
+  const doc = changed.state.doc;
+  assert.equal(doc.firstChild?.attrs.note, "行");
+  assert.ok(doc.child(1).eq(pagesSchema.node("bullet_list", { note: "外层" }, next)));
+  const partial = menuEditor(t, p);
+  partial.dispatch(partial.state.tr.insertText("原  话 /heading2"));
+  assert.ok(partial.enter());
+  assert.equal(partial.state.doc.firstChild?.textContent, "原  话");
+  assert.equal(partial.state.doc.firstChild?.attrs.note, "行");
+  assert.equal(partial.state.doc.child(1).attrs.note, "");
+});
 
 for (const sign of ["/", "@"]) {
   const key = sign === "/" ? slashKey : mentionKey;

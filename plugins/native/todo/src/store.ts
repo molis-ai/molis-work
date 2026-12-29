@@ -520,7 +520,7 @@ export class TodoStore extends TodoStoreBase {
         }
         const at = this.now().toISOString();
         let next = current;
-        for (const change of [...group].reverse()) next = restore(next, change, at);
+        for (const change of [...group].reverse()) next = restore(next, change, at, access);
         this.write(current, next);
         const revertId = crypto.randomUUID();
         this.record({ change_id: revertId, item_id: current.id, batch_id: null, kind: "revert", actor: access.actor, at,

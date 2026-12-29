@@ -127,8 +127,13 @@ export const text = (value: unknown, max: number) => typeof value === "string" &
 /** The SQL layer hands back untyped rows; filter out empty slots and type them as the schema shapes. */
 export const typedRows = <T>(rows: readonly (Readonly<Record<string, unknown>> | undefined)[]): T[] => rows.filter(Boolean) as unknown as T[];
 
+/** Changing importance is the person's own decision, including when restoring an earlier value. */
+function checkImportance(current: TodoItem | null, important: boolean, access: TodoAccess): void {
+  if (access.actor !== "user" && important !== (current?.important ?? false)) throw todoErrors.forbidden("Only the user can change importance", { key: "todo.error.importance-user-only" });
+}
+
 /** Put back the fields a change touched, as they were before it. */
-export function restore(current: TodoItem, change: TodoChange, at: string): TodoItem {
+export function restore(current: TodoItem, change: TodoChange, at: string, access: TodoAccess): TodoItem {
   const before = (change.before ?? {}) as Record<string, unknown>;
   if (change.kind === "source") {
     const added = (change.after as { source_added?: TodoSource }).source_added;
@@ -141,6 +146,7 @@ export function restore(current: TodoItem, change: TodoChange, at: string): Todo
     return { ...current, links, updated_at: at, revision: current.revision + 1 };
   }
   const restored = { ...current, ...(before as Partial<TodoItem>), updated_at: at, revision: current.revision + 1 };
+  checkImportance(current, restored.important, access);
   return "remind_at" in before ? { ...restored, reminder_acknowledged_at: null } : restored;
 }
 
@@ -203,7 +209,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
     out.remind_at = patch.remind_at === null ? null : new Date(patch.remind_at).toISOString();
   }
   if (patch.important !== undefined) {
-    if (access.actor !== "user" && patch.important !== (current?.important ?? false)) throw todoErrors.forbidden("Only the user can change importance", { key: "todo.error.importance-user-only" });
+    checkImportance(current, patch.important, access);
     out.important = patch.important;
   }
   if (patch.waiting !== undefined) out.waiting = patch.waiting === null ? null : normalizeWaiting(patch.waiting, current?.waiting ?? null, day, isTodoDate);

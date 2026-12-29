@@ -224,6 +224,28 @@ test("fields land on the todo as it is now; the person's edits are recorded and 
   assert.deepEqual(history.history.items.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
 });
 
+test("Todo keeps the importance flag under the person’s control when a change is undone", async t => {
+  const f = fixture(t);
+  for (const important of [true, false]) {
+    const { item } = await f.me.invoke(actions.create, { title: "Review the order", important: !important });
+    const change = await f.me.invoke(actions.update, { id: item.id, important, notes: "Check the quantity" });
+    const before = await f.me.invoke(actions.get, { id: item.id });
+    f.notices.length = 0;
+    for (const audience of ["agent", "workflow", "mcp"] as const) {
+      const client = bindActionClient(f.service, () => ({ actor_id: "test-caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience,
+        principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
+      await assert.rejects(client.invoke(actions.revert, { change_id: change.change_id! }), { code: "todo.forbidden", text_key: "todo.error.importance-user-only" });
+    }
+    assert.deepEqual(await f.me.invoke(actions.get, { id: item.id }), before);
+    assert.equal(f.notices.length, 0);
+    const restored = await f.me.invoke(actions.revert, { change_id: change.change_id! });
+    assert.deepEqual([restored.items[0]!.important, restored.items[0]!.notes], [item.important, item.notes]);
+    const ordinary = await f.agent.invoke(actions.update, { id: item.id, notes: "Approved" });
+    const undone = await f.me.invoke(actions.revert, { change_id: ordinary.change_id! });
+    assert.deepEqual([undone.items[0]!.important, undone.items[0]!.notes], [item.important, item.notes]);
+  }
+});
+
 // Roadmap item 75 (保存合并): was "a title or notes rewrite from an older read is refused" (todo.conflict).
 test("保存合并: a title or notes written from an older read merges by line with what changed since, and both versions of the same part are kept and marked", async t => {
   const f = fixture(t);

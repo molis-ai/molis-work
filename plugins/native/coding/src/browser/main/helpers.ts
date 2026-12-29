@@ -577,7 +577,7 @@ export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", se
 /** Right under the latest answer once it is over: what the platform kept from this conversation since the person last spoke, in the platform's own line. */
 export function keptLine({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
   for (const line of turns.querySelectorAll<HTMLElement>("[data-coding-kept]")) if (!over || line.parentElement !== block) line.remove();
-  const spoken = all.findLast(run => run.original_input?.written_by === "person") ?? all[0];
+  const spoken = [...all].reverse().find(run => run.original_input?.written_by === "person") ?? all[0];
   if (!over || !s.current || !spoken?.started_at) return [];
   let line = block.querySelector<HTMLElement>(":scope > [data-coding-kept]");
   if (!line) { line = el("div", "", "coding-reading"); line.dataset.codingKept = ""; line.hidden = true; }

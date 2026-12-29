@@ -599,7 +599,7 @@ export function createConversation(options: Options) {
   const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
   /** What was kept since the person last spoke, under the latest answer only: said once that answer is over, and gone with their next message. */
   const notedOf = (round: Round): string => {
-    const view = session.view, rounds = view?.rounds ?? [], spoken = rounds.findLast(one => !one.written_by) ?? rounds[0];
+    const view = session.view, rounds = view?.rounds ?? [], spoken = [...rounds].reverse().find(one => !one.written_by) ?? rounds[0];
     return !view?.memory_changes?.length || !spoken || round.run_id !== rounds.at(-1)?.run_id || !(round.phase === "unknown" || isTerminalOrReconcilingAgentPhase(round.phase)) ? ""
       : notedLine(keptSince(view.memory_changes, spoken.started_at), { project_id: view.work.scope.project_id, title: session.project?.title });
   };

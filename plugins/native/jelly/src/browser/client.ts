@@ -42,12 +42,14 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
   const form = view.querySelector<HTMLFormElement>("[data-jelly-form]");
   if (!draft || !form) return;
   const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? "";
-  draft.title = value("title");
+  // Text inputs drop line breaks and textareas turn them into LF. Neither is an edit to the stored words.
+  const entry = draft.occurrence, title = value("title"), notes = value("notes");
+  draft.title = entry && title === entry.title.replaceAll("\r", "").replaceAll("\n", "") ? entry.title : title;
+  draft.notes = entry && notes === entry.notes.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? entry.notes : notes;
   draft.start_date = value("start_date");
   draft.end_date = value("end_date");
   draft.reminder_minutes = value("reminder_minutes");
   if (!draft.allDay) { draft.start_time = value("start_time"); draft.end_time = value("end_time"); }
-  draft.notes = value("notes");
 }
 
 /** The draft's fields that differ from the entry as read; dates and times travel in pairs, so a moved range lands whole. */

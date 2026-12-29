@@ -359,6 +359,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
   const existing = draft.occurrence;
   const conflict = draft.conflict ? conflictAlert(uiText.text("jelly.conflict.item-title", { title: draft.title || existing?.title || "" }), "reload-item") : "";
   const done = existing?.completed_at != null;
+  // HTML drops the first LF inside a textarea. Supply one before the notes to preserve a leading blank line.
   return `<div class="jelly-panel">
     <header><h2 id="jelly-panel-title">${uiText(existing ? "jelly.item.edit" : "jelly.item.new")}</h2>${button(uiText.text("jelly.action.close"), { "data-jelly-act": "close" }, { icon: "x", iconOnly: true })}</header>
     <form class="jelly-form" id="jelly-item-form" data-jelly-form data-jelly-scroll novalidate>
@@ -375,7 +376,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
       <button type="button" class="jelly-line jelly-repeat" data-jelly-act="repeat">${icon("refresh")}<span>${uiText("jelly.field.repeat")}</span><span class="jelly-rule"${draft.rule ? "" : " data-none"}>${esc(ruleText(draft))}</span>${icon("chevron-right")}</button>
       <label class="jelly-field">${uiText("jelly.field.reminder")}<input class="mw-input" type="number" name="reminder_minutes" min="0" max="10080" step="1" value="${esc(draft.reminder_minutes)}" placeholder="${uiText("jelly.field.no-reminder")}"></label>
       <div class="jelly-field"><span>${uiText("jelly.field.category")}</span>${categoryChips(state, "data-jelly-draft-category", id => draft.category_id === id)}</div>
-      <label class="jelly-field"><span>${uiText("jelly.field.notes")}</span><textarea class="mw-textarea" name="notes" rows="3" data-fit placeholder="${uiText("jelly.field.notes-placeholder")}">${esc(draft.notes)}</textarea></label>
+      <label class="jelly-field"><span>${uiText("jelly.field.notes")}</span><textarea class="mw-textarea" name="notes" rows="3" data-fit placeholder="${uiText("jelly.field.notes-placeholder")}">\n${esc(draft.notes)}</textarea></label>
     </form>
     <p class="jelly-form-error" role="alert" hidden></p>
     <footer>${existing ? button(uiText.text("jelly.item.delete"), { "data-jelly-act": "delete-item" }, { icon: "trash" }) : ""}${existing && draft.kind === "task" ? button(done ? uiText.text("jelly.item.reopen") : uiText.text("jelly.item.complete"), { "data-jelly-act": "complete-item" }, { icon: "check" }) : ""}<span class="jelly-grow"></span>

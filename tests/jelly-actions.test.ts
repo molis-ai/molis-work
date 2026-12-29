@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fakeFailureView } from "./fixtures/page-request.js";
 import vm from "node:vm";
+import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -495,14 +496,19 @@ test("JPRV-02 editing a note in one window preserves its new date in another, in
     notes: [], noteQuery: "", notesCursor: null, noteRead: false, notesRead: false, categoriesOpen: false, notice: null,
     categories: [], occurrences: [], loaded: null, filter: new Set(), query: "", load: "ready", error: null, draft: null, picked: new Set() };
   let onSave: (() => Promise<void>) | undefined;
-  const host = { scope: { signal: t.signal, own() {} }, readRefusal: () => "",
-    invokeAction: async (ref: ActionReference, input: unknown) => {
+  const view = Object.assign(new EventTarget() as HTMLElement, { querySelector: () => null, querySelectorAll: () => [] });
+  const unexpected = () => assert.fail("Editing a note should need only the note actions");
+  const host: NotesDeps["host"] = {
+    root: view, scope: { signal: t.signal, own(cleanup) { t.after(cleanup); return cleanup; } } as NotesDeps["host"]["scope"],
+    readRefusal: () => "", onRefresh: () => () => {}, actionAvailability: unexpected, confirmBox: unexpected, showToast: unexpected,
+    async invokeAction<T>(ref: ActionReference, input: unknown) {
       const result = await service.invoke(caller, ref, input);
       if (ref.capability_id === a.saveNote.capability_id) await onSave?.();
-      return result;
-    } };
-  const page = createNotesController({ host, state, view: { querySelector: () => null, querySelectorAll: () => [] },
-    paint() {}, fail(error: unknown) { throw error; } } as unknown as NotesDeps);
+      return result as T;
+    },
+  };
+  const page = createNotesController({ host, state, view, composing: new WeakSet(),
+    paint() {}, fail(error) { throw error; }, toast: unexpected, undo: unexpected });
   const read = async () => (await bound.invoke(a.note, { id: note.id })).note;
   assert.ok(await page.openNote(note.id));
   await bound.invoke(a.saveNote, { id: note.id, day: moved, body: "另一处的想法" });
@@ -707,6 +713,84 @@ function fakeParts(drawn: (name: string, markup: string) => void) {
   };
 }
 
+/** Use the shipped client, real entry actions and rendered controls for both editing and navigation. */
+async function entryPage({ bound }: ReturnType<typeof fixture>) {
+  class Element extends MiniElement {
+    get ownerDocument() { return document; }
+    get elements() { return { namedItem: (name: string) => this.querySelector('[name="' + name + '"]') }; }
+    override get innerHTML() { return super.innerHTML; }
+    override set innerHTML(markup: string) {
+      // HTML parsing drops the first newline inside textarea, text inputs strip all line breaks.
+      const fragment = parseMiniHtml(markup.replace(/\r\n?/gu, "\n"), tag => new Element(tag));
+      for (const input of fragment.querySelectorAll("input[name]")) input.value = input.value.replaceAll("\n", "");
+      for (const area of fragment.querySelectorAll("textarea[name]")) area.value = area.textContent.replace(/^\n/u, "");
+      this.replaceChildren(...fragment.childNodes);
+    }
+  }
+  const document = { documentElement: { lang: "zh" }, activeElement: null, addEventListener() {}, createElement: (tag: string) => new Element(tag) };
+  const root = new Element("body"), pending = new Set<Promise<unknown>>();
+  const get = (selector: string) => { const node = root.querySelector(selector); assert.ok(node, selector); return node; };
+  const updates: { scope?: string; patch: unknown }[] = [];
+  const confirm = { answer: false, count: 0 };
+  const host = {
+    root, scope: { signal: new AbortController().signal, own() {} },
+    invokeAction(ref: { capability_id: string }, input: unknown) {
+      const action = JELLY_ACTIONS.find(def => def.capability_id === ref.capability_id);
+      assert.ok(action, ref.capability_id);
+      if (action.capability_id === "jelly.series.update" || action.capability_id === "jelly.item.update")
+        updates.push(structuredClone(input) as typeof updates[number]);
+      const call = bound.invoke(action as never, input as never);
+      pending.add(call);
+      return call.finally(() => pending.delete(call));
+    },
+    confirmBox: async () => { confirm.count++; return confirm.answer; },
+    onRefresh: () => () => {}, showToast() {}, readRefusal: () => null,
+  };
+  const ctx = vm.createContext({
+    document, window: new EventTarget(), HTMLElement: MiniElement, HTMLInputElement: MiniElement, HTMLTextAreaElement: MiniElement,
+    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  const settle = async () => {
+    // A selection without a view can miss the note before finding its calendar entry. The client handles each response.
+    do { await Promise.allSettled(pending); await new Promise<void>(resolve => setImmediate(resolve)); } while (pending.size);
+  };
+  await settle();
+  const ask = get("[data-jelly-ask]");
+  ask.showModal = () => ask.close("1"); // This date and those after it.
+  const field = (name: string) => get('[data-jelly-form] [name="' + name + '"]');
+  return {
+    get, field, confirm, updates,
+    async click(selector: string) { get(selector).click(); await settle(); },
+    async selectItem(detail: Record<string, unknown>) { root.dispatchEvent({ type: "molis-work:select-item", detail }); await settle(); },
+    write(name: string, value: string) {
+      const input = field(name);
+      assert.equal(input.disabled, false);
+      input.value = value;
+      input.dispatchEvent({ type: "input" });
+    },
+    async submit() { get("[data-jelly-form]").dispatchEvent({ type: "submit" }); await settle(); },
+  };
+}
+
+test("Jelly editing a reminder leaves the original multiline title and notes intact", async t => {
+  const f = fixture(t), title = "复盘\r\n与后续\n安排", notes = "\r\n样品  A\r\n再寄一份\r待确认";
+  const { item } = await f.bound.invoke(a.createItem, { item: { title, notes, start_date: "2026-09-20" } });
+  const page = await entryPage(f);
+  await page.selectItem({ itemId: item.id, view: "calendar" });
+  page.write("reminder_minutes", "10");
+  await page.submit();
+  const saved = (await f.bound.invoke(a.item, { id: item.id })).item!;
+  assert.deepEqual([saved.title, saved.notes, saved.reminder_minutes], [title, notes, 10]);
+  assert.deepEqual(page.updates.map(update => update.patch), [{ reminder_minutes: 10 }]);
+  await page.selectItem({ itemId: item.id, view: "calendar" });
+  assert.equal(page.field("notes").value, "\n样品  A\n再寄一份\n待确认");
+  page.write("notes", "已确认\n保留一份");
+  await page.submit();
+  assert.deepEqual(page.updates[1]?.patch, { notes: "已确认\n保留一份" });
+});
+
 test("B112-01 editing a recurring series from an exception only propagates fields changed in the form", async t => {
   const f = fixture(t);
   const now = new Date();
@@ -721,139 +805,20 @@ test("B112-01 editing a recurring series from an exception only propagates field
       rule: { unit: "week", every: 1, weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7], until: last },
     },
   });
-  await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
+  await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日\r\n客户参加" } });
   await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: completed, patch: { completed: true } });
 
-  // Drive the real Jelly client factory in a lightweight DOM harness backed by the real Jelly actions.
-  const actionById = new Map(JELLY_ACTIONS.map(def => [def.capability_id, def]));
-  const updatesSent: Array<Record<string, unknown>> = [];
-  const decodeAttr = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
-  const fields = new Map<string, { value: string }>();
-  const formNode = {
-    matches: (selector: string) => selector === "[data-jelly-form]",
-    elements: { namedItem: (name: string) => fields.get(name) ?? null },
-  };
-  let html = "";
-  const parseFormFields = (markup: string) => {
-    fields.clear();
-    const formMatch = /<form\b[^>]*data-jelly-form[^>]*>([\s\S]*?)<\/form>/u.exec(markup);
-    if (!formMatch) return;
-    const body = formMatch[1]!;
-    for (const m of body.matchAll(/<input\b([^>]*)>/gu)) {
-      const attrs = m[1]!;
-      const name = /\bname="([^"]+)"/u.exec(attrs)?.[1];
-      const type = /\btype="([^"]+)"/u.exec(attrs)?.[1] ?? "text";
-      if (!name || type === "radio" || type === "checkbox") continue;
-      const value = /\bvalue="([^"]*)"/u.exec(attrs)?.[1] ?? "";
-      fields.set(name, { value: decodeAttr(value) });
-    }
-    for (const m of body.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gu)) {
-      const name = /\bname="([^"]+)"/u.exec(m[1]!)?.[1];
-      if (name) fields.set(name, { value: decodeAttr(m[2]!) });
-    }
-  };
-  const listeners = new Map<string, Array<(event: unknown) => void>>();
-  const drawn = new Map<string, string>();
-  const parts = fakeParts((name, markup) => {
-    drawn.set(name, markup);
-    html = [...drawn.values()].join("");
-    // The form becomes visible only when the client draws it into its sheet.
-    if (name === "panel") parseFormFields(markup);
-  });
-  const view = {
-    innerHTML: "",
-    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
-    contains: () => false,
-    querySelector: (selector: string) => {
-      if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
-      return parts(selector);
-    },
-    querySelectorAll: () => [],
-  };
-  const root = {
-    dataset: {} as Record<string, string>,
-    attributes: new Map<string, string>(),
-    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
-    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
-    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
-    removeAttribute(name: string) { this.attributes.delete(name); },
-    addEventListener() {},
-    dispatchEvent() { return true; },
-  };
-  const win = new EventTarget();
-  let pending = 0;
-  let idleResolve: (() => void) | null = null;
-  const waitIdle = async () => {
-    for (let i = 0; i < 40; i++) {
-      await new Promise<void>(resolve => setImmediate(resolve));
-      if (pending === 0) return;
-      await new Promise<void>(resolve => { idleResolve = resolve; });
-    }
-  };
-  const host = {
-    root,
-    scope: { signal: new AbortController().signal, own() {} },
-    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
-      pending++;
-      try {
-        if (ref.capability_id === "jelly.series.update") updatesSent.push(structuredClone(input) as Record<string, unknown>);
-        const def = actionById.get(ref.capability_id);
-        assert.ok(def, `unknown action ${ref.capability_id}`);
-        return await f.bound.invoke(def as never, input as never);
-      } finally {
-        pending--;
-        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
-      }
-    },
-    onRefresh: () => () => {},
-    showToast: () => {},
-    readRefusal: () => null,
-  };
-  class FakeElement {}
-  class FakeInput extends FakeElement {}
-  class FakeTextarea extends FakeElement {}
-  const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null, addEventListener() {} },
-    window: win,
-    HTMLElement: FakeElement,
-    HTMLInputElement: FakeInput,
-    HTMLTextAreaElement: FakeTextarea,
-    CustomEvent,
-    Event,
-    AbortController,
-    Intl,
-    Date,
-    setTimeout,
-    clearTimeout,
-    console,
-  });
-  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
-  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
-  await waitIdle();
-
-  const dispatch = (type: string, event: Record<string, unknown>) => {
-    for (const fn of listeners.get(type) ?? []) fn({ preventDefault() {}, ...event });
-  };
-  const scope = "thisAndFuture";
-  const openId = `${series.id}@${exception}`;
-  assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
-  dispatch("click", {
-    target: {
-      closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
-    },
-  });
-  await waitIdle();
-  assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
-  fields.get("title")!.value = scope;
-  dispatch("submit", { target: formNode });
-  await waitIdle();
-  const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
-  assert.ok(sent);
-  assert.equal(sent.scope, scope);
-  assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
+  const page = await entryPage(f), scope = "thisAndFuture";
+  await page.click('[data-jelly-open="' + series.id + "@" + exception + '"]');
+  assert.equal(page.field("notes").value, "仅此日\n客户参加", "opening the exception shows its exception notes in the form");
+  page.write("title", "周会改期");
+  await page.submit();
+  assert.equal(page.updates.length, 1);
+  assert.equal(page.updates[0]!.scope, scope);
+  assert.deepEqual(page.updates[0]!.patch, { title: "周会改期" }, "only the changed title is sent in the series patch, never untouched exception notes");
   const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
-  assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
-  assert.deepEqual(items.map(item => item.title), ["周会", scope, scope, scope]);
+  assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日\r\n客户参加", "系列备注", "系列备注"]);
+  assert.deepEqual(items.map(item => item.title), ["周会", "周会改期", "周会改期", "周会改期"]);
   assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
 });
 
@@ -1877,135 +1842,37 @@ test("P2-9 Jelly UI: molis-work:select-item guards unsaved entry draft modal and
   const f = fixture(t);
   const { item: created } = await f.bound.invoke(a.createItem, { item: { title: "原有日程", start_date: "2026-09-20", start_time: 540, end_time: 600 } });
   const { note: savedNote } = await f.bound.invoke(a.saveNote, { title: "切换目标笔记", body: "目标正文" });
-  const actionById = new Map(Object.values(a).map(def => [def.capability_id, def]));
+  const { get, field, click, selectItem, write, confirm } = await entryPage(f);
+  const rootNoteVisible = () => get("[data-jelly-page]").querySelector("[data-jelly-part=note]")?.textContent.includes("目标正文") ?? false;
+  const panel = get("[data-jelly-panel]"), categories = get("[data-jelly-categories]");
+  await click("[data-jelly-act=new]");
+  assert.equal(panel.open, true);
+  write("title", "未保存的日程标题");
 
-  const listeners = new Map<string, Array<(event: unknown) => void>>();
-  const rootListeners = new Map<string, Array<(event: unknown) => void>>();
-  const fields = new Map<string, { value: string }>();
-  const formNode = {
-    matches: (sel: string) => sel === "[data-jelly-form]",
-    elements: { namedItem: (name: string) => fields.get(name) ?? null },
-  };
-  const confirmOk = {};
-  const confirmBoxEl = { querySelector: (sel: string) => sel === "[data-confirm-ok]" ? confirmOk : null };
-  const panelDialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, addEventListener() {} };
-  const categoriesDialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, addEventListener() {} };
-  const drawn = new Map<string, string>();
-  const parts = fakeParts((name, markup) => {
-    drawn.set(name, markup);
-    if (name === "panel") {
-      fields.clear();
-      for (const m of markup.matchAll(/<(?:input|textarea)[^>]*name="([^"]+)"[^>]*value="([^"]*)"/gu)) fields.set(m[1]!, { value: m[2]! });
-      for (const m of markup.matchAll(/<textarea[^>]*name="([^"]+)"[^>]*>([^<]*)<\/textarea>/gu)) fields.set(m[1]!, { value: m[2]! });
-    }
-  });
-  const view = {
-    innerHTML: "",
-    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
-    contains: () => false,
-    querySelector: (selector: string) => {
-      if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
-      if (selector === "[data-jelly-confirm]") return confirmBoxEl;
-      if (selector === "[data-jelly-panel]") return panelDialog;
-      if (selector === "[data-jelly-categories]") return categoriesDialog;
-      return parts(selector);
-    },
-    querySelectorAll: () => [],
-  };
-  const root = {
-    dataset: {} as Record<string, string>,
-    attributes: new Map<string, string>(),
-    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
-    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
-    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
-    removeAttribute(name: string) { this.attributes.delete(name); },
-    addEventListener(type: string, fn: (event: unknown) => void) { (rootListeners.get(type) ?? rootListeners.set(type, []).get(type)!).push(fn); },
-    dispatchEvent() { return true; },
-  };
-  let pending = 0;
-  let idleResolve: (() => void) | null = null;
-  const waitIdle = async () => {
-    for (let i = 0; i < 40; i++) {
-      await new Promise<void>(resolve => setImmediate(resolve));
-      if (pending === 0) return;
-      await new Promise<void>(resolve => { idleResolve = resolve; });
-    }
-  };
-  let confirmAnswer = false;
-  let confirmCount = 0;
-  const host = {
-    root,
-    scope: { signal: new AbortController().signal, own() {} },
-    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
-      pending++;
-      try {
-        const def = actionById.get(ref.capability_id);
-        assert.ok(def, `unknown action ${ref.capability_id}`);
-        return await f.bound.invoke(def as never, input as never);
-      } finally {
-        pending--;
-        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
-      }
-    },
-    confirmBox: async () => { confirmCount += 1; return confirmAnswer; },
-    onRefresh: () => () => {},
-    showToast: () => {},
-    readRefusal: () => null,
-  };
-  class FakeElement {}
-  class FakeInput extends FakeElement {}
-  class FakeTextarea extends FakeElement {}
-  const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null, addEventListener() {} },
-    window: new EventTarget(),
-    HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
-    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
-  });
-  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
-  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
-  await waitIdle();
-
-  const clickView = (selector: string, dataset: Record<string, string>) => {
-    for (const fn of listeners.get("click") ?? []) fn({ preventDefault() {}, target: { closest: (s: string) => s === selector ? { dataset } : null } });
-  };
-  const selectItem = async (detail: Record<string, unknown>) => {
-    for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ preventDefault() {}, detail });
-    await waitIdle();
-  };
-
-  // 1. Open new-entry modal and edit title so draft is dirty.
-  clickView("[data-jelly-act]", { jellyAct: "new" });
-  await waitIdle();
-  assert.equal(panelDialog.open, true);
-  fields.get("title")!.value = "未保存的日程标题";
-
-  // Quiet select-item must not prompt or close the draft modal.
   await selectItem({ itemId: savedNote.id, quiet: true });
-  assert.equal(confirmCount, 0);
-  assert.equal(panelDialog.open, true);
-
-  // Explicit select-item (itemId or directory) prompts via confirmBox; cancelling preserves the unsaved entry modal.
+  assert.equal(confirm.count, 0);
+  assert.equal(panel.open, true);
   await selectItem({ itemId: savedNote.id });
-  assert.equal(confirmCount, 1);
-  assert.equal(panelDialog.open, true, "cancelling confirm keeps unsaved entry modal open");
-  assert.equal(drawn.get("note")?.includes("目标正文") ?? false, false);
+  assert.equal(confirm.count, 1);
+  assert.equal(panel.open, true, "cancelling confirm keeps unsaved entry modal open");
+  assert.equal(rootNoteVisible(), false);
 
   await selectItem({ directory: { search: "目标" } });
-  assert.equal(confirmCount, 2);
-  assert.equal(panelDialog.open, true, "cancelling confirm on directory switch keeps entry modal open");
+  assert.equal(confirm.count, 2);
+  assert.equal(panel.open, true, "cancelling confirm on directory switch keeps entry modal open");
+  assert.equal(field("title").value, "未保存的日程标题");
 
-  // Confirming closes the entry modal and opens the target note.
-  confirmAnswer = true;
+  confirm.answer = true;
   await selectItem({ itemId: savedNote.id });
-  assert.equal(confirmCount, 3);
-  assert.equal(panelDialog.open, false);
-  assert.equal(drawn.get("note")?.includes("目标正文"), true);
+  assert.equal(confirm.count, 3);
+  assert.equal(panel.open, false);
+  assert.equal(rootNoteVisible(), true);
 
-  // 2. Open categories modal, then select-item closes categories modal cleanly before switching to item.
-  clickView("[data-jelly-act]", { jellyAct: "categories" });
-  await waitIdle();
-  assert.equal(categoriesDialog.open, true);
+  await click("[data-jelly-tab=calendar]");
+  await click("[data-jelly-act=categories]");
+  assert.equal(categories.open, true);
   await selectItem({ itemId: created.id });
-  assert.equal(categoriesDialog.open, false, "categories modal closes on select-item");
-  assert.equal(panelDialog.open, true, "selected calendar entry opens after closing categories modal");
+  assert.equal(categories.open, false, "categories modal closes on select-item");
+  assert.equal(panel.open, true, "selected calendar entry opens after closing categories modal");
+  assert.equal(field("title").value, "原有日程");
 });

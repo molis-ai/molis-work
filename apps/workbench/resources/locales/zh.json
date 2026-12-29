@@ -10652,7 +10652,7 @@
     "workbench.sync-error.deletion-snapshot-invalid": "删除前要在本机保留的副本无效。",
     "workbench.sync-error.deletion-snapshot-too-large": "内容过大，本机无法保留副本，未执行删除。",
     "workbench.sync-error.dependency-cycle": "同步集合之间存在循环依赖。",
-    "workbench.sync-error.dependency-pending": "关联内容尚未同步，请稍后重试。",
+    "workbench.sync-error.dependency-pending": "请等关联内容同步完成后重试。",
     "workbench.sync-error.dependency-required": "请同时选择所需的同步集合，并确认已启用其插件。",
     "workbench.sync-error.device-settings-invalid": "本机同步设置格式无效，或与当前空间不符。",
     "workbench.sync-error.device-settings-unreadable": "无法读取本机同步设置。",

@@ -301,8 +301,8 @@ export const SURFACE_LANGUAGE_STYLES = /* @__PURE__ */ (() => {
   .plugin-stage-detail-bar .plugin-stage-back { flex: none; margin-left: -8px; }
 
   /* Shared form internals for centred creation/picking dialogs. */
-  ${EDITOR_DIALOG} { position: fixed; inset: var(--tab-strip-h, 32px) 0 0 auto; margin: 0; width: min(560px, 100vw); max-width: 100vw; height: calc(100dvh - var(--tab-strip-h, 32px)); max-height: calc(100dvh - var(--tab-strip-h, 32px)); padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: none; overflow: hidden; transform: none; animation: none; transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete; }
   ${EDITOR_DIALOG} {
+    & { position: fixed; inset: var(--tab-strip-h, 32px) 0 0 auto; margin: 0; width: min(560px, 100vw); max-width: 100vw; height: calc(100dvh - var(--tab-strip-h, 32px)); max-height: calc(100dvh - var(--tab-strip-h, 32px)); padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: none; overflow: hidden; transform: none; animation: none; transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete; }
     &::backdrop { background: var(--scrim); backdrop-filter: none; }
     & > form { height: 100%; max-height: 100%; min-height: 0; }
     & > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
@@ -391,29 +391,29 @@ export const SURFACE_LANGUAGE_STYLES = /* @__PURE__ */ (() => {
       gap: 4px;
       align-items: center;
     }
-  }
 
-  /* Creation and picking float in the middle: content height, rounded, scrim behind. */
-  ${EDITOR_DIALOG} {
-    /* inset:0 + margin:auto only centres a definite box; auto height needs the translate form. */
-    position: fixed;
-    inset: auto;
-    top: 50%;
-    left: 50%;
-    translate: -50% -50%;
-    margin: 0;
-    width: min(560px, calc(100vw - 48px));
-    max-width: calc(100vw - 48px);
-    height: auto;
-    max-height: min(calc(100dvh - 96px), 720px);
-    border: 0;
-    border-radius: var(--radius-surface, 12px);
-    box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight, transparent);
-    transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete;
+    /* Creation and picking float in the middle: content height, rounded, scrim behind. */
+    & {
+      /* inset:0 + margin:auto only centres a definite box; auto height needs the translate form. */
+      position: fixed;
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      translate: -50% -50%;
+      margin: 0;
+      width: min(560px, calc(100vw - 48px));
+      max-width: calc(100vw - 48px);
+      height: auto;
+      max-height: min(calc(100dvh - 96px), 720px);
+      border: 0;
+      border-radius: var(--radius-surface, 12px);
+      box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight, transparent);
+      transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete;
+    }
+    &::backdrop { background: var(--scrim); }
+    & > form { height: auto; max-height: min(calc(100dvh - 96px), 720px); }
+    & > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
   }
-  ${EDITOR_DIALOG}::backdrop { background: var(--scrim); }
-  ${EDITOR_DIALOG} > form { height: auto; max-height: min(calc(100dvh - 96px), 720px); }
-  ${EDITOR_DIALOG} > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
   @starting-style { ${EDITOR_DIALOG}[open] { opacity: 0; transform: translateY(6px) scale(.985); } }
   @media (max-width: 760px) {
     ${EDITOR_DIALOG} {

@@ -1,6 +1,6 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindDiffFolds, isAbort, pluginRequest, readStoredText, requiredQuery, revealDiffFold, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { alignSplitRows, renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { escapeHtml, icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -24,39 +24,38 @@ const required = requiredQuery(selector => `Diff page: ${selector} is missing`);
 const LAYOUT_KEY = "molis-diff-layout";
 /** Side by side needs two readable columns of code. */
 const SPLIT_FROM = 680;
+const ROW = ".mw-diff-rows > li[data-kind]";
+/** Remember the line while it is being read. By the resize event the old columns have already wrapped at the new width. */
+function readingPlace(scroller: HTMLElement, firstVisible = false) {
+  if (!scroller.scrollTop) return;
+  const box = scroller.getBoundingClientRect();
+  // A resize can also change how many rows fit. Anchor the first line, even under the sticky bar.
+  // A deliberate layout change keeps the row in the middle of the reader's attention.
+  if (firstVisible) {
+    const first = document.elementsFromPoint(box.left + box.width / 2, box.top + 0.5)
+      .find(element => element.matches(ROW) && scroller.contains(element));
+    if (first) return { row: first, top: first.getBoundingClientRect().top };
+  }
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  const row = hit?.closest(ROW) ?? hit?.closest(".mw-diff-fold")?.previousElementSibling;
+  return row && scroller.contains(row) ? { row, top: row.getBoundingClientRect().top } : undefined;
+}
+
+/** Fold buttons have no source row. Folded lines still do. */
+function matchingRow(body: HTMLElement, rows: DiffView["rows"], mode: DiffMode, row: Element, fromLeft: boolean): number {
+  const at = [...body.querySelectorAll(ROW)].indexOf(row);
+  if (at < 0) return -1;
+  if (body.querySelector(".mw-diff")?.getAttribute("data-mode") === mode) return at;
+  const pairs = alignSplitRows(rows);
+  if (mode === "split") return pairs.findIndex(pair => pair.left === rows[at] || pair.right === rows[at]);
+  const pair = pairs[at];
+  return pair ? rows.findIndex(line => line === (fromLeft ? pair.left : pair.right ?? pair.left)) : -1;
+}
 /** Where the content came from, in the words of its group. */
 const HELD = { snapshots: "diff.sides.held-snapshots", "change-set": "diff.sides.held-change-set", "git-change-set": "diff.sides.held-git" } as const;
 const waitingForSnapshots = (view: DiffView): boolean => view.phase === "waiting" && (view.group === null || view.group === "snapshots");
 const readySources = (state: StateAnswer): readonly DiffSource[] => (state.sources ?? []).filter(source => source.ready);
 const comparisonKey = (answer: StateAnswer | undefined): string => JSON.stringify([answer?.view.group, answer?.view.before, answer?.view.after]);
-
-/** A resize can wrap the title and the old columns before we redraw. Remember the line as the reader scrolls. */
-function readingLine(body: HTMLElement, pane: HTMLElement) {
-  if (!pane.scrollTop) return;
-  const list = body.querySelector(".mw-diff-rows");
-  if (!list) return;
-  const top = pane.getBoundingClientRect().top;
-  const box = list.getBoundingClientRect();
-  if (box.top >= top || box.bottom <= top) return;
-  const at = (y: number) => document.elementsFromPoint(box.left + box.width / 2, y + 0.5).find(node => node.parentElement === list);
-  const first = at(top);
-  const row = first?.classList.contains("mw-diff-fold") ? at(first.getBoundingClientRect().bottom) : first;
-  if (!row) return;
-  const after = row.querySelector(".mw-diff-after")?.textContent;
-  const number = after || row.querySelector(".mw-diff-before")?.textContent;
-  if (number) return { number, side: after ? ".mw-diff-after" : ".mw-diff-before", offset: row.getBoundingClientRect().top - top };
-}
-
-/** A replacement takes two rows in one column and one row side by side. Keep the line in view even if it now wraps less. */
-function restoreLine(body: HTMLElement, pane: HTMLElement, line: NonNullable<ReturnType<typeof readingLine>>) {
-  for (const cell of body.querySelectorAll(line.side)) {
-    if (cell.textContent !== line.number) continue;
-    const rect = cell.parentElement!.getBoundingClientRect();
-    const offset = line.offset <= -rect.height ? 0 : line.offset;
-    pane.scrollTop += rect.top - pane.getBoundingClientRect().top - offset;
-    break;
-  }
-}
 
 /** The shown change as a patch to paste elsewhere; empty when the two sides are the same. */
 const patchOf = (view: DiffView): string => view.after ? unifiedPatch(view.rows, { path: view.after.path, created: view.created, removed: view.removed }) : "";
@@ -136,9 +135,18 @@ export function diffPage(host: Host): void {
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
   let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", tools: HTMLElement | undefined;
   const opened = new Set<string>();
-  const pane = root.querySelector<HTMLElement>("[data-companion-list]");
-  let line: ReturnType<typeof readingLine>, drawnMode: DiffMode | undefined;
-  if (pane) lifetime.listen(pane, "scroll", () => { line = readingLine(body, pane); });
+  const scroller = required<HTMLElement>(root, "[data-companion-list]");
+  // A split pair has one screen position but may represent two distant unified lines.
+  let reading: ReturnType<typeof readingPlace>, leftRow: Element | undefined, width = window.innerWidth;
+  lifetime.listen(scroller, "scroll", () => {
+    if (width !== window.innerWidth) return;
+    reading = readingPlace(scroller, true);
+    if (leftRow && reading?.row !== leftRow && readingPlace(scroller)?.row !== leftRow) leftRow = undefined;
+  });
+  const restore = (row: Element | undefined, top: number) => {
+    if (row) scroller.scrollTop += row.getBoundingClientRect().top - top;
+    reading = readingPlace(scroller, true);
+  };
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
   const paintTools = () => {
@@ -156,10 +164,18 @@ export function diffPage(host: Host): void {
     sources.hidden = !switcher;
     const mode = narrow() ? "unified" : layout;
     const html = drawComparison(shown.view, mode, shown.sources);
-    if (html === drawn) { paintTools(); return; }
-    if (!drawn) line = undefined;
-    const switching = drawnMode !== mode;
-    drawnMode = mode;
+    const resized = width !== window.innerWidth;
+    width = window.innerWidth;
+    if (html === drawn) {
+      paintTools();
+      if (resized && reading) restore(reading.row, reading.top);
+      return;
+    }
+    const place = drawn ? (resized ? reading : readingPlace(scroller)) : undefined;
+    const fromLeft = !!place && (place.row === leftRow || place.row.getAttribute("data-kind") === "delete");
+    const target = place ? matchingRow(body, shown.view.rows, mode, place.row, fromLeft) : -1;
+    leftRow = undefined;
+    reading = undefined;
     drawn = html;
     body.innerHTML = html;
     body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => {
@@ -175,7 +191,11 @@ export function diffPage(host: Host): void {
     }
     paintTools();
     bar.append(tools);
-    if (switching && line && pane) restoreLine(body, pane, line);
+    if (place && target >= 0) {
+      const row = body.querySelectorAll(ROW)[target];
+      if (mode === "split" && fromLeft) leftRow = row;
+      restore(row, place.top);
+    }
   };
 
   const load = (refreshSignal?: AbortSignal): Promise<void> => work.track(async () => {
@@ -220,7 +240,7 @@ export function diffPage(host: Host): void {
     } catch (error) {
       if (!signal.aborted && !isAbort(error) && lifetime.visible && id === read) {
         body.replaceChildren();
-        shown = undefined; drawn = "";
+        shown = undefined; drawn = ""; reading = undefined;
         molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
     } finally { clearTimeout(slow); }

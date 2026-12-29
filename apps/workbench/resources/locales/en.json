@@ -8363,8 +8363,8 @@
     "workbench.home.start.plugins-do": "Browse plugins",
     "workbench.home.start.plugins-why": "Choose plugins for your needs—add or remove them anytime",
     "workbench.home.start.work": "Start a task",
-    "workbench.home.start.work-do": "Write below",
-    "workbench.home.start.work-why": "Describe what you want to do below and the Assistant will help",
+    "workbench.home.start.work-do": "Go to message box",
+    "workbench.home.start.work-why": "Describe the task in the message box and send it to the Assistant",
     "workbench.home.word.blocked": "Blocked",
     "workbench.home.word.changed": "Changed",
     "workbench.home.view-gone": "This block is gone (the plugin may have been turned off)",
@@ -13039,7 +13039,6 @@
       }
     },
     "workbench.settings-work-records.period-confirm-body": "Cleanup starts immediately. It permanently deletes older records across all projects, including records with no project. Records still protected for evaluation, original content and saved briefs are kept.",
-    "workbench.settings-work-records.period-confirm-impact": "This period may leave gaps in {uses}.",
     "workbench.settings-work-records.period-confirm-apply": "Apply and clear records",
     "workbench.settings-work-records.need-weekly": "Weekly report evidence",
     "workbench.settings-work-records.need-compare": "Two-month comparison",
@@ -13053,6 +13052,7 @@
     },
     "workbench.settings-work-records.st-kept": "Retention period sufficient",
     "workbench.settings-work-records.st-will-lose": "Retention period too short",
+    "workbench.settings-work-records.period-cancel": "Keep current setting",
     "workbench.settings-work-records.clean-done-title": {
       "plural_arg": "count",
       "forms": {

@@ -183,7 +183,8 @@ export class SignalsModule implements SignalsApi {
 
   private listEvents(projectId: string, sourceId?: string, page: SignalPage = {}): SignalEvent[] {
     const [limit, offset] = signalPageParams(page);
-    // An edit can share its millisecond with the first delivery. Its random id must not put it ahead of that delivery.
+    // A poll can accept and revise a signal in the same millisecond. The UUID
+    // breaks ties only after the revision, including across page boundaries.
     const rows = sourceId == null
       ? this.db.all("SELECT * FROM signal_events ORDER BY at, revision, event_id LIMIT ? OFFSET ?", limit, offset)
       : this.db.all("SELECT * FROM signal_events WHERE source_id = ? ORDER BY at, revision, event_id LIMIT ? OFFSET ?", sourceId, limit, offset);

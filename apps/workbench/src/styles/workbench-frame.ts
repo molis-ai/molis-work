@@ -82,37 +82,43 @@ ${PAGE} .tab-strip{
 
 /* The window is one ground without an edge: a page, the directory and the bar stand on it and nothing is drawn round them. Only a
    block of the right column floats over it. */
-${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
-${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
-${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
-/* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
-   above the measured dock so the last action is reachable without clearing the question. */
-${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
+${STAGE} {
+  & :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
+  & ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
+  & .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
+  /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
+     above the measured dock so the last action is reachable without clearing the question. */
+  & .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
+}
 ${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
 ${SETTINGS}{background:none}
 ${STAGE} ${FOOT}>*{bottom:var(--foot);block-size:auto}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{mask-image:none}
 /* Split: space parts two pages, and one short line half way along it, which is also what one takes hold of. The strips at the top stand
    in the top strip itself, each over its own page and clear of the keys at the two ends; what they leave empty still drags the window. */
-${STAGE}[data-split]{z-index:31;pointer-events:none}
-${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
-${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
-${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
-${STAGE} .tab-workspace[data-split] .tab-item{pointer-events:auto}
+${STAGE} {
+  &[data-split]{z-index:31;pointer-events:none}
+  & .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
+  & .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
+  & .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
+  & .tab-workspace[data-split] .tab-item{pointer-events:auto}
+}
 ${PANE}>.tab-strip{flex:none;height:46px;margin:0;padding:0 10px}
 ${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
 /* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
 ${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
 ${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
 ${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
-${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
-${STAGE} .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
-${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+${STAGE} {
+  & .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
+  & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
+  & .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
+  & .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
+  & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
+  & .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
+  & .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
+  & .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+}
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */

@@ -24,7 +24,6 @@ import {
   renderGapsTab,
   renderScopeTab,
   renderSpaceTab,
-  retentionConfirmation,
   selectedCleanupKinds,
   todayStr,
   type WorkRecordsProject,
@@ -145,7 +144,21 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
   const { root, dlg, projects, S, render, showError, loadAll, fetchCoverage, refreshPreview, updateSettings } = ctx;
   const readText = globalThis.t.text;
 
+  const cancelPeriod = () => {
+    S.periodDraft = undefined;
+    render();
+    const select = root.querySelector<HTMLElement>("[data-wr-period]");
+    (select?.parentElement?.querySelector<HTMLElement>("[data-mw-select-trigger]") ?? select)?.focus();
+  };
+
   root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && S.periodDraft && !S.busy && !S.dlgOpen && !e.defaultPrevented &&
+        e.target instanceof Element && e.target.closest("[data-wr-panel]") && !root.querySelector('[data-mw-select-trigger][aria-expanded="true"]')) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelPeriod();
+      return;
+    }
     const tab = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wr-tab]") : null;
     if (!tab) return;
     const tabs = [...root.querySelectorAll<HTMLElement>("[data-wr-tab]")];
@@ -191,6 +204,8 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const act = target.closest<HTMLElement>("[data-wr-act]")?.dataset.wrAct;
     if (!act) return;
     if (act === "reload") { void loadAll(); return; }
+    if (act === "cancelPeriod") { cancelPeriod(); return; }
+    if (act === "applyPeriod" && S.periodDraft) { void updateSettings({ retention_mode: S.periodDraft }); return; }
     if (act === "pause") { void updateSettings({ paused: true }, readText("workbench.settings-work-records.paused-alert-title")); return; }
     if (act === "resume") { void updateSettings({ paused: false }, readText("workbench.settings-work-records.st-recording")); return; }
     if (act === "openDlg") { S.dlgOpen = true; S.preview = null; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
@@ -238,7 +253,17 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const t = e.target;
     if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
     if (t instanceof HTMLInputElement && t.dataset.wrUse) { void updateSettings({ uses: { [t.dataset.wrUse]: t.checked } }); return; }
-    if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period")) { void updateSettings({ retention_mode: t.value as ObservationRetentionMode }); return; }
+    if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period") && S.settings && !S.busy) {
+      const next = t.value as ObservationRetentionMode;
+      const current = S.settings.retention;
+      // Every fixed period starts a sweep. Only the explicit apply action may start it.
+      S.periodDraft = next !== current.mode && next !== "keep" && next !== "manual" ? next : undefined;
+      if (S.periodDraft || next === current.mode) {
+        render();
+        root.querySelector<HTMLElement>("[data-wr-act=cancelPeriod]")?.focus();
+      } else void updateSettings({ retention_mode: next });
+      return;
+    }
     if (t instanceof HTMLInputElement && t.dataset.wrAct === "remToggle") {
       if (t.checked) { S.editingRem = true; S.remDraftGb = 2; render(); } else void updateSettings({ space_reminder_bytes: null });
       return;
@@ -287,6 +312,10 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   const dlg = root.querySelector<HTMLDialogElement>("[data-wr-dialog]");
   const projects = parseProjects(root.dataset.wrProjects);
   const S = initialWorkRecordsState();
+  if (root.dataset.wrInitialTab) {
+    S.tab = root.dataset.wrInitialTab as WorkRecordsTab;
+    delete root.dataset.wrInitialTab;
+  }
   const revisions = new Map<string, string>();
   let pending: SettingsWriteInput | undefined;
   let coverageSeq = 0;
@@ -300,6 +329,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   };
 
   const render = () => {
+    if (S.tab !== "clean") S.periodDraft = undefined;
     root.querySelectorAll<HTMLElement>("[data-wr-tab]").forEach((btn) => {
       const active = btn.dataset.wrTab === S.tab;
       btn.classList.toggle("is-active", active);
@@ -357,6 +387,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       ]);
       if (!root.isConnected) return;
       for (const preference of preferences.values) revisions.set(preference.key, preference.revision);
+      S.periodDraft = undefined;
       S.settings = settings; S.space = space;
       render();
     } catch (err) { if (root.isConnected) showError(err); }
@@ -372,10 +403,6 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       if (preference) {
         const revision = revisions.get(preference.key);
         if (revision === undefined) { await loadAll(); return; }
-        // Every fixed period starts a sweep. A different window may have changed the policy since this page opened.
-        if (patch.retention_mode !== undefined && patch.retention_mode !== "keep" && patch.retention_mode !== "manual") {
-          if (!S.settings || !await globalThis.molisWorkPageConfirm(retentionConfirmation(S.settings, patch.retention_mode)) || !root.isConnected) return;
-        }
         const change = { set: preference.value };
         if (pending?.key !== preference.key || pending.expected_revision !== revision || JSON.stringify(pending.change) !== JSON.stringify(change)) {
           pending = { key: preference.key, layer: "personal", change, expected_revision: revision, request_id: crypto.randomUUID() };
@@ -383,6 +410,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
         const saved = await postObservation<SettingsValues>("preferences/write", pending, readText("workbench.settings-work-records.save-failed"));
         for (const setting of saved.values) revisions.set(setting.key, setting.revision);
         pending = undefined;
+        if (patch.retention_mode !== undefined) S.periodDraft = undefined;
         S.settings = await postObservation<ObservationSettingsView>("settings");
       } else {
         try { S.settings = await postObservation<ObservationSettingsView>("settings/set", patch, readText("workbench.settings-work-records.save-failed")); }

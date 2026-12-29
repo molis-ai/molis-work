@@ -471,6 +471,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   const body = new StubElement("[data-companion-content]");
   const note = new StubElement("[data-companion-status]");
   const root = new StubElement("[data-companion]", {
+    "[data-companion-list]": new StubElement("[data-companion-list]"),
     "[data-companion-refresh]": reload, "[data-companion-content]": body, "[data-companion-status]": note, "[data-diff-sources]": new StubElement("[data-diff-sources]"),
   });
   const listeners = new Map<string, (event: unknown) => void>();

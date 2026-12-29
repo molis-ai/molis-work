@@ -1,4 +1,3 @@
-import type { UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   ObservationCleanupPreview,
   ObservationCleanupResult,
@@ -27,6 +26,7 @@ export interface WorkRecordsState {
   space: ObservationSpaceView | null;
   coverage: ObservationCoverageGetOutput | null;
   busy: boolean;
+  periodDraft?: ObservationRetentionMode;
   editingRem: boolean;
   remDraftGb: number;
   cleanupDone: ObservationCleanupResult | null;
@@ -133,8 +133,7 @@ const periodLabel = (p: ObservationRetentionMode): string => {
   return readText("workbench.settings-work-records.period-keep");
 };
 
-const periodDays = (p: ObservationRetentionMode): number =>
-  ({ keep: 99999, manual: 99999, "365": 365, "180": 180, "90": 90, "30": 30 })[p] ?? 99999;
+const periodDays = (p: ObservationRetentionMode): number => p === "keep" || p === "manual" ? Infinity : Number(p);
 
 /* ───────── Scope, Clean, and Space tabs ───────── */
 
@@ -188,21 +187,9 @@ function retentionNeeds(settings: ObservationSettingsView) {
   }));
 }
 
-export function retentionConfirmation(settings: ObservationSettingsView, mode: Exclude<ObservationRetentionMode, "keep" | "manual">): UiConfirmOptions {
-  const readText = globalThis.t.text, days = periodDays(mode);
-  const affected = retentionNeeds(settings).filter(need => need.days > days).map(need => need.name);
-  const body = readText("workbench.settings-work-records.period-confirm-body");
-  return {
-    title: readText("workbench.settings-work-records.period-confirm-title", { days: fmtNum(days) }),
-    body: affected.length ? body + " " + readText("workbench.settings-work-records.period-confirm-impact", { uses: globalThis.listArg(affected) }) : body,
-    confirmLabel: readText("workbench.settings-work-records.period-confirm-apply"),
-    tone: "danger",
-  };
-}
-
 export function renderCleanTab(S: WorkRecordsState): string {
   const readText = globalThis.t.text;
-  const settings = S.settings!, curMode = settings.retention.mode, days = periodDays(curMode);
+  const settings = S.settings!, curMode = S.periodDraft ?? settings.retention.mode, days = periodDays(curMode);
   const reqs = retentionNeeds(settings);
   const top = S.cleanupDone
     ? alertHtml("success", esc(readText("workbench.settings-work-records.clean-done-title", { size: fmtBytes(S.cleanupDone.freed_bytes), count: fmtNum(S.cleanupDone.deleted_records) })),
@@ -222,7 +209,13 @@ export function renderCleanTab(S: WorkRecordsState): string {
         const ok = days >= r.days;
         return itemHtml(renderKindMark({ icon: ok ? "check" : "alert" }), r.name, readText("workbench.settings-work-records.need-days", { days: fmtNum(r.days) }),
           statusHtml(ok ? readText("workbench.settings-work-records.st-kept") : readText("workbench.settings-work-records.st-will-lose"), ok ? "done" : "attention"));
-      }).join("")}</ul>`;
+      }).join("")}</ul>`
+      + (S.periodDraft ? alertHtml("warning",
+          esc(readText("workbench.settings-work-records.period-confirm-title", { days: fmtNum(days) })),
+          esc(readText("workbench.settings-work-records.period-confirm-body")),
+          btnHtml(readText("workbench.settings-work-records.period-cancel"), { attrs: { "data-wr-act": "cancelPeriod" }, disabled: S.busy })
+          + btnHtml(readText("workbench.settings-work-records.period-confirm-apply"), { v: "danger", attrs: { "data-wr-act": "applyPeriod" }, disabled: S.busy }))
+        : "");
   const holds = settings.evaluation_holds;
   return `${top}<section><h2>${esc(readText("workbench.settings-work-records.auto-clean-heading"))}</h2>${settingsHtml(periodRow)}${needsHtml}</section><section><h2>${esc(readText("workbench.settings-work-records.manual-clean-heading"))}</h2>${settingsHtml(settingHtml("wr-manual", readText("workbench.settings-work-records.manual-row-title"), readText("workbench.settings-work-records.manual-row-note"), btnHtml(readText("workbench.settings-work-records.choose-btn"), { icon: "trash", attrs: { "data-wr-act": "openDlg" }, disabled: S.busy })))}</section><section><h2>${esc(readText("workbench.settings-work-records.samples-heading"))}</h2>${settingsHtml(settingHtml("wr-samples", readText("workbench.settings-work-records.samples-row-title"), readText("workbench.settings-work-records.samples-row-note", { days: fmtNum(holds.retention_days) }), renderBadge({ label: readText("workbench.settings-work-records.samples-badge", { count: fmtNum(holds.count) }), tone: "neutral" })))}</section>`;
 }
@@ -231,7 +224,8 @@ export function renderSpaceTab(S: WorkRecordsState): string {
   const readText = globalThis.t.text;
   const sp = S.space!, settings = S.settings!;
   const remBytes = settings.space_reminder_bytes, remGb = remBytes != null ? remBytes / 1e9 : null;
-  const totalGb = ((sp.total_bytes || 0) / 1e9).toFixed(2);
+  const [numWord, unitWord] = statParts(sp.total_bytes);
+  const amounts = { used: numWord + " " + unitWord, limit: remGb + " GB" };
   const remActions = btnHtml(readText("workbench.settings-work-records.goto-clean"), { attrs: { "data-wr-goto": "clean" } })
     + btnHtml(readText("workbench.settings-work-records.change-reminder"), { v: "ghost", attrs: { "data-wr-act": "editRem" } });
   let top = "";
@@ -239,9 +233,9 @@ export function renderSpaceTab(S: WorkRecordsState): string {
     top = alertHtml("danger", esc(readText("workbench.settings-work-records.loss-alert-title", { count: fmtNum(sp.write_failure.lost_count) })), esc(readText("workbench.settings-work-records.loss-alert-body")),
       btnHtml(readText("workbench.settings-work-records.see-gaps"), { attrs: { "data-wr-goto": "gaps" } }) + btnHtml(readText("workbench.settings-work-records.goto-clean"), { v: "ghost", attrs: { "data-wr-goto": "clean" } }));
   } else if (sp.reminder_status === "exceeded" && remGb != null) {
-    top = alertHtml("warning", esc(readText("workbench.settings-work-records.rem-over-title", { used: totalGb + " GB", limit: remGb + " GB" })), esc(readText("workbench.settings-work-records.rem-over-body")), remActions);
+    top = alertHtml("warning", esc(readText("workbench.settings-work-records.rem-over-title", amounts)), esc(readText("workbench.settings-work-records.rem-over-body")), remActions);
   } else if (sp.reminder_status === "near" && remGb != null) {
-    top = alertHtml("warning", esc(readText("workbench.settings-work-records.rem-near-title", { used: totalGb + " GB", limit: remGb + " GB" })), "", remActions);
+    top = alertHtml("warning", esc(readText("workbench.settings-work-records.rem-near-title", amounts)), "", remActions);
   }
   const byKindMap = new Map(sp.by_kind.map((x) => [x.kind, x.bytes || 0]));
   const filesVal = byKindMap.get("files") || 0;
@@ -252,7 +246,6 @@ export function renderSpaceTab(S: WorkRecordsState): string {
       { hue: "muted" as const, label: readText("workbench.settings-work-records.files-and-images"), value: filesVal, formatted: fmtBytes(filesVal) },
     ],
   });
-  const [numWord, unitWord] = statParts(sp.total_bytes);
   const earliest = settings.recording.earliest_record_at ? fmtDate(settings.recording.earliest_record_at, "month-day") : "";
   const deltaWord = earliest
     ? readText("workbench.settings-work-records.space-delta", { since: earliest, count: fmtNum(sp.by_project.length) })

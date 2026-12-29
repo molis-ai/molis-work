@@ -201,7 +201,7 @@ export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives): st
   return `<article class="inbox-reading" data-inbox-detail="${key}" data-inbox-subject-type="${p.escape(entry.subject_type)}" aria-labelledby="${p.escape(rowId("heading", entry))}" hidden>
     <div class="inbox-col">
       <header class="inbox-bar">
-        <button class="mw-btn mw-btn--link inbox-back" type="button" data-inbox-collapse title="${uiText("inbox.ui.back-inbox-list")}">${p.icon("chevron-left")}<span>${uiText("inbox.directory.name")}</span></button>
+        <button class="mw-btn mw-btn--link inbox-back" type="button" data-inbox-collapse title="${uiText("inbox.ui.back-inbox-list")}" aria-label="${uiText("inbox.ui.back-inbox-list")}">${p.icon("chevron-left")}<span>${uiText("inbox.directory.name")}</span></button>
         <p class="inbox-kicker">
           <strong>${message ? `${p.icon("rss")}<span data-inbox-provider></span>` : ""}${p.escape(entry.relation_label)}</strong>
           <span>${p.escape(entry.reason_label)}</span>

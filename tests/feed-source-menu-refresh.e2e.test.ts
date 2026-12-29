@@ -650,9 +650,16 @@ test("Feed keeps actions above a long read, and moves one command into More when
   await view.click(`${article} .mw-reading-index__list button:nth-child(3)`);
   await view.waitFor(`document.activeElement.textContent === '装卸' && document.activeElement.closest('[data-feed-item-slot]').scrollTop > 0`);
   assert.ok(await view.evaluate(`document.activeElement.getBoundingClientRect().top >= ${find(".feed-reader-bar")}.getBoundingClientRect().bottom`), "the bar doesn't cover the selected section");
-  for (const width of [600, 390]) {
+  for (const width of [600, 500, 390]) {
     await b.setViewport(width, 760, false);
     await view.waitFor(`innerWidth <= ${width} && ${find(save)}?.checkVisibility() && ${find(more)}?.checkVisibility()`);
+    if (width === 500) {
+      assert.ok(await view.evaluate(`(() => {
+        const back = ${find("[data-feed-collapse]")};
+        return back.querySelector("svg").checkVisibility() && !back.querySelector("span").checkVisibility()
+          && back.getAttribute("aria-label")?.trim().length > 0;
+      })()`), "With the chapter index beside it, Back keeps its icon and accessible name without taking space for a label");
+    }
     assert.ok(await view.evaluate(`(() => {
       const back = ${find("[data-feed-collapse]")}.getBoundingClientRect(), save = ${find(save)}.getBoundingClientRect(), more = ${find(more)}.getBoundingClientRect();
       return back.left >= 0 && back.right <= save.left && save.right <= more.left && more.right <= innerWidth &&

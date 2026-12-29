@@ -48,6 +48,17 @@ test('independent client modules preserve public methods, optional chains, write
   assert.equal(compactPluginModule(withNamedExport), withNamedExport);
 });
 
+test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
+  const calls = Array(16).fill('host.encodeURIComponent(String(value))').join(',');
+  const source = `const String = n => "标签 " + n;
+    export default (host, value) => [[${calls}], encodeURIComponent(String(value)), Number(value)];`;
+  const code = compactPluginModule(source);
+  assert.ok(code.length < source.length);
+  const { default: run } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const host = { prefix: '#', encodeURIComponent(text) { return this.prefix + text; } };
+  assert.deepEqual(run(host, '05'), [Array(16).fill('#标签 05'), encodeURIComponent('标签 05'), 5]);
+});
+
 test('an already minified client shares a public key while reading the getter once per access', async () => {
   const source = 'export default e=>[e?.currentConversationTitle,e.currentConversationTitle,e.currentConversationTitle,e.currentConversationTitle,e.currentConversationTitle];';
   const code = compactPluginModule(source);

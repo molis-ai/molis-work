@@ -70,7 +70,7 @@
 | 26 | 57 | [BL-b40-governance-help-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b40-governance-help-acceptance.md) · 按需帮助与治理事项 | 部分通过 | 复看引导、目录授权异常提示与角色停用文案，检查操作对象及影响范围。四项治理入口及各插件的按需帮助尚未全部实操。 |
 | 27 | 58 | [BL-b41-acceptance](../../../specs/backlog/BL-b41-acceptance.md) · 技能选择、重新生成与保存 | 部分通过 | 核对本机技能包 7 项及设置层级 2 项，前轮已独立切换手动与自动。尚缺真实回复上换技能重做、本次不用及失败后继续。 |
 | 28 | 60 | [BL-b47-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b47-acceptance.md) · 插件创作、安装、升级和恢复 | 部分通过 | 复查安装目录、信任清单和原有创作台构建与重装记录。仍需连续走完坏包修复、不同发布者同编号和设置导入。 |
-| 29 | 62 | [BL-b58-subtask-acceptance](../../../specs/backlog/BL-b58-subtask-acceptance.md) · 子任务对话与审批返回 | 部分通过 | 前轮有子任务对话和 48 组界面样本。本轮任务浮窗可以打开。仍需真实父子及兄弟对话切换、阅读位置和未知结果处置。 |
+| 29 | 62 | [BL-b58-subtask-acceptance](https://github.com/molis-ai/molis-work/blob/cbad29840fec3c42eb3199d13b96e904603ce0b5/specs/backlog/BL-b58-subtask-acceptance.md) · 子任务对话与审批返回 | 部分通过 | 前轮有子任务对话和 48 组界面样本。本轮任务浮窗可以打开。仍需真实父子及兄弟对话切换、阅读位置和未知结果处置。 |
 | 30 | 63 | [BL-b59-subtask-acceptance](../../../specs/backlog/BL-b59-subtask-acceptance.md) · 助理与 Coding 的真实子任务 | 部分通过 | 前轮覆盖 Coding 问题回传和重启重开。本轮没用真实模型从两个入口分别派出子任务，保留。 |
 | 31 | 64 | [BL-b91-0b-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b91-0b-acceptance.md) · 四套外观与共享交互 | 部分通过 | 结合前轮四种皮肤实测，补查外观设置、中英深浅色、三种宽度。未逐一覆盖共享控件、全部设置页与触屏。 |
 | 32 | 65 | [BL-b91-4-acceptance](../../../specs/backlog/BL-b91-4-acceptance.md) · Coding 多轮任务与引用 | 部分通过 | 复核任务板、发送和引用既有用例，没有真实多轮对话可衡量引用残留、触控及首次理解耗时。 |
@@ -78,7 +78,7 @@
 | 34 | 69 | [BL-batch33-acceptance](../../../specs/backlog/BL-batch33-acceptance.md) · Coding 中断与资料恢复 | 部分通过 | 应用重启后实际回读目录与上次选择，另有会话恢复的既有证据。还缺进行中的 Coding 中断、失效资料处理和多入口归属恢复。 |
 | 35 | 72 | [BL-dialog-36a3-acceptance](../../../specs/backlog/BL-dialog-36a3-acceptance.md) · 对话栏、动效和位置恢复 | 部分通过 | 核对事件标签、工作线、助理导航和前轮讨论右栏与底栏切换。仍需按十条原型路径查动效、操作步数和阅读位置。 |
 | 36 | 73 | [BL-draft-return-acceptance](../../../specs/backlog/BL-draft-return-acceptance.md) · 从设置返回原任务 | 部分通过 | 设置往返 28 项通过，覆盖返回和保留上下文。尚未在全部入口组合验证关闭窗口后重启、配置失败再续做。 |
-| 37 | 75 | [BL-home-36a6-acceptance](../../../specs/backlog/BL-home-36a6-acceptance.md) · 首页五组内容和异常状态 | 部分通过 | 五组页面各测中英、深浅色和三宽度共 60 组。仅装 Goals 的空项目没有独立目标段，现行「＋」为当前栏菜单。旧样稿与现行入口不同，留待第 121 批核对。 |
+| 37 | 75 | [BL-home-36a6-acceptance](https://github.com/molis-ai/molis-work/blob/cbad29840fec3c42eb3199d13b96e904603ce0b5/specs/backlog/BL-home-36a6-acceptance.md) · 首页五组内容和异常状态 | 部分通过 | 五组页面各测中英、深浅色和三宽度共 60 组。仅装 Goals 的空项目没有独立目标段，现行「＋」为当前栏菜单。旧样稿与现行入口不同，留待第 121 批核对。 |
 | 38 | 76 | [BL-materials-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-materials-acceptance.md) · 资料预览、选择和往返 | 部分通过 | 系统文件框选 TXT，保存为项目资料 v1 后编辑 Shelf 副本，新值 16、项目固定值 11、原文件 11。剩余任务、Coding 文件与差异页往返待验。 |
 | 39 | 80 | [BL-skill-packs-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-skill-packs-acceptance.md) · 技能包导入和独立启停 | 部分通过 | 隔离 App 实测本地技能导入、启停、撤销、重开。浏览器键盘切换自动、仅手动与关闭。只重新导入一项，取消后两项不变，确认后只移除未选项，保留手动设置。撤销发布者、卸载、保存后的键盘焦点和本人确认仍待验。 |
 | 40 | 81 | [BL-sqlite-sqld11](fourth-pass.md) · 正式包中的 Node 与 SQLite | 部分通过 | 隔离包用 Node 24.15 系列和原生桌面壳，前轮查过 Local 的 SQLite。正式发行包和正式打包冒烟仍未执行。 |
@@ -97,7 +97,7 @@
 | 53 | 23 | [BL-940](../../../specs/backlog/BL-940.md) · 原生文件打开、复制与拖出 | 部分通过 | 在桌面端双击测试文件，两次都进入置物架预览，未确认到独立文件窗口。三项原生测试通过，含专用剪贴板中多文件地址往返。仍缺从应用复制、拖到 Finder 及核对接收文件。 |
 | 54 | 34 | [BL-988](../../../specs/backlog/BL-988.md) · 历史防腐清单的提交对照 | 部分通过 | 复核前轮 R-01 对照结果。#1051 最后同步后的结果及 #1076 早期 84 份和后续 38 份的逐一对应仍缺原始记录，不能用现版绿测倒推。 |
 | 55 | 37 | [BL-999](sixth-pass.md) · 评论与大纲中的中文输入 | 待实测 | 未操作系统候选窗。文稿评论、块备注、PPT 大纲与标题的选词、取消及撤销仍需逐处实测。 |
-| 56 | 39 | [BL-b103-acceptance](../../../specs/backlog/BL-b103-acceptance.md) · 项目休眠与唤醒 | 部分通过 | 两个项目闲置逾 10 分钟后均休眠，已有动作直接重放失败。另测从工作台打开，可读回简报且只唤醒目标项目。仍缺定时自行唤醒、运行中不睡及同机性能对照。 |
+| 56 | 39 | [BL-b103-acceptance](https://github.com/molis-ai/molis-work/blob/cbad29840fec3c42eb3199d13b96e904603ce0b5/specs/backlog/BL-b103-acceptance.md) · 项目休眠与唤醒 | 部分通过 | 两个项目闲置逾 10 分钟后均休眠，已有动作直接重放失败。另测从工作台打开，可读回简报且只唤醒目标项目。仍缺定时自行唤醒、运行中不睡及同机性能对照。 |
 | 57 | 42 | [BL-b112-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b112-acceptance.md) · 日历实物与重复日程 | 部分通过 | 补跑日历操作 3 项，结合已有重复范围与单次例外。尚缺逐个视图手动改重复日程并核对同批其他功能。 |
 | 58 | 46 | [BL-b124-2-acceptance](../../../specs/backlog/BL-b124-2-acceptance.md) · 真实服务账号连接与撤权 | 待实测 | #4092 已补 GitHub 和 DeepSeek 的连接、本地停用、移除与重连。本轮未连接个人账号。余下 Google 三项、Tavily、Brave 及服务端撤权恢复按新清单保留。 |
 | 59 | 55 | [BL-b37-generated-home-mainline-acceptance](../../../specs/backlog/BL-b37-generated-home-mainline-acceptance.md) · 生成首页与事项工作台 | 待实测 | 本轮画面为普通项目与受控数据，原单要求生成首页和事项工作台共用一组真实内容，保持未测。 |

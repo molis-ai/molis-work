@@ -273,6 +273,16 @@ test("a presentation opens between its neighbours, remembers the slide, and reli
   assert.equal(await evaluate(isInline), true);
   assert.equal(await evaluate("document.querySelector('.shelf-cover')"), null);
   await captureIndex(page, "shelf-inline-320");
+  await command("Emulation.setDeviceMetricsOverride", { width: 209, height: 520, deviceScaleFactor: 1, mobile: false }, sessionId);
+  assert.equal(await evaluate(isInline), true);
+  for (const selector of ["[data-shelf-prev]", "[data-shelf-next]", "[data-shelf-more]"]) {
+    assert.equal(await evaluate(`(() => {
+      const node = ${el(selector)}, r = node.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })()`), true, selector);
+  }
+  await captureIndex(page, "shelf-inline-209");
+  await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 610, deviceScaleFactor: 1, mobile: false }, sessionId);
   await press("[data-shelf-enlarge]");
   await waitFor("!document.querySelector('[data-shelf-search]').checkVisibility({visibilityProperty:true})");
   await press("[data-shelf-next]");
@@ -293,7 +303,11 @@ test("a presentation opens between its neighbours, remembers the slide, and reli
   await showing(2, "展览与教育项目");
   await command("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
+  const activeInk = `getComputedStyle(${el("[data-shelf-tab][aria-pressed=true]")}).color`;
+  const lightInk = await evaluate(activeInk);
   await evaluate('document.documentElement.dataset.resolvedTheme = "dark"');
+  // The buttons animate their color. Check the selected tab after it reaches the new theme's text color.
+  await waitFor(`${activeInk} !== ${JSON.stringify(lightInk)} && ${activeInk} === getComputedStyle(${el(row(deck.item_id))}).color`);
   assert.equal(await evaluate(isInline), true);
   await captureIndex(page, "shelf-inline-touch-dark");
   await press(row(deck.item_id));

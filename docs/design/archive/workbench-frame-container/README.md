@@ -1,6 +1,6 @@
 # 工作台 Frame 容器 · 高保真切片
 
-> **历史原型。** 视觉方向已被 Soft Workbench 取代，现行规范见根目录 [DESIGN.md](../../../DESIGN.md)。
+> **历史原型。** 视觉方向已被 Soft Workbench 取代，现行规范见根目录 [DESIGN.md](../../../../DESIGN.md)。
 
 等级 2：可交互原型。工作台主区是 Container（钉住的 Goal 画布 Tab + 各 Goal 的 Frame Tab）。Goal 画布就是现生产的目标关系图，不另做一套卡片。刷新即重置。
 

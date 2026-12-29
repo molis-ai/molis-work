@@ -8,7 +8,7 @@
 
 ## 怎么打开
 
-在仓库根目录运行，然后打开 <http://127.0.0.1:4431/rule-stale-reload/>：
+在仓库根目录运行，然后打开 <http://127.0.0.1:4431/archive/rule-stale-reload/>：
 
 ```sh
 pnpm build
@@ -104,7 +104,7 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 ## 走查结果
 
-重新生成：`node docs/design/rule-stale-reload/shots.mjs <目录> --all`（截图和版面检查）、`node docs/design/rule-stale-reload/keys.mjs`（键盘）。截图不入库（[仓库卫生](../../system/REPOSITORY-HYGIENE.md)）。
+重新生成：`node docs/design/rule-stale-reload/shots.mjs <目录> --all`（截图和版面检查）、`node docs/design/rule-stale-reload/keys.mjs`（键盘）。截图不入库（[仓库卫生](../../../system/REPOSITORY-HYGIENE.md)）。
 
 **这次做了的（2026-11-06）：**
 

@@ -8,7 +8,7 @@
 
 ## 怎么打开
 
-在仓库根目录运行，然后打开 <http://127.0.0.1:4431/role-scope/>：
+在仓库根目录运行，然后打开 <http://127.0.0.1:4431/archive/role-scope/>：
 
 ```sh
 pnpm build

@@ -144,7 +144,7 @@ Molis Work 已有本地工作台与多个插件，但各插件的能力还不完
 
 各插件可以独立使用：个人暂存材料不必先选项目，写一份文稿也不必先建立 Goal。涉及项目时，再让用户清楚自己在处理哪个项目的对象。不要为了让流程图完整，给简单工作增加不必要的前置步骤。
 
-长期希望把专业插件、Agent 和协作连接起来，但当前不能把尚未实现的能力画成已可用。本次核对的 [SSOT 索引](../../SSOT-MATRIX.md) 仍未包含完整的团队身份、权限和同步能力；它们是未来方向，尚不能当作已可用的产品能力。
+长期希望把专业插件、Agent 和协作连接起来，但当前不能把尚未实现的能力画成已可用。本次核对的 [SSOT 索引](../../../SSOT-MATRIX.md) 仍未包含完整的团队身份、权限和同步能力；它们是未来方向，尚不能当作已可用的产品能力。
 
 原有文档与实现的差异已记录在[产品审计](current-product-audit.md)。实际修改哪个插件，就重新核对那一部分的代码与规格；这份总结负责传递设计判断，不重新定义业务规则。
 
@@ -386,7 +386,7 @@ M3 展示了一个有价值的方向：Feed 捕捉内容，Functions 表达重�
 | [verification.md](verification.md) | 历史原型验证记录 | 已归档，不构成后续方案或产品的验证依据 |
 | `demo/` | 帮助讨论与校准的历史原型 | 已停止参考与迭代；代码留存，不作为后续基础 |
 
-正式 [DESIGN.md](../../../DESIGN.md)、[设计系统说明](../../../packages/design-system/README.md)、[开发规范](../../cli-and-development.md) 与产品规格未在这轮探索中改写。本地 `docs/design/taste.md` 是输入资料，仍为未跟踪文件，未纳入设计 PR。其他接手者没有该本地文件时，仍可从正式规范和本文理解关键约束。
+正式 [DESIGN.md](../../../../DESIGN.md)、[设计系统说明](../../../../packages/design-system/README.md)、[开发规范](../../../cli-and-development.md) 与产品规格未在这轮探索中改写。本地 `docs/design/taste.md` 是输入资料，仍为未跟踪文件，未纳入设计 PR。其他接手者没有该本地文件时，仍可从正式规范和本文理解关键约束。
 
 旧方案保留用于解释过程，后续设计不继承其布局与实施路线。实际改造以当前产品、完整研究和已确认原则为起点，并核对正式协议与被接受的具体变更。
 
@@ -445,8 +445,8 @@ M3 展示了一个有价值的方向：Feed 捕捉内容，Functions 表达重�
 | M2 | [9 月 21 日 17:50 会议](https://kcn8ld2n1dh4.feishu.cn/minutes/obcn6h8l8l5d451u38281ea8) | 工作连续性、引用与内容、返回与项目范围、对原型的具体批评 |
 | M3 | [9 月 21 日 22:14 会议](https://kcn8ld2n1dh4.feishu.cn/minutes/obcn6m9dl5h41nx7aj5n3yfs) | 核心原则重申、先交接后完善插件、站点分工、Functions 演示、配置成本与 Assistant 方向 |
 | R1–R3 | [平台研究](research-platforms.md)、[工作流研究](research-workflows.md)、[历史机制研究](research-supplement.md) | 23 个参照的观察、官方来源与设计推断；时间基准为 2026-09-21 |
-| P1 | [PRODUCT.md](../../../PRODUCT.md)、[SSOT-MATRIX.md](../../SSOT-MATRIX.md) 与对应模块／规格 | 产品承诺与事实归属；具体旧术语冲突参考审计，不用本文重定义 |
-| D1 | [DESIGN.md](../../../DESIGN.md)、[设计系统 README](../../../packages/design-system/README.md)、[开发规范](../../cli-and-development.md)、本地 `docs/design/taste.md` | 现有视觉与操作约束、历史偏好 |
+| P1 | [PRODUCT.md](../../../../PRODUCT.md)、[SSOT-MATRIX.md](../../../SSOT-MATRIX.md) 与对应模块／规格 | 产品承诺与事实归属；具体旧术语冲突参考审计，不用本文重定义 |
+| D1 | [DESIGN.md](../../../../DESIGN.md)、[设计系统 README](../../../../packages/design-system/README.md)、[开发规范](../../../cli-and-development.md)、本地 `docs/design/taste.md` | 现有视觉与操作约束、历史偏好 |
 | A1 | [产品审计](current-product-audit.md)、[候选方案](proposal.md)、[设计意图](design-intent.md)、[验证记录](verification.md) | 当时实现判断、探索选择、原型证据与边界 |
 | G1 | [PR #67](https://github.com/molis-ai/molis-work/pull/67)，本地 Git `20584f2`、`c46151e` | 设计文件与 Demo 的入库范围；不证明产品部署或后续 UI 验收 |
 

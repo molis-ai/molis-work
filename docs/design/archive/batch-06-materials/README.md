@@ -10,7 +10,7 @@
 python3 -m http.server 4436 --bind 127.0.0.1 --directory docs/design
 ~~~
 
-打开 [项目资料原型](http://127.0.0.1:4436/batch-06-materials/)。用上方控制条切方案、状态、宽度、语言和外观。也可在新标签页直接打开 [A 的品牌指南](http://127.0.0.1:4436/batch-06-materials/?view=reader)、[B 的品牌指南](http://127.0.0.1:4436/batch-06-materials/?scheme=b&view=reader) 或 [A 的选择器](http://127.0.0.1:4436/batch-06-materials/?view=picker)。重开保留当前标签页的阅读位置、目录展开和任务草稿。重置恢复该链接的初始设置。
+打开 [项目资料原型](http://127.0.0.1:4436/archive/batch-06-materials/)。用上方控制条切方案、状态、宽度、语言和外观。也可在新标签页直接打开 [A 的品牌指南](http://127.0.0.1:4436/archive/batch-06-materials/?view=reader)、[B 的品牌指南](http://127.0.0.1:4436/archive/batch-06-materials/?scheme=b&view=reader) 或 [A 的选择器](http://127.0.0.1:4436/archive/batch-06-materials/?view=picker)。重开保留当前标签页的阅读位置、目录展开和任务草稿。重置恢复该链接的初始设置。
 
 ## 两案的区别
 

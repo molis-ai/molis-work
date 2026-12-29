@@ -16,7 +16,7 @@ node docs/design/uninstall-retained/export.mjs
 python3 -m http.server 4427 --bind 127.0.0.1 --directory docs/design
 ```
 
-打开 <http://127.0.0.1:4427/uninstall-retained/>。顶上的原型条（不是产品界面）切换方案、情形（留下两项／读不全留一项／什么都没留下／清理没做完）、中英文与深浅色；窄屏用浏览器把宽度拉到 1440、1024、390 看。点「卸载并删除数据」→ 确认，即走一遍。
+打开 <http://127.0.0.1:4427/archive/uninstall-retained/>。顶上的原型条（不是产品界面）切换方案、情形（留下两项／读不全留一项／什么都没留下／清理没做完）、中英文与深浅色；窄屏用浏览器把宽度拉到 1440、1024、390 看。点「卸载并删除数据」→ 确认，即走一遍。
 
 画在真实的「插件」设置页上：设置页外壳与样式来自 [`../kit/`](../../kit/README.md)，插件页自己的行、折叠和操作行的样式由 `export.mjs` 从产品的 `PLUGIN_TRUST_SETTINGS_STYLES` 导出到 `dist/`（不入库）。部件都是组件板已有的：`mw-btn`（含加载圈）、`mw-alert`（带操作）、警示对话框 `mw-dialog--alert`（与插件页的 `ask` 同一个）、`mw-dialog`、带操作的 `mw-toast`、`settings-form-error`。**没有组件板新增**；`proto.css` 只排版。
 

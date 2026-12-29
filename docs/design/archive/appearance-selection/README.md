@@ -10,7 +10,7 @@
 python3 -m http.server 4426 --bind 127.0.0.1 --directory docs/design
 ```
 
-打开 `http://127.0.0.1:4426/appearance-selection/`。顶部原型条选方案、状态、中英文、浅深色；「标出组件板新增」显示虚线框与「示意」标记；「重来」回到 Soft Workbench。
+打开 `http://127.0.0.1:4426/archive/appearance-selection/`。顶部原型条选方案、状态、中英文、浅深色；「标出组件板新增」显示虚线框与「示意」标记；「重来」回到 Soft Workbench。
 
 ## 三个方案只差在「点了皮肤或字体之后」
 

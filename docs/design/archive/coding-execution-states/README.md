@@ -10,7 +10,7 @@
 python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 ```
 
-然后打开 <http://127.0.0.1:4416/coding-execution-states/>（要从 `docs/design` 起服务，因为组件板的实件在旁边的 `../kit/`）。顶上的斜纹条是原型控制，不是产品界面：先选「块」，再切「方案」A／B／C 和「状态」，中英文、浅深色都能换；「重置」回到初始。
+然后打开 <http://127.0.0.1:4416/archive/coding-execution-states/>（要从 `docs/design` 起服务，因为组件板的实件在旁边的 `../kit/`）。顶上的斜纹条是原型控制，不是产品界面：先选「块」，再切「方案」A／B／C 和「状态」，中英文、浅深色都能换；「重置」回到初始。
 
 ## 用组件板的实件画
 
@@ -31,7 +31,7 @@ node docs/design/kit/build.mjs
 ## 复用了什么
 
 - **03 资料与目录（D 轨 `docs/design/workbench-shared-paths`，方案 A 已定）**：「项目输出」「本轮在」「正在看 …（只读参考），Coding 仍在工作目录里做」「回到工作目录」「本轮仍在 …（开始时的设置），下一轮起用 …」「本轮在临时副本里做，完成后经你审查交回」和「输入与输出」的说法与样子照搬；临时查看是独立概念，不改执行位置。
-- **04 Onboarding（[onboarding-full-journey](../onboarding-full-journey/README.md)，已批准）**：失败与恢复都用它的框架——一句话说发生了什么、一句话说为什么和怎么办、列出已经保留的东西、主次按钮加「先往下走」、「技术细节」折叠。项目没设输出时的「用引导设置」走 04 的「从 Coding 的缺项进入，再回去」。
+- **04 Onboarding（[onboarding-full-journey](../../onboarding-full-journey/README.md)，已批准）**：失败与恢复都用它的框架——一句话说发生了什么、一句话说为什么和怎么办、列出已经保留的东西、主次按钮加「先往下走」、「技术细节」折叠。项目没设输出时的「用引导设置」走 04 的「从 Coding 的缺项进入，再回去」。
 
 ## 统筹已定、样张照做的
 

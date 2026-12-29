@@ -10,7 +10,7 @@
 python3 -m http.server 4433 --bind 127.0.0.1 --directory docs/design
 ```
 
-再打开 `http://localhost:4433/unified-input/`。顶部斜纹条是原型控制：入口（助理、Coding、创作台、项目讨论）、用词（H4 三个方案）、中英文、深浅、标出组件板新增、重置。左边目录的字母是每块当前选的方案。
+再打开 `http://localhost:4433/archive/unified-input/`。顶部斜纹条是原型控制：入口（助理、Coding、创作台、项目讨论）、用词（H4 三个方案）、中英文、深浅、标出组件板新增、重置。左边目录的字母是每块当前选的方案。
 
 ## 和组件板对齐（2026-11-04）
 

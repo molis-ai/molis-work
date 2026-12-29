@@ -13,7 +13,7 @@
 
 ## 怎么打开
 
-直接用浏览器打开本目录的 `index.html`（`file://`）。若走本机端口，因为引用了 `../sessions-sources/mw.css` 与 `mw-icons.js`，请在 `docs/design` 目录起静态服务后访问 `/sessions-34/index.html`：
+直接用浏览器打开本目录的 `index.html`（`file://`）。若走本机端口，因为引用了 `../sessions-sources/mw.css` 与 `mw-icons.js`，请在 `docs/design` 目录起静态服务后访问 `/archive/sessions-34/index.html`：
 
 ```sh
 python3 -m http.server 4472 --bind 127.0.0.1 --directory docs/design

@@ -12,7 +12,7 @@
 python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
 ```
 
-再打开 `http://localhost:4410/intelligent-surfaces-forms/`。顶部带斜纹边的一条是原型控制：方案、位置、异常、中英文、深浅、重置。
+再打开 `http://localhost:4410/archive/intelligent-surfaces-forms/`。顶部带斜纹边的一条是原型控制：方案、位置、异常、中英文、深浅、重置。
 
 ## 三个方案
 

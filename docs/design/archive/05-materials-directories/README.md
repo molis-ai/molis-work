@@ -17,7 +17,7 @@ node docs/design/05-materials-directories/export.mjs
 然后有两种打开方式：
 
 - 直接在浏览器里打开这个文件：`file://<仓库>/docs/design/05-materials-directories/index.html`。
-- 或者起一个本机服务，再打开 <http://127.0.0.1:4436/05-materials-directories/>：
+- 或者起一个本机服务，再打开 <http://127.0.0.1:4436/archive/05-materials-directories/>：
 
   ```sh
   python3 -m http.server 4436 --bind 127.0.0.1 --directory docs/design

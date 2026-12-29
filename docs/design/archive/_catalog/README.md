@@ -1,6 +1,6 @@
 # 原型共用的组件板实件
 
-状态：2026-11-04 起用（用户定：已选定方案、有界面的原型，都按组件板实件重做）。现在用它的有 [onboarding-full-journey](../onboarding-full-journey/README.md)（04）、[runtime-and-recovery](../runtime-and-recovery/README.md)（25/26）和 [role-scope](../role-scope/README.md)（36）。以后新画的原型也从这里取部件。
+状态：2026-11-04 起用（用户定：已选定方案、有界面的原型，都按组件板实件重做）。现在用它的有 [onboarding-full-journey](../../onboarding-full-journey/README.md)（04）、[runtime-and-recovery](../runtime-and-recovery/README.md)（25/26）和 [role-scope](../role-scope/README.md)（36）。以后新画的原型也从这里取部件。
 
 `docs/design/` 下的原型不再拷贝或自写样式。产品画界面用的样式表和脚本由 `export.mjs` 生成。原型加载的就是这一份，组件板 `/__ui/catalog` 用的也是这一份：同样的 token、`mw-*` 控件、到达框架、工作台底栏和设置页。产品样式一改，重新生成后原型跟着变。
 
@@ -14,7 +14,7 @@ node docs/design/_catalog/export.mjs
 python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 ```
 
-然后打开 <http://127.0.0.1:4431/onboarding-full-journey/> 或 <http://127.0.0.1:4431/runtime-and-recovery/>。`dist/` 是生成的，不入库。不跑 `export.mjs`，页面就没有样式。
+然后打开 <http://127.0.0.1:4431/onboarding-full-journey/> 或 <http://127.0.0.1:4431/archive/runtime-and-recovery/>。`dist/` 是生成的，不入库。不跑 `export.mjs`，页面就没有样式。
 
 ## 这里有什么
 

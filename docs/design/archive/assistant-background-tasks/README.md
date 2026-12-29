@@ -12,7 +12,7 @@
 python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
 ```
 
-再打开 `http://localhost:4410/assistant-background-tasks/`。顶部带斜纹边的一条是原型控制：方案、剧本（上一步／下一步，或者直接在输入框按回车发出预填的那句）、情况（正常／排队／第一项失败／断线后恢复）、中英文、深浅、重置。
+再打开 `http://localhost:4410/archive/assistant-background-tasks/`。顶部带斜纹边的一条是原型控制：方案、剧本（上一步／下一步，或者直接在输入框按回车发出预填的那句）、情况（正常／排队／第一项失败／断线后恢复）、中英文、深浅、重置。
 
 ## 三个方案
 

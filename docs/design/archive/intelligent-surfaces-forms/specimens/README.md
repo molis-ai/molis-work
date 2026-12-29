@@ -10,7 +10,7 @@
 python3 -m http.server 4418 --bind 127.0.0.1 --directory docs/design
 ```
 
-打开 [标本](http://127.0.0.1:4418/intelligent-surfaces-forms/specimens/)。也支持 `?lang=en&theme=dark&long=1&state=stale`。上方控制区明确属于标本：切换十种状态、四处位置、中英文、深浅、长标题；不保留业务状态，不调用网关，不等待后伪造成功回执。
+打开 [标本](http://127.0.0.1:4418/archive/intelligent-surfaces-forms/specimens/)。也支持 `?lang=en&theme=dark&long=1&state=stale`。上方控制区明确属于标本：切换十种状态、四处位置、中英文、深浅、长标题；不保留业务状态，不调用网关，不等待后伪造成功回执。
 
 ## 真实复用与新增组合
 

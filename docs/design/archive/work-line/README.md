@@ -18,7 +18,7 @@
 python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
 ```
 
-再打开 `http://localhost:4410/work-line/`。右上角三个按钮：侧边、深浅色、重置。
+再打开 `http://localhost:4410/archive/work-line/`。右上角三个按钮：侧边、深浅色、重置。
 
 ## 可以试的路径
 

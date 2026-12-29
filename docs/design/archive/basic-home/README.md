@@ -18,7 +18,7 @@
 python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
 ```
 
-再打开 `http://localhost:4410/basic-home/`。顶部斜纹条是原型控制：方案、情况、中英文、深浅（浅、深、跟随）、重置。网址参数 `?sch=B&fault=empty&lang=en&theme=dark&chat=1` 直接打开某个样子。
+再打开 `http://localhost:4410/archive/basic-home/`。顶部斜纹条是原型控制：方案、情况、中英文、深浅（浅、深、跟随）、重置。网址参数 `?sch=B&fault=empty&lang=en&theme=dark&chat=1` 直接打开某个样子。
 
 ## 三个方案
 

@@ -1,14 +1,14 @@
 # 运行与恢复定样（第 25、26 批）
 
-状态：用户已定（2026-11-04），五个话题都选方案 A，回退默认先另存一份；同日按组件板实件重做、只留方案 A，用户已确认。决定记在原需求的决策记录：[升级后持续可用](../../../specs/archive/upgrade-continuity/spec.md) §10、[主动助理](../../../specs/proactive-assistant/spec.md) §18、[C 端就绪](../../../specs/archive/repository-anti-corruption/c-end-readiness.md) §11。产品代码等第 02、24、05 批合入后按派单写。
+状态：用户已定（2026-11-04），五个话题都选方案 A，回退默认先另存一份；同日按组件板实件重做、只留方案 A，用户已确认。决定记在原需求的决策记录：[升级后持续可用](../../../../specs/archive/upgrade-continuity/spec.md) §10、[主动助理](../../../../specs/proactive-assistant/spec.md) §18、[C 端就绪](../../../../specs/archive/repository-anti-corruption/c-end-readiness.md) §11。产品代码等第 02、24、05 批合入后按派单写。
 
 第 25 批（本机常驻与升级 U1～U3）和第 26 批（M1 发行准备与升级 U4～U6；2026-11-14 起这部分移到发行批 REL-2～REL-4）都写了「先定样」，两批的界面是同一件事的两半：Molis Work 在后台怎样一直干活、某一块出问题时怎样说、新版怎样装上和退回、第一次打开时怎样自检、上次出事后怎样恢复。所以合成一份可点的预览。
 
-画面用的是产品自己的框架和组件板实件：页面加载 [`../kit/`](../kit/README.md) 生成的产品样式表，到达开场和工作台底栏用 `arrival.css`，设置页用 `settings.css`（两张表按画面切换，和产品换页一样）。部件用组件板的 `mw-*` 标记。只有 macOS 的菜单栏和桌面是原型画的，因为那是系统的东西，不是我们的产品。本目录只剩版面编排（`proto.css`）和交互（`app.js`）。
+画面用的是产品自己的框架和组件板实件：页面加载 [`../kit/`](../../kit/README.md) 生成的产品样式表，到达开场和工作台底栏用 `arrival.css`，设置页用 `settings.css`（两张表按画面切换，和产品换页一样）。部件用组件板的 `mw-*` 标记。只有 macOS 的菜单栏和桌面是原型画的，因为那是系统的东西，不是我们的产品。本目录只剩版面编排（`proto.css`）和交互（`app.js`）。
 
 ## 怎么打开
 
-在仓库根目录运行，然后打开 <http://127.0.0.1:4431/runtime-and-recovery/>：
+在仓库根目录运行，然后打开 <http://127.0.0.1:4431/archive/runtime-and-recovery/>：
 
 ```sh
 pnpm build
@@ -36,17 +36,17 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 版面和每一处选择都照选定的方案 A，不动；换的只是部件。原来拷来的 `base.css`、`parts.css`、`immersive.css`、`icons.js` 和自写的 `rr.css` 都删了，改用产品的样式表、图标 sprite 和 `foundation.js`。
 
-- 组件板上没有、按 token 画的「组件板新增」：Dock 上的「暂不可用」点（`.cand-pin-dot`，琥珀是要处理的，蓝是要知道的）和行前的种类色块（`.cand-kind`）。清单与来由见 [`kit`](../kit/README.md#组件板新增交-d-轨补标本)。
+- 组件板上没有、按 token 画的「组件板新增」：Dock 上的「暂不可用」点（`.cand-pin-dot`，琥珀是要处理的，蓝是要知道的）和行前的种类色块（`.cand-kind`）。清单与来由见 [`kit`](../../kit/README.md#组件板新增交-d-轨补标本)。
 - 底栏 Dock 只放三颗（首页、Pages、Feed），产品底栏在 1024 宽度下放得下的就是这么多；出问题的那一块总在里面。
 
 ## 依据
 
-- [升级连续性](../../../specs/archive/upgrade-continuity/spec.md)：U1～U6、UPG-04/05/06、UPG-12～14、UPG-17、UPG-19（超过 2 秒的升级在开场显示一行进度，不挡启动）、UPG-20/21。
-- [主动助理](../../../specs/proactive-assistant/spec.md)：PWA-27、PWA-137（停了就不显示「仍在运行」）；错过的运行只报告，不迟到补跑。
-- [C 端就绪](../../../specs/archive/repository-anti-corruption/c-end-readiness.md)：M1 双击即开、C-5A 本机日志与诊断包、诊断入口在设置 › 诊断、M1 不联网上报。
-- [服务接入](../../../specs/assistant-service-connections/spec.md) §8.1：用户不填 Client ID。
-- [产品优化建议](../../product-operations/产品优化建议.md) H14：原生组件自检，不出现 `native_unavailable` 一类开发者文字。
-- 第 25、26 批的执行文件：[25](../../../specs/post-anticorruption-roadmap/reference/batches/25.md)、[26](../../../specs/post-anticorruption-roadmap/reference/batches/26.md)（26 的「本批核账」列出签名、公证与各服务正式授权要用户本人办的事）。
+- [升级连续性](../../../../specs/archive/upgrade-continuity/spec.md)：U1～U6、UPG-04/05/06、UPG-12～14、UPG-17、UPG-19（超过 2 秒的升级在开场显示一行进度，不挡启动）、UPG-20/21。
+- [主动助理](../../../../specs/proactive-assistant/spec.md)：PWA-27、PWA-137（停了就不显示「仍在运行」）；错过的运行只报告，不迟到补跑。
+- [C 端就绪](../../../../specs/archive/repository-anti-corruption/c-end-readiness.md)：M1 双击即开、C-5A 本机日志与诊断包、诊断入口在设置 › 诊断、M1 不联网上报。
+- [服务接入](../../../../specs/assistant-service-connections/spec.md) §8.1：用户不填 Client ID。
+- [产品优化建议](../../../product-operations/产品优化建议.md) H14：原生组件自检，不出现 `native_unavailable` 一类开发者文字。
+- 第 25、26 批的执行文件：[25](../../../../specs/post-anticorruption-roadmap/reference/batches/25.md)、[26](../../../../specs/post-anticorruption-roadmap/reference/batches/26.md)（26 的「本批核账」列出签名、公证与各服务正式授权要用户本人办的事）。
 
 ## 原型没做的
 

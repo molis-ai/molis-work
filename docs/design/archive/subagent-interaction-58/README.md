@@ -17,8 +17,8 @@ node docs/design/subagent-interaction-58/export.mjs
 python3 -m http.server 4458 --bind 127.0.0.1 --directory docs/design
 ```
 
-- [任务卡：点步骤进入右侧子对话](http://127.0.0.1:4458/subagent-interaction-58/?task=parent&panel=task)
-- [直接看右侧子任务对话](http://127.0.0.1:4458/subagent-interaction-58/?task=copy&panel=task)
+- [任务卡：点步骤进入右侧子对话](http://127.0.0.1:4458/archive/subagent-interaction-58/?task=parent&panel=task)
+- [直接看右侧子任务对话](http://127.0.0.1:4458/archive/subagent-interaction-58/?task=copy&panel=task)
 
 参数 `lang=zh|en`、`theme=light|dark`；宽度随窗口适配。工具条在产品演示区域之外，可选正常、发送失败、结果未知、读取失败、收回、中断、审批和长对话。浏览器保留本样稿独立键下的草稿与演示消息；「重置演示」只清这些键。
 

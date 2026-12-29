@@ -19,7 +19,7 @@
 
 ## 怎么打开
 
-先按[组件板实件](../component-board/README.md#生成)生成 `component-board/dist/`，再在仓库根目录运行下面的命令，打开 <http://127.0.0.1:4422/skill-authoring/>：
+先按[组件板实件](../component-board/README.md#生成)生成 `component-board/dist/`，再在仓库根目录运行下面的命令，打开 <http://127.0.0.1:4422/archive/skill-authoring/>：
 
 ```sh
 python3 -m http.server 4422 --bind 127.0.0.1 --directory docs/design

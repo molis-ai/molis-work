@@ -9,7 +9,7 @@
 
 ## 怎么打开
 
-在本分支的工作树根目录起一个静态服务，然后打开 <http://127.0.0.1:4461/capability-pack/>（端口被占就换一个）：
+在本分支的工作树根目录起一个静态服务，然后打开 <http://127.0.0.1:4461/archive/capability-pack/>（端口被占就换一个）：
 
 ```bash
 python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design

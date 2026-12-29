@@ -33,6 +33,7 @@
 - [风险插件：可点的定样（路线书第 17 批）](risk-plugin/README.md)（`risk-plugin`）
 - [角色作用范围：可点的定样（路线书第 36 批第 1 项）](role-scope/README.md)（`role-scope`）
 - [「这条规则在别处改过」定样（第 05 批 N14）](rule-stale-reload/README.md)（`rule-stale-reload`）
+- [运行与恢复定样（第 25、26 批）](runtime-and-recovery/README.md)（`runtime-and-recovery`）
 - [定时任务能读的数据：可点的定样（路线书第 18 批 P1）](schedule-task-grants/README.md)（`schedule-task-grants`）
 - [服务与模型连接：可点的定样（路线书第 13 批）](service-connections/README.md)（`service-connections`）
 - [第 61 批定样：服务差异、默认网页搜索、推荐及采用](service-coverage-automation/README.md)（`service-coverage-automation`）

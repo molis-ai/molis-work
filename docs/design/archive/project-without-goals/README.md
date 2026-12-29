@@ -40,7 +40,7 @@
 python3 -m http.server 4439 --bind 127.0.0.1 --directory docs/design
 ```
 
-访问 `/project-without-goals/?surface=first&scheme=A`。可用参数：
+访问 `/archive/project-without-goals/?surface=first&scheme=A`。可用参数：
 - `surface=first|remove`；
 - `scheme`：首屏可选 `A|B|C`，移除可选 `A|B`；
 - `scene`：首屏可选 `normal|menu|error|loading`，移除可选 `idle|asking|removed|readded|error`；

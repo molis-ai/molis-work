@@ -10,7 +10,7 @@
 python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design
 ```
 
-打开 <http://127.0.0.1:4461/service-coverage-automation/>。底部斜纹条是**原型控制**：块（①②③）、方案（A/B/C）、状态、中英文、浅深色、「标出组件板新增」（虚线框加说明）和「重来」。三种宽度在浏览器里调窗口宽度（或开发者工具的设备模式）看；地址后加 `?shot=1` 隐藏控制条，`b`、`s`、`st`、`l`、`t` 可直接写在地址里，例如 `?b=rec&s=A&st=confirm&l=en&t=dark`。
+打开 <http://127.0.0.1:4461/archive/service-coverage-automation/>。底部斜纹条是**原型控制**：块（①②③）、方案（A/B/C）、状态、中英文、浅深色、「标出组件板新增」（虚线框加说明）和「重来」。三种宽度在浏览器里调窗口宽度（或开发者工具的设备模式）看；地址后加 `?shot=1` 隐藏控制条，`b`、`s`、`st`、`l`、`t` 可直接写在地址里，例如 `?b=rec&s=A&st=confirm&l=en&t=dark`。
 
 ## ① 服务差异：每个服务现在能做什么、还做不了什么
 

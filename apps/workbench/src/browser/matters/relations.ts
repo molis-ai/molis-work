@@ -31,8 +31,11 @@ export const asOrdered = ({ relation }: Linked, first: string): Linked => {
   return asLinked({ ...rest, kind: "order", state: "linked", a, b });
 };
 
-/** The one the page draws: the one the person asked for or just put away, else what is for them to settle, else the order they gave last. Both matters have to be open. */
-export const asksPerson = ({ kind, state }: Relation): boolean => state === "open" && kind !== "related";
+/**
+ * The one the page draws: the one the person asked for or just put away, else what is for them to settle, else the order they gave last. Both matters
+ * have to be open. What only goes by how things were changed before is no more than a hint: it is told in the matter, and drawn once they ask for it there.
+ */
+export const asksPerson = ({ kind, state, reason }: Relation): boolean => state === "open" && kind !== "related" && reason.code !== "goes_along";
 export function linkedNow(found: RelationsFindResult | undefined, view: MainlineViewResponse, wanted: string, passed: Passed | undefined): Linked | undefined {
   // One of another project is told only while it is open there.
   const open = new Set(view.mainline.groups.flatMap(group => group.items.map(({ item_id }) => item_id))), shows = ({ a, b }: Relation) => [a, b].every(one => one.project || open.has(one.item_id));
@@ -48,15 +51,15 @@ export function linkedNow(found: RelationsFindResult | undefined, view: Mainline
 const SLOT = "\u0000";
 const around = (words: string, name: string): MatterLinkView["words"] => { const [before = "", after = ""] = words.split(SLOT); return [before, name, after]; };
 
-/** What came of two things that are used together. */
-const habitSettled = (joined: string | undefined, nameOf: NameOf): string => joined === undefined ? t.text("workbench.matters.across-dismissed") : t.text("workbench.matters.habit-joined", { name: nameOf(joined) });
+/** What came of two things that go together. */
+const habitSettled = ({ reason }: Relation, joined: string | undefined, nameOf: NameOf): string => reason.code === "goes_along" ? t.text("workbench.matters.habit-skipped") : joined === undefined ? t.text("workbench.matters.across-dismissed") : t.text("workbench.matters.habit-joined", { name: nameOf(joined) });
 /** What the page says of it in the row of `at`: the one that rests on the other is told that its source changed, the one that changed it who uses it. */
 export function linkView({ relation, a, passed }: Linked, nameOf: NameOf, at = relation.b.item_id): MatterLinkView {
   const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
   // The conversation that stopped for it is on its way again: there is nothing to take back.
   if (passed && wanted(relation)) return { id, words: around(t.text("workbench.matters.link-goes-on", { name: SLOT }), nameOf(wantsOf(relation)!.item_id)), settled: true };
-  if (passed && relation.habit) return { id, undo: true, words: [habitSettled(passed.joined, nameOf), "", ""] };
-  if (relation.habit) return { id, words: around(t.text("workbench.matters.link-together", { thing: SLOT }), relation.habit.things.find(one => one.item_id !== at)!.subject.title) };
+  if (passed && relation.habit) return { id, undo: true, words: [habitSettled(relation, passed.joined, nameOf), "", ""] };
+  if (relation.habit) return { id, words: around(t.text(reason.code !== "goes_along" ? "workbench.matters.link-together" : at === relation.b.item_id ? "workbench.matters.link-goes-along" : "workbench.matters.link-goes-other", { thing: SLOT }), relation.habit.things.find(one => one.item_id !== at)!.subject.title) };
   if (passed && isAcross(relation)) return { id, undo: true, words: [t.text("workbench.matters.across-dismissed"), "", ""] };
   if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };
   if (relation.read) return { id, suggested: true, words: ["", "", reason.words ?? ""] };
@@ -98,12 +101,23 @@ function readView(linked: Linked, read: NonNullable<Relation["read"]>, on: strin
       : primary(t.text("workbench.matters.link-first", { name: nameOf(on) }), "choose") + renderSceneChoice("pass", t.text("workbench.matters.link-no-order")) };
 }
 
-/** Two things that are used together, each across from the matter it is in: when they were, and the other one may go into the matter that is looked at as well. */
-function habitView(linked: Linked, { days, things }: NonNullable<Relation["habit"]>, on: string, nameOf: NameOf): MatterSceneView {
-  const { a, b, passed } = linked, thingOf = (id: string) => things.find(one => one.item_id === id)!, said = linkView(linked, nameOf).words.join(""), names = [a, b].map(id => ({ id, name: nameOf(id), mark: "", on: id === on }));
+/**
+ * Two things that go together, each across from the matter it is in, with when they did. Used together, the other one may go into the matter that is looked
+ * at as well; changed one after the other, there is the one that was not this time, to be looked at.
+ */
+function habitView(linked: Linked, { days, things, now }: NonNullable<Relation["habit"]>, on: string, nameOf: NameOf): MatterSceneView {
+  const { relation: { reason }, a, b, passed } = linked, thingOf = (id: string) => things.find(one => one.item_id === id)!, said = linkView(linked, nameOf).words.join(""), names = [a, b].map(id => ({ id, name: nameOf(id), mark: "", on: id === on }));
   const kept = (id: string) => ({ thing: thingOf(otherOf(linked, id)).subject.title, name: nameOf(otherOf(linked, id)) });
-  if (passed) return { label: said, names, caption: "", title: said, says: [{ id: "", lines: [passed.joined === undefined ? t.text("workbench.matters.habit-never") : t.text("workbench.matters.habit-stays", kept(passed.joined))] }], actions: renderSceneChoice("unset", t.text("workbench.mainline.undo")) };
-  return { label: said, names, caption: t.text("workbench.matters.habit-days", { days }), reads: [a, b].map(id => ({ id, quote: "", mark: thingOf(id).subject.title, times: thingOf(id).times.map(at => dayWords(at, new Date(), true)) })),
+  if (passed) return { label: said, names, caption: "", title: said, says: [{ id: "", lines: [reason.code === "goes_along" ? t.text("workbench.matters.habit-ends") : passed.joined === undefined ? t.text("workbench.matters.habit-never") : t.text("workbench.matters.habit-stays", kept(passed.joined))] }], actions: renderSceneChoice("unset", t.text("workbench.mainline.undo")) };
+  if (now !== undefined) {
+    // The first of the two was changed, and the other one was not this time, whichever stands at the top.
+    const [first, then] = things, went = then.times.filter(at => at !== null).length, day = (at: string) => format.date(at, "month-day");
+    return { label: said, names, caption: t.text("workbench.matters.habit-counted", { of: first.times.length, n: went, first: first.subject.title, then: then.subject.title }),
+      reads: [a, b].map(id => { const { subject, times } = thingOf(id); return { id, quote: "", mark: subject.title, times: times.map((at, index) => at === null ? t.text("workbench.matters.habit-not", { day: day(first.times[index]!) }) : day(at)), not: new Set(times.flatMap((at, index) => at === null ? [index] : [])),
+        now: id === first.item_id ? t.text("workbench.matters.link-changed", { when: moment(now) }) : t.text("workbench.matters.habit-not-yet") }; }),
+      says: [{ id: "", lines: [t.text("workbench.matters.habit-check", { thing: then.subject.title })] }], actions: primary(t.text("workbench.matters.link-open", { thing: then.subject.title }), "thing") + renderSceneChoice("pass", t.text("workbench.matters.habit-skip")) };
+  }
+  return { label: said, names, caption: t.text("workbench.matters.habit-days", { days }), reads: [a, b].map(id => ({ id, quote: "", mark: thingOf(id).subject.title, times: thingOf(id).times.flatMap(at => at === null ? [] : [dayWords(at, new Date(), true)]) })),
     says: [a, b].map(id => ({ id, lines: [t.text("workbench.matters.habit-put", kept(id))] })), actions: primary(t.text("workbench.matters.habit-join", { name: nameOf(on) }), "join") + renderSceneChoice("pass", t.text("workbench.matters.across-dismiss")) };
 }
 
@@ -143,7 +157,7 @@ const KIND = { order: "workbench.matters.rel-order", contention: "workbench.matt
 function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
   const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.project ? t.text("workbench.matters.across-named", { project: other.project.title, name: other.title }) : other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
   const [mine, theirs] = relation.habit ? [id, other.item_id].map(at => relation.habit!.things.find(one => one.item_id === at)!.subject.title) : [];
-  const words = mine !== undefined && theirs !== undefined ? t.text("workbench.matters.rel-together-with", { mine, theirs, name }) : relation.read ? t.text("workbench.matters.rel-read", { name, words: relation.reason.words ?? "" }) : kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
+  const words = mine !== undefined && theirs !== undefined ? t.text(relation.reason.code !== "goes_along" ? "workbench.matters.rel-together-with" : first ? "workbench.matters.rel-goes-other" : "workbench.matters.rel-goes-along", { mine, theirs, name }) : relation.read ? t.text("workbench.matters.rel-read", { name, words: relation.reason.words ?? "" }) : kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
     : kind === "contention" ? t.text("workbench.matters.rel-both", { other: name, thing })
     : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { thing }) : t.text("workbench.matters.rel-uses", { name, thing });
   return { id: other.item_id, words, ...(state === "linked" ? { unlink: relation.relation_id } : {}), ...(state === "open" && kind !== "related" || state === "linked" && !first_done ? { link: relation.relation_id } : {}),

@@ -26,6 +26,7 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
 
 /** Coding's own drafts: the commit message and the title of an untitled session (`drafts.ts`). */
 const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
+  /** The conversation a title is for. */ session_id: { type: "string", minLength: 1, maxLength: 200 },
   model_selection: closed({ provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } }) } as const, ["prompt", "material"]);
 export type CodingDraftRequest = InferActionInput<typeof DRAFT_INPUT>;
 export interface CodingDraftResult {

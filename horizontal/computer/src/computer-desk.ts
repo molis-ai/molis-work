@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
@@ -185,8 +185,8 @@ export class ComputerDesk implements DeskContext {
   activity = (): ComputerActivity | null => this.activityNow;
   selfPids = (): readonly number[] => [...new Set([...defaultSelfPids(), ...(this.options.selfPids?.() ?? [])])];
   emitFrame = (png: Buffer): void => { eachListener("computer", "desk_frames", this.frameListeners, listener => listener(png)); };
-  rememberProduced = (png: Buffer): void => { this.produced.push(createHash("sha256").update(png).digest("hex")); if (this.produced.length > 32) this.produced.shift(); };
-  masked = (bytes: Uint8Array): boolean => this.produced.includes(createHash("sha256").update(bytes).digest("hex"));
+  rememberProduced = (png: Buffer): void => { this.produced.push(sha256Hex(png)); if (this.produced.length > 32) this.produced.shift(); };
+  masked = (bytes: Uint8Array): boolean => this.produced.includes(sha256Hex(bytes));
   pendingPersonMove = (): boolean => Date.now() - this.lastPersonMove < ComputerDriver.settleMs;
   recordStep = (step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void => { if (this.lease?.record_id) this.options.records.step(this.lease.record_id, step, png); };
   mark = (summary: string, point: { x: number; y: number } | null): void => {

@@ -80,12 +80,10 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   const reply = `[...document.querySelectorAll('[data-kind="assistant"]')].at(-1)`;
   await frame.waitFor(`${reply}?.innerText.includes("说明改成中文了")`, 30_000);
-  const before = await frame.evaluate<number>(`${reply}.getBoundingClientRect().top`);
   await page.wait(`${said(SLOT)} === ${JSON.stringify(`已记录「${WORDS}」`)}`, { timeoutMs: 60_000 });
   await frame.waitFor(`document.querySelector("[data-coding-kept]")?.getBoundingClientRect().height > 0`, 10_000);
-  const after = await frame.evaluate<number>(`${reply}.getBoundingClientRect().top`);
-  t.diagnostic(`the answer moved by ${after - before}px as the line came`);
-  assert.ok(Math.abs(after - before) <= 1, `what is being read stays where it is: ${before} → ${after}`);
+  // Room for it comes at the end of what a following reader is at: they are at the end still, whenever it comes.
+  await frame.waitFor(`(() => { const turns = document.querySelector("[data-coding-turns]"); return turns.dataset.follow === "following" && turns.scrollHeight - turns.clientHeight - turns.scrollTop <= 1; })()`, 5_000);
   assert.equal(await frame.evaluate(`document.querySelector("[data-coding-kept]").textContent`), "", "the page holds none of its words");
   // A long answer, read to its end: the line is there to be seen, over nothing else of the page's.
   const where = `(() => { const line = document.querySelector(${JSON.stringify(`${SLOT} ${LINE} summary`)}).getBoundingClientRect(), slot = document.querySelector(${JSON.stringify(SLOT)}), box = slot.getBoundingClientRect(); return { shown: getComputedStyle(slot).visibility !== "hidden" && box.height > 0 && line.top >= box.top - 1 && line.bottom <= box.bottom + 1, bottom: box.bottom, height: box.height }; })()`;

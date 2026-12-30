@@ -97,7 +97,9 @@ test("MR-15 MR-22 a round is told of a card, and opens one, only where something
   const own = await service.changeCards(person("there"), { action: "add-category", name: "收购谈判", keeps: "谈判的事", open_when: "谈到收购" });
   const secret = (await service.changeCards(person("there"), { action: "add-card", category_id: own.id!, name: "报价底线", keeps: "底线", open_when: "谈到报价" })).id!;
   const { id: work } = await service.changeCards(person("here"), { action: "add-category", name: "做事", keeps: "怎么做", open_when: "做事时" });
-  const [notices, naming] = await Promise.all(["通知", "命名"].map(async name => (await service.changeCards(person("here"), { action: "add-card", category_id: work!, name, keeps: name, open_when: `写${name}` })).id!));
+  const card = async (name: string) => (await service.changeCards(person("here"), { action: "add-card", category_id: work!, name, keeps: name, open_when: `写${name}` })).id!;
+  // One after the other: a directory names cards in the order they were made.
+  const notices = await card("通知"), naming = await card("命名");
   const write = async (project: string, space: string, text: string, card_id?: string) => (await service.write(person(project), { spaces: [space], text, ...(card_id ? { card_id } : {}) })).memory!.memory_id;
   await write("there", "there", "报价不低于八百万", secret);
   const kept = [await write("here", "here", "通知先写时间", notices), await write("here", "*", "文件名用英文", naming), await write("here", "here", "周五不开会")];

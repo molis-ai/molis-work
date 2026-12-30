@@ -20,7 +20,7 @@ import { createMemoryOperations, recordingBackend, type MemoryOperations } from 
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
-import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn } from "./spaces.js";
@@ -226,6 +226,23 @@ export class MemoryService {
   }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
+  /**
+   * For a name found for them (`PromptDeclaration.memory_cards`). `asked_in`: the conversation it is asked for in, whose own choices hold as well as
+   * those of the one being named (`session_id`). `stand` is asked right before the words are sent: false once the person took one of them back.
+   */
+  async habits(caller: MemoryCaller, { asked_in, ...request }: MemoryHabitsRequest & { asked_in?: string }): Promise<{ lines: string[]; stand(): boolean }> {
+    const { actor_id } = caller, places = [...new Set([caller.session_id, asked_in].flatMap(id => id ? [id] : []))];
+    const gives = () => places.every(session_id => this.conversations.gives({ actor_id, session_id }));
+    const skipped = () => places.flatMap(id => this.skippedInSession(actor_id, id));
+    if (!gives()) return { lines: [], stand: () => true };
+    const { reader, habits } = await this.scopeCommands.habits({ ...caller, ...(places[0] ? { session_id: places[0], skipped: skipped() } : {}) }, request), ids = habits.map(one => one.memory_id);
+    return { lines: habits.map(one => one.text), stand: () => {
+      if (!ids.length) return true;
+      const out = skipped(), automatic = this.bindableSpaces(reader, true);
+      if (!gives() || ids.some(id => out.includes(id)) || !reader.spaces!.every(space => automatic.includes(space))) return false;
+      try { this.assertStands(reader, ids); return true; } catch { return false; }
+    } };
+  }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What was kept or changed without the person in one conversation from `since` on, the latest first, each with where it is used by now. */
   async keptInSession(caller: MemoryCaller, session: { session_id: string }, since: string): Promise<MemoryKept[]> {

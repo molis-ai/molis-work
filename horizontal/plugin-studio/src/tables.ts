@@ -32,8 +32,11 @@ interface Progress { readonly next_row: number; readonly kept: number }
 type Call = (capability_id: string, input: unknown) => Promise<unknown>;
 
 const BATCH = 200;
-/** The same rows of the same sheet of a file by the same name are one import, whoever starts it, however often it is taken up again, and in whichever later copy of the file they stand unchanged. */
-export const importIdOf = (file: string, { name, rows }: StudioTableSheet): string => createHash("sha256").update(JSON.stringify([file, name, rows])).digest("hex").slice(0, 32);
+/**
+ * The same rows of the same sheet of a file by the same name, taken by the same action, are one import, whoever starts it, however often it is taken
+ * up again, and in whichever later copy of the file they stand unchanged. Taken by another, they may be another kind of entry: that is another import.
+ */
+export const importIdOf = (file: string, { name, rows }: StudioTableSheet, take: string): string => createHash("sha256").update(JSON.stringify([file, name, rows, take])).digest("hex").slice(0, 32);
 
 /** Why an import did not end as it should, for the team to mend: the plugin's two actions do not keep to what is asked of them. */
 export class ImportProblem extends Error {
@@ -126,7 +129,7 @@ export function inPlaceOf(all: readonly StudioImport[], table: StudioTable, plac
   const before = others(from.flatMap(one => [itself(one), ...handed(one, one.before)])), replaces = others(from.flatMap(one => [...one.begun ? [itself(one)] : [], ...handed(one, one.replaces)]));
   const by = every.find(({ import_id }) => import_id === table.import_id)?.by;
   const begun = from.some(earlier => earlier.import_id === table.import_id && earlier.begun || earlier.replaces?.some(({ import_id }) => import_id === table.import_id));
-  // Taken by other actions now, the same rows are no less in there.
+  // Asked for or taken out by another name now, the same rows are no less in there.
   const moved = !replaces.length && from.some(earlier => earlier.import_id === table.import_id && earlier.moved);
   return [...rest, { ...table, ...(by ? { by } : {}), ...(begun ? { begun: true as const } : {}), ...(moved ? { moved: true as const } : {}), ...(before.length ? { before } : {}), ...(replaces.length ? { replaces } : {}) }];
 }

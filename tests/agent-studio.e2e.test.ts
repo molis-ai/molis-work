@@ -557,7 +557,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
       waits: atWork ? { session_id: "s", wait: { wait_id: "w", session_id: "s", run_id: "r", for_rounds: ["r"], state: "waiting" }, continuation: { session_id: "s", state: "armed", auto: true } } : null, resting: false, stopped: !atWork }),
     "plugin_builder.session.round": () => ({ round: { ref: run, phase: "completed", ended_at: "2026-12-30T00:00:00Z", awaiting_input: [], turns: [], activity: [] } }),
     "plugin_builder.session.control": () => { atWork = false; return { ok: true }; },
-    "plugin_builder.drafts.get": () => ({ draft, installed: { trial: true, content: "one", current: true, renewal: null, tables_waiting: 0, tables_replacing: again } }),
+    "plugin_builder.drafts.get": () => ({ draft, installed: { trial: true, content: "one", current: true, renewal: null, tables_waiting: 0, tables_replacing: again, tables_untaken: [] } }),
     "plugin_builder.tables.move": () => { again = []; return { sheets: [] }; },
   };
   const off = browser.on("Fetch.requestPaused", (params, session) => {

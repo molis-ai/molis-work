@@ -331,12 +331,13 @@ test("S-studio-sandbox-contained: a workbook handed over again takes the place o
   await move();
   assert.deepEqual([await used(), await outside()], [["12", "120", "3", "40", "98"], [0, []]]);
   await h.installed(draft.plugin_uuid, "expenses.remove", { import_id: "by hand" });
-  // The next build takes tables by other names: the sheets that were in go by those as well, and so does what is taken out.
+  // The next build takes tables by other names. What each sheet goes by now is the team's to say; what was in is taken out by those names all the same.
   const later = expenses({ named: "costs" }), LATER = { take: "costs.take", progress: "costs.progress", remove: "costs.remove" };
   await h.built("Expenses", later.code, later.manifest, {}, draft);
   await h.studio("sandbox.reset", { build_uuid }, true);
   await hand({ October: [head, ["Train", "13"]], November: [head, ["Taxi", "120"], ["Dinner", "97"]] });
-  assert.deepEqual((await place("November", LATER)).also, [{ sheet: "October", given: 2, kept: 1 }]);
+  assert.partialDeepStrictEqual(await place("November", LATER), { left_out: [{ sheet: "October" }] });
+  await place("October", LATER);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   await move({ replace: ["book.xlsx"] });
   assert.deepEqual([await used(), await outside()], [["120", "13", "97"], [0, []]]);
@@ -358,7 +359,7 @@ test("S-studio-sandbox-contained: a workbook handed over again takes the place o
   const [tips] = await pluginStudioAttachments(h.f.home).tables(build_uuid, corrected) as [StudioTableSheet];
   let once = true;
   t.mock.method(StudioImports.prototype, "begin", function (this: StudioImports, ...given: Parameters<typeof begin>) {
-    if (once && given[1].file === "tips.csv") { once = false; this.keep(build_uuid, [{ table: { ...TAKES, import_id: importIdOf("tips.csv", tips), file: "tips.csv", sheet: "tips", ref: corrected } }], () => {}); }
+    if (once && given[1].file === "tips.csv") { once = false; this.keep(build_uuid, [{ table: { ...TAKES, import_id: importIdOf("tips.csv", tips, TAKES.take), file: "tips.csv", sheet: "tips", ref: corrected } }], () => {}); }
     return begin.apply(this, given);
   });
   await move();
@@ -386,22 +387,32 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
     const first = kinds(["expenses", "trips"]), draft = await h.built(title, first.code, first.manifest), build_uuid = draft.build_uuid;
     h.speaksFor(build_uuid);
     return {
+      plugin_uuid: draft.plugin_uuid,
       attach: (file_name: string, bytes: string | Buffer) => h.studio("files.attach", { build_uuid, file_name, data_base64: Buffer.from(bytes).toString("base64") }),
       place: (file: string, kind: string, more: object = {}) => h.studio<{ kept: number; also?: object[]; left_out?: { sheet: string }[] }>("tables.place", { build_uuid, file, ...takenBy(kind), ...more }, true),
       move: async (...replace: string[]) => (await h.studio<{ sheets: { sheet: string }[] }>("tables.move", { build_uuid, replace })).sheets.map(({ sheet }) => sheet),
       outside: async () => { const { installed } = await h.studio<{ installed: { tables_waiting: number; tables_replacing: string[] } }>("drafts.get", { build_uuid }); return [installed.tables_waiting, installed.tables_replacing]; },
+      untaken: async () => (await h.studio<{ installed: { tables_untaken: string[] } }>("drafts.get", { build_uuid })).installed.tables_untaken,
       tried: async () => ((await h.run(draft, "expenses.list")).output as { amounts: string[] }).amounts.toSorted(), used: async () => (await h.installed(draft.plugin_uuid, "expenses.list") as { amounts: string[] }).amounts.toSorted(),
       build: async (...next: Parameters<typeof kinds>) => { const { code, manifest } = kinds(...next); await h.built(title, code, manifest, {}, draft); await h.studio("sandbox.reset", { build_uuid }, true); },
       install: async () => h.install((await h.drafts.package(build_uuid)).bundle),
     };
   };
   // The next version keeps no trips, as the person asked. Their kilometres are nobody's to put among the expenses, changed or not, and hold up nothing else.
-  const one = await start("Two kinds"), book = (spent: string, far: string) => one.attach("book.xlsx", workbook({ Expenses: [["Train", spent]], Trips: [["Beijing", far]] }));
+  const one = await start("Two kinds"), listed = async (kind: string) => (await h.installed(one.plugin_uuid, `${kind}.list`) as { amounts: string[] }).amounts, book = (spent: string, far: string) => one.attach("book.xlsx", workbook({ Expenses: [["Train", spent]], Trips: [["Beijing", far]] }));
   await book("11", "1200");
   await one.place("book.xlsx", "trips", { sheet: "Trips" });
   await one.place("book.xlsx", "expenses", { sheet: "Expenses" });
   await one.install();
   assert.deepEqual([await one.move(), await one.used()], [["Trips", "Expenses"], ["11"]]);
+  // The same rows turn out to be of the other kind: that is asked like any other change, and they are in one place only, however often it is gone over.
+  await one.attach("rides.csv", "Taxi,30\n");
+  await one.place("rides.csv", "expenses");
+  await one.move();
+  await one.place("rides.csv", "trips");
+  assert.deepEqual([await one.outside(), await one.move(), await listed("expenses"), await listed("trips")], [[0, ["rides.csv"]], ["Trips", "Expenses"], ["11", "30"], ["1200"]]);
+  for (let time = 0; time < 2; time += 1) await one.move("rides.csv");
+  assert.deepEqual([await one.outside(), await listed("expenses"), await listed("trips")], [[0, []], ["11"], ["1200", "30"]]);
   await one.build(["expenses"]);
   for (const far of ["1250", "1200"]) {
     await book("12", far);
@@ -410,9 +421,18 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
   }
   await one.attach("more.csv", "Taxi,7\n");
   await one.place("more.csv", "expenses");
+  assert.deepEqual(await one.untaken(), []);
   await one.install();
   assert.deepEqual(await one.outside(), [1, ["book.xlsx"]]);
   assert.deepEqual([await one.move("book.xlsx"), await one.used(), await one.outside()], [["Expenses", "more"], ["12", "7"], [0, []]]);
+
+  // One that never went in, and has nowhere to go in the version they use, is said to be left.
+  await one.build(["expenses", "trips"]);
+  await one.attach("walks.csv", "Park,3\n");
+  await one.place("walks.csv", "trips");
+  await one.build(["expenses"]);
+  await one.install();
+  assert.deepEqual([await one.untaken(), await one.outside(), await one.move()], [["walks.csv"], [0, []], ["Expenses", "more"]]);
 
   // What takes an import out goes by another name in the next version, which is not in use yet: the version that is keeps to the old one.
   const other = await start("Another name"), LATER = { remove: "expenses.undo" };

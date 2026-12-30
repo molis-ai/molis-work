@@ -198,6 +198,7 @@
     "plugin-builder.page.tables.put-in": "Put them in",
     "plugin-builder.page.tables.again": "You handed over {names} again, and the earlier one is already in. Swapping removes what came from the earlier one, including your later changes to it.",
     "plugin-builder.page.tables.swap": "Swap in the new one",
+    "plugin-builder.page.tables.untaken": "Not everything in {names} went in: this version has no place for it. If you want it in, say so in the conversation.",
     "plugin-builder.page.open-plugin": "Open it",
     "plugin-builder.page.look.board": "Made of the workbench’s own parts.",
     "plugin-builder.page.look.own": "As you asked: {asked}",

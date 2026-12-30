@@ -13,6 +13,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { BUILDER_PLUGIN_ID, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { pluginCallUnderWay } from "../apps/local-host/dist/extension-host/extension-host.js";
+import { asHostLook } from "../apps/local-host/dist/extension-host/host-adapters.js";
 import { outOfSight, shownIn } from "../apps/local-host/dist/plugin-holdings.js";
 import { renewTrial, trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
 import { packageInstallHtml } from "../apps/workbench/dist/package-install-card.js";
@@ -249,26 +250,25 @@ test("S-plugin-trial a read the version in use does not answer holds up nothing:
   assert.deepEqual(asked, ["old"]);
 });
 
-test("S-plugin-trial what the person is in the middle of is told by the call itself: a read that was given up holds up nothing, and what writes does until it is over", slow, async t => {
+test("S-plugin-trial what the person is in the middle of is told by the call itself: what the Host reads to compare is not, and what they asked for is until it is over, even once they leave", slow, async t => {
   const h = await trialHome(t), under = () => pluginCallUnderWay(h.f.home, ID);
   await h.agree(h.version("1", (files, manifest) => {
     for (const { action } of manifest.actions ?? []) (action as { scheduling?: string }).scheduling = "concurrent";
-    files["index.mjs"] = files["index.mjs"]!.replace("handle: () => read()", "handle: async () => { await new Promise(done => setTimeout(done, 1500)); return read(); }").replace("handle: (_caller, input) => {", "handle: async (_caller, input) => {\n        await new Promise(done => setTimeout(done, 1500));");
+    files["index.mjs"] = files["index.mjs"]!.replace("handle: () => read()", "handle: async () => { await new Promise(done => setTimeout(done, 1500)); return read(); }");
   }));
-  const client = h.f.host.actionClient(h.personal.reference), offered = await operationsOf(client, person(PERSONAL_SPACE_PROJECT_ID), ID);
-  const given = async (operation: string, input: unknown) => {
-    const leaves = new AbortController(), call = operate(client, { ...person(PERSONAL_SPACE_PROJECT_ID), signal: leaves.signal }, offered, operation, input).then(() => {}, () => {});
-    await new Promise(resolve => setTimeout(resolve, 300));
-    const before = await under();
-    leaves.abort();
-    return { call, before: !!before, after: await under() };
-  };
-  const read = await given("notes.list", {});
-  assert.deepEqual([read.before, read.after], [true, undefined]);
-  const write = await given("notes.add", { text: "left while it was added" });
-  assert.deepEqual([write.before, !!write.after], [true, true]);
-  await write.after!.ended;
-  await Promise.all([read.call, write.call]);
+  const client = h.f.host.actionClient(h.personal.reference), caller = person(PERSONAL_SPACE_PROJECT_ID), offered = await operationsOf(client, caller, ID), leaves = new AbortController();
+  const read = (signal?: AbortSignal) => operate(client, { ...caller, ...(signal ? { signal } : {}) }, offered, "notes.list", {}).then(() => {}, () => {});
+  const begun = () => new Promise(resolve => setTimeout(resolve, 300));
+  const look = asHostLook(() => read());
+  await begun();
+  assert.equal(await under(), undefined);
+  const theirs = read(leaves.signal);
+  await begun();
+  leaves.abort();
+  const waits = await under();
+  assert.ok(waits);
+  await Promise.all([waits.ended, look, theirs]);
+  while (await under()) await begun();
 });
 
 test("S-package-install-sheet only a draft of the person's own is said to be made by them, whatever the page that hands it over says of it", slow, async t => {

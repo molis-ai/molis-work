@@ -147,7 +147,7 @@ export interface TrialRenewalPorts<Held> {
   /** `settled` is asked once the version runs, before the one it replaced is let go. */
   install(held: Held, assertOpen: () => void, settled: () => Promise<void>): Promise<unknown>;
   installRelease(release: InstalledRelease): Promise<void>;
-  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. A read that was given up is waited for by nobody. */
+  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. What `read` asked for is not among them. */
   underWay(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
   /** One read of the plugin as the person makes it, in the personal space. */
   read(pluginId: string, capabilityId: string, signal: AbortSignal): Promise<unknown>;

@@ -21,6 +21,7 @@ import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
 import { hasPackage } from "./installed-release.js";
 import { pluginCallUnderWay } from "./extension-host/extension-host.js";
+import { asHostLook } from "./extension-host/host-adapters.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
@@ -201,7 +202,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     read: async (projectId, provider_id, capability_id, signal) => {
       const reference = await resolveProjectInstallReference(source, projectId), { localHost } = source;
       if (!reference || !localHost) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
-      return localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference, signal), { capability_id, provider_id }, {});
+      return asHostLook(async () => localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference, signal), { capability_id, provider_id }, {}));
     },
     endTrial: (projectId, record, check) => endTrialInProject(source, projectId, record, check),
     reloadInstalled: async (projectId, pluginId, everywhere) => {

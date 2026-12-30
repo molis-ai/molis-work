@@ -1,3 +1,4 @@
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -9,10 +10,12 @@ import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTINUE_JOB, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
-import { currentPluginInvocation, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { ExtensionHost, PARTITION_PLUGIN_IDLE_MS, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
+import { createPluginBackgroundClient, currentPluginInvocation, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
+import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
+import { caller as packageCaller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { partitionStop } from "./fixtures/partition-stop.js";
 import { deferred, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -497,4 +500,101 @@ test("B103-01 a job a command kept counts as work running in its project, and on
   release.resolve(); await finished.promise; await probe.kept[0]!.done.catch(() => undefined);
   await setTimeout(0);
   assert.equal(await working("p1"), false, "nothing runs once it ended");
+});
+
+test("S-52 a start after the first ends what the code before it kept, even a job that has not begun, and leaves the platform's own work", async t => {
+  const enabled = deferred(), hold = deferred(), ran: string[] = [];
+  let waits = true;
+  const background = createPluginBackgroundClient({ install_id: "install-again", installation_generation: "g1", installationPermissions: [], assertActive: () => {}, requireGrant: () => {},
+    jobs: { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_uuid: "again", project_id: "p1", declarations: [{ job_id: "resume", reason: "Pick up", permissions: [] }],
+      assertInstallationCurrent: () => {}, enabling: () => waits ? enabled.promise : undefined } });
+  t.after(() => { hold.resolve(); background.close(); });
+  const keep = (id: string) => background.client.keep("resume", async () => { ran.push(id); });
+  const before = background.starting(() => keep("before"));
+  await setTimeout(0);
+  waits = false;
+  const platform = background.runJob("continue", async () => { ran.push("platform"); await hold.promise; return "went on"; });
+  await setTimeout(0);
+  const again = background.starting(() => keep("again"));
+  await assert.rejects(before.done, { code: "actions.plugin_unavailable" });
+  await again.done;
+  enabled.resolve(); hold.resolve();
+  assert.equal(await platform, "went on");
+  assert.deepEqual(ran, ["platform", "again"], "the job kept before never ran beside the new one");
+});
+
+/**
+ * A package whose `start()` keeps a job, as Schedule, Goals, Git, Feed and Workflows do. The job notes that it ran, then stays (`standing`) or
+ * ends. A standing one's `start()` also tries to keep one from a timer, which is too late (the function it hands over would hold the worker of
+ * the other as in use). The list answers how often the job ran and what the timer heard; adding "exit" ends the worker inside the call.
+ */
+const startJobCode = (standing: boolean) => `export default {
+  start(context) {
+    const { storage, background } = context.services;
+    let late = ${JSON.stringify(standing ? "" : "not tried")};
+    background.keep("resume", async control => {
+      await control.beforeEffect();
+      storage.set("runs", String(Number(storage.get("runs") ?? "0") + 1));
+      ${standing ? 'await new Promise(resolve => control.signal.addEventListener("abort", resolve, { once: true }));' : ""}
+    });
+    if (!late) setTimeout(() => { try { background.keep("resume", async () => {}); late = "kept"; } catch (error) { late = error.code; } }, 20);
+    return { views: [], actions: [
+      { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, handle: () => [{ id: "runs", text: storage.get("runs") ?? "0" }, { id: "late", text: late }] },
+      { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, handle: (_caller, input) => { if (input.text === "exit") process.exit(1); return true; } },
+    ] };
+  },
+};\n`;
+
+async function startJobPackage(t: TestContext, standing: boolean) {
+  const h = await installedPackageHost();
+  t.after(() => h.close());
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
+  await h.install(codeBundle(packageAuthor(), (files, manifest) => {
+    files["index.mjs"] = startJobCode(standing);
+    manifest.background = { jobs: [{ job_id: "resume", reason: "Pick up what was left", permissions: ["storage:private"] }] };
+  }));
+  const list = (await h.operation("notes.list"))!, add = (await h.operation("notes.add"))!;
+  const read = async () => Object.fromEntries((await h.client.invoke(packageCaller, list, {}) as { id: string; text: string }[]).map(row => [row.id, row.text]));
+  /** What the package says once this start's job ran and its timer fired. */
+  const settled = async () => {
+    for (let turn = 0; ; turn++) {
+      const said = await read();
+      if (said.late && said.runs !== "0") return said;
+      assert.ok(turn < 200, `the job and the timer answered: ${JSON.stringify(said)}`);
+      await setTimeout(25);
+    }
+  };
+  const own = () => loads.mock.calls.filter(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID);
+  return { h, settled, starts: () => own().length, extensionHost: () => own().at(-1)!.this as ExtensionHost,
+    exit: () => h.client.invoke(packageCaller, add, { text: "exit" }) };
+}
+
+test("S-52 a plugin whose worker ended starts again on its next call: its start() keeps its job once, and still none after it returned", sandboxTimeout, async t => {
+  const { settled, starts, exit } = await startJobPackage(t, true);
+  assert.deepEqual(await settled(), { runs: "1", late: "plugin.background_job_origin" });
+  for (const round of [2, 3]) {
+    await assert.rejects(exit(), { code: "extension_host.plugin_stopped" });
+    assert.deepEqual(await settled(), { runs: String(round), late: "plugin.background_job_origin" });
+    assert.equal(starts(), round, "one start for each worker that ended");
+  }
+});
+
+test("S-52 a plugin started afresh because the computer changed zones keeps its start() job again, once", sandboxTimeout, async t => {
+  const kept = process.env.TZ;
+  t.after(() => { if (kept === undefined) delete process.env.TZ; else process.env.TZ = kept; });
+  process.env.TZ = "Asia/Shanghai";
+  const log: HostLogEntry[] = [];
+  t.after(captureHostLog(log));
+  const { settled, starts, extensionHost } = await startJobPackage(t, false);
+  assert.deepEqual(await settled(), { runs: "1", late: "not tried" });
+  process.env.TZ = "America/Los_Angeles";
+  // A worker still answering waits for a later sweep.
+  for (let turn = 0; starts() < 2; turn++) {
+    assert.ok(turn < 200, "the idle plugin was started afresh");
+    await extensionHost().sweepIdle(Date.now() - PARTITION_PLUGIN_IDLE_MS);
+    await setTimeout(25);
+  }
+  assert.deepEqual(await settled(), { runs: "2", late: "not tried" });
+  assert.equal(starts(), 2, "the sweep's own start served, and the call after it needed no other");
+  assert.deepEqual(log.filter(entry => entry.event === "plugin_renew_failed"), [], "nor did any shipped plugin of the project fail to start again");
 });

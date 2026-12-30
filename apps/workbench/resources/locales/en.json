@@ -15313,7 +15313,13 @@
     "workbench.past.looked-for": "Searched past conversations for “{query}”, {count} found",
     "workbench.past.looked-latest": "Looked at recent conversations, {count} listed",
     "workbench.past.some-gone": "Some of these can’t be found now. They may have been deleted.",
-    "workbench.past.names-more": "{names} and others ({count} tools)",
+    "workbench.past.names-more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{names} and others ({count} tool)",
+        "other": "{names} and others ({count} tools)"
+      }
+    },
     "workbench.past.none-here": "No conversations from {names} on this computer",
     "workbench.past.restore": "Restore and open",
     "workbench.past.archived": "Archived",

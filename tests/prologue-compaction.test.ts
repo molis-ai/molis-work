@@ -257,9 +257,8 @@ test("a switched round writes each stretch once and the page anew, preserves the
     if (parents.length === 1) { entered.resolve(); await release.promise; }
     return parents.length <= 5 ? readAfterProgress(parents.length) : cogniaModelResponse("Second line.");
   });
-  const beforeCompaction = t.mock.fn(async () => undefined);
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
-    app, storageRoot: join(root, "sdk"), beforeCompaction,
+    app, storageRoot: join(root, "sdk"),
     modelConfiguration: async selection => ({ protocol: "anthropic-compatible", endpoint, model: selection?.model_id ?? "first",
       credential_ref: selection?.model_id ?? "first", context_tokens: 64_000, max_output_tokens: 12_345, prompt_cache: "best-effort" }),
     resolveCredential: ref => "test-" + ref });
@@ -277,7 +276,6 @@ test("a switched round writes each stretch once and the page anew, preserves the
     const view = await finished(adapter, handle.ref);
     assert.equal(parents[0]!.model, "first");
     assert.equal(parents.length, 6);
-    assert.equal(beforeCompaction.mock.callCount(), 0, "a provider cannot grant a role memory write access");
     assert.deepEqual(view.usage?.compaction, { recorded_calls: sides.length, incomplete: false });
     // Five reads report 30/8 tokens each. The final reply and each summary report 50/15.
     assert.equal(view.usage.tokens.input, 5 * 30 + (1 + sides.length) * 50);

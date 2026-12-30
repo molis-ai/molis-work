@@ -80,7 +80,7 @@ export const GOAL_CANVAS_STYLES = `
     color: var(--muted); font-size: 11px; white-space: nowrap; user-select: none;
   }
   body.immersive-workbench .goal-stage-list .tree-columns > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  body.immersive-workbench .goal-stage-list .tree-columns > :first-child { padding-left: 36px; }
+  body.immersive-workbench .goal-stage-list .tree-columns > :first-child { padding-left: var(--tree-name-inset, 36px); }
   body.immersive-workbench .goal-stage-list .tree-columns > :last-child,
   .goal-stage-list .tree-created-meta { width: 8.5rem; text-align: right; }
   /* The two-column rows have no names to show. These rules follow the base one above because a media or container query adds no
@@ -103,7 +103,8 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { font-size: 15px; font-weight: var(--weight-title); flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-status { display: none; padding: 0; background: none; box-shadow: none; }
   body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) .tree-guide { display: none; }
-  body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) :is(.tree-leading, .tree-columns > :first-child) { padding-left: 0; }
+  body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) .tree-leading { padding-left: 0; }
+  body.immersive-workbench .goal-stage-list:not(:has(.tree-toggle)) .tree-columns { --tree-name-inset: 0px; }
   .goal-stage-list .tree-entry:hover { background: var(--nav-hover); }
   .goal-stage-list .tree-entry.is-selected { background: transparent; }
   body.immersive-workbench .goal-stage-list .tree-leading {

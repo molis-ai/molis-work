@@ -3045,7 +3045,7 @@ async function characterPage(
     return { ...roster(), plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
   };
   const { mountCharacters } = browserModule("characters/client", {
-    document: doc, window: { addEventListener: noop, dispatchEvent: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
+    document: doc, window: { addEventListener: noop, dispatchEvent: window.dispatchEvent }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
     structuredClone, requestAnimationFrame, sessionStorage, matchMedia, getComputedStyle, HTMLInputElement, CustomEvent,
     setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
   });
@@ -3054,13 +3054,15 @@ async function characterPage(
   return { ...settingsControls(doc), reads, offline: (value: boolean) => { offline = value; } };
 }
 
+const projectRole = (original: ReturnType<typeof readerRole>, member_id: string, state: string) => ({ layer: "project", state,
+  current: { kind: "project", member_id, original: original.ref }, sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } } });
+
 async function projectRoleRoster(t: TestContext, initial: "active" | "absent") {
   const api = "/projects/p/api/platform/characters";
   const original = readerRole("orig");
   let state: string = initial;
   const writes: Array<{ url: string; body: unknown }> = [];
-  const role = () => ({ layer: "project", state, current: { kind: "project", member_id: "new-id", original: original.ref },
-    sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } } });
+  const role = () => projectRole(original, "new-id", state);
   const ui = await characterPage(t, "project", () => ({
     originals: [original], members: ["active", "disabled"].includes(state)
       ? [{ title: original.title, role: role(), availability: { available: state === "active" } }] : [],
@@ -4378,6 +4380,97 @@ test("Inline kit prompt rechecks saved text on return and keeps the draft throug
   assert.equal(opens, 3);
 });
 
+const importedSource = (id: string) => ({ config_root: "/virtual/" + id, runtime_id: "codex", captured_at: "2026-07-20T10:00:00Z",
+  rules: [{ scope: "global", path: "guide.md", content: "Keep  both" }], skills: [] });
+
+async function importedMembers(t: TestContext) {
+  const originals = ["a", "b"].map(readerRole);
+  const history: PendingCall[] = [], tasks: PendingCall[] = [], terminals: string[] = [];
+  window.addEventListener("molis-work:character-terminal", event => terminals.push((event as CustomEvent).detail.panelId));
+  const { get, click } = await characterPage(t, "project", () => ({ originals, members: originals.map(o => ({
+    title: o.title, availability: { available: true }, role: projectRole(o, o.ref.character_id, "active"),
+  })) }), async (url, init) => {
+    if (url.endsWith("/roles/content")) {
+      const { role } = init!.body as { role: { character_id?: string; member_id?: string } };
+      return { title: "Reader", instructions: "Review", host_tools: null, import_snapshot: importedSource(role.character_id ?? role.member_id!) };
+    }
+    if (url.endsWith("/runs")) return recordCall(history, url, null);
+    if (url.endsWith("/execution")) return { executable: true, notice: "", workspaces: ["x", "y"].map(workspace_id => ({ workspace_id, canonical_path: "/virtual/" + workspace_id })) };
+    assert.ok(url.endsWith("/execution/native"), url);
+    return recordCall(tasks, url, init?.body);
+  });
+  const part = (name: string) => get("[data-character-" + name + "]");
+  const press = (name: string) => click("[data-character-" + name + "]");
+  return { part, press, tasks, history, terminals, open: (id: string) => click('[data-roles-arg="member:' + id + '"][data-roles-act=open]'),
+    close: () => click("[data-roles-drawer=back]") };
+}
+
+test("Role import keeps expanded files when typing and ignores old history failures after switching", async t => {
+  const { open, close, part, history } = await importedMembers(t);
+  await open("a");
+  const rule = part("source-files").querySelector("details")!;
+  rule.open = true;
+  const field = part("instructions");
+  for (const text of ["Review two", "Review two lines", "Review"]) setField(field, text);
+  assert.equal(history.length, 1);
+  assert.equal(part("source-files").querySelector("details")?.open, true);
+  await close();
+  await open("b");
+  await refuse(history[0]!.pending, new Error("Old list"));
+  assert.equal(shownCalls.length, 0);
+  await refuse(history[1]!.pending, new Error("Current list"));
+  assert.equal(part("drawer-notice").textContent, "Current list");
+});
+
+test("Role import keeps unconfirmed tasks apart by role, words and folder, and late launches leave the current dialog alone", async t => {
+  const { open, close, part, press, tasks, terminals } = await importedMembers(t);
+  const launch = async (task: string) => {
+    setField(part("run-task"), task);
+    await press("run-native");
+    return tasks.at(-1)!;
+  };
+  const success = (panelId: string) => ({ run: { status: "dispatched" }, spawn: { panelId } });
+  await open("a"); await press("use");
+  const first = await launch("Check A");
+  await press("run-close"); await close();
+  await open("b"); await press("use");
+  assert.equal(part("run-task").value, "");
+  const task = "Compare\n both  drafts";
+  setField(part("run-task"), task);
+  await respond(first.pending, success("a"));
+  assert.equal(part("run-dialog").open, true);
+  assert.equal(part("run-task").value, task);
+  assert.deepEqual(terminals, []);
+  const attempt = await launch(task);
+  await refuse(attempt.pending, new Error("Reply lost"));
+  const changed = await launch("Compare the other version");
+  await refuse(changed.pending, new Error("Reply lost"));
+  setField(part("run-workspace"), "y", "change");
+  const other = await launch(task);
+  await refuse(other.pending, new Error("Reply lost"));
+  await press("run-close"); await press("use");
+  assert.equal(part("run-task").value, task);
+  assert.equal(part("run-workspace").value, "y");
+  setField(part("run-workspace"), "x", "change");
+  const retry = await launch(task);
+  const ids = tasks.map(call => (call.body as { request_id: string }).request_id);
+  assert.ok(ids.every(Boolean));
+  assert.equal(new Set(ids).size, 4);
+  assert.deepEqual(attempt.body, { character_id: "b", workspace_id: "x", task, request_id: ids[1] });
+  assert.deepEqual(retry.body, attempt.body);
+  await respond(retry.pending, success("b"));
+  assert.deepEqual(terminals, ["b"]);
+  assert.equal(part("run-dialog").open, false);
+  await press("use");
+  assert.equal(part("run-task").value, "");
+  const fresh = await launch(task);
+  assert.notEqual((fresh.body as { request_id: string }).request_id, ids[1]);
+  await respond(fresh.pending, { run: { status: "failed", status_message: "Start failed" }, spawn: { panelId: "failed" } });
+  assert.equal(part("run-notice").textContent, "Start failed");
+  assert.equal(part("run-dialog").open, true);
+  assert.deepEqual(terminals, ["b"]);
+});
+
 async function roleImportPage(t: TestContext) {
   const api = "/api/platform/characters";
   const scans: PendingCall[] = [];
@@ -4397,8 +4490,7 @@ async function roleImportPage(t: TestContext) {
   const part = (name: string) => doc.querySelector("[data-character-" + name + "]")!;
   const change = (name: string, value: string) => setField(part("import-" + name), value, name === "runtime" ? "change" : "input");
   const complete = (id: string) => {
-    const snapshot = { config_root: "/virtual/" + id, runtime_id: "codex",
-      rules: [{ scope: "global", path: "guide.md", content: "Keep  both" }], skills: [] };
+    const snapshot = importedSource(id);
     return respond(scans.at(-1)!.pending, { candidates: [{ candidate_id: id, label: "Example " + id, executable: null, snapshot, warnings: [] }] });
   };
   await clickAndWait(doc.querySelector("[data-roles-act=import]")!);

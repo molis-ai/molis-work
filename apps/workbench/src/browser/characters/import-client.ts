@@ -124,11 +124,12 @@ class ImportView {
   private editing: CharacterRecord | null = null;
   private pending = false;
   private selection: Selection = { rule_paths: [], skill_ids: [] };
-  private runContent: CharacterRecord | null = null;
   private execution: Execution | null = null;
-  private requestId: string | null = null;
+  private readonly tasks = new Map<string, { task: string; workspace_id: string }>();
+  private readonly launches = new Map<string, string>();
   private runTicket = 0;
   private shownCharacter = "";
+  private snapshot?: ImportSnapshot;
 
   constructor(private readonly host: ImportHost) {
     this.q = host.q;
@@ -149,6 +150,9 @@ class ImportView {
     q("import-confirm").onclick = () => void this.importSelected();
     q("use").onclick = () => void host.act(() => this.prepareRun());
     q("run-close").onclick = () => this.runDialog.close();
+    const keep = () => this.tasks.set(this.shownCharacter, this.task());
+    q("run-task").addEventListener("input", keep);
+    q("run-workspace").addEventListener("change", keep);
     q("run-internal").onclick = () => this.runInternal();
     q("run-native").onclick = () => void this.runNative();
   }
@@ -304,30 +308,37 @@ class ImportView {
 
   private async loadRuns(id: string): Promise<void> {
     const ticket = ++this.runTicket, { host, q } = this;
+    const current = () => ticket === this.runTicket && host.current()?.character_id === id;
     try {
       const result = await host.request<{ runs: RunRecord[] }>("GET", "/originals/" + encodeURIComponent(id) + "/runs");
-      if (ticket !== this.runTicket || host.current()?.character_id !== id) return;
+      if (!current()) return;
       const target = q("native-runs");
       target.replaceChildren(); q("native-section").hidden = !result.runs.length;
       for (const item of result.runs) target.append(this.runButton(item));
-    } catch (error) { host.failure(error); }
+    } catch (error) { if (current()) host.failure(error); }
   }
 
   render(record: CharacterRecord | null): void {
     const { q } = this;
-    if (this.shownCharacter !== record?.character_id) {
-      this.shownCharacter = record?.character_id || "";
+    const id = record?.character_id ?? "", snapshot = record?.import_snapshot;
+    if (this.shownCharacter === id && this.snapshot === snapshot) return;
+    this.snapshot = snapshot;
+    if (this.shownCharacter !== id) {
+      this.shownCharacter = id;
+      this.execution = null;
+      if (this.runDialog.open) this.runDialog.close();
+      q("native-section").hidden = true;
+      q("native-runs").replaceChildren();
       window.dispatchEvent(new CustomEvent("molis-work:character-terminal-reset"));
     }
-    const snapshot = record?.import_snapshot;
     q("source-detail").hidden = !snapshot;
     if (record && snapshot) {
       q("source-summary").textContent = globalThis.t.text("workbench.characters.snapshot-summary", { name: this.host.runtimeNames[snapshot.runtime_id], rules: snapshot.rules.length, skills: snapshot.skills.length, date: { kind: "date", at: snapshot.captured_at, style: "datetime-with-seconds" } });
       q("source-files").replaceChildren();
       appendSnapshotFiles(this.host.request, q("source-files"), snapshot, { character_id: record.character_id });
     }
-    if (record) void this.loadRuns(record.character_id);
-    else { this.runTicket++; q("native-section").hidden = true; }
+    if (record) void this.loadRuns(id);
+    else this.runTicket++;
   }
 
   private async prepareRun(): Promise<void> {
@@ -335,15 +346,26 @@ class ImportView {
     const active = host.current();
     if (active?.state !== "active") throw new Error(uiText.text("workbench.characters.must-enable"));
     const record = host.dirty() ? await host.save() : active;
-    if (!record) return;
-    this.runContent = record; this.requestId = null;
-    const execution = await host.request<Execution>("POST", "/execution", { character_id: record.character_id });
+    if (!record || record.character_id !== active.character_id) return;
+    const ticket = this.runTicket;
+    let execution: Execution;
+    try {
+      execution = await host.request<Execution>("POST", "/execution", { character_id: record.character_id });
+      if (ticket !== this.runTicket) return;
+      await host.load();
+    } catch (error) {
+      if (ticket === this.runTicket) host.failure(error);
+      return;
+    }
+    if (ticket !== this.runTicket) return;
     this.execution = execution;
-    await host.load();
+    const kept = this.tasks.get(record.character_id);
+    q<HTMLTextAreaElement>("run-task").value = kept?.task ?? "";
     q("run-title").textContent = record.title;
     const workspaces = q<HTMLSelectElement>("run-workspace");
     workspaces.replaceChildren();
     for (const item of execution.workspaces) { const option = el("option", item.canonical_path); option.value = item.workspace_id; workspaces.append(option); }
+    if (kept && execution.workspaces.some(item => item.workspace_id === kept.workspace_id)) workspaces.value = kept.workspace_id;
     const snapshot = record.import_snapshot;
     q("native-name").textContent = snapshot ? uiText.text("workbench.characters.local-engine", { name: host.runtimeNames[snapshot.runtime_id] }) : uiText.text("workbench.characters.local-agent");
     q("native-notice").textContent = [execution.notice, ...(execution.executable ? [] : [uiText.text("workbench.characters.no-cli")]), ...(execution.workspaces.length ? [] : [uiText.text("workbench.characters.no-working-directory")])].join(" ");
@@ -356,35 +378,52 @@ class ImportView {
     this.runDialog.showModal();
   }
 
+  private task() {
+    return { character_id: this.shownCharacter, workspace_id: this.q<HTMLSelectElement>("run-workspace").value, task: this.q<HTMLTextAreaElement>("run-task").value };
+  }
+
   /** A new conversation of the Assistant's that names this role, with the task as it is written: the person looks it over and sends it. */
   private runInternal(): void {
-    const { q } = this, { personal, ...name } = this.host.named();
+    const { q, shownCharacter } = this, { personal, ...name } = this.host.named();
     const detail: AssistantHandTo = { name, text: q<HTMLTextAreaElement>("run-task").value, ...(personal ? { personal } : {}) };
     // Not cancelled: no Assistant is on this page.
     if (document.dispatchEvent(new CustomEvent(ASSISTANT_HAND_EVENT, { cancelable: true, detail }))) { q("run-notice").textContent = globalThis.t.text("common.error.unavailable"); return; }
+    this.tasks.delete(shownCharacter);
     this.runDialog.close();
   }
 
   private async runNative(): Promise<void> {
-    const uiText = globalThis.t, { host, q } = this;
-    if (this.pending || !this.execution?.executable) return;
-    if (!q<HTMLTextAreaElement>("run-task").value.trim()) { q("run-notice").textContent = uiText.text("workbench.characters.must-enter-task"); return; }
-    this.pending = true; q<HTMLButtonElement>("run-native").disabled = true; this.requestId = this.requestId || crypto.randomUUID();
+    const uiText = globalThis.t, { host, q, execution } = this;
+    const submit = q<HTMLButtonElement>("run-native");
+    if (!execution?.executable || submit.disabled) return;
+    const request = this.task(), { character_id, task } = request;
+    if (!task.trim()) { q("run-notice").textContent = uiText.text("workbench.characters.must-enter-task"); return; }
+    // The launch service binds a request to this role, folder and exact task in this project.
+    const draft = this.tasks.get(character_id), key = JSON.stringify(request), request_id = this.launches.get(key) ?? crypto.randomUUID();
+    this.launches.set(key, request_id);
+    const current = () => this.execution === execution && this.runDialog.open && this.tasks.get(character_id) === draft;
+    submit.disabled = true;
+    q("run-notice").textContent = "";
     try {
-      const result = await host.request<{ spawn: unknown; folder_busy?: { text: { owner: string; key: string } | { literal: string }; plugin_text: { owner: string; key: string } | { literal: string } } }>("POST", "/execution/native",
-        { character_id: this.runContent?.character_id, workspace_id: q<HTMLSelectElement>("run-workspace").value, task: q<HTMLTextAreaElement>("run-task").value, request_id: this.requestId });
+      const result = await host.request<{ run: RunRecord; spawn: unknown; folder_busy?: { text: { owner: string; key: string } | { literal: string }; plugin_text: { owner: string; key: string } | { literal: string } } }>("POST", "/execution/native", { ...request, request_id });
+      if (result.run.status !== "starting" && this.launches.get(key) === request_id) this.launches.delete(key);
+      const here = current();
+      if (result.run.status === "dispatched" && this.tasks.get(character_id) === draft) this.tasks.delete(character_id);
+      if (this.execution === execution) void this.loadRuns(character_id);
+      if (!here) return;
+      if (result.run.status !== "dispatched") {
+        q("run-notice").textContent = result.run.status_message || uiText.text(result.run.status === "failed" ? "workbench.characters.error.launch-failed" : "workbench.characters.terminal-connecting");
+        return;
+      }
       q("native-section").hidden = false;
       window.dispatchEvent(new CustomEvent("molis-work:character-terminal", { detail: result.spawn }));
       this.runDialog.close();
-      const record = host.current();
-      if (record) await this.loadRuns(record.character_id);
       const busy = result.folder_busy;
       host.note(busy ? globalThis.say.text("literal" in busy.text ? busy.text : { ...busy.text, args: [{ name: "plugin", kind: "text", text: globalThis.say.text(busy.plugin_text) }] }) : uiText.text("workbench.characters.run-in-terminal"));
-      this.requestId = null;
     } catch (error) {
-      molisWorkRequest.show(q("run-notice"), error, uiText.text("workbench.characters.request-failed"));
+      if (current()) molisWorkRequest.show(q("run-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
-      this.pending = false; q<HTMLButtonElement>("run-native").disabled = !this.execution?.executable;
+      if (this.execution === execution) submit.disabled = false;
     }
   }
 }

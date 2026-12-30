@@ -1,4 +1,4 @@
-import { isCanonicalUnsignedString } from './amounts.mjs';
+import { canonicalOr } from './amounts.mjs';
 import { buildRenewRequest, renewHold } from './billing-client.mjs';
 import { GatewayError, jsonResponse } from './errors.mjs';
 import { readLedgerRow } from './ledger.mjs';
@@ -7,7 +7,7 @@ import {
   MAX_RENEWALS,
   holdExpired,
   nextRenewalDueAt,
-  renewalAlertEvent,
+  alertRenewalLimit,
   renewalDue,
   renewalLifetimeEnd,
   renewalLimitReached,
@@ -19,10 +19,6 @@ const STATE_KEY = 'guard';
 const REGISTER_ALARM_MS = 60_000;
 const TOUCH_STALE_MS = 90_000;
 const RETRY_ALARM_MS = 60_000;
-
-function canonicalAmount(value, fallback = '0') {
-  return isCanonicalUnsignedString(value) ? value : fallback;
-}
 
 function safeInt(value, fallback) {
   return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
@@ -148,7 +144,7 @@ export class AIBillingGuard {
       const next = {
         ...state,
         holdId: body.holdId,
-        holdReserved: canonicalAmount(body.reserved ?? state.holdAmount),
+        holdReserved: canonicalOr(body.reserved ?? state.holdAmount, '0'),
         expiresAt: safeInt(body.expiresAt, state.expiresAt),
         createdAt,
         renewSeq,
@@ -372,12 +368,7 @@ export class AIBillingGuard {
       renewSeq: safeInt(state.renewSeq, 0),
     });
     if (limitReached || state.renewStoppedAt) {
-      const firstLimitAlert = limitReached && !state.holdLimitAlerted;
-      if (firstLimitAlert) {
-        console.log(JSON.stringify(renewalAlertEvent({ state, now })));
-        state.holdLimitAlerted = true;
-        state.renewLimitAt = now;
-      }
+      const firstLimitAlert = limitReached && alertRenewalLimit(state, now);
       await this.store.put(STATE_KEY, state);
       const lastActivity = safeInt(state.lastActivityAt, createdAt);
       if (firstLimitAlert || now - lastActivity < TOUCH_STALE_MS) {
@@ -399,11 +390,7 @@ export class AIBillingGuard {
     if (renewalDue({ createdAt, now, renewSeq: safeInt(state.renewSeq, 0) })) {
       const sequence = safeInt(state.renewSeq, 0) + 1;
       if (sequence > MAX_RENEWALS) {
-        if (!state.holdLimitAlerted) {
-          console.log(JSON.stringify(renewalAlertEvent({ state, now })));
-          state.holdLimitAlerted = true;
-          state.renewLimitAt = now;
-        }
+        alertRenewalLimit(state, now);
         await this.store.put(STATE_KEY, state);
         await this.store.setAlarm(now + RENEW_INTERVAL_MS);
         return;

@@ -1,6 +1,6 @@
 import {
   formatUnsignedDecimal,
-  isCanonicalUnsignedString,
+  canonicalOr,
   parseUnsignedDecimal,
 } from './amounts.mjs';
 import { buildSettleCapRequest, settleHoldCap } from './billing-client.mjs';
@@ -19,10 +19,6 @@ function addTokens(a, b) {
     parseUnsignedDecimal(a, 'tokens') + parseUnsignedDecimal(b, 'tokens'),
     'prompt_tokens',
   );
-}
-
-function canonicalOr(value, fallback) {
-  return isCanonicalUnsignedString(value) ? value : fallback;
 }
 
 export async function persistReceipt(env, input) {
@@ -65,7 +61,7 @@ export async function settleReceipt(env, receipt) {
   }
 }
 
-export function buildReceiptInput(context, summary, metering) {
+function receiptIdentity(context) {
   return {
     attemptId: context.attemptId,
     requestId: context.requestId,
@@ -81,6 +77,12 @@ export function buildReceiptInput(context, summary, metering) {
     provider: context.pricing.upstream_provider,
     model: context.pricing.logical_model,
     upstreamModel: context.pricing.upstream_model,
+  };
+}
+
+export function buildReceiptInput(context, summary, metering) {
+  return {
+    ...receiptIdentity(context),
     upstreamRequestId: summary.upstreamRequestId ?? null,
     pricingVersion: context.pricing.pricing_version,
     usageSource: metering.usageSource,
@@ -215,20 +217,7 @@ export async function finalizePolicyRefusal(env, context, {
 }) {
   const now = Date.now();
   const input = {
-    attemptId: context.attemptId,
-    requestId: context.requestId,
-    referenceId: context.referenceId,
-    holdId: context.holdId,
-    env: context.envName,
-    ownerKind: context.owner.kind,
-    ownerId: context.owner.id,
-    actorUserId: context.subject.userId,
-    spaceKind: context.spaceKind,
-    taskId: context.taskId ?? null,
-    promptId: context.promptId,
-    provider: context.pricing.upstream_provider,
-    model: context.pricing.logical_model,
-    upstreamModel: context.pricing.upstream_model,
+    ...receiptIdentity(context),
     upstreamRequestId: null,
     pricingVersion: context.pricing.pricing_version,
     usageSource,

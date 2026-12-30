@@ -217,12 +217,17 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-control[data-mode=assistant] svg:nth-child(1),.side-browser-control[data-mode=you] svg:nth-child(2),.side-browser-control[data-mode=look] svg:nth-child(3){display:block}
 .side-browser-control__said{display:grid;flex:1 1 130px;min-width:0;line-height:1.45}
 .side-browser-control__said :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-browser-control__said b{font-size:13.5px;font-weight:560}
-.side-browser-control__said small{color:var(--muted);font-size:12.5px}
+.side-browser-control__said b{font-size:13px;font-weight:560}
+.side-browser-control__said small{color:var(--muted);font-size:12px}
 .side-browser-control__answers{display:flex;gap:6px;margin-inline-start:auto}
 .side-browser-control__answers:empty{display:none}
 .mw-side-block[data-side-block=browser]>header>.mw-side-block__title{flex:none}
 .mw-side-block[data-side-block=browser]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:0}
+@container side-panel (width < 280px){
+  .side-browser-bar{flex-wrap:wrap;height:auto;padding:3px}
+  .side-browser-address{order:-2;flex-basis:100%;margin:0}
+  .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+}
 .side-browser-pages-key{display:flex;align-items:center;gap:4px;min-width:0;height:30px;padding:0 7px 0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-browser-pages-key[hidden]{display:none}
 .side-browser-pages-key:is(:hover,[aria-expanded=true]){background:var(--nav-hover);color:var(--ink)}

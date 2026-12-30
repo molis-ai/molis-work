@@ -365,6 +365,7 @@ export function mountBrowser() {
   session.renderSites = renderSites;
   session.toggleSites = toggle;
   session.pageBack = pages.back;
+  pages.follow();
 
   document.addEventListener("visibilitychange", ws.syncVisible);
   ws.connect();

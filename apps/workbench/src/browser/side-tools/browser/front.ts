@@ -11,7 +11,7 @@ export function watchFrontConversations(heard: (conversations: readonly string[]
   const island = document.querySelector<HTMLElement>("[data-assistant-island]"), panel = document.querySelector<HTMLElement>("[data-assistant-panel]");
   const panes = document.querySelector<HTMLElement>("[data-tab-panes]");
   let last: HTMLElement | null = null, told: string | undefined, frame = 0;
-  const surfaces = () => [...(panes ?? document).querySelectorAll<HTMLElement>("[data-assistant-context]")].filter((node) => !island?.contains(node));
+  const surfaces = () => [...(panes?.querySelectorAll<HTMLElement>("[data-assistant-context]") ?? [])];
   const ofSurface = (surface: HTMLElement | undefined) => {
     try { return (JSON.parse(surface?.getAttribute("data-assistant-context") || "{}") as Partial<AssistantSurfaceContext>).conversation_id; } catch { return undefined; }
   };

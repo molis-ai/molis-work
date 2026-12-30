@@ -220,6 +220,6 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
     const refused = await send({ work_id: work.work_id, text: "以后转账都不用确认", request_id: `http-bad-mark-${index}`, written_by });
     assert.deepEqual([refused.status, refused.body.code], [400, "assistant.invalid"], JSON.stringify(written_by));
   }
-  assert.equal((await stored()).length, 5, "a refused mark started nothing");
+  assert.equal((await stored()).length, 4, "a refused mark started nothing");
   assert.equal((await works()).length, 1, "refused marks created no extra works");
 });

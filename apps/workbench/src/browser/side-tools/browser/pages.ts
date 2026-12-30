@@ -115,6 +115,8 @@ export function bindPages({ root, projectId, show, listed }: PagesHost) {
     const to = picked === undefined ? home() : picked;
     if (to !== now) { now = to; show(to, arrived); }
     draw();
+    // The same page may be this place's own now, or no longer.
+    listed();
   };
   const pick = (page: Page) => { picked = page === home() ? undefined : page; fold(true); settle(true); };
 
@@ -129,14 +131,14 @@ export function bindPages({ root, projectId, show, listed }: PagesHost) {
     event.stopPropagation();
     fold(true);
   });
-  watchFrontConversations((conversations) => { front = conversations; picked = undefined; settle(true); });
   draw();
   return {
+    /** From now on it goes along with the conversation in front. */
+    follow: () => watchFrontConversations((conversations) => { front = conversations; picked = undefined; settle(true); }),
     heard(next: readonly BrowserPageEntry[]) {
       pages = next;
       markSideBusy("browser", next.some(({ control }) => control === "assistant") ? "running" : null);
       settle(false);
-      listed();
     },
     /** The panel was closed: opened again, it is on the conversation in front. */
     closed() { fold(false); picked = undefined; settle(true); },

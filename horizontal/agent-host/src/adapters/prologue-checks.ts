@@ -482,7 +482,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 
   const beforeStep = async (context: HookContext): Promise<HookVerdict> => {
-    const { toolName, origin, input } = context, allow = { kind: "allow" as const };
+    const { toolName, origin, input, signal } = context, allow = { kind: "allow" as const };
     if (!origin?.session || !origin.run || !hookToolName(toolName)) return allow;
     const memo = memory(origin.run);
     await closeBatch(memo);
@@ -504,7 +504,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       await (memo.state = ports.folderState(place.folder).catch(() => undefined));
     }
     const { facts, files, file } = stepFacts(place, toolName!, input), select = prompts;
-    const about = { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }, holds = ({ display_name }: Pick<AgentCheck, "display_name">, reason: AgentCheckReason): HookVerdict => {
+    // A step that is stopped no longer waits for this answer: what is still being read goes on alone, and the check it was read for must not start.
+    const about = { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}), ...(signal ? { signal } : {}) }, holds = ({ display_name }: Pick<AgentCheck, "display_name">, reason: AgentCheckReason): HookVerdict => {
       if (origin.toolCall) memo.held.add(origin.toolCall);
       return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: display_name, reason }) };
     };

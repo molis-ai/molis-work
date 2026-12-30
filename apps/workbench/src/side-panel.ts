@@ -339,8 +339,8 @@ export const renderSideComputerTools = (): string => {
 
 export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;padding-bottom:10px;overflow-wrap:anywhere}
-/* The picture is the app's own window. The card is as tall as what is in it, and the picture is what gives way. */
-@media(min-width:761px){.mw-side-column .mw-side-block[data-side-block=computer]{flex:0 1 auto}}
+/* The picture is the app's own window. While there is one the card is as tall as what is in it, and the picture is what gives way. */
+@media(min-width:761px){.mw-side-column .mw-side-block[data-side-block=computer]:has(.side-computer-view:not([hidden])){flex:0 1 auto}}
 .side-computer-view{position:relative;flex:0 99 auto;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;margin:4px 14px 6px}
 .side-computer-view[hidden]{display:none}
 .side-computer-view canvas{display:none;max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 0 0 1px var(--line),var(--lift-1)}

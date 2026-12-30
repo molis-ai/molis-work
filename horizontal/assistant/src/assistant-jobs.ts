@@ -1,19 +1,15 @@
-import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
-import { ActionError, actionDotPathValue, type ActionView, type BackgroundJobStep } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionClient, AgentActionReviewControl, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { jobToFollow, type JobToFollow, withReportedJobs, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_AGENT, assistantRoleOf } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import { ownerOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-
-/** How often its owner is asked: after 15 s, then twice as long each time, at most every 5 minutes. */
-const JOB_LOOKS = { first_ms: 15_000, max_ms: 300_000 };
 
 type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
 
@@ -27,19 +23,6 @@ const JOB_KEYS = {
 } as const;
 
 const STATE: Record<Ended, AssistantBackgroundJob["state"]> = { done: "completed", failed: "failed", expired: "unknown", unchecked: "unknown" };
-
-/** Stable 16-hex ownership key binding a followed background job to its exact `(provider_id, job_id)`. */
-export function followedJobKey(providerId: string, jobId: string): string {
-  return sha256Json([providerId, jobId]).slice(0, 16);
-}
-
-/** An object with one value placed at a dot path. */
-function setPath(target: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
-  const keys = path.split("."); let node = target;
-  keys.slice(0, -1).forEach(key => { node = (node[key] = node[key] && typeof node[key] === "object" ? node[key] : {}) as Record<string, unknown>; });
-  node[keys.at(-1)!] = value;
-  return target;
-}
 
 interface JobPorts {
   store: AssistantStore;
@@ -74,22 +57,19 @@ export class AssistantJobs {
    * card; any failure, archive, revocation or shutdown leaves nothing claimed so general task reports still deliver it.
    */
   async follow(given: StoredWork, view: ActionView, output: unknown, control?: AgentActionReviewControl): Promise<{ taskboard_id: string; node_id: string } | null> {
-    const declared = view.action.background_job, jobId = declared ? actionDotPathValue(output, declared.id) : undefined;
-    if (!declared || typeof jobId !== "string" && typeof jobId !== "number") return null;
-    if (this.#listening === null) return null;
+    const job = jobToFollow(view, output);
+    if (!job || this.#listening === null) return null;
     control?.assertCurrent();
     // The work as stored now: a new work's graph is opened after its first round's authority captured it.
     const work = whenThere(() => this.ports.store.get(this.ports.actorId, given.work_id));
     if (!work || work.archived || work.delegated_by?.taken_back_at) return null;
     if (!AssistantJobs.graphOf(work) && work.executor.kind !== "assistant") return null;
-    const action = { capability_id: declared.status.capability_id, provider_id: view.provider.provider_id };
-    const tag = followedJobKey(action.provider_id, String(jobId));
-    const key = `${work.work_id}.${tag}`;
+    const key = `${work.work_id}.${job.tag}`;
     let following = this.#following.get(key);
     if (!following) {
       following = registerJobFollow(this.ports, () => this.#listening === null,
         (w, ctrl) => this.#ensureGraph(w, ctrl), graphs => this.#listen(graphs),
-        work, view, declared, action, jobId, key, control);
+        work, job.step, key, control);
       this.#following.set(key, following);
       void following.finally(() => {
         if (this.#following.get(key) === following) this.#following.delete(key);
@@ -183,12 +163,8 @@ export class AssistantJobs {
    * on the person, and with its parts below it. Asked with this work's own authority each time the board is shown; an owner that says nothing
    * more, or cannot be asked, leaves the job as the board has it.
    */
-  async board(work: StoredWork, view: AgentConversationBoardView): Promise<AgentConversationBoardView> {
-    if (!view.tasks.some(task => task.job)) return view;
-    const client = await this.ports.actions(work).catch(() => undefined);
-    if (!client) return view;
-    const tasks = await Promise.all(view.tasks.map(async task => task.job ? reportedJob(client, task, task.job).catch(() => [task]) : [task]));
-    return { ...view, tasks: tasks.flat() };
+  board(work: StoredWork, view: AgentConversationBoardView): Promise<AgentConversationBoardView> {
+    return withReportedJobs(view, () => this.ports.actions(work));
   }
 
   /**
@@ -279,24 +255,6 @@ export class AssistantJobs {
   }
 }
 
-const JOB_STEP_STATES: readonly unknown[] = ["queued", "running", "waiting", "checking", "held", "failed", "skipped", "done"] satisfies BackgroundJobStep["state"][];
-
-/** A job's task and its parts, from what its owner answers. */
-async function reportedJob(client: AgentActionClient, task: AgentBoardTask, job: NonNullable<AgentBoardTask["job"]>): Promise<AgentBoardTask[]> {
-  const query = client.discoverOne ? await client.discoverOne(job.action)
-    : (await client.discover()).find(view => isExactAction(view, job.action));
-  const report = query?.action.job_report;
-  if (!report) return [task];
-  const answer = await client.invoke(job.action, job.input), at = (path?: string) => path === undefined ? undefined : actionDotPathValue(answer, path);
-  const title = at(report.title), opens = at(report.open?.id), parts = at(report.steps);
-  const holder = { kind: "job" as const, plugin_id: job.action.provider_id, ...(report.open && typeof opens === "string" && opens ? { open: { surface: report.open.surface, id: opens } } : {}) };
-  const waiting = task.state === "running" && report.waiting?.includes(String(at(report.state)));
-  const steps = Array.isArray(parts) ? parts.filter((part): part is BackgroundJobStep => !!part && typeof part === "object"
-    && typeof (part as BackgroundJobStep).id === "string" && typeof (part as BackgroundJobStep).title === "string" && JOB_STEP_STATES.includes((part as BackgroundJobStep).state)) : [];
-  return [{ ...task, holder, ...(typeof title === "string" && title.trim() ? { title } : {}), ...(waiting ? { state: "waiting" as const } : {}) },
-    ...steps.map((step): AgentBoardTask => ({ id: `${task.id}/${step.id}`, generation: task.generation, title: step.title, title_from: "host", state: step.state, parent: task.id, holder }))];
-}
-
 function requireJobBoards(host: AgentHost): AgentConversationBoardPort {
   const graphs = host.adapter(RUNTIME).collaboration?.boards;
   if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
@@ -327,10 +285,7 @@ async function registerJobFollow(
   ensureGraph: (work: StoredWork, control?: AgentActionReviewControl) => Promise<string | null>,
   listen: (graphs: AgentConversationBoardPort) => void,
   work: StoredWork,
-  view: ActionView,
-  declared: NonNullable<ActionView["action"]["background_job"]>,
-  action: { capability_id: string; provider_id: string },
-  jobId: string | number,
+  step: JobToFollow["step"],
   key: string,
   control?: AgentActionReviewControl,
 ): Promise<{ taskboard_id: string; node_id: string } | null> {
@@ -346,15 +301,7 @@ async function registerJobFollow(
     await effectControl.beforeEffect();
     effectControl.assertCurrent();
     listen(graphs);
-    const { node_id } = await graphs.follow({
-      taskboard_id,
-      key,
-      job_id: String(jobId),
-      title: `${view.provider.title} · ${view.action.title}`,
-      every: JOB_LOOKS,
-      ...(declared.deadline_ms === undefined ? {} : { deadline_ms: declared.deadline_ms }),
-      query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] },
-    });
+    const { node_id } = await graphs.follow({ taskboard_id, key, ...step });
     return { taskboard_id, node_id };
   } finally {
     inputHold.release();

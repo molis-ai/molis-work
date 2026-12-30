@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -6,7 +8,7 @@ import { join, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { HostSurfaceAction, HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { homeBinding, hostLog, runWithLocale, trackHostListener } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog, runWithLocale, secretMatches, trackHostListener } from "@molis-ai/molis-work-host-base";
 import { type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxRef, studioErrors } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
@@ -20,10 +22,24 @@ import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
  */
 
 /** How long a page has to draw itself: a sandboxed plugin's first load compiles nothing, but starts its worker. */
-const DRAWS_WITHIN_MS = 15_000;
+const DRAWS_WITHIN_MS = 30_000;
+
+/**
+ * Outside every call. The first look starts the listener and the browser, and whatever Node starts in a call belongs to it from then on: each
+ * page they answer would be taken for a part of that one look, and be refused what it asks in the person's name.
+ */
+const outsideCalls = AsyncLocalStorage.snapshot();
+
+/** Signs the addresses the person watches a page at; of this process, never written down. */
+const VIEW_SECRET = randomBytes(32);
+const viewKey = (buildUuid: string, view: string) => createHmac("sha256", VIEW_SECRET).update(`studio-qa-view\0${buildUuid}\0${view}`).digest("hex");
 
 interface Shown {
   readonly context: HostSurfaceContext;
+  /** Names this one page to whoever watches it. */
+  readonly view: string;
+  /** Those who watch it, each told when it is gone. */
+  readonly watched: Set<() => void>;
   driver?: HostSurfaceDriver;
   page?: ReturnType<BrowserHost["page"]>;
   address?: string;
@@ -58,7 +74,7 @@ class PreviewListener {
   origin(): Promise<string> { return this.#open().then(({ origin }) => origin); }
 
   #open() {
-    return this.#listening ??= new Promise<{ server: http.Server; origin: string }>((resolveOrigin, reject) => {
+    return this.#listening ??= outsideCalls(() => new Promise<{ server: http.Server; origin: string }>((resolveOrigin, reject) => {
       const asset = createFrameAssets();
       const server = trackHostListener(http.createServer((request, response) => {
         const refuse = () => { response.writeHead(404, { "cache-control": "no-store" }); response.end(); };
@@ -81,7 +97,7 @@ class PreviewListener {
         server.unref();
         resolveOrigin({ server, origin });
       });
-    }).catch(error => { this.#listening = undefined; throw error; });
+    })).catch(error => { this.#listening = undefined; throw error; });
   }
 
   async close(): Promise<void> {
@@ -132,7 +148,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
 
   async act(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<string> {
     const shown = await this.#open(sandbox, address, call);
-    for (const action of actionsOf(step)) {
+    for (const action of actionsOf(step, shown.page.snapshot().viewport)) {
       call.signal?.throwIfAborted();
       await shown.driver.perform(action, shown.context, await target(shown));
     }
@@ -144,10 +160,33 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     return { name, version: FIXED_BROWSER.version };
   }
 
+  /** Where the person can watch QA at work on this draft now; null while QA has no page of it open. */
+  viewOf(buildUuid: string): string | null {
+    const [, shown] = [...this.#shown].reverse().find(([id, { address }]) => id.startsWith(`${buildUuid}/`) && address !== undefined) ?? [];
+    return shown ? `/studio-qa/${encodeURIComponent(buildUuid)}/view?v=${shown.view}&k=${viewKey(buildUuid, shown.view)}` : null;
+  }
+
+  #viewed(buildUuid: string, view: string | null, key: string | null): Shown | undefined {
+    if (!view || !key || !secretMatches(viewKey(buildUuid, view), key)) return undefined;
+    return [...this.#shown].find(([id, shown]) => id.startsWith(`${buildUuid}/`) && shown.view === view)?.[1];
+  }
+
+  mayWatch(buildUuid: string, view: string | null, key: string | null): boolean { return this.#viewed(buildUuid, view, key) !== undefined; }
+
+  /** The page's frames as they are drawn, until the returned function is called or the page is gone (`over`). */
+  watch(buildUuid: string, view: string | null, key: string | null, frame: (jpeg: Buffer) => void, over: () => void): () => void {
+    const shown = this.#viewed(buildUuid, view, key);
+    if (!shown?.page) { over(); return () => undefined; }
+    const { page } = shown, listener = { state: () => undefined, frame }, detach = page.watch(listener);
+    page.setVisible(listener, true);
+    shown.watched.add(over);
+    return () => { shown.watched.delete(over); detach(); };
+  }
+
   async clear(sandbox: StudioSandboxRef): Promise<void> {
     const key = keyOf(sandbox), gone = [...this.#shown].filter(([id]) => id === key || sandbox.conversation === undefined && id.startsWith(`${sandbox.build_uuid}/`));
     if (!gone.length) return;
-    for (const [id] of gone) this.#shown.delete(id);
+    for (const [id, shown] of gone) { this.#shown.delete(id); goneFrom(shown); }
     const running = await this.#browser?.catch(() => undefined);
     await Promise.all(gone.map(async ([id, shown]) => {
       await shown.driver?.close().catch(error => hostLog.warn("plugin-studio", "qa_page_close_failed", error));
@@ -161,6 +200,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     this.#closed = true;
     const shown = [...this.#shown.values()];
     this.#shown.clear();
+    for (const one of shown) goneFrom(one);
     await Promise.allSettled(shown.map(({ driver }) => driver?.close()));
     await this.#stop();
     await this.#preview.close();
@@ -189,12 +229,12 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       assertCurrent();
       let pending = this.#browser;
       if (!pending) {
-        const created = this.#preview.origin().then(origin => {
+        const created = outsideCalls(() => this.#preview.origin().then(origin => {
           if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
           this.options.opened?.(origin);
           const folder = qaBrowserFolder(this.home);
           return { folder, host: new BrowserHost({ homeDirectory: folder, locate: this.options.locate ?? (() => homeBrowser(this.home)), onlyOrigins: () => [origin] }) };
-        });
+        }));
         pending = created.catch(error => { if (this.#browser === pending) this.#browser = undefined; throw error; });
         this.#browser = pending;
       }
@@ -217,7 +257,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       const context: HostSurfaceContext = { session_id: key, beforeEffect() {}, assertCurrent: () => {
         if (this.#closed || this.#shown.get(key)?.context !== context) throw unavailable("The page was closed");
       } };
-      this.#shown.set(key, shown = { context, instanceId, locale: chosenLocale });
+      this.#shown.set(key, shown = { context, instanceId, locale: chosenLocale, view: randomUUID(), watched: new Set() });
     }
     const assertCurrent = () => {
       signal?.throwIfAborted();
@@ -250,6 +290,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       const keepExisting = Boolean(!navigating && signal?.aborted && !created && shown.address !== undefined && this.#shown.get(key) === shown);
       if (!keepExisting) {
         if (this.#shown.get(key) === shown) this.#shown.delete(key);
+        goneFrom(shown);
         await shown.driver?.close().catch(() => undefined);
         await host?.closePage(key).catch(() => undefined);
         if (!this.#shown.size) await this.#stop();
@@ -287,6 +328,9 @@ const keyOf = ({ build_uuid, conversation }: StudioSandboxRef): string => conver
 const unavailable = (message: string) => studioErrors.qa_browser_page(message, { key: "workbench.plugin-studio.error.qa-browser-page" });
 const target = async ({ driver, context }: ReadyShown) => ({ identity: await driver.identity(context), scope: await driver.scope(context), assertCurrent: () => context.assertCurrent() });
 
+/** Whoever watches a page hears that it is gone. */
+function goneFrom({ watched }: Shown): void { for (const over of [...watched]) over(); watched.clear(); }
+
 /** What the preview's own document says of the page it frames. */
 async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: boolean; error: string; said: string }> {
   const session = await page.session();
@@ -297,7 +341,9 @@ async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: 
 }
 
 /** One step of QA's as the browser's own: a control is pressed where it is now, and typing replaces what a field holds. */
-function actionsOf({ action, node, text, keys }: StudioQaStep): HostSurfaceAction[] {
+function actionsOf({ action, node, text, keys, to }: StudioQaStep, { width, height }: { readonly width: number; readonly height: number }): HostSurfaceAction[] {
+  // Most of a screen, so that a line is never lost between two looks; over the middle, whatever scrolls there.
+  if (action === "scroll") return [{ what: "scroll", x: width / 2, y: height / 2, dx: 0, dy: Math.round(height * (to === "up" ? -0.8 : 0.8)) }];
   const press = (clicks: number): HostSurfaceAction => ({ what: "pointer", x: 0, y: 0, button: "left", clicks, ...(node ? { node } : {}) });
   const missing = (field: string) => new ActionError("actions.input_invalid", `${action} needs ${field}`, { kind: "invalid", text_key: "common.error.invalid" });
   if (action !== "press" && !node) throw missing("node");
@@ -319,6 +365,9 @@ export function pluginStudioQaBrowserFor(home: string): StudioQaBrowser {
   browsers.bind(home, browser);
   return browser;
 }
+
+/** The Home's QA browser when there is one; never makes one. */
+export const studioQaBrowserHandle = (home: string): StudioQaBrowser | undefined => browsers.get(home);
 
 /** Closes it as the Host closes. */
 export async function closePluginStudioQaBrowser(home: string): Promise<void> {

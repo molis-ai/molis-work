@@ -6,7 +6,7 @@ Layer: Contract. This chapter covers the frame, the mount protocol and the host 
 
 Start with one real record and the task it supports, then choose the layout for that activity as the Composition section of the design guide (Skill `design-system`) describes. The stored fields do not prescribe the screen.
 
-Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
+Take every control, list, table, notice and chart from the [component board](parts.md), and related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
 For a multi-select listbox, bind `bindListboxSelection` from `/ui` once with `host.scope.signal`, a stable key for each option and a single `Set<string>` for the page. Call the returned function after changing or filtering the rows. Use `onChange` to update the selection bar and `open` to save edits before showing another record. The frame handles ordinary arrow keys. Keep tree grids and editors in charge of their own keys.
 
@@ -133,7 +133,7 @@ A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say wha
 
 ## Objects and host controls in your page
 
-To show an object from another surface in the current project, give it a connected element with room to display the view. Use the target's surface identifier and object ID. The host mounts the target directly, with its own access and lifetime. There is no nested workbench. Your page never receives the target's DOM, address or credentials.
+To show an object from another surface in the current project, give it a connected element with room to display the view. Use the target's surface identifier and object ID. The host mounts the target directly, with its own access and lifetime. There is no nested workbench. Your page never receives the target's DOM, address or credentials. What the person chooses to show you there comes from `view.mark("part" | "drawing", signal)`, called from a press on your page: the part they point at, or a picture with their drawing.
 
 ```js
 function showObject(host, place, { surface, itemId, title }, showError) {

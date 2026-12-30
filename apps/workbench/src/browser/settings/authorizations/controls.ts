@@ -22,7 +22,7 @@ export const scopeKindOf = (row: Placed) =>
   row.project_id ? "space" : row.owner === "local-directory" ? (row.every_space ? "home" : "device") : ON_THIS_DEVICE.has(row.owner) ? "device" : "home";
 
 const GROUP = {
-  "local-directory": "folders", action: "ai", "mcp-tool": "ai", command: "ai", "unsandboxed-commands": "ai", "plugin-handover": "ai", plugin: "plugins", "uninstalled-plugin": "plugins",
+  "local-directory": "folders", action: "ai", "mcp-tool": "ai", command: "ai", "unsandboxed-commands": "ai", "plugin-handover": "ai", plugin: "plugins", "trial-renewal": "plugins", "uninstalled-plugin": "plugins",
   "unattended-work": "time", "desktop-app": "ext", browser: "ext", "mcp-client": "ext", "voice-transcription": "ext",
 } as const satisfies Record<Placed["owner"], string>;
 export type GroupKind = typeof GROUP[Placed["owner"]];

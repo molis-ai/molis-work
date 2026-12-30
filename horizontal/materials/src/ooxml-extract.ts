@@ -11,6 +11,7 @@ import {
   type OoxmlErrorReason,
   type ZipEntry,
 } from "./ooxml-archive.js";
+import { excelNumber, excelNumberKinds, type ExcelNumberKind } from "./excel-numbers.js";
 
 export { OoxmlExtractionError, type OoxmlErrorReason };
 
@@ -137,21 +138,60 @@ export function createSheetRowWriter(budget: OutputBudget): (rowNumber: number, 
   };
 }
 
-function extractSheetRows(
+/** One value of a sheet as it is read. A date is ISO text: what the workbook stores for it is a day count. */
+export interface WorkbookCell { readonly kind: "text" | "number" | "date" | "boolean" | "error"; readonly text: string }
+/** `cells`: by column, the first being 0; one with nothing in it is not there. `width`: the column after the row's last cell. */
+export interface WorkbookRow { readonly row: number; readonly cells: ReadonlyMap<number, WorkbookCell>; readonly width: number }
+export interface WorkbookSheet { readonly name: string; readonly rows: readonly WorkbookRow[] }
+
+/** Sheets as their names and tab-separated rows; one with nothing in it is left out. */
+export function sheetsText(sheets: readonly WorkbookSheet[], budget: OutputBudget): string {
+  const sections: string[] = [];
+  for (const { name, rows } of sheets) {
+    if (!rows.length) continue;
+    const line = createSheetRowWriter(budget);
+    const lines = rows.map(({ row, cells, width }) => line(row, new Map([...cells].map(([column, cell]) => [column, cell.text])), width));
+    budget.consume(name.length + 3 + (sections.length > 0 ? 2 : 0));
+    sections.push(`# ${name}\n${lines.join("\n")}`);
+  }
+  return sections.join("\n\n");
+}
+
+/** What the workbook's styles make of a number, by the index a cell names (`s`). */
+function parseNumberKinds(stylesXml: string | null, limits: OfficeArchiveLimits, signal?: AbortSignal): ExcelNumberKind[] {
+  if (!stylesXml) return [];
+  const written = new Map<number, string>(), cellFormats: number[] = [];
+  let inCellFormats = false;
+  scanXml(stylesXml, limits, {
+    onOpen(_tag, local, attrs, selfClosing) {
+      if (local === "numFmt" && attrs.formatCode !== undefined) written.set(Number(attrs.numFmtId), attrs.formatCode);
+      else if (local === "cellXfs") inCellFormats = !selfClosing;
+      else if (local === "xf" && inCellFormats) cellFormats.push(Number(attrs.numFmtId ?? 0));
+    },
+    onClose(_tag, local) { if (local === "cellXfs") inCellFormats = false; },
+  }, signal);
+  return excelNumberKinds(cellFormats, written);
+}
+
+/** A plain number as SpreadsheetML writes one; anything else a cell without a type holds is read as it is written. */
+const WRITTEN_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
+
+function readSheetRows(
   sheetXml: string,
   sharedStrings: readonly string[],
+  numbers: { readonly kinds: readonly ExcelNumberKind[]; readonly epoch1904: boolean },
   budget: OutputBudget,
   limits: OfficeArchiveLimits,
   signal?: AbortSignal,
-): string[] {
-  const rows: string[] = [];
-  const line = createSheetRowWriter(budget);
+): WorkbookRow[] {
+  const rows: WorkbookRow[] = [];
   let rowNumber = 0;
   let inRow = false;
-  let cells = new Map<number, string>();
+  let cells = new Map<number, WorkbookCell>();
   let nextCol = 0;
   let inCell = false;
   let cellType = "";
+  let cellStyle = 0;
   let cellCol: number | null = null;
   let inValue = false;
   let inInline = false;
@@ -164,11 +204,12 @@ function extractSheetRows(
       if (local === "row") {
         rowNumber = Number.isSafeInteger(Number(attrs.r)) && Number(attrs.r) > 0 ? Number(attrs.r) : rowNumber + 1;
         inRow = !selfClosing;
-        cells = new Map<number, string>();
+        cells = new Map<number, WorkbookCell>();
         nextCol = 0;
       } else if (inRow && local === "c") {
         inCell = !selfClosing;
         cellType = attrs.t ?? "";
+        cellStyle = Number(attrs.s ?? 0);
         cellCol = columnIndexFromCellRef(attrs.r);
         valueBuf = "";
         inlineBuf = "";
@@ -196,29 +237,31 @@ function extractSheetRows(
       } else if (local === "is") {
         inInline = false;
       } else if (local === "c" && inCell) {
-        let normalized = "";
+        const written = valueBuf.trim();
+        let cell: WorkbookCell | undefined;
         if (cellType === "s") {
-          const idx = Number.parseInt(valueBuf.trim(), 10);
-          normalized = Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length ? sharedStrings[idx]! : "";
+          const idx = Number.parseInt(written, 10);
+          cell = { kind: "text", text: Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length ? sharedStrings[idx]! : "" };
         } else if (cellType === "inlineStr") {
-          normalized = normalizeCellText(inlineBuf);
+          cell = { kind: "text", text: normalizeCellText(inlineBuf) };
         } else if (cellType === "b") {
-          const trimmed = valueBuf.trim();
-          normalized = trimmed === "1" ? "TRUE" : trimmed === "0" ? "FALSE" : trimmed;
+          cell = { kind: "boolean", text: written === "1" ? "TRUE" : written === "0" ? "FALSE" : written };
+        } else if ((cellType === "" || cellType === "n") && WRITTEN_NUMBER.test(written)) {
+          cell = excelNumber(Number(written), numbers.kinds[cellStyle], numbers.epoch1904);
         } else {
-          normalized = normalizeCellText(valueBuf || inlineBuf);
+          cell = { kind: cellType === "e" ? "error" : cellType === "d" ? "date" : "text", text: normalizeCellText(valueBuf || inlineBuf) };
         }
         const targetCol = cellCol ?? nextCol;
         nextCol = targetCol + 1;
-        if (normalized) {
+        if (cell?.text) {
           // Charge cell text + separator immediately so sharedStrings fan-out aborts before row assembly.
-          budget.consume(normalized.length + 1);
-          cells.set(targetCol, normalized);
+          budget.consume(cell.text.length + 1);
+          cells.set(targetCol, cell);
         }
         inCell = false;
       } else if (local === "row" && inRow) {
         if (cells.size > 0) {
-          rows.push(line(rowNumber, cells, nextCol));
+          rows.push({ row: rowNumber, cells, width: nextCol });
         }
         inRow = false;
       }
@@ -228,8 +271,7 @@ function extractSheetRows(
   return rows;
 }
 
-function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
-  const budget = new OutputBudget(limits.maxExpandedBytes);
+function readXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, budget: OutputBudget, limits: OfficeArchiveLimits, signal?: AbortSignal): WorkbookSheet[] {
   const readEntryText = createEntryTextReader(bytes, entries, accounting, limits, signal);
 
   // Validate workbook or at least one worksheet exists.
@@ -247,11 +289,13 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
 
   // Determine ordered sheet list.
   const sheets: Array<{ name: string; path: string }> = [];
+  let epoch1904 = false;
   if (workbookXml) {
     const relsXml = readEntryText("xl/_rels/workbook.xml.rels");
     const rels = relsXml ? parseRels(relsXml, "xl/", limits, signal) : new Map<string, { target: string; type: string }>();
     scanXml(workbookXml, limits, {
       onOpen(_tag, local, attrs) {
+        if (local === "workbookPr") epoch1904 = attrs.date1904 === "1" || attrs.date1904 === "true";
         if (local !== "sheet") return;
         const relId = attrs["r:id"] ?? attrs.id;
         const name = attrs.name?.trim() || `Sheet${sheets.length + 1}`;
@@ -266,18 +310,12 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     }
   }
 
-  const sections: string[] = [];
-  for (const sheet of sheets) {
+  const numbers = { kinds: parseNumberKinds(readEntryText("xl/styles.xml"), limits, signal), epoch1904 };
+  return sheets.map(({ name, path }) => {
     signal?.throwIfAborted();
-    const sheetXml = readEntryText(sheet.path);
-    if (!sheetXml) continue;
-    const rows = extractSheetRows(sheetXml, sharedStrings, budget, limits, signal);
-    if (rows.length > 0) {
-      budget.consume(sheet.name.length + 3 + (sections.length > 0 ? 2 : 0));
-      sections.push(`# ${sheet.name}\n${rows.join("\n")}`);
-    }
-  }
-  return sections.join("\n\n").trim();
+    const sheetXml = readEntryText(path);
+    return { name, rows: sheetXml ? readSheetRows(sheetXml, sharedStrings, numbers, budget, limits, signal) : [] };
+  });
 }
 
 function extractDrawingParagraphs(
@@ -429,11 +467,21 @@ export function extractOoxmlText(
   kind: "xlsx" | "pptx",
   options: ExtractOoxmlOptions = {},
 ): string {
+  const { buffer, entries, accounting, limits } = openOoxml(bytes, options), budget = new OutputBudget(limits.maxExpandedBytes);
+  return kind === "xlsx"
+    ? sheetsText(readXlsx(buffer, entries, accounting, budget, limits, options.signal), budget).trim()
+    : extractPptx(buffer, entries, accounting, limits, options.signal);
+}
+
+function openOoxml(bytes: Uint8Array, options: ExtractOoxmlOptions) {
   const limits: OfficeArchiveLimits = { ...OFFICE_ARCHIVE_LIMITS, ...options.limits };
   const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const entries = inspectOfficeZip(buffer, limits, options.signal);
   const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
-  return kind === "xlsx"
-    ? extractXlsx(buffer, entries, accounting, limits, options.signal)
-    : extractPptx(buffer, entries, accounting, limits, options.signal);
+  return { buffer, entries: inspectOfficeZip(buffer, limits, options.signal), accounting, limits };
+}
+
+/** An `.xlsx` workbook's sheets cell by cell, under the same guards. */
+export function readOoxmlSheets(bytes: Uint8Array, options: ExtractOoxmlOptions = {}): WorkbookSheet[] {
+  const { buffer, entries, accounting, limits } = openOoxml(bytes, options);
+  return readXlsx(buffer, entries, accounting, new OutputBudget(limits.maxExpandedBytes), limits, options.signal);
 }

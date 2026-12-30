@@ -6,7 +6,7 @@ import type { ReviewDecisionSource } from "../platform/placement-review-types.js
 
 /** What a stored answer is about. What has a switch of its own elsewhere (a folder, the command tier, who reads a memory) is changed there and not listed twice. */
 export const AUTHORIZATION_OWNERS = ["action", "mcp-tool", "command", "plugin-handover", "unattended-work", "unsandboxed-commands", "desktop-app", "browser", "mcp-client",
-  "voice-transcription", "plugin", "uninstalled-plugin"] as const;
+  "voice-transcription", "plugin", "trial-renewal", "uninstalled-plugin"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 /** The kinds of an AI's acts whose answer the person may choose as a whole. */
 export const AUTHORIZATION_DEFAULTS = ["local_write", "external_send", "destructive"] as const satisfies readonly EffectClass[];

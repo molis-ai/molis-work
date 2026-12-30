@@ -1,4 +1,4 @@
-import { declaresOnly, type PluginAgentBody, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, type PluginAgentBody, type PluginInstanceRecord, type PluginManifest, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { type PluginLocaleReader, UNINSTALL_PENDING } from "@molis-ai/molis-work-plugin-runtime";
 import type { ContentPackage } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,9 +14,9 @@ export interface InstalledPackageControl {
   refresh?(): Promise<void>;
   /** The owning service's synchronous commit, after every asynchronous preparation and authority check. */
   complete?(): void;
-
+  /** Whose work a new installation is a trial of. For a replacement, `null` ends the trial that stands; absent, it goes on (batch 114-2). */
+  readonly trial?: PluginTrialSource | null;
 }
-
 
 /** A kept package: it runs under the Manifest it declared, which is the one the package was read and checked with. */
 export interface InstalledRelease {

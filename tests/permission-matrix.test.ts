@@ -490,6 +490,7 @@ test("matrix-13 what each kind of permission answers while the person said nothi
     [cap.assetRead("one"), "read", "asset_not_published", "allow"],
     [cap.spacePush("proj-b"), "external_send", "space_push", "allow"],
     [cap.runsByItself, "exec", "not_turned_on", "allow"],
+    [cap.renewTrial, "local_write", "not_turned_on", "allow"],
     // Only the stored allow counts for these, the person's own act included.
     [cap.mcpTrustAnnotations, "read", "permission_required", "permission_required"],
     [cap.localFiles, "read", "local_access", "local_access"],

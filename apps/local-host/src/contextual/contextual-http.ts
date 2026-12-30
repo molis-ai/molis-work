@@ -2,7 +2,7 @@ import { hostTextOrigin, judgmentAvailable } from "@molis-ai/molis-work-service-
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, actionResultSubject, declaredUndo, isDeliveredIntake, takesSelectedText,
+  ActionError, actionResultSubject, declaredUndo, isDeliveredIntake, isFileContentSource, takesSelectedText,
   type ActionReference, type ActionSubject, type ActionView, type FragmentActionOffer, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -33,7 +33,7 @@ import {
   prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, unavailableChoice,
   type ConfirmReferences, type ContextualDirectory,
 } from "./contextual-service.js";
-import { handOver, handOverPlaces } from "./hand-over.js";
+import { fileSourceOf, handOver, handOverPlaces } from "./hand-over.js";
 import { createContextualJudgmentService, type ContextualEvaluate, type ContextualJudgmentService } from "./judgment-service.js";
 
 // --- Drafting for creation entries ---
@@ -596,6 +596,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     try {
       const body = await readBody(request), surface = readString(body.surface, "surface"), id = readString(body.id, "id");
+      if (body.kind !== undefined) { sendJson(response, 200, { object: await surfaceFile(ports.actions(), surface, readString(body.kind, "kind"), id) }); return true; }
       sendJson(response, 200, { object: await surfaceObject(await ports.actions().discover(({ action }) => Boolean(action.search_source?.kinds.some(entry => entry.surface === surface))), ports.confirmReferences, surface, id) });
     } catch (error) { sendLocalWebRefusal(response, error); }
     return true;
@@ -609,12 +610,12 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     } catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
-  // Where something from outside the window can go in this space (the desktop's edge wheel).
+  // Where something from outside the window can go in this space (the desktop's edge wheel); with `kind`, where an object goes as the file its owner answers for.
   if (url.pathname === "/api/contextual/places") {
     if (request.method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     try {
-      const { views, names } = await wordedActions(ports).catalog();
-      sendJson(response, 200, { places: handOverPlaces(views, view => names.get(actionKey(view.provider.provider_id, view.capability_id))) });
+      const { views, names } = await wordedActions(ports).catalog(), kind = url.searchParams.get("kind");
+      sendJson(response, 200, { places: kind !== null && !fileSourceOf(kind, views) ? [] : handOverPlaces(views, view => names.get(actionKey(view.provider.provider_id, view.capability_id))) });
     }
     catch (error) { sendLocalWebRefusal(response, error); }
     return true;
@@ -769,6 +770,14 @@ export async function surfaceObject(directory: readonly ActionView[], confirm: C
   const claims = surfaceClaims(directory).get(surface) ?? [];
   const read = claims.length && confirm ? await confirm(claims.map(({ kind }) => ({ kind, id })), claims.map(({ kind }) => kind)) : [];
   return claims.find((_, index) => read[index]) ?? null;
+}
+
+/** A file that a plugin's page names and that is no item of the surface: its owner says whether it is there, by its name alone. */
+async function surfaceFile(actions: ReturnType<ContextualHttpPorts["actions"]>, surface: string, kind: string, id: string): Promise<SurfaceClaim | null> {
+  const source = fileSourceOf(kind, await actions.discover(({ action }) => isFileContentSource(action)));
+  if (!source?.action.file_source?.kinds.some(entry => entry.kind === kind && entry.surface === surface)) return null;
+  await actions.invoke(actionReferenceOf(source), { subject: { kind, id }, name_only: true });
+  return { kind, plugin_id: source.provider.plugin_id ?? source.provider.provider_id };
 }
 
 function needsOwnerPlugin(body: Record<string, unknown>): boolean {

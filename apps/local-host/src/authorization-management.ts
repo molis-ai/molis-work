@@ -180,6 +180,9 @@ const KINDS: readonly Kind[] = [
         scope: [...(coverage.reads ? [t.text("workbench.grant-card.project")] : []), ...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, grantProjectId(grant), "workflow"))),
           ...(coverage.hands ?? []).map(({ title }) => t.text("workbench.authorization.plugin-handover-to", { plugin: title }))] };
     } },
+  // Better versions of a plugin the person is trying take its place by themselves (S-plugin-trial).
+  { owner: "trial-renewal", holds: grant => grant.capability === capability.renewTrial && grant.effect === "allow",
+    tell: grant => ({ title: labelOf(grant) ?? grant.subjectKey, scope: [t.text("workbench.authorization.trial-renewal-scope")] }) },
   // The AI of one plugin hands work to another without being asked (S-agent-handover): shown with the one that hands it out.
   { owner: "plugin-handover", holds: grant => grant.capability.startsWith(capability.handWork("")),
     tell: grant => {

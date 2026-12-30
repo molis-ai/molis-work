@@ -13,6 +13,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import {
   CONVERSATION_ASIDE,
+  conversationOfJob,
   mcpProgramFolders,
   type AgentHost,
   type AgentHostWorktree,
@@ -121,8 +122,8 @@ export function workspaceRefFor(
  * prepared connection proves its own narrow, durable read grant. A worktree's checks are the default directory's: it is a
  * checkout of the same repository.
  */
-export function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<PrologueNodeAdapterOptions["checks"]> {
-  const home = options.homeDirectory ?? resolveConfiguredHome();
+export function hostConditionChecks(options: AgentHostCompositionOptions, agentHost: AgentHost): NonNullable<PrologueNodeAdapterOptions["checks"]> {
+  const home = options.homeDirectory ?? resolveConfiguredHome(), assistants = workAuthorityCheck(options.localHost);
   const runsIn = async (project: string, directory: string) => {
     const places = await runPlaces(options, project);
     const folder = places.writable.find(item => item.canonical_path === directory);
@@ -148,7 +149,15 @@ export function hostConditionChecks(options: AgentHostCompositionOptions): NonNu
       return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },
     owned: assistantConnectionCheckers(home, options.localHost),
-    workAuthority: workAuthorityCheck(options.localHost),
+    // A job a plugin's conversation started is looked at as a round there could now, while that plugin runs; before that the look is not known yet.
+    workAuthority: async at => {
+      const session_id = conversationOfJob(at.node_id);
+      if (session_id === undefined) return assistants(at);
+      const { owner } = await agentHost.adapter("prologue").readSession({ runtime_id: "prologue", session_id }), scene = agentHost.dispatches(owner);
+      if (!scene) throw new ActionError("actions.plugin_unavailable", "The plugin of this conversation is not running", { text_key: "common.error.unavailable" });
+      const client = await scene.calls(session_id);
+      return client && { actions: { client } };
+    },
   };
 }
 
@@ -213,7 +222,7 @@ export function prologueAdapterOptions(
     budgets: options.prologue!.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
     permissions: options.prologue!.permissions ?? permissions,
     // File, owner and background-job waits each recheck the authority of their own source.
-    checks: hostConditionChecks(options),
+    checks: hostConditionChecks(options, agentHost),
     // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
     // the Host's search path the way every local program is (C-06).
     ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),

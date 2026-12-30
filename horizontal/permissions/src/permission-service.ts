@@ -157,6 +157,8 @@ const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${s
 const conversationKey = (key: string, conversationId: string) => `${key}\u0000${conversationId}`;
 /** Durable revocation/tombstone state (`S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
 const preserveDeny = (capability: string) => capability.startsWith("plugin:consent:");
+/** What the Host may end without the person, since ending it only takes something away: work let run by itself, and renewing a trial that is over. */
+const ENDED_BY_HOST: ReadonlySet<string> = new Set([capabilities.runsByItself, capabilities.renewTrial]);
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
 const requirePerson = (caller: PermissionCaller): void => {
   if (!isDirectHuman(caller)) throw forbidden("C-05", "Permission changes require the direct user", "workbench.permissions.error.edit-person-only");
@@ -494,7 +496,7 @@ async function copyGrantsImpl(state: GrantState, caller: PermissionCaller, from:
     const ordered = (["deny", "ask", "allow"] as const).flatMap(effect => sourceRows.filter(row => row.effect === effect));
     let copied = 0;
     for (const row of ordered) {
-      if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:")) continue;
+      if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:") || row.capability === capabilities.renewTrial) continue;
       if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
       const slot = state.index.get(keyOf(row.scope_key, target, row.capability));
       if (row.effect === "allow" && (slot?.deny || slot?.ask)) continue;
@@ -692,7 +694,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     }),
     endUnattended: grantId => confirmWithdrawal(pending => {
       ensureLoaded(state);
-      if (state.byId.get(grantId)?.capability !== capabilities.runsByItself) return;
+      if (!ENDED_BY_HOST.has(state.byId.get(grantId)?.capability ?? "")) return;
       writeGrants(state, db => { applyRevokeInTx(state, db, grantId); }, pending, "host");
     }),
     onChanged: listener => { state.changeListeners.add(listener); return () => { state.changeListeners.delete(listener); }; },

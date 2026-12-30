@@ -60,14 +60,14 @@ function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ??
   const installedSource = installed ? `${stageId} data-installed-plugin="${escapeHtml(installed.owner)}" data-plugin-page-source="${escapeHtml(installed.page)}"` : "";
   const settingsAttrs = settings
     ? ` data-settings-route-prefix="${escapeHtml(settings.routePrefix)}"${settings.static ? ' data-plugin-static="true"' : ""}${source.editor ? " data-settings-editor" : ""}` : "";
-  const resolvedHelp = help ?? (!settingsSlot && !installed ? HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
+  const platformPage = !settingsSlot && !installed ? HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === pluginId) : undefined, resolvedHelp = help ?? platformPage?.manifest.ui.help;
   const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${jsonForScriptText(resolvedHelp)}</script>` : "";
   const markup = mount && platformMarkup !== undefined ? `<div data-ui-client-root>${platformMarkup}</div>` : platformMarkup;
   const payload = markup === undefined
     ? `<script type="application/json" data-plugin-initial>${jsonForScriptText({ ...source, styles })}</script>`
     : `<script type="application/json" data-platform-content>${jsonForScriptText({ markup, styles })}</script>`;
   const surfaceAttr = settingsSlot ? `data-settings-surface="${escapeHtml(id)}"` : `data-work-surface="${escapeHtml(id)}"`;
-  return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${settingsSlot ? "" : " data-deferred-surface"}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
+  return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${settingsSlot ? "" : " data-deferred-surface"}${platformPage?.personal ? " data-personal-page" : ""}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
 }
 
 let frameClient: string | undefined;

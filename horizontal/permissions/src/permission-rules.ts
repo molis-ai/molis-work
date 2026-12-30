@@ -190,6 +190,8 @@ const RULES: readonly PermissionRule[] = ([
   ...[capabilities.workspaceAuto, capabilities.agentNetwork, capabilities.memoryUse, capabilities.memoryCard("")].map(name => ({ name, unset: ordinary, staysOff: true as const })),
   // Work with nobody there runs on what the person agreed to on the platform's card, and there is nobody to ask (decision 119).
   { name: capabilities.runsByItself, unset: refused, refusal: "not_turned_on" },
+  // A better version of what the person is trying takes its place on what the install sheet recorded, never on the space's default (S-plugin-trial).
+  { name: capabilities.renewTrial, unset: refused, refusal: "not_turned_on" },
   { name: "dir:", unset: inFolder },
   { name: capabilities.exec(""), unset: inFolder },
   { name: capabilities.action(""), unset: ordinary, home: "refuses", staysOff: true },

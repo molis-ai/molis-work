@@ -100,6 +100,7 @@ const OWNER_WORD = {
   "mcp-client": "workbench.authorization.mcp-client",
   "voice-transcription": "workbench.authorization.voice-transcription",
   plugin: "workbench.authorization.plugin",
+  "trial-renewal": "workbench.authorization.trial-renewal",
   "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
 } as const satisfies Record<typeof AUTHORIZATION_OWNERS[number], string>;
 

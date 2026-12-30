@@ -12,6 +12,7 @@ import { feedContentReplicationDefinition, FeedModule, fromProjectConnection, ty
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { undoInput } from "./fixtures/declared-undo.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
 type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
@@ -34,7 +35,7 @@ before(() => {
   const declared = feedManifest.actions!.find(entry => entry.capability_id === feedItemActions.undoIgnore.capability_id)!;
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: declared.action.permissions },
-    plugins: [{ id, actions: [{ ...declared, provider: { provider_id: id, plugin_id: id, kind: "plugin", title: feedManifest.name }, availability: { available: true } }],
+    plugins: [{ id, actions: [{ ...withoutUndo(declared), provider: { provider_id: id, plugin_id: id, kind: "plugin", title: feedManifest.name }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
   });
   const undo = (itemId: string) => boundActions.invoke(feedItemActions.undoIgnore, { item_id: itemId }) as Promise<{ item: { disposition: string } }>;

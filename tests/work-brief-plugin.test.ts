@@ -30,6 +30,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 // Work Brief in a project that has no Goals: its sources are whatever the directory offers (here Risk), read as the caller.
 
@@ -821,7 +822,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let calls = 0;
   const probe = { ...riskActions.addNote, capability_id: "probe.step.run",
-    action: { ...riskActions.addNote.action, subject_kinds: [], scheduling: "concurrent" as const } };
+    action: { ...withoutUndo(riskActions.addNote).action, subject_kinds: [], scheduling: "concurrent" as const } };
   t.after(host.actionRegistry(reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
     definitions: [probe], handlers: [{ ...probe, handle: async ctx => {
       calls++;
@@ -1520,7 +1521,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
   const { f, host, here, call, caller } = await fixture(t);
   let invocations = 0;
   const probe = { ...riskActions.addNote, capability_id: "probe.revoked.after.invoke",
-    action: { ...riskActions.addNote.action, subject_kinds: [], scheduling: "concurrent" as const } };
+    action: { ...withoutUndo(riskActions.addNote).action, subject_kinds: [], scheduling: "concurrent" as const } };
   t.after(host.actionRegistry(here.reference).registerProvider({
     provider: { provider_id: "probe-c09", title: "Probe C09", kind: "system", project_id: here.project_id },
     definitions: [probe],

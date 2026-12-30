@@ -495,6 +495,12 @@ export const capability = {
    */
   runsByItself: "run:by-itself",
   /**
+   * While the person tries a plugin, a better version from the same source may take its place without another press (batch 114-2): a lasting
+   * allow in the personal space under `plugin:<uuid>`, recorded with the install sheet that said so. It covers nothing the installed one did
+   * not ask for already. Only the stored allow counts: without it every replacement waits for the person.
+   */
+  renewTrial: "plugin:renew-trial",
+  /**
    * The AI of one plugin (or the Assistant) may hand parts of its work to another plugin (115-2A 2A-3): the person's 「以后都行」 on the card that
    * asks, a lasting allow in that project under the plugin that hands out. It is looked at right before each hand-out; withdrawn, the next one
    * asks again and what was handed over goes on. Without it every hand-out asks (S-agent-handover).

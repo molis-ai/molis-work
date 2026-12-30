@@ -1,6 +1,6 @@
 {
-  "revision": "8b06f22e7506d22c5231a214e0ca5ce5dbcf6141",
-  "generatedAt": "2026-12-30T18:30:57Z",
+  "revision": "a3d7cee4fee18254c616696ff87602c95f454269",
+  "generatedAt": "2026-12-30T18:42:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -9091,7 +9091,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8b06f22e7506d22c5231a214e0ca5ce5dbcf6141/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a3d7cee4fee18254c616696ff87602c95f454269/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10176,10 +10176,6 @@
     {
       "number": 4734,
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
-    },
-    {
-      "number": 4736,
-      "title": "测试：删掉只查样式文字的用例，两条真行为改在浏览器里按一遍"
     },
     {
       "number": 4741,

@@ -2,15 +2,16 @@ import { randomUUID } from "node:crypto";
 import {
   LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantPendingReview, AssistantRound, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentRunView, AgentScheduleCapability, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
-import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
+import { learningModel } from "../memory/memory-host.js";
+import { ModelProviderStore, createModelProviderTables, heldTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
@@ -185,6 +186,19 @@ const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["de
   ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
 ].join("\n\n") : "";
 
+/** How long a round may take to be put up for learning, and to be learned. */
+const TAKEN_UP_MS = 10_000, LEARNED_MS = 3 * 60_000;
+/** Until what was said in a round is learned. Some are not taken up at all, such as one that asks not to be remembered: those are waited for only a little. */
+async function learnedFrom(schedule: AgentScheduleCapability | undefined, key: string, hidden: boolean, signal?: AbortSignal): Promise<void> {
+  if (!schedule || hidden) return;
+  for (const from = Date.now(); ;) {
+    signal?.throwIfAborted();
+    const task = schedule.find(key), waited = Date.now() - from;
+    if (task ? ["done", "failed"].includes(task.state) || waited > LEARNED_MS : waited > TAKEN_UP_MS) return;
+    await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
+  }
+}
+
 /**
  * Does one question in an empty Home: a project with what the question names, the Assistant as it ships, the person's model. What the Assistant
  * asks to change in the room is agreed to, as the person would; anything outside it is refused. Returns what was recorded, as plain data, and
@@ -217,6 +231,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
   }, answered);
+  // What the earlier conversations leave is drawn out with the person's model too.
+  const unbind = learningModel.bind(home, heldTextGeneration(home, model));
   try {
     withCatalog = withModel(host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog), oneModel(model));
     const system = ensureSystemAgentService(host, home, withCatalog);
@@ -243,8 +259,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id: step.capability_id, provider_id: step.provider_id }, step.input);
     }
     // The records name a memory by its ID. Its words are read before the question, so that one it has the Assistant change or forget is named too.
-    const kept = new Map(task.setup?.length ? (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
-      { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items.map(item => [item.memory_id, item.text]) : []);
+    const memoriesNow = async () => (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
+      { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items;
+    const named = new Map(task.setup?.length || task.before ? (await memoriesNow()).map(item => [item.memory_id, item.text]) : []);
 
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
       projectTitle: async () => PROJECT_NAME });
@@ -271,14 +288,35 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       }
     };
 
+    /** One message as the person sends it, and what the Assistant makes of it. */
+    const say = async (text: string, work_id: string | undefined, more: Partial<Parameters<typeof service.send>[0]> = {}) => {
+      const request_id = randomUUID(), sent = await service.send({ text, request_id, ...(work_id ? { work_id } : { scope: project }), ...more }, { project_ref: reference,
+        // The person's own words, as their page sends them: without this nothing is learned of them. The other questions were shipped without it, and
+        // each would need a new version.
+        ...(task.before ? { original_input: { input_id: request_id, text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } } : {}) });
+      return { work_id: sent.work.work_id, ended: await finish(sent.work.work_id) };
+    };
+    const learning = system.agentHost.adapter("prologue").schedule;
+    for (const { turns } of task.before ?? []) {
+      let earlier: string | undefined, hidden = false;
+      for (const { text, incognito = false } of turns) {
+        if (earlier && incognito !== hidden) service.memory.setRemembering(earlier, { incognito, no_earlier: false });
+        hidden = incognito;
+        const said = await say(text, earlier, !earlier && incognito ? { remembering: { incognito, no_earlier: false } } : {});
+        earlier = said.work_id;
+        // The next message comes minutes later in life: by then what was said has been learned.
+        await learnedFrom(learning, `memory-learn:${earlier}:${(await service.read(earlier)).rounds.at(-1)?.run_id}`, incognito, signal);
+        if (said.ended === "timed_out" || said.ended === "failed") throw new EvaluationBenchFailure("model_unavailable", `An earlier conversation did not get through: ${said.ended}`);
+      }
+    }
+    const kept = !task.before ? undefined : (await memoriesNow()).filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text }) => ({ memory_id, kind, text }));
+    for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
+
     let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";
     const asked = Date.now();
     for (const [index, text] of task.turns.entries()) {
-      const sent = await service.send({ text, request_id: randomUUID(), ...(work_id ? { work_id } : { scope: project }),
-        ...(index === 0 && task.materials?.length ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}),
-      }, { project_ref: reference });
-      work_id = sent.work.work_id;
-      ended = await finish(work_id);
+      ({ work_id, ended } = await say(text, work_id, index === 0 && task.materials?.length
+        ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}));
       if (ended === "timed_out" || ended === "failed") break;
     }
     const took_ms = Date.now() - asked;
@@ -289,16 +327,17 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     if (run && onTheModel(run)) throw new EvaluationBenchFailure("model_unavailable", `The round stopped on the model: ${run.stop_category}`);
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
-    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
+    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project, ...(task.before ? [new Date(asked).toISOString()] : []));
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(kept.has(memory_id) ? { text: kept.get(memory_id)! } : {}) })), took_ms, ...stopped },
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept } : {}), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process
     // ends next and its directory goes with it.
     await host.close().catch(unclosed);
+    unbind();
   }
 }

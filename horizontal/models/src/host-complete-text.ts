@@ -271,6 +271,22 @@ const textModelBinding = (home: string, snapshot: ReturnType<typeof configuredTe
 type ModelSnapshot = NonNullable<ReturnType<typeof configuredTextModelSnapshot>>;
 type BoundTarget = { config: TextConfiguration; credentialRef: string; credential(): string; changed(): boolean };
 
+/** A model as its provider and its own settings have it sent to. */
+const textConfiguration = ({ provider, model }: Pick<ModelSnapshot, "provider" | "model">): TextConfiguration => ({ ...provider, model_id: model.model_id,
+  ...(model.context_tokens === undefined ? {} : { context_tokens: model.context_tokens }),
+  ...(model.max_output_tokens === undefined ? {} : { max_output_tokens: model.max_output_tokens }),
+  ...((provider.thinking ?? "off") === "off" && model.thinking_off === true ? { thinking_off: true as const } : {}) });
+
+/** A model this process holds with its key, sent to as its settings say, for a Home that has no models of its own and must not be given the key: an evaluation question's. */
+export function heldTextGeneration(home: string, held: Pick<ModelSnapshot, "provider" | "model"> & { readonly api_key: string }): HostTextGeneration {
+  const config = textConfiguration(held), unchanged = () => false;
+  return async (prompt, request) => {
+    validatePrompt(prompt); request?.signal?.throwIfAborted(); assertVisionInput(request, held.model.vision);
+    const record = recordsUsage(home, request);
+    return await guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => held.api_key, prompt, home, record ? { ...request, onReceipt: record } : request, undefined, unchanged), unchanged);
+  };
+}
+
 /** One configured model as a call sends to it: its settings, its key read lazily on dispatch and cached per call, and binding change check. */
 function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>, lease?: ReturnType<typeof managedAccountLease>, token = ""): BoundTarget | undefined {
   const keyless = before.provider.auth_mode === "none", managed = before.provider.auth_mode === "molis_account";
@@ -293,10 +309,7 @@ function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnT
     return loadedKey;
   };
   return {
-    config: { ...before.provider, model_id: before.model.model_id,
-      ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
-      ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }),
-      ...((before.provider.thinking ?? "off") === "off" && before.model.thinking_off === true ? { thinking_off: true as const } : {}) },
+    config: textConfiguration(before),
     credentialRef: managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref,
     credential,
     changed,

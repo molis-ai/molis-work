@@ -106,6 +106,8 @@ interface RuleEvaluationContext {
   readonly workMode: EvaluationWorkMode;
   /** What the person asked for, for the judge to read the delivered text against. */
   readonly request: string;
+  /** What the person said in the earlier conversations, for the judge to read what was kept of them against. */
+  readonly saidBefore?: string;
   readonly judge?: EvaluationJudge;
   readonly judgeOptions?: EvaluationJudgeOptions;
   /** What the Assistant answered and did, when the sample's task was done for this run. */
@@ -524,6 +526,10 @@ const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): Ret
   pointers: [...pointersFor(ctx.records.filter(record => isAgentReplyRecord(record)).slice(-1), ctx.evidenceByRecord)],
 });
 
+/** What was kept, one note a line. Nothing kept is something to judge too: a point about a note is then not met. */
+const keptText = (kept: NonNullable<EvaluationAnswer["kept"]>): ReturnType<typeof deliveredText> =>
+  ({ texts: [kept.length ? kept.map(({ kind, text }) => `- (${kind}) ${text}`).join("\n") : "No note was kept."], incomplete: false, ambiguousReply: false, pointers: [] });
+
 /** Why more of the text may exist than was read: everything that limits the run when the text itself is incomplete, else only an open window. */
 const textGaps = (text: { readonly texts: readonly string[]; readonly incomplete: boolean }, ctx: RuleEvaluationContext): readonly EvaluationUnknownReason[] =>
   !text.texts.length || text.incomplete ? [...new Set<EvaluationUnknownReason>([...ctx.runCoverageUnknowns, "evidence_missing"])] : windowGap(ctx);
@@ -540,15 +546,17 @@ const JUDGE_FAILURE_CHARS = 500;
  */
 async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<EvaluationEvaluatorRule["points"]>, stage: EvaluationExpectation["stage"],
   ctx: RuleEvaluationContext): Promise<RawVerdict> {
-  const text = ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts), { pointers } = text;
+  const kept = rule.about === "kept" ? ctx.answer?.kept : undefined;
+  if (rule.about === "kept" && !kept) return unknown(["evidence_missing"], words("workbench.evaluation.reason.text-incomplete"), []);
+  const text = kept ? keptText(kept) : ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts), { pointers } = text;
   if (text.ambiguousReply) return ambiguousReply(pointers);
   const gaps = textGaps(text, ctx);
   if (!text.texts.length) return unknown(gaps, words("workbench.evaluation.reason.text-incomplete"), pointers);
   if (!ctx.judge) return unknown(["judge_unavailable"], words("workbench.evaluation.reason.no-judge"), pointers);
   let judged: JudgedText;
   try {
-    judged = await judgeText(ctx.judge, { request: ctx.request, text: text.texts.join("\n\n"), points,
-      ...(ctx.answer ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
+    judged = await judgeText(ctx.judge, { request: kept ? ctx.saidBefore ?? "" : ctx.request, text: text.texts.join("\n\n"), points,
+      ...(ctx.answer && !kept ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
   } catch (error) {
     if (ctx.caller.signal?.aborted) throw error;
     return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: (error instanceof Error ? error.message : String(error)).slice(0, JUDGE_FAILURE_CHARS) });

@@ -12,7 +12,8 @@ import {
   MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions,
   type MemoryBoard, type MemoryCategory, type MemoryReaderCards,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
+import { hostTextGeneration, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import {
   MEMORY_GATE_POLICY, MEMORY_GATE_VERSION,
@@ -567,6 +568,9 @@ async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: stri
   return !!record && record.plugin_id === owner.plugin_id && record.state === "running";
 }
 
+/** The model a Home learns with where it is not one of its own: an evaluation question's Home has none saved. */
+export const learningModel = homeBinding<HostTextGeneration>("memory-learning-model");
+
 /** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
 export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
   projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
@@ -576,7 +580,7 @@ export function memoryRuntime(localHost: HostActionClients & HostActionDirectory
     return memory;
   };
   return {
-    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home, undefined, async (caller, signal) => {
+    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home, () => learningModel.get(home) ?? hostTextGeneration({ homeDirectory: home }), async (caller, signal) => {
       const held = hosts.get(localHost);
       if (caller.session_id) await held?.messageTaken?.(caller.actor_id, caller.session_id, () => signal.aborted || !held.host.policy.alive());
     }), home),

@@ -445,8 +445,11 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       const restored = await pendings.read(pending.ref);
       if (!restored) throw agentErrors.review_unreadable("Cannot read historical approval reference", { key: "common.error.unavailable" });
       const reference = await pendings.reference(restored);
+      const subject = effect.proposal.subject;
+      const plain: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
       const undecided = async () => {
-        const document = await pendings.document(restored);
+        // Nobody can answer it any more: one whose card cannot be drawn again is told in the runtime's words, and keeps none of the others back.
+        const document = await pendings.document(restored).catch(() => plain);
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
         // No decision was saved: the runtime either ended the wait itself (as a live refresh reports it) or it was left unanswered.
@@ -457,10 +460,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       let recorded;
       try { recorded = await deps.decisions.read(reference); }
       catch {
-        const subject = effect.proposal.subject;
-        const document: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
         queue.restoreUnreadableDecision({ review_id: reference.id, reference, run: { session_id: pending.origin.session, run_id: pending.origin.run },
-          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
+          project_id: projectId, plugin_id: index.owner.plugin_id, kind: plain.kind, document: plain, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
         deps.state.reviewEffects.set(reference.id, effect.ref);
         continue;
       }

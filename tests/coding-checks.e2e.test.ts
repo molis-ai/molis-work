@@ -222,18 +222,20 @@ test("115-3: the settings list keeps what is being written and the keyboard's pl
     await page.click(at('[data-checks-form] [type="submit"]'));
     await page.wait(`document.querySelectorAll(${JSON.stringify(at("[data-check]"))}).length === 3 && !document.querySelector(${JSON.stringify(at("[data-checks-form]"))})`);
     const named = (name: string) => page.evaluate<string>(`[...document.querySelectorAll(${JSON.stringify(at("[data-check]"))})].find(one => one.querySelector("summary").textContent.includes(${JSON.stringify(name)})).dataset.check`);
+    // The note of what was kept may stand over a row: what is pressed here is not where the pointer would go.
+    const press = (selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const slow = await named("sleep 60"), lint = await named("Lint"), types = await named("Types"), row = (id: string) => at(`[data-check="${id}"]`), open = (id: string) => `document.querySelector(${JSON.stringify(`${row(id)} details`)}).open`;
-    await page.click(`${row(slow)} summary`); await page.wait(open(slow));
-    await page.click(`${row(slow)} [data-checks-act="try"]`);
+    await press(`${row(slow)} summary`); await page.wait(open(slow));
+    await press(`${row(slow)} [data-checks-act="try"]`);
     await focused('[data-checks-act="stop-try"]');
     // Taken away while it is tried, too.
-    await page.click(`${row(slow)} [data-checks-act="remove"]`);
+    await press(`${row(slow)} [data-checks-act="remove"]`);
     await page.wait(`document.querySelectorAll(${JSON.stringify(at("[data-check]"))}).length === 2 && !document.querySelector(${JSON.stringify(at('[data-checks-act="stop-try"]'))})`);
     // One is being changed: another that is opened stays open whatever is done to it.
-    await page.click(`${row(types)} summary`); await page.wait(open(types));
-    await page.click(`${row(types)} [data-checks-act="edit"]`); await focused('[data-checks-field="command"]');
-    await page.click(`${row(lint)} summary`); await page.wait(open(lint));
-    await page.click(at(`[data-checks-switch="${lint}"]`));
+    await press(`${row(types)} summary`); await page.wait(open(types));
+    await press(`${row(types)} [data-checks-act="edit"]`); await focused('[data-checks-field="command"]');
+    await press(`${row(lint)} summary`); await page.wait(open(lint));
+    await press(at(`[data-checks-switch="${lint}"]`));
     await page.wait(`!document.querySelector(${JSON.stringify(at(`[data-checks-switch="${lint}"]`))}).checked && !document.querySelector(${JSON.stringify(at(`[data-checks-switch="${lint}"]`))}).disabled`);
     assert.deepEqual([await page.evaluate(open(lint)), await page.evaluate(open(types))], [true, true]);
     await page.click(at('[data-checks-act="cancel"]'));

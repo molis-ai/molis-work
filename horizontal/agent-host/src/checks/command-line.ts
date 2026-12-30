@@ -57,15 +57,18 @@ export function checkInput(check: Pick<AgentCheck, "command" | "pace" | "when">,
 /**
  * The command lines of programs that run a script, as those programs define them: which options take the next word, and which of these name code
  * that runs too. `inline`: the code is in the command itself, `code` the same among short options written as one word; `looks`: what follows is only
- * looked at or tested, and has to stay the AI's to put right, `only` the same among short options.
+ * looked at or tested, and has to stay the AI's to put right, `only` the same among short options; `program`: its first word that is no option is the
+ * code, unless an option gave it that, and what follows is only read.
  */
-interface Interpreter { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[]; readonly code?: RegExp; readonly looks?: readonly string[]; readonly only?: RegExp }
+interface Interpreter { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[]; readonly code?: RegExp; readonly looks?: readonly string[]; readonly only?: RegExp; readonly program?: true }
 const INTERPRETERS: Readonly<Record<string, Interpreter>> = (() => {
   // A shell takes its short options in one word, so `-lc` and `-ec` give it a command as `-c` does.
   const shell = { takes: ["-o", "+o", "-O", "+O"], loads: ["--rcfile", "--init-file"], code: /^-[A-Za-z]*c[A-Za-z]*$/u, only: /^-[A-Za-z]*n[A-Za-z]*$/u };
   const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig", "-P", "--project"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["--eval", "--print"], code: /^-(?:e|p|pe)$/u, looks: ["--test", "--check", "-c"] };
   const python = { takes: ["-W", "-X"], inline: ["-m"], code: /^-[A-Za-z]*c$/u }, perl = { takes: ["-I", "-M"], code: /^-(?![IMmr])[A-Za-z0-9]*[eE]$/u, only: /^-[TWvw]*c[TWvw]*$/u };
-  return { bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { code: /^-c$/u, looks: ["-n", "--no-execute"] }, node, tsx: node, "ts-node": node, "vite-node": node, jiti: node, bun: { ...node, looks: ["test", "build", "install", "add", "pm", "outdated"] },
+  const awk = { program: true as const, takes: ["-F", "-v", "--field-separator", "--assign"], loads: ["-f", "--file"], inline: ["-e", "--source"] }, sed = { program: true as const, takes: ["-l"], loads: ["-f", "--file"], inline: ["--expression"], code: /^-[nErsuz]*e$/u }, says = { code: /^-[eE]$/u };
+  return { awk, gawk: awk, mawk: awk, nawk: awk, sed, gsed: sed, osascript: { ...says, takes: ["-l"] }, lua: says, luajit: says, julia: says, elixir: says, groovy: says, Rscript: says, expect: { code: /^-c$/u }, pwsh: { takes: ["-ExecutionPolicy"], inline: ["-Command", "-c"], loads: ["-File"] },
+    bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { code: /^-c$/u, looks: ["-n", "--no-execute"] }, node, tsx: node, "ts-node": node, "vite-node": node, jiti: node, bun: { ...node, looks: ["test", "build", "install", "add", "pm", "outdated"] },
     deno: { takes: ["-c", "--config"], inline: ["eval"], looks: ["check", "lint", "fmt", "test", "bench", "doc", "info", "cache", "compile", "bundle", "task"] },
     go: { takes: ["-C", "-tags", "-ldflags", "-gcflags"], looks: ["build", "test", "vet", "fmt", "install", "generate", "get", "mod", "list", "doc", "tool", "env", "version", "work", "clean"] },
     python, ruby: { ...perl, takes: ["-I"], loads: ["-r"] }, perl, php: { takes: ["-c", "-d"], code: /^-r$/u, looks: ["-l", "--syntax-check"] }, source: {}, ".": {} };
@@ -118,18 +121,19 @@ function groupEnd(source: string, from: number): number {
 /** A shell line as simple commands of plain words: quotes taken off, the project's folder resolved, what is substituted a command of its own. */
 function shellCommands(command: string): Simple[] {
   const source = command.replace(/\$(?:CLAUDE_PROJECT_DIR|PWD)\b|\$\{(?:CLAUDE_PROJECT_DIR|PWD)(?::?[-=?+][^}]*)?\}|\$\(\s*git rev-parse --show-toplevel\s*\)/gu, ".");
-  const lines: { words: Word[]; piped: boolean }[] = [{ words: [], piped: false }], inner: Simple[] = [];
+  const lines: { words: readonly Word[]; piped: boolean }[] = [], current: { words: Word[]; piped: boolean } = { words: [], piped: false };
   let word: { text: string; live: string } | undefined, quote: string | undefined;
   const add = (text: string, live = text) => { word ??= { text: "", live: "" }; word.text += text; word.live += live; };
-  const push = () => { if (word !== undefined) lines.at(-1)!.words.push(word); word = undefined; }, next = (piped = false) => { push(); lines.push({ words: [], piped }); };
-  const mark = (text: string) => { push(); lines.at(-1)!.words.push({ text, live: "" }); };
+  const push = () => { if (word !== undefined) current.words.push(word); word = undefined; }, next = (piped = false) => { push(); if (current.words.length) lines.push({ ...current }); current.words = []; current.piped = piped; };
+  const mark = (text: string) => { push(); current.words.push({ text, live: "" }); };
   for (let at = 0; at < source.length; at += 1) {
     const char = source[at]!;
     if (quote !== "'") {
       const from = char === "$" && source[at + 1] === "(" || (char === "<" || char === ">") && source[at + 1] === "(" && quote === undefined ? at + 2 : char === "`" ? at + 1 : undefined;
       if (from !== undefined) {
         const end = char === "`" ? (/(?<!\\)`/u.exec(source.slice(from))?.index ?? source.length - from) + from : groupEnd(source, from);
-        inner.push(...shellCommands(source.slice(from, end)));
+        // It runs before the command it stands in, and after those before that one.
+        lines.push(...shellCommands(source.slice(from, end)));
         add("", source.slice(at, end + 1));
         at = end;
         continue;
@@ -148,8 +152,8 @@ function shellCommands(command: string): Simple[] {
       if (here) at += here[0] === "<<<" ? 2 : here[0].length - 1 - (here[1]?.length ?? 0);
     } else add(char);
   }
-  push();
-  return [...inner, ...lines].filter(line => line.words.length);
+  next();
+  return lines;
 }
 
 /** The words from the first that is no option, nor the value of one, nor a number or a time. `at` is told the folder an option says, or none where it leaves that untold. */
@@ -210,7 +214,7 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
     if (name === "cd" || name === "pushd") { const to = args.find(({ text }) => !text.startsWith("-"))?.text; if (to) place = under(to, place); continue; }
     if (name === "eval") { found.push(...scriptWords(args.map(({ text }) => text).join(" "), there, from)); continue; }
     if (!runs) { if (program.text.includes("/")) see(program.text); continue; }
-    const { takes = [], loads = [], inline = [], code, looks = [], only } = runs;
+    const { takes = [], loads = [], inline = [], code, looks = [], only, program: coded } = runs;
     let looked = false;
     for (let at = 0; at < args.length; at += 1) {
       const word = args[at]!.text, cut = word.indexOf("="), option = word.startsWith("--") && cut > 0 ? word.slice(0, cut) : word;
@@ -221,6 +225,7 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
       if (takes.includes(option)) { if (option === word) at += 1; continue; }
       if (HERES.has(word)) break;
       if (word === FROM || word.startsWith("-") || word.startsWith("+")) continue;
+      if (coded) break;
       // An option nobody here knows may take the word after it: only one that is a file, or reads as one, is the script.
       if (!there(word, from) && !isPlace(word)) continue;
       if (looked) continue;
@@ -254,9 +259,11 @@ function xargsMark(words: readonly Word[]): string | undefined {
  */
 export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">): boolean {
   if (!namesFile(check)) return false;
-  const inCode = (command: string): boolean => {
-    // A variable the command itself says anything of may hold the name; one it only reads comes from outside.
-    const filled = (name: string) => FILLED.has(name) || new RegExp(`(?<![$\\w{])${name}\\b`, "u").test(command);
+  /** `around`: the commands this one is code of, whose variables it may have been given. */
+  const inCode = (command: string, around: readonly string[] = []): boolean => {
+    // A variable any of them says anything of may hold the name; one they only read comes from outside.
+    const all = [command, ...around], within = (code: string) => inCode(code, all);
+    const filled = (name: string) => FILLED.has(name) || all.some(one => new RegExp(`(?<![$\\w{])${name}\\b`, "u").test(one));
     const holds = (live: string) => live.includes(NAMED) || [...live.matchAll(/\$(?:\{[!#]?)?(?:([A-Za-z_]\w*)|([@*0-9]))/gu)].some(([, name, given]) => given !== undefined || filled(name!));
     const named = ({ text, live }: Word) => text.includes(NAMED) || holds(live);
     /** Of one command. `stands`: a word that stands for a name in it. */
@@ -264,21 +271,25 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
       const { words: [program, ...args] } = started(words);
       const before = words.slice(0, words.length - args.length - 1), runner = before.findIndex(({ text }) => PACKAGE_RUNNERS.has(programName(text)));
       // `npx -c` has a shell run the word that then reads as its program.
-      if (runner >= 0 && before.slice(runner).some(({ text }) => /^(?:-c|--call|--shell-mode)$/u.test(text))) return program === undefined || [program, ...args].some(named) || inCode(program.text);
+      if (runner >= 0 && before.slice(runner).some(({ text }) => /^(?:-c|--call|--shell-mode)$/u.test(text))) return program === undefined || [program, ...args].some(named) || within(program.text);
       if (program === undefined) return false;
       const name = programName(program.text), known = interpreter(program.text);
-      if (EVALUATES.has(name)) return args.some(named) || inCode(args.map(({ text }) => text).join(" "));
+      if (EVALUATES.has(name)) return args.some(named) || within(args.map(({ text }) => text).join(" "));
       if (name === "find") { const at = args.findIndex(({ text }) => /^-(?:exec|ok)(?:dir)?$/u.test(text)); return at >= 0 && runs(args.slice(at + 1), false, "{}"); }
-      if (!known) return false;
-      const { inline = [], code, takes = [], loads = [] } = known, shell = isShell(known.name);
+      // Whatever it is, words of it may be another program with code of its own (`docker run node node -e …`).
+      if (!known) return args.some(({ text }, index) => (interpreter(text)?.code ?? undefined) !== undefined && args.slice(index + 1).some(one => interpreter(text)!.code!.test(one.text)) && runs(args.slice(index), false, stands));
+      const { inline = [], code, takes = [], loads = [], looks = [], only } = known, shell = isShell(known.name);
       const at = args.findIndex(({ text }) => code?.test(text) || inline.includes(text) && text !== "-m");
       const valued = (index: number) => { const option = args[index - 1]?.text ?? ""; return takes.includes(option) || loads.includes(option) || option === FROM || HERES.has(option); };
       const file = args.findIndex(({ text }, index) => !/^(?:[-+]|\0<)/u.test(text) && !valued(index)), reads = args.findIndex(({ text }) => text === "-" || shell && /^-[A-Za-z]*s$/u.test(text));
       const script = reads >= 0 && reads < file ? -1 : file;
       if (at >= 0 && (script < 0 || at <= script)) {
         const told = args[at + 1];
-        return told === undefined || named(told) || stands !== undefined && told.text.includes(stands) || shell && inCode(told.text);
+        return told === undefined || named(told) || stands !== undefined && told.text.includes(stands) || shell && within(told.text);
       }
+      if (known.program) return file >= 0 && !args.slice(0, file).some(({ text }) => loads.includes(text)) && (named(args[file]!) || stands !== undefined && args[file]!.text.includes(stands));
+      // One that only reads for syntax runs nothing.
+      if (args.some(({ text }) => looks.includes(text) || only?.test(text))) return false;
       const options = script < 0 ? args : args.slice(0, script);
       if (options.some(one => one.text.startsWith("-") && named(one))) return true;
       if (script >= 0 || options.some(({ text }) => text === "-m")) return false;

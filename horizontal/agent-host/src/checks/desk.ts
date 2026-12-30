@@ -132,9 +132,10 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       if (before?.origin === "own") await keep(at, held => ({ ...held, own: held.own.filter(one => one.check_id !== before.check_id) }));
       // By where it was just written: another hook of the same command there is one the person has not looked at.
       const now = await repositoryChecks(at.folder), theirs = now.hooks.filter(({ place }) => wrote.places.some(at => at.event === place.event && at.group === place.group && at.hook === place.hook));
-      if (before && !theirs.some(hook => hook.check.check_id === before.check_id)) await turn(at, caller, [before], false);
       await keep(at, held => rememberSeen(held, theirs));
+      // The new one is on before the old one is off: a step that is looked at meanwhile is never without either.
       await turn(at, caller, theirs.map(hook => hook.check), on);
+      if (before && !theirs.some(hook => hook.check.check_id === before.check_id)) await turn(at, caller, [before], false);
       return;
     }
     if (before?.origin === "repository") { writable(at); await caller.beforeEffect(); await writeHooks(at.folder, edited(() => removeHook(repository.source!, placesOf(repository, before.check_id)))); }
@@ -142,8 +143,8 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       const place = held.own.findIndex(one => one.check_id === before?.check_id), others = held.own.filter(one => one.check_id !== before?.check_id && one.check_id !== check.check_id);
       return { ...held, own: place < 0 ? [...others, check] : [...others.slice(0, place), check, ...others.slice(place)] };
     });
-    if (before && before.check_id !== check.check_id) await turn(at, caller, [before], false);
     await turn(at, caller, [check], on);
+    if (before && before.check_id !== check.check_id) await turn(at, caller, [before], false);
   };
 
   return {

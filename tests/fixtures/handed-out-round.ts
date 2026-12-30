@@ -34,6 +34,8 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   readonly step?: { readonly name: string; readonly input: unknown };
   /** Waited for whenever the folder is gone through. */
   readonly listing?: () => Promise<void>;
+  /** The longest the round may go on, in milliseconds. */
+  readonly longest?: number;
   /** Ends the authority of the work when it is aborted. */
   readonly authority?: AbortSignal }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "child-checks-"))), project = join(root, "project");
@@ -59,6 +61,6 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   const session = await adapter.createSession({ ...owner, title: "Notes" }), folder = { workspace_id: "app", canonical_path: project };
   const manifest = { ...codingAgentManifest, roles: [{ role_id: "builder", name: "Builder", execution: "operate" as const, host_tools: ["read-file", "write", "run-command", "dispatch-subagent", "await-subagents"] }], subagents: undefined };
   const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [project], directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true, ...(setup.each ? { review_each_change: true as const } : {}) }, ...(setup.authority ? { revocationSignal: setup.authority } : {}) };
-  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: "Hand out the notes." }, authority);
+  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: "Hand out the notes.", ...(setup.longest ? { budget: { max_duration_ms: setup.longest } } : {}) }, authority);
   return { project, queue, adapter, checks, at, ref, session, helper: async () => (await adapter.subagents!.list(ref))[0] };
 }

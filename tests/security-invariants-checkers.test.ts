@@ -236,7 +236,8 @@ test("S-42 the script a command names is kept from an AI however the command com
     ["npx vite-node scripts/check.ts", ["scripts/check.ts"]], ["go run ./scripts/check.go", ["scripts/check.go"]], ["python3.12 x.sh", ["x.sh"]], ["bash <x.sh", ["x.sh"]], ["bash < x.sh", ["x.sh"]], ["bash ${CLAUDE_PROJECT_DIR:-.}/x.sh", ["x.sh"]], ["uv run --with ruff scripts/check.py", ["scripts/check.py"]],
     ["sudo -u somebody ./x.sh", ["x.sh"]], ["timeout -s KILL 60 ./x.sh", ["x.sh"]], ["cross-env CI=1 node scripts/load.mjs", ["scripts/load.mjs"]],
     // In the folder a runner or a shell of its own is told to go to, wherever else it might be.
-    ["cd tools && bash -c './lint.sh'", ["tools/lint.sh"]], ["pnpm --dir tools exec bash lint.sh", ["tools/lint.sh"]], ["npm --prefix=tools exec -- bash lint.sh", ["tools/lint.sh"]], ["uv --directory tools run bash lint.sh", ["tools/lint.sh"]], ["env -C tools bash lint.sh", ["tools/lint.sh"]],
+    ["cd tools && bash -c './lint.sh'", ["tools/lint.sh"]], ["cd tools && OUT=$(bash lint.sh); echo $OUT", ["tools/lint.sh"]], ["cd tools && test -z \"$(./lint.sh)\"", ["tools/lint.sh"]], ["cd tools; for f in `bash lint.sh`; do echo $f; done", ["tools/lint.sh"]],
+    ["awk -f scripts/check.ts src/main.ts", ["scripts/check.ts"]], ["awk '{print}' src/main.ts", []], ["sed -n 1p src/main.ts", []], ["osascript scripts/check.ts", ["scripts/check.ts"]], ["pnpm --dir tools exec bash lint.sh", ["tools/lint.sh"]], ["npm --prefix=tools exec -- bash lint.sh", ["tools/lint.sh"]], ["uv --directory tools run bash lint.sh", ["tools/lint.sh"]], ["env -C tools bash lint.sh", ["tools/lint.sh"]],
     ["pipenv run python scripts/check.ts", ["scripts/check.ts"]], ["pdm run python scripts/check.ts", ["scripts/check.ts"]], ["hatch run dev:python scripts/check.ts", ["scripts/check.ts"]], ["conda run -n env python scripts/check.ts", ["scripts/check.ts"]], ["uvx python scripts/check.ts", ["scripts/check.ts"]], ["eval \"bash x.sh\"", ["x.sh"]],
     ["ruby -rfile x.sh", ["x.sh"]], ["perl -MCarpe x.sh", ["x.sh"]],
     // Only read for its syntax, it stays the AI's to put right.
@@ -326,9 +327,11 @@ test("S-42 a file's name that would end up in code is refused where the check is
   for (const command of ["bash -lc 'eslint {file}'", "sh -c \"wc -c {file}\"", "bash -c \"wc -c $CLAUDE_FILE_PATHS\"", "env X=1 bash -c 'cat {file}'", "eval \"cat {file}\"", "node -e 'check(\"{file}\")'", "echo \"wc -c {file}\" | bash", "bash <<EOF\nwc -c {file}\nEOF", "bash -c 'sh -c \"wc {file}\"'",
     "bash -c \"wc -c $(basename {file})\"", "bash -c \"wc -c `basename {file}`\"", "f={file}; bash -c \"wc -c $f\"", "for f in {file}; do sh -c \"wc ${f%.js}\"; done", "echo {file} | while read -r f; do sh -c \"wc $f\"; done", "echo {file}; bash -c \"wc $_\"", "set -- {file}; bash -c \"wc $1\"",
     "printf %s {file} | xargs -I% sh -c 'wc -c %'", "printf %s {file} | xargs -I {} bash -c 'wc -c {}'", "printf %s {file} | xargs sh -c", "find {file} -exec sh -c 'wc -c {}' \\;", "node -pe \"'{file}'\"", "perl -ne 'print q({file})'", "ruby -ne 'puts \"{file}\"'", "python3 -Bc \"print('{file}')\"", "deno eval \"'{file}'\"",
-    "npx -c \"wc {file}\"", "trap \"wc {file}\" EXIT", "watch wc {file}", "bash <<< \"wc {file}\"", "printf %s {file} | bash -s", "printf %s {file} |& sh", "bash; eslint {file}", "bash -c 'f=\"$1\"; sh -c \"wc $f\"' _ {file}"]) assert.equal(says(command), true, command);
+    "npx -c \"wc {file}\"", "trap \"wc {file}\" EXIT", "watch wc {file}", "bash <<< \"wc {file}\"", "printf %s {file} | bash -s", "printf %s {file} |& sh", "bash; eslint {file}", "bash -c 'f=\"$1\"; sh -c \"wc $f\"' _ {file}",
+    "awk \"BEGIN{print \\\"{file}\\\"}\"", "sed -i 's/x/{file}/' notes.md", "sed -ne \"/{file}/p\" list.txt", "osascript -e \"display notification \\\"{file}\\\"\"", "export F={file}; bash -c 'eval \"wc -c $F\"'", "F={file} bash -c 'eval \"wc -c $F\"'", "docker run --rm node node -e \"check('{file}')\"", "docker compose exec web sh -c 'eslint {file}'"]) assert.equal(says(command), true, command);
   for (const command of ["eslint {file}", "echo \"looking at {file}\"", "bash check.sh {file}", "bash -c 'wc -c \"$1\"' _ {file}", "bash -c 'wc -c \"$CLAUDE_FILE_PATHS\"'", "cat {file} | node scripts/check.mjs", "node --test {file}", "python3 -m pytest {file}",
-    "eslint {file} && node -v", "python3 - {file} <<'PY'\nprint(1)\nPY", "[ -x \"$(command -v node)\" ] && eslint {file}", "eval \"$(fnm env)\"; eslint {file}", "bash -c \"cd $HOME && true\"; eslint {file}", "f={file}; eslint \"$f\"", "printf %s {file} | xargs sh -c 'wc \"$@\"' _", "pnpm exec eslint -c config.js {file}", "eslint {file} | node scripts/report.mjs"]) assert.equal(says(command), false, command);
+    "eslint {file} && node -v", "python3 - {file} <<'PY'\nprint(1)\nPY", "[ -x \"$(command -v node)\" ] && eslint {file}", "eval \"$(fnm env)\"; eslint {file}", "bash -c \"cd $HOME && true\"; eslint {file}", "f={file}; eslint \"$f\"", "printf %s {file} | xargs sh -c 'wc \"$@\"' _", "pnpm exec eslint -c config.js {file}", "eslint {file} | node scripts/report.mjs",
+    "awk '{print $1}' {file}", "awk -v f={file} 'BEGIN{print f}'", "awk -f lines.awk {file}", "sed -n 1p {file}", "sed -i -e 's/a/b/' {file}", "cat {file} | php -l", "cat {file} | bash -n", "echo {file} | xargs node --check", "docker run --rm node eslint {file}", "eslint --parser node {file}"]) assert.equal(says(command), false, command);
   const file = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "bash -c 'wc -c {file}'" }] }] } });
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [write("a$(touch pwned).js", "1;\n", "w1"), say("done")] });
   await assert.rejects(round.change({ save: { ...MARK, pace: "file", command: "bash -c 'wc -c {file}'" }, shared: false }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.file-in-code");
@@ -383,6 +386,7 @@ test("S-42 stopping a sub-task, or the conversation it belongs to, stops the che
     await until(async () => exists(log(work))); await until(async () => (await work.adapter.read(work.ref)).phase === "completed");
     authority.abort(); await nothing(work, "start\n");
   });
+  await t.test("the round that sent it, by its time running out", LIMIT, async t => { const work = await handedOut(t, { checks: [guard], longest: 1500 }); await until(async () => exists(log(work))); await until(async () => (await work.adapter.read(work.ref)).phase === "failed"); await nothing(work, "start\n"); });
   await t.test("only the reply of the round that sent it to the background: it goes on, and so does its check", LIMIT, async t => {
     let done = () => {};
     const work = await handedOut(t, { checks: [guard], background: true, mainDone: new Promise<void>(resolve => { done = resolve; }) });
@@ -415,6 +419,21 @@ test("S-42 a check turned off before it has run, or while it runs or is asked ab
       assert.deepEqual([await text(join(round.project, "ran.txt")), await text(join(round.project, "a.js"))], ["one\n", "1;\n"]);
     });
   }
+  await t.test("while the folder is read right before it", LIMIT, async t => {
+    let looks = false, go = () => {};
+    const read = new Promise<void>(resolve => { go = resolve; });
+    const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [named("One", "after-changes", "echo one >> ran.txt")], turns: each.turns, listing: async () => { looks = true; await read; } }), { ref } = await round.start(TOOLS), over = round.written(ref);
+    await round.until(() => looks, "the folder being read");
+    await round.change({ turn: (await round.checks()).checks[0]!.check_id, on: false }); go();
+    assert.deepEqual([(await over).checks?.runs.map(one => one.reason), await exists(join(round.project, "ran.txt"))], [["turned-off"], false]);
+  });
+  await t.test("a guard that is made another while it runs: the step waits for that one", LIMIT, async t => {
+    const old = named("One", "before-step", "echo old >> ran.txt; sleep 30"), round = await afterWriteRound(t, { tier: "efficient", checks: [old], turns: [write("a.js", "1;\n", "w1"), say("done")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
+    await round.until(() => exists(join(round.project, "ran.txt")), "the old one running");
+    await round.change({ save: { ...old, command: "echo new >> ran.txt; exit 2" }, shared: false, replaces: (await round.checks()).checks[0]!.check_id });
+    await over;
+    assert.deepEqual([await text(join(round.project, "ran.txt")), await exists(join(round.project, "a.js"))], ["old\nnew\n", false]);
+  });
   await t.test("a guard that runs", LIMIT, async t => {
     const round = await afterWriteRound(t, { tier: "efficient", checks: [named("One", "before-step", "echo one >> ran.txt; sleep 30; exit 2")], turns: [write("a.js", "1;\n", "w1"), say("done")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
     await round.until(() => exists(join(round.project, "ran.txt")), "the guard running");

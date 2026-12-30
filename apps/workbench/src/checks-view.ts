@@ -91,7 +91,8 @@ export interface ChecksScreen {
 
 const act = (name: string, value = "") => ({ "data-checks-act": name, ...(value ? { "data-checks-of": value } : {}) });
 const command = (value: string, attrs = "") => `<code class="checks-code" translate="no"${attrs}>${escapeHtml(value)}</code>`;
-const looseOf = (row: AgentCheckRow) => ([["workbench.checks.loose", row.loose], ["workbench.checks.whole", row.whole]] as const).map(([key, files]) => files?.length ? `<p class="checks-loose">${text(key, { files: format.list.text([...files]) })}</p>` : "").join("");
+/** What the AI may change though the check runs it, and what it may not touch for the check's sake. */
+const looseOf = (row: AgentCheckRow) => [row.loose?.length ? text("workbench.checks.loose", { files: format.list.text([...row.loose]) }) : "", row.whole?.length ? text("workbench.checks.whole", { files: format.list.text([...row.whole]) }) : ""].map(said => said && `<p class="checks-loose">${said}</p>`).join("");
 const scriptsOf = (row: AgentCheckRow) => (row.scripts ?? []).map(script => `<figure class="checks-script"><figcaption translate="no">${escapeHtml(script.path)}</figcaption><pre translate="no">${escapeHtml(script.text)}</pre>${script.omitted ? `<p>${text("workbench.checks.script-omitted", { count: script.omitted })}</p>` : ""}</figure>`).join("");
 const seeScripts = (row: AgentCheckRow, shown: boolean) => row.scripts?.length ? renderButton({ label: word(shown ? "workbench.checks.hide-script" : "workbench.checks.see-script"), variant: "ghost", attrs: { ...act("scripts", row.check_id), "data-framed-control": `scripts:${row.check_id}`, "aria-expanded": shown } }) : "";
 

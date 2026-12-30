@@ -319,7 +319,7 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port,
       recordDecision: async (_pending, receipt) => { recorded.push({ receipt }); },
     });
-    const request = await bridge.mirrorPending({ pendingRef: ledger.pending.ref, owner: { project_id: BOARD, plugin_id: PLUGIN }, run: RUN });
+    const request = (await bridge.mirrorPending({ pendingRef: ledger.pending.ref, owner: { project_id: BOARD, plugin_id: PLUGIN }, run: RUN }))!;
     assert.deepEqual(recorded, []);
     now = new Date(state === "expired" ? "2026-09-19T02:00:00.000Z" : "2026-09-19T00:10:00.000Z");
     if (state === "no-waiter") ledger.port.canAnswer = () => false;

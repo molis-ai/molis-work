@@ -153,6 +153,17 @@ test("where each run is asked about, what runs beside a round's own steps is ask
   await round.ended((await starting).ref);
 });
 
+test("a question about what ran beside a round, left unanswered, keeps no other from being listed once the Host starts again", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [check("step-failed", "true")], turns: [run("exit 3", "c1"), run("sleep 30", "c2"), say("done")] });
+  const { ref } = await round.start(TOOLS), first = await round.pending("command");
+  await round.approve(first);
+  await round.until(() => round.pendingNow().find(row => row.document.kind === "command" && row.document.check), "the check's own question");
+  await round.adapter.control(ref, { kind: "stop" }); await round.ended(ref);
+  const { queue } = await round.again();
+  await queue.refresh("board");
+  assert.ok(queue.list("board").some(row => row.review_id === first.review_id));
+});
+
 test("a step in a folder that was taken back is held while a guard looks at such steps", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "exit 0", { steps: "edit" })], turns: [until(".go", "c1"), write("a.ts", "1;\n", "w1"), say("done")] });
   const { ref } = await round.start(TOOLS), ended = round.written(ref);

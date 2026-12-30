@@ -2,7 +2,7 @@ import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assistantChildActivity, type AssistantActivity, type AssistantRoundResult, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCheckRun, AgentRoundChecks, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
@@ -12,7 +12,7 @@ import { nameCapabilitySteps } from "../horizontal/agent-host/dist/adapters/prol
 import { identityKey } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
-import { roundDiagnostics } from "../horizontal/assistant/dist/assistant-present.js";
+import { presentChecks, roundDiagnostics } from "../horizontal/assistant/dist/assistant-present.js";
 import { presentActivity } from "../horizontal/assistant/dist/assistant-service.js";
 import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { roundMaterialId } from "../horizontal/assistant/dist/assistant-external-sessions.js";
@@ -329,12 +329,28 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[] } = {}): { process: string; after: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks } = {}): { process: string; after: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
-  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made };
+  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made, ...presentChecks(more.checks) };
   return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, goesOn: () => more.goesOn === true, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []), askedByCard: () => more.cards ?? 0 });
 }
+
+test("a round in a folder says which of the person's checks stopped a step and why, and what did not pass or was not looked at (115-3)", () => {
+  const ran = (state: AgentCheckRun["state"], more: Partial<AgentCheckRun> = {}): AgentCheckRun => ({ run_id: `k-${state}`, check_id: state, display_name: "类型检查", when: "after-changes", origin: "own", files: [], state, at: "2026-12-13T00:00:01.000Z", ...more });
+  const guard = (state: AgentCheckRun["state"], call_id: string, more: Partial<AgentCheckRun> = {}) => ran(state, { run_id: call_id, check_id: "guard", display_name: "守卫", when: "before-step", call_id, ...more });
+  const wrote = (call_id: string, state: "completed" | "failed") => ({ call_id, name: "write", activity_kind: agentToolActivityKind("write"), target: `${call_id}.yml`, state, summary: "", at: null, sequence: 1 }) as const;
+  withPageText("zh", [], () => {
+    const read = (steps: Parameters<typeof presentActivity>[0], checks: AgentRoundChecks) => { const { process, after } = readRound(presentActivity(steps, true, undefined, checks), { checks }); return (process + after).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); };
+    assert.match(read([wrote("a", "failed")], { runs: [guard("stopped-step", "a", { output: "走评审\n再写" })] }), /被「守卫」拦下：走评审/);
+    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」没跑成，先停在这一步：找不到要跑的程序/);
+    const said = read([wrote("a", "completed")], { runs: [ran("failed", { exit_code: 2, output: "<bad>" }), guard("failed", "a", { exit_code: 1 })], unseen: 2 });
+    for (const words of [/「类型检查」没过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」出错了，没有拦/, /仓库的 2 条检查没跑/]) assert.match(said, words);
+    assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」出错了，没有拦/, "what it let by went by, whatever it judged of the next step");
+    assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令改的文件没查 后台命令改的/);
+    assert.doesNotMatch(read([wrote("a", "completed")], { runs: [ran("passed")] }), /类型检查/, "nothing amiss, nothing to say");
+  });
+});
 
 test("CUI-26: checking a command or a window is not another execution or a desktop action", () => {
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {

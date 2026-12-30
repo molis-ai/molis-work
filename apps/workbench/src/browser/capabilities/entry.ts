@@ -66,7 +66,7 @@ function nextOf(next: AutomationNext, project: string): HTMLAnchorElement {
   if (next.kind === "connection") {
     return actionLink(globalThis.t.text("workbench.automation.connect"), connectionSettingsPath(next.service_id, project));
   }
-  if (next.kind === "check") return actionLink(globalThis.t.text("workbench.automation.open-checks"), "/settings/" + next.plugin_id, { project });
+  if (next.kind === "check") return actionLink(globalThis.t.text("workbench.automation.open-checks"), "/settings/" + next.plugin_id, { project, checks_folder: next.workspace_id });
   const path = prefix(project) + "/settings/kit";
   if (next.kind === "skill") {
     return actionLink(globalThis.t.text("workbench.automation.open-skill"), path, { skill: next.ref.skill_id, install: next.ref.install_id });

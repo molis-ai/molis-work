@@ -381,7 +381,8 @@ export async function frozenGateway(source: ActionSource, character: AgentFrozen
   const acts = source.execution === "operate" || !character;
   // What the caller hands on itself is not held to that role: one of the person's own that leaves the built-in tools out leaves this as it is.
   // Under one that only reads, a mode that hands work on still hands on what only reads (`looking`), and nothing else.
-  const delegate = acts ? handsWork || character && character.ref.kind !== "plugin" ? granted.delegate : undefined
+  // One the person gave to this round itself (`chosen`) is held to neither: it carries its own bounds.
+  const delegate = granted.delegate?.chose ? granted.delegate : acts ? handsWork || character && character.ref.kind !== "plugin" ? granted.delegate : undefined
     : mode.host_tools.some(handsOut) ? granted.delegate?.looking?.() : undefined;
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {

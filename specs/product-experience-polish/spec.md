@@ -90,6 +90,16 @@
 - 同一批目标可搜索、筛选和切换列表、画布与看板。保留层级、前置关系、归档和回收站。同一行的依赖线跨过中间一列时走行间，箭头与相邻目标的连线分开。返回时保留来源和位置，数字只显示已读取的事实。窄窗收起次要工具，主操作保持可达。
 - 用 `pnpm --filter @molis-ai/molis-work-plugin-goals run build`、`pnpm test:run tests/goals-document-ui.test.ts tests/goals-tree-ui.test.ts tests/goals-kanban-ui.test.ts tests/goals-momentum-ui.test.ts`、`pnpm t1` 和 CI 的 Goals 页面用例验证。检查宽窗、600、390 和 320 像素、深浅色及三语，截图标清数据来源。
 
+## 2026-12-30 自动任务列表与运行结果
+
+一骏确认「核对 8 箱展品的签收情况」样稿。原页面在列表行内展开，操作在末尾，回复至多显示三行。只改自动插件、三语词典和相关用例。沿用全局目录、单句解析、重复规则编辑器、调度与原插件权限，智能简报、宿主和设置不动。
+
+- 列表按任务、下次运行、最近状态对齐，保留待回复优先、停用和持续任务、分页、暂停全部与恢复、读取失败及模型设置入口。搜索和筛选不把未加载的任务报成没有。详情独立阅读，按当前顺序切换任务，返回保留筛选、位置和焦点。窄窗收起次要工具，主按钮保持紧凑。
+- 助理任务先看下次运行、周期、只读范围与原指令。最新结果和运行记录使用同页文字切换。按 `schedule.tasks.get` 能返回的最近记录显示原对话回复，允许表格，区分运行成功、等待回复、失败、错过和对话已删除。没有回复时不编造结果，不再存一份对话。手动运行先确认，原计划不变。其他插件的任务按来源打开，只提供来源允许的停止操作。
+- 对齐主线 #4695。未选择插件时助理只读，选了插件则保留文件夹选择、权限确认卡和未授权提示，详情与运行确认说明修改权限。检查 `tests/schedule-hands-changes.e2e.test.ts` 对授权前后、实际交办和结果的验证。
+- 新建和修改时保留原文、确认、撤销和离开保护。切换、刷新、保存失败不能覆盖草稿或把一项任务的结果放到另一项上。
+- 验证用 `pnpm --filter @molis-ai/molis-work-plugin-schedule run build`、`pnpm test:run tests/schedule.test.ts tests/schedule-host.test.ts tests/schedule-resident-runtime.test.ts`、`pnpm t1` 和 CI 的 `tests/schedule-isolated-page.e2e.test.ts`、设置往返与恢复用例。检查宽窗、600px、390px 和深浅主题，截图注明数据来源。
+
 ## 1. 目标与边界分工
 
 基于 `origin/main`（`f5efe316a2`，已含 `#2110` P0 急救、`#2120` 词包治理、`#2127` 设置页 P5 第一段、`#2132` 决定 53、`#2134` 助理代码重绘与 `#2135` 第 91 批立项）的全仓 38 个产品表面深度走查，Molis Work 已具备扎实的 Soft Workbench 设计底座，但存在三类跨表面系统性体验债：

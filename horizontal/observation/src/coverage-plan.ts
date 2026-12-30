@@ -114,7 +114,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
   // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object
-  // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
+  // it relates to (`notifySubjectOwner`) and the plugin whose time opened it (`notifyPlugin`), only while they run. The change is the work's own record above and the view it refreshes through
   // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
   { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
   // Portable person-settings sync channel (`apps/local-host/src/person-settings`, wired in `personal-config-sync.ts`): each change received and each

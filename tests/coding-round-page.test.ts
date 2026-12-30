@@ -60,7 +60,7 @@ test("a delayed review read keeps checks refreshed while waiting and still reads
   refs.refreshFileChecks([{ ...run, checks: { runs: [{ when: "after-changes", check_id: "rules", display_name: "Page rules", files: ["cap.ts"], state: "failed", exit_code: 1 }] } }]);
   reply.resolve({ runs: [{ ...run, file_review: { revision: 1, status: "accepted" } }] });
   const html = await rendered.promise;
-  assert.match(html, /Page rules没过/);
+  assert.match(html, /「Page rules」没过/);
   assert.doesNotMatch(html, /等你看过/);
   assert.match(html, /已验收/);
 });

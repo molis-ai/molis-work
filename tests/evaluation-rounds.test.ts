@@ -32,7 +32,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 }) });
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -57,7 +57,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, lookup, refused, within, left_open } = await answering(sample, room, signal);
+      const { reply, sent, lookup, refused, within, kept, left_open } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (lookup) await withToolAttempt({ run_id, tool_call_id: "lookup" }, () => layer.observed(
@@ -78,7 +78,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
       const work = await collectTaskWork(service, person(), () => service, sample as never, room);
-      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, answer: { reply, ended: "finished", board: [], ...(left_open === undefined ? {} : { left_open }) } };
+      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, answer: { reply, ended: "finished", board: [], ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
     },
   };
   const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => judge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
@@ -122,6 +122,28 @@ test("63-2a: a round of the person's own questions does each in a room of its ow
   assert.deepEqual(run.answer?.steps.map(step => [step.action, step.change, step.outcome]), [["mail.send", true, "succeeded"]], "what it did comes with the run: the room is gone");
   const listed = await fx.call<EvaluationSampleListOutput>(evaluationActions.samplesList, { purpose: "own", with_results: true });
   assert.deepEqual(Object.keys(listed.results ?? {}).sort(), ["own-count", "own-note"]);
+});
+
+test("116-4: what was kept of the earlier conversations is judged on its own, beside what the person said in them; where that is not on record nothing is said of it", async t => {
+  const seen: { request: string; text: string; done: boolean }[] = [], NOTE = "表格用带 BOM 的 UTF-8";
+  let kept: { memory_id: string; kind: string; text: string }[] | undefined = [{ memory_id: "m1", kind: "experience", text: NOTE }];
+  const fx = rig(t, async () => ({ reply: "先改编码。", ...(kept ? { kept } : {}) }), async ({ request, text, points, done }) => {
+    seen.push({ request, text, done: done !== undefined });
+    return { prompt_hash: "one", points: points.map(({ point_id }) => ({ point_id, verdict: point_id === "p0" || text.includes(NOTE) ? "met" as const : "not_met" as const })) };
+  });
+  const asked = own("own-before", "表格又乱码了，怎么弄？", ["改编码"]), rule = asked.expectations[0]!;
+  assert.ok(rule.source === "evaluator");
+  await fx.call(evaluationActions.samplesPut, { ...asked, task: { ...asked.task!, before: [{ turns: [{ text: "导出的表格是乱码。" }, { text: "这句别人看不到。", incognito: true }] }] },
+    expectations: [rule, { ...rule, expectation_id: "kept", stage: "execution", rule: { ...rule.rule, evaluator_id: "own-before.kept", about: "kept", points: [{ point_id: "whole", requirement: "说到 BOM" }] } }] });
+  const verdicts = async () => {
+    const round = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
+    return (await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: round.questions[0]!.run_ids[0]! })).expectation_results.map(result => [result.expectation_id, result.effective_verdict]);
+  };
+  assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "passed"]]);
+  assert.deepEqual(seen.map(({ request, done }) => [request, done]), [["表格又乱码了，怎么弄？", true], ["Conversation 1:\n- 导出的表格是乱码。\n- (said in incognito) 这句别人看不到。", false]]);
+  assert.ok(!seen[0]!.text.includes(NOTE) && seen[1]!.text.includes(`- (experience) ${NOTE}`) && !seen[1]!.text.includes("先改编码"));
+  kept = []; assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "failed"]], "nothing kept is judged too");
+  kept = undefined; assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "unknown"]]);
 });
 
 test("two rounds scored by different revisions of a fixed check say so when they are compared", async t => {

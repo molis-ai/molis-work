@@ -103,7 +103,7 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
         if (levels) levelChanges.push(levels);
       }
       if (refusing && url.endsWith("/api/notifications") && init?.method === "POST") return Promise.resolve(Response.json({ error: { code: "actions.execution_failed", message: "refused" } }, { status: 500 }));
-      return /\\/api\\/attention\\?/.test(url) ? real(input, init).then(answer => answer.json()).then(body => Response.json({ ...body, tasks: { tasks, issues: [] } })) : real(input, init); };
+      return /\\/api\\/attention(\\?|$)/.test(url) ? real(input, init).then(answer => answer.json()).then(body => Response.json({ ...body, tasks: { tasks, issues: [] } })) : real(input, init); };
   })()`);
 
   await t.test("a banner whose claim did not get through is offered again", async () => {
@@ -272,6 +272,6 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.wait(`${later} === 'second'`);
     await page.click("[data-work-later-back]");
     await page.wait(`${later} === ''`);
-    assert.equal(await page.evaluate("molisWorkRequest(document.body.dataset.routePrefix + '/api/attention?surface=').then(({ notifications }) => notifications.put_off.length)"), 0, "the Host let go of both: the one that changed, and the one taken back");
+    assert.equal(await page.evaluate("molisWorkRequest(document.body.dataset.routePrefix + '/api/attention').then(({ notifications }) => notifications.put_off.length)"), 0, "the Host let go of both: the one that changed, and the one taken back");
   });
 });

@@ -4,6 +4,7 @@ import type { EvaluationPoint, EvaluationRecordedAnswer, EvaluationSampleInput }
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
 import { MAINLINE_QUESTIONS } from "./mainline.js";
+import { MATTER_QUESTIONS } from "./matters.js";
 import { MEMORY_QUESTIONS } from "./memory.js";
 import { SOURCE_QUESTIONS } from "./sources.js";
 import { SURFACE_QUESTIONS } from "./surfaces.js";
@@ -290,7 +291,7 @@ const STUB_QUESTIONS = {
   ] as readonly EvaluationSampleInput[],
 };
 
-const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MAINLINE_QUESTIONS, STUB_QUESTIONS];
+const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MATTER_QUESTIONS, MAINLINE_QUESTIONS, STUB_QUESTIONS];
 
 /**
  * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤). The named sets run

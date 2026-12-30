@@ -297,13 +297,13 @@ test("MLN-03 MLN-04 MLN-08 MLN-09 MLN-10 MLN-11 MLN-12 MLN-21 WLN-19 WLN-20 WLN-
   assert.equal(viewActive.data.mainline.current, itemA.item_id);
   assert.equal(viewActive.data.resolved[itemA.item_id]?.title, "发布筹备 v2");
 
-  const attScoped = await f.request(`${prefix}/api/attention?surface=home&item=${encodeURIComponent(itemA.item_id)}`);
+  const attScoped = await f.request(`${prefix}/api/attention?item=${encodeURIComponent(itemA.item_id)}`);
   assert.equal(attScoped.status, 200);
   const attScopedBody = await attScoped.json() as { line: { events: unknown[] } | null; tasks: { tasks: unknown[] } | null };
   assert.ok(attScopedBody.line && Array.isArray(attScopedBody.line.events));
   assert.ok(attScopedBody.tasks && Array.isArray(attScopedBody.tasks.tasks));
 
-  const attProject = await f.request(`${prefix}/api/attention?surface=home`);
+  const attProject = await f.request(`${prefix}/api/attention`);
   assert.equal(attProject.status, 200);
   const attProjectBody = await attProject.json() as { line: { events: unknown[] } | null; tasks: { tasks: unknown[] } | null };
   assert.ok(attProjectBody.line && attProjectBody.tasks);
@@ -539,7 +539,7 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
   }
 
   // Plugin page also gets null line/tasks on ?item= attention read.
-  const pluginAtt = await f.request(`${prefix}/api/attention?surface=home&item=${encodeURIComponent(itemId)}`, {
+  const pluginAtt = await f.request(`${prefix}/api/attention?item=${encodeURIComponent(itemId)}`, {
     headers: { "x-molis-plugin-page": pluginPageId },
   });
   if (pluginAtt.status === 200) {

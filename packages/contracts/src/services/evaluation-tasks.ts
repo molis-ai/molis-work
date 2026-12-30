@@ -12,7 +12,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "mainline"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "mainline"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
 
 /** Text the question hands the Assistant with the person's first words, as if the person had added it. */
@@ -54,6 +54,12 @@ export interface EvaluationTaskStep {
   readonly input: Readonly<Record<string, unknown>>;
 }
 
+/** One message of an earlier conversation, exactly as written. `incognito`: said with the conversation made so; it is turned off again for the next one without it. */
+export interface EvaluationEarlierTurn {
+  readonly text: string;
+  readonly incognito?: true;
+}
+
 /**
  * What a question starts from and what the person says. A sample with a task can be done by the Assistant, in an environment of its own that is
  * thrown away after; one without a task is scored on records that exist already.
@@ -66,6 +72,11 @@ export interface EvaluationTask {
   /** Built-in plugins, by UUID, the question's project has. */
   readonly plugins?: readonly string[];
   readonly setup?: readonly EvaluationTaskStep[];
+  /**
+   * Conversations the person had with the Assistant in this project before, oldest first. The same Assistant really has them, after `setup`, and
+   * what the platform keeps of them is in place when the question is asked, in a conversation of its own.
+   */
+  readonly before?: readonly { readonly turns: readonly EvaluationEarlierTurn[] }[];
 }
 
 /** Where a question came from. Absent: the platform's own. */
@@ -124,6 +135,10 @@ export interface EvaluationAnswer {
    * Empty: none was. Absent: the environment did not say. `text` is as it stood before the question, absent for one noted since.
    */
   readonly memories?: readonly { readonly memory_id: string; readonly text?: string }[];
+  /** What the platform kept of the earlier conversations (`EvaluationTask.before`), as it stood when the question was asked. Absent: there were none. */
+  readonly kept?: readonly { readonly memory_id: string; readonly kind: string; readonly text: string }[];
+  /** Each message of the earlier conversations, in order: how the Assistant ended on it, and whether it was learned from. One left open on a card ends the question without a score. */
+  readonly earlier?: readonly { readonly ended: EvaluationAnswerEnd; readonly learned: boolean }[];
   /** Looking for memories for a round failed, so that none given does not mean none was found to help. */
   readonly recall_failed?: true;
   /** Whether the conversation stays among the person's work, to go on with (`WorkEvent.left_open`). Absent: the question does not look at it, or the model did not say. */

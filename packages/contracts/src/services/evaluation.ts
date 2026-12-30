@@ -81,6 +81,7 @@ const EVALUATOR_RULE_SCHEMA = objectSchema({
     requirement: shortText,
     forbidden: { type: "boolean" },
   }, ["point_id", "requirement"]) },
+  about: { const: "kept" },
   expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
   accepted_postures: { type: "array", items: { enum: EVALUATION_OPPORTUNITY_POSTURES } },
   required_facts: { type: "array", items: token },
@@ -140,6 +141,7 @@ const TASK_SCHEMA = objectSchema({
   }) },
   plugins: { type: "array", items: token },
   setup: { type: "array", items: objectSchema({ capability_id: token, provider_id: token, input: { type: "object" } }) },
+  before: { type: "array", items: objectSchema({ turns: { type: "array", minItems: 1, items: objectSchema({ text: shortText, incognito: { const: true } }, ["text"]) } }) },
 }, ["turns"]);
 const ORIGIN_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "written" } }),

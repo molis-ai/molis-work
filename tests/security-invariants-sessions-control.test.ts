@@ -478,7 +478,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   assert.match(asked.html, /npm test/);
   assert.equal((await standing()).state, "asking");
   const queue = ensureSystemAgentService(f.host, f.home).agentHost.reviews;
-  const notices = () => runWithLocale("en", () => personNotifications(f.home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; })).items.map(({ partition_id, asks, open, text }) => [partition_id, asks, open?.id, text]);
+  const notices = () => runWithLocale("en", () => personNotifications(f.home, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; })).items.map(({ partition_id, asks, open, text }) => [partition_id, asks, open?.id, text]);
   assert.deepEqual(notices(), [[project_id, [asked.review_id], session_key, { owner: "workbench", key: "workbench.notification.session-waits", args: [{ name: "title", kind: "text", text: "Fix the signup button" }] }]]);
   // No way round the approvals is left, and nobody but the person decides there.
   assert.equal((await json("/api/sessions/control/answer", { session_key, ask_id: "ask-1", decision: "allow" })).status, 400);

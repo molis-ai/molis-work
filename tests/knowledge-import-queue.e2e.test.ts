@@ -412,7 +412,7 @@ test("project materials follow new imports from another entry point without repl
   const id = `document.querySelector('${row}')?.closest('[data-side-file]').dataset.id`;
   await save("从西门入场");
   await b.waitFor(id);
-  assert.ok(await b.evaluate(`[...${list}.querySelectorAll(".side-files-folder")].some(folder => folder.textContent === "导入的文件")`));
+  assert.ok(await b.evaluate(`[...${list}.querySelectorAll(".side-files-location > span")].some(folder => folder.textContent === "导入的文件")`));
   const first = await b.evaluate<string>(id);
   await b.click(row);
   await b.waitFor(`${body}.innerText.includes('从西门入场')`);

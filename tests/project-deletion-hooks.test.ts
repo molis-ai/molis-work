@@ -11,6 +11,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOME_DATABASE_TABLES, ProjectDeletedHooks, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectDeletedRegistrar } from "../apps/local-host/dist/project-deleted-hooks.js";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
+import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -350,6 +351,21 @@ test("SLIM-05 the observation block's steps run after every other step, also whe
         assert.ok(owners.slice(0, -blockSteps.length).every(owner => (owner.priority ?? 0) < WORK_RECORDS_PRIORITY));
       } finally { observation.close(); await closeHomeEvaluation(home); }
     } finally { late(); }
+  });
+});
+
+test("deleting a project clears the names given there by the person's habits and keeps the other project's", async t => {
+  await withHome(async ({ home, catalog, gone, kept }) => {
+    t.after(() => releaseHeldHomeSqlite(home));
+    const ledger = openMemoryLedger({ homeDirectory: home }), at = new Date().toISOString();
+    try {
+      for (const project_id of [gone, kept]) ledger.noteName("test-user", { name: `名字-${project_id}`, at, project_id, kind: "sheet", id: "1" }, ["habit"]);
+      const named = () => [gone, kept].map(project => ledger.namesBy("test-user", "habit", "", project).length);
+      assert.deepEqual(named(), [1, 1]);
+      const { deletion: receipt } = await catalog.deleteProject(deletion(gone));
+      assert.equal(receipt.owner_steps.find(step => step.owner_id === "memory")?.state, "complete");
+      assert.deepEqual(named(), [0, 1]);
+    } finally { ledger.close(); }
   });
 });
 

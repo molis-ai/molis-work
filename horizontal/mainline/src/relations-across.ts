@@ -1,4 +1,5 @@
-import { ActionError, type ActionClient, type ActionExecutionContext, answersModel, pluginBehind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionClient, type ActionExecutionContext, answersModel, pluginBehind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { Relation, RelationDecideRequest, RelationDecideResult, RelationMatter, RelationPart, RelationProject, RelationsMissing } from "@molis-ai/molis-work-contracts/services/relations";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
@@ -24,11 +25,14 @@ async function readIn<T>(own: ActionExecutionContext, place: Place, read: () => 
 }
 type PlaceOf = (part: SaidPart) => Place | undefined;
 
-/** Whether they are told at all: to the person, never to a model. Their Assistant reads in other projects only when the person has it check them. */
-const toldTo = (caller: ActionExecutionContext): boolean => caller.principal?.kind === "human" && caller.audience === "user" && !answersModel(caller) && !pluginBehind(caller);
+export const relationChanged = () => mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+/** Whether the caller is told what is for the person alone, never for a model: what was found with another project, and what they open together. */
+export const toldTo = (caller: ActionCallContext): boolean => isDirectLocalPerson(caller) && !answersModel(caller) && !pluginBehind(caller);
 /** Whoever is not told of one does nothing to it by its id, and is not told that there is one either. */
 export const assertTold = (caller: ActionExecutionContext, ports: MainlineItemPorts, relation_id: string): void => {
-  if (!toldTo(caller) && mattersOf(caller, ports).across.some(one => one.relation_id === relation_id)) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+  if (toldTo(caller)) return;
+  const { across, links } = mattersOf(caller, ports);
+  if (across.some(one => one.relation_id === relation_id) || links.some(link => link.relation_id === relation_id && link.relation.code === "opened_together")) throw relationChanged();
 };
 export const projectsOf = ({ parts }: Pick<Suggestion, "parts">): string[] => parts.flatMap(({ project }) => project === undefined ? [] : [project]);
 
@@ -87,11 +91,11 @@ export async function findAcross(caller: ActionExecutionContext, client: ActionC
 /** The person has seen it: that is all that can be said of it here. Which goes first is said within one project; what is done about it is done there. */
 export async function dismissAcross(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: Pick<RelationPorts, "joined">, matters: Matters, { relation_id, choice }: RelationDecideRequest): Promise<RelationDecideResult> {
   // Whoever is not told of it is not told that there is one either.
-  if (!toldTo(caller)) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+  if (!toldTo(caller)) throw relationChanged();
   if (choice !== "dismiss") throw new ActionError("actions.input_invalid", "Which work item goes first is settled between two of the same project", { text_key: "common.error.invalid" });
   const { relations: [one], missing, failed } = await findAcross(caller, client, ports, relations, matters, said => said.relation_id === relation_id);
   if (!one && (failed || missing.length)) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
-  if (!one) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+  if (!one) throw relationChanged();
   await caller.beforeEffect();
   withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [] }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved(), true));
   return { relation_id, state: "dismissed" };

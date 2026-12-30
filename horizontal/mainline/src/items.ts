@@ -606,7 +606,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 }
 
 /** What owners say belongs to these items themselves, in a relation they keep (a conversation opened in one): each owner is asked once for all of them. */
-async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
+export async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
   const owners = itemIds.length ? directory.filter(view => view.availability.available && isItemBelongingAction(view)) : [], issues: MainlineIssue[] = [], asked = new Set(itemIds);
   const groups = await Promise.all(owners.map(async view => {
     const source = actionReferenceOf(view);

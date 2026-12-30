@@ -13,7 +13,7 @@ import type { AssistantWorkTitler } from "@molis-ai/molis-work-service-assistant
  * reply without it is still a title.
  */
 const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string" }, goes_on: { type: "boolean",
-  description: "Whether something the person is carrying is still open after this answer, whatever form they asked it in." } }, required: ["title"], additionalProperties: false } satisfies PrologueStructuredRequest["schema"];
+  description: "Whether something the person is carrying and brings up here is still open after this answer, whatever form they asked it in. Only asking about the work they have is false." } }, required: ["title"], additionalProperties: false } satisfies PrologueStructuredRequest["schema"];
 
 /**
  * The Home's titler: the registered `assistant.work-title` instruction (Settings › Prompts) with the reply language, the request as

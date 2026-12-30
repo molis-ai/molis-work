@@ -25,7 +25,7 @@ async function rigged(t: import("node:test").TestContext, background?: Backgroun
   const putOff: Array<{ project_id: string; object_id: string; mark: string; until: string }> = [];
   const source: AssistantWorkLineSource = { store, actorId: PERSON, now: () => new Date("2026-12-24T02:00:00.000Z"), person: async () => person as never, putOffs: () => putOff, putOff: (project_id, one) => { putOff.push({ project_id, ...one }); } };
   // The Assistant's own provider beside the Host's mainline: the person's client reads a conversation through it, as in the App.
-  const work_line = assistantWorkLineRegistration(() => source), events = assistantLineRegistration(() => ({ works: async (id: string) => store.list(PERSON).filter(work => work.scope.project_id === id).map(work => ({ work, state: "completed" as const })), settled: () => [] }) as unknown as AssistantLineSource);
+  const work_line = assistantWorkLineRegistration(() => source), events = assistantLineRegistration(() => ({ works: async (id: string) => store.list(PERSON).filter(work => work.scope.project_id === id).map(work => ({ work, state: "completed" as const })), settled: () => [], incognito: () => false }) as unknown as AssistantLineSource);
   const isEvents = ({ capability_id }: { capability_id: string }) => capability_id === ASSISTANT_LINE_ACTIONS.events.capability_id;
   const registration = { definitions: [...work_line.definitions, ...events.definitions.filter(isEvents)], handlers: [...work_line.handlers, ...events.handlers.filter(isEvents)] }, own = new ActionService();
   own.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
@@ -244,6 +244,15 @@ test("122-4 a conversation left open rests by itself only while it is in no work
   assert.deepEqual(await resting(), [], "with the item done, so is what was in it");
   await f.person.invoke(mainlineItemActions.remove, { item_id: one });
   assert.deepEqual(await resting(), [work.work_id], "off the line, the item holds nothing");
+  // One opened in an item from the start belongs to it by the conversation's own word, and goes the same way.
+  const three = await item("茶话会"), inside = f.work("借茶具", { work_item_id: three });
+  await f.call("setFinished", { work_id: inside.work_id, finished: false }, f.caller());
+  await f.call("setFinished", { work_id: work.work_id, finished: true }, f.caller());
+  assert.deepEqual(await resting(), []);
+  await f.person.invoke(mainlineItemActions.complete, { item_id: three, completed: true });
+  assert.deepEqual(await resting(), []);
+  await f.person.invoke(mainlineItemActions.remove, { item_id: three });
+  assert.deepEqual(await resting(), [inside.work_id]);
 });
 
 test("S-notification-source putting something off waits for the person each time; joining an item and a note say how they are undone", () => {

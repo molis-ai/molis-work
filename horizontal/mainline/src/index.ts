@@ -13,7 +13,7 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
   type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codeOf, untilCancelled } from "./sources.js";
-import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
+import { belongingTo, checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
@@ -286,10 +286,14 @@ export async function workLineContains(caller: ActionCallContext, client: Action
 }
 
 /** What was left open and is in a work item, in an open one, in several or in one that is complete, is not open by itself: the item is, or is not. Before the window it then has no place on the line. */
-function notPlaced(caller: ActionCallContext, items: MainlineItemPorts | undefined, window: WorkEventWindow, events: GatheredWorkEvent[]): GatheredWorkEvent[] {
-  if (!items || !events.some(event => event.left_open !== undefined)) return events;
-  return withMainlineStore(items, caller, store => events.flatMap(({ left_open, ...event }) => left_open === undefined ? [event]
-    : !store.holding(event.subject).length ? [{ ...event, left_open }] : withinWorkEventWindow(event.occurred_at, window) ? [event] : []));
+async function notPlaced(caller: ActionCallContext, client: ActionClient, items: MainlineItemPorts | undefined, window: WorkEventWindow, directory: readonly ActionView[], events: GatheredWorkEvent[]): Promise<GatheredWorkEvent[]> {
+  const asked = events.filter(event => event.left_open !== undefined);
+  if (!items || !asked.length) return events;
+  // Put in one by hand, or opened in one from the start: that, its owner keeps, and an item taken off the line holds nothing any more.
+  const { there, placed } = withMainlineStore(items, caller, store => ({ there: store.read().items.map(item => item.item_id), placed: new Set(asked.filter(event => store.holding(event.subject).length).map(event => subjectKey(event.subject))) }));
+  for (const { subjects } of (await belongingTo(caller, client, there, directory)).groups) for (const subject of subjects) placed.add(subjectKey(subject));
+  return events.flatMap(({ left_open, ...event }) => left_open === undefined ? [event]
+    : !placed.has(subjectKey(event.subject)) ? [{ ...event, left_open }] : withinWorkEventWindow(event.occurred_at, window) ? [event] : []);
 }
 
 export async function readWorkLine(caller: ActionCallContext, client: ActionClient, request: WorkLineReadRequest, items?: MainlineItemPorts, reviews?: TaskReviewPorts, slice?: WorkEventSliceReader): Promise<WorkLineReadResult> {
@@ -303,7 +307,7 @@ export async function readWorkLine(caller: ActionCallContext, client: ActionClie
   const [answers, wholeTable] = await Promise.all([gatherWorkEvents(reader, client, window, selected.filter(isWorkEventSource), slice), readBackgroundTasks(caller, client, selected, reviews)]);
   const table = scope ? { ...wholeTable, tasks: wholeTable.tasks.filter(task => taskBelongsToItem(task, scope.item.item_id, scope.subjects)) } : wholeTable;
   const issues: MainlineIssue[] = answers.flatMap(answer => !answer.failure || answer.failure.code === "actions.plugin_disabled" ? [] : [{ source: answer.source, title: answer.view.action.title, code: answer.failure.code }]);
-  const gathered = notPlaced(caller, items, window, answers.flatMap(answer => answer.events ?? [])).filter(event => !scope || inScope(scope, event.subject));
+  const gathered = (await notPlaced(reader, client, items, window, directory, answers.flatMap(answer => answer.events ?? []))).filter(event => !scope || inScope(scope, event.subject));
   if (scope) gathered.push(...await heldEvents(reader, client, scope, window, selected, gathered));
   const bySubject = workLineTasksBySubject(table);
   const events = gathered.map(event => placedWorkLineEvent({

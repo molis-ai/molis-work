@@ -45,6 +45,7 @@ function harness() {
     { work: base("drafting", "起草通知", 41), state: "completed" },
     { work: base("for-drafting", "核对名单", 42, { ...delegated("p-5"), serves: [{ kind: ASSISTANT_WORK_KIND, id: "drafting" }] }), state: "running" },
   ];
+  const quiet = new Set<string>();
   const settled: ReturnType<AssistantLineSource["settled"]> = [
     { work: works.find(one => one.work.work_id === "plan")!.work, note: { note_id: "n1", at: at(44), by: "person", text: "几点开放？", said: ["18:30"] } },
     { work: works.find(one => one.work.work_id === "plan")!.work, note: { note_id: "n2", at: at(45), by: "person", text: "给场地方发信", decision: "approve" } },
@@ -61,7 +62,8 @@ function harness() {
       return found.work;
     },
     stop: async workId => { stopped.push(workId); },
-    incognito: () => false,
+    incognito: id => quiet.has(id),
+    titles: async (_project, ids) => new Map(ids.map(id => [id, id])),
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
     line: async (project, plugin) => { tables.push(plugin ? project + " for a plugin" : project); const table: BackgroundTasksReadResult = { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
@@ -86,7 +88,7 @@ function harness() {
   const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person) =>
     actions.invoke(caller, { capability_id: capability, provider_id: "system.assistant.rules" }, input) as Promise<T>;
-  return { registration, actions, invoke, works, settled, placed, stopped, asked, decided, tables, effects: () => effects };
+  return { registration, actions, invoke, works, quiet, settled, placed, stopped, asked, decided, tables, effects: () => effects };
 }
 const subject = (id: string) => ({ kind: ASSISTANT_WORK_KIND, id });
 installHostUiText();
@@ -145,7 +147,7 @@ test("a conversation whose round ended with steps left on its board stays on the
 });
 
 test("122-4 a conversation the person goes on with is told of however long ago it was, until it is finished; it counts as nothing that waits", async () => {
-  const { invoke, works } = harness(), later = { from: "2026-12-15T00:00:00.000Z", to: "2026-12-16T00:00:00.000Z", now: "2026-12-15T09:00:00.000Z" };
+  const { invoke, works, quiet } = harness(), later = { from: "2026-12-15T00:00:00.000Z", to: "2026-12-16T00:00:00.000Z", now: "2026-12-15T09:00:00.000Z" };
   const said = async (window = later) => (await invoke<WorkEventCollection>("assistant.events", window)).events.filter(event => event.left_open !== undefined).map(event => [event.subject.id, event.placement, event.needs_attention, event.left_open]);
   const report = works.find(one => one.work.work_id === "report")!;
   assert.deepEqual([await said(), await said(WINDOW)], [[], [["chat", "occurred", false, false], ["report", "occurred", false, false]]], "nobody said so: it goes with its window");
@@ -158,13 +160,18 @@ test("122-4 a conversation the person goes on with is told of however long ago i
   Object.assign(report, { state: "completed", work: { ...report.work, archived: false } });
   const read = (audience: "user" | "agent", window = later) => invoke<WorkEventCollection>("assistant.events", window, { actor_id: "local-person", project_id: "p1", audience, principal: audience === "user" ? { kind: "human", entry: "workbench" } : { kind: "assistant" }, permissions: [] });
   const names = async (...asked: Parameters<typeof read>) => (await read(...asked)).events.filter(event => event.left_open !== undefined).map(event => event.subject.id);
-  assert.deepEqual([await names("user"), await names("agent"), await names("agent", WINDOW)], [["report"], [], ["chat", "report"]], "an Agent that asks for a time gets that time");
-  report.work = { ...report.work, work_item_id: "it-1" };
-  assert.deepEqual(await said(), [], "one opened in a work item rests with it");
+  assert.deepEqual([await names("user"), await names("agent"), await names("agent", WINDOW)], [["report"], [], []], "only the person's own line is told what they left open");
+  // To anyone else a conversation that is or was incognito stands there without its name; one that stopped or failed is not there, as before.
+  const told = async (audience: "user" | "agent") => (await read(audience, WINDOW)).events.filter(event => event.subject.id === "report").map(event => [event.title === "季度报告", event.open?.title === "季度报告"]);
+  assert.deepEqual([await told("user"), await told("agent")], [[[true, true]], [[true, true]]]);
+  quiet.add("report");
+  assert.deepEqual([await told("user"), await told("agent")], [[[true, true]], [[false, false]]]);
+  quiet.clear(); report.state = "failed";
+  assert.deepEqual([(await told("user")).length, (await told("agent")).length], [1, 0]);
+  report.state = "completed";
   // Finished, it is among what was done when that was said, so that it can be put back, however its last round ended and however long ago.
   for (const state of ["completed", "failed", "stopped"] as const) {
-    const { work_item_id: _item, ...own } = report.work;
-    Object.assign(report, { state, work: { ...own, goes_on: false, finished_at: "2026-12-15T08:00:00.000Z" } });
+    Object.assign(report, { state, work: { ...report.work, goes_on: false, finished_at: "2026-12-15T08:00:00.000Z" } });
     assert.deepEqual([await said(), (await read("user")).events.find(event => event.subject.id === "report")!.occurred_at], [[["report", "occurred", false, false]], "2026-12-15T08:00:00.000Z"], state);
     assert.equal((await names("user", { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" })).includes("report"), false, "it goes with its window then");
   }
@@ -316,21 +323,23 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   assert.deepEqual(tables, ["p1", "p1 for a plugin"], "a round whose answer goes to a plugin reads the line without the person's orders");
 });
 
-test("S-49 the names of the conversations the person goes on with are read by the Assistant's own round: none that is or was incognito, and none for a plugin", async () => {
+test("S-49 the names of the conversations the person goes on with are read by the Assistant's own round, as a search tells them: none that may not be told, and none for a plugin", async () => {
   const names = ["speaker", "secret"].map(id => ({ key: id, subject: subject(id), title: `${id} name`, asks: [], event: { summary: "What was said", content: "Every word of it" } as never }));
   const path = { done: [], now: [], ahead: [], idle: [], resting: names };
-  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, path }), incognito: id => id === "secret" }) as Partial<AssistantLineSource> as AssistantLineSource);
+  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, path }), titles: async (_project, ids) => new Map(ids.filter(id => id !== "secret").map(id => [id, `${id} as told`])) }) as Partial<AssistantLineSource> as AssistantLineSource);
   const actions = new ActionService(undefined, { beforeEffect: async () => {} });
   actions.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
   const read = async (more: Partial<ActionCallContext> = {}) => (await actions.invoke({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more },
     { capability_id: ASSISTANT_TASK_TABLE_ACTION.capability_id, provider_id: "system.assistant.rules" }, {}) as { line: { resting: unknown[] } }).line.resting;
-  assert.deepEqual(await read(), [{ subject: subject("speaker"), title: "speaker name" }], "its name, and nothing that was said in it");
+  assert.deepEqual(await read(), [{ subject: subject("speaker"), title: "speaker as told" }], "its name, and nothing that was said in it");
   assert.deepEqual(await read({ answers_plugins: ["other"] }), []);
-  // Which one that is, by what its memory setting says: incognito now, or before, when it got its name; one that is gone has none to tell.
+  // Which one is incognito, by what its memory setting says: now, or before, when it got its name. Where that cannot be told it is.
   const states: Record<string, { incognito: boolean; ended_at?: string } | undefined> = { open: { incognito: false }, now: { incognito: true }, before: { incognito: false, ended_at: at(1) }, unset: undefined };
-  const source = assistantLineSource({ get: (_actor: string, id: string) => { if (id === "gone") throw new ActionError("assistant.not_found", "Work missing", { text_key: "common.error.not-found" }); return { work_id: id }; } } as never, (async () => ({})) as never,
-    { memory: { rememberingState: (work: Work) => states[work.work_id] } } as never, "local-person");
-  assert.deepEqual(["open", "now", "before", "unset", "gone"].map(id => source.incognito(id)), [false, true, true, false, true]);
+  const asked: string[] = [], listed = [{ work_id: "a", session_id: "s-a" }, { work_id: "words", session_id: "s-w", title_is_words: true }, { work_id: "new", session_id: null }];
+  const source = assistantLineSource({ list: () => listed, get: (_actor: string, id: string) => { if (id === "gone") throw new ActionError("assistant.not_found", "Work missing", { text_key: "common.error.not-found" }); return { work_id: id }; } } as never, (async () => ({})) as never,
+    { memory: { rememberingState: (work: Work) => states[work.work_id] } } as never, "local-person", undefined, undefined, undefined, async (_project, sessions) => { asked.push(...sessions); return new Map(sessions.map(id => [id, `name of ${id}`])); });
+  assert.deepEqual(["open", "now", "before", "unset", "gone"].map(id => source.incognito(id)), [false, true, true, true, true]);
+  assert.deepEqual([[...await source.titles("p1", ["a", "words", "new", "gone"], {} as never)], asked], [[["a", "name of s-a"]], ["s-a"]], "one that goes by the person's own words has no name to tell");
 });
 
 test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {

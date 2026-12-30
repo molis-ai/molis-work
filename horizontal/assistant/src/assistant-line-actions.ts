@@ -1,7 +1,7 @@
 import { refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { ASSISTANT_WORK_KIND, callingWork, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
-import { pluginBehind, RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionExecutionContext, pluginBehind, RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -118,8 +118,10 @@ export interface AssistantLineSource {
   settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
   /** The project's task table and the person's line, read as the person (every provider the person can read there). `plugin`: one stands behind whoever asks. */
   line(projectId: string, plugin: boolean): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
-  /** The person made that conversation incognito, now or before: its name may come from what was said then. */
+  /** The person made that conversation incognito, now or before: its name may come from what was said then. So it is where that cannot be told. */
   incognito(workId: string): boolean;
+  /** What the Assistant may be told these conversations are called, asked as `caller`. One that may not be told is not in it. */
+  titles(projectId: string, workIds: readonly string[], caller: ActionExecutionContext): Promise<ReadonlyMap<string, string>>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
   decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void },
@@ -138,6 +140,9 @@ const words = (state: AssistantWorkState) => runStateText(state);
 const replied = (at: string) => uiText.text("workbench.assistant-line.replied", { time: dateArg(at, new Date(at).toDateString() === new Date().toDateString() ? "time" : "datetime") });
 
 const nameOf = (work: StoredWork) => work.title || uiText.text("workbench.assistant-line.untitled");
+
+/** It stands there and opens, and its name is not told. */
+const unnamed = (event: WorkEvent): WorkEvent => { const title = uiText.text("workbench.assistant-line.untitled"); return { ...event, title, open: event.open && { ...event.open, title } }; };
 
 const subjectOf = (work: StoredWork): ActionSubject => ({ kind: ASSISTANT_WORK_KIND, id: work.work_id });
 
@@ -158,7 +163,7 @@ export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
 
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-/** `own`: read for the person's own line, which also has what they left open before the window. Anyone else asks for a time and gets that time. */
+/** `own`: read for the person's own line. Only there is it told what they left open, however long ago, and what they said is finished; anyone else gets what was done in the time they ask for. */
 export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean }>, window?: WorkEventWindow, own = false): WorkEvent[] {
   // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
@@ -167,16 +172,16 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
   const stopped = ({ work, state, in_hand }: (typeof works)[number]) => in_hand === true && !assistantUnderWay(state) && !partsGoing.has(work.work_id);
   /** Its round is over with nothing left under way. */
   const over = (one: (typeof works)[number]) => !one.work.archived && !assistantUnderWay(one.state) && !stopped(one) && !partsGoing.has(one.work.work_id);
-  /** And the person means to go on with it, however it ended. One opened in a work item belongs to that: there it is the item that rests. */
-  const leftOpen = (one: (typeof works)[number]) => one.work.goes_on === true && !one.work.work_item_id && over(one);
+  /** And the person means to go on with it, however it ended. */
+  const leftOpen = (one: (typeof works)[number]) => own && one.work.goes_on === true && over(one);
   const within = (at: string | undefined) => at !== undefined && !!window && withinWorkEventWindow(at, window);
   /** Said to be finished, it is among what was done when that was said. */
-  const finishedAt = ({ work, state }: (typeof works)[number]) => work.goes_on === false && work.finished_at !== undefined && (state !== "completed" || work.finished_at > work.updated_at) ? work.finished_at : undefined;
-  return works.filter(one => isEvent(one.work) && (assistantUnderWay(one.state) || stopped(one) || partsGoing.has(one.work.work_id) || leftOpen(one) && (own || within(one.work.updated_at))
+  const finishedAt = ({ work, state }: (typeof works)[number]) => own && work.goes_on === false && work.finished_at !== undefined && (state !== "completed" || work.finished_at > work.updated_at) ? work.finished_at : undefined;
+  return works.filter(one => isEvent(one.work) && (assistantUnderWay(one.state) || stopped(one) || partsGoing.has(one.work.work_id) || leftOpen(one)
     || over(one) && within(finishedAt(one)) || one.state === "completed" && within(one.work.updated_at))).map((one): WorkEvent => {
     const { work, state } = one, paused = stopped(one), open = leftOpen(one), done = over(one) && (open || state === "completed" || finishedAt(one) !== undefined);
     return { event_id: work.work_id, ...(state === "completed" && !paused ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: paused ? uiText.text("workbench.assistant-line.steps-left") : state === "completed" ? replied(one.since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
-    placement: done ? "occurred" : "active", ...(done && !work.delegated_by && !work.work_item_id ? { left_open: open } : {}), occurred_at: done ? finishedAt(one) ?? work.updated_at : work.updated_at, state: paused ? "paused" : RING[state],
+    placement: done ? "occurred" : "active", ...(own && done && !work.delegated_by ? { left_open: open } : {}), occurred_at: done ? finishedAt(one) ?? work.updated_at : work.updated_at, state: paused ? "paused" : RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
     needs_attention: false, open: openOf(work) }; });
 }
@@ -260,9 +265,9 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
-      const events = assistantWorkEvents(await source().works(project(caller), caller), window, caller.audience === "user");
+      const own = caller.audience === "user", events = assistantWorkEvents(await source().works(project(caller), caller), window, own);
       // What the person was asked and answered is theirs: another reader of the line hears of the conversation, not of its answers.
-      return { source: sourceNamed(), events: caller.audience === "user" ? [...events, ...pathEvents(source().settled(project(caller), window), openOf)] : events };
+      return { source: sourceNamed(), events: caller.audience === "user" ? [...events, ...pathEvents(source().settled(project(caller), window), openOf)] : events.map(event => source().incognito(event.subject.id) ? unnamed(event) : event) };
     }),
     bindActionHandler(A.tasks, async (_input, caller): Promise<BackgroundTaskCollection> => ({ source: sourceNamed(), tasks: assistantBackgroundTasks(await source().works(project(caller), caller)) })),
     bindActionHandler(A.stop, async (input, caller) => {
@@ -275,8 +280,9 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     bindActionHandler(ASSISTANT_TASK_TABLE_ACTION, async (_input, caller): Promise<AssistantTaskTable> => {
       if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
       const plugin = pluginBehind(caller), read = await source().line(project(caller), plugin);
-      // A plugin behind whoever asks gets none of the names, and one the person has or had incognito is told in no other conversation.
-      return assistantTaskTable(read, plugin ? [] : read.path.resting.filter(({ subject }) => !source().incognito(subject.id)));
+      // A plugin behind whoever asks gets none of the names. To the Assistant each is told as a search for earlier conversations tells it, or not at all.
+      const names = plugin ? new Map<string, string>() : await source().titles(project(caller), read.path.resting.map(({ subject }) => subject.id), caller);
+      return assistantTaskTable(read, read.path.resting.flatMap(step => { const title = names.get(step.subject.id); return title ? [{ ...step, title }] : []; }));
     }),
     // The answer is for one held effect of the caller's own work; whether that effect is still held is the review queue's to say.
     bindActionHandler(A.decide, async (input, caller) => {
@@ -328,7 +334,9 @@ export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" |
   assertReviewCurrent?: (review: { run: { session_id: string } | null }) => void,
   acceptance?: AssistantLineAcceptance,
   /** The sessions with something in hand on the project's board. One that cannot be read leaves the conversations as their rounds have them. */
-  inHand?: (projectId: string) => Promise<readonly string[]>): AssistantLineSource {
+  inHand?: (projectId: string) => Promise<readonly string[]>,
+  /** The names of these conversations by the rules earlier ones are searched by (`conversations.search`), by session. */
+  titles?: (projectId: string, sessions: readonly string[], caller: ActionExecutionContext) => Promise<ReadonlyMap<string, string>>): AssistantLineSource {
   return {
     // A work last seen ended is read from that record; one that may be under way is read from its session.
     works: async (projectId, caller) => {
@@ -362,7 +370,13 @@ export function assistantLineSource(store: Pick<AssistantStore, "get" | "list" |
       // Gone since the line was read, it has no name to tell.
       try { work = store.get(actorId, workId); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return true; throw error; }
       const state = service.memory.rememberingState(work);
-      return Boolean(state?.incognito || state?.ended_at);
+      return !state || state.incognito || state.ended_at !== undefined;
+    },
+    titles: async (projectId, workIds, caller) => {
+      // One that only goes by what the person wrote first has no name: that is what was said in it.
+      const sessions = new Map(workIds.flatMap(id => { const work = store.list(actorId).find(one => one.work_id === id); return work?.session_id && !work.title_is_words ? [[work.session_id, id] as const] : []; }));
+      const told = sessions.size && titles ? await titles(projectId, [...sessions.keys()], caller) : new Map<string, string>();
+      return new Map([...told].flatMap(([session, title]) => { const id = sessions.get(session); return id && title ? [[id, title] as const] : []; }));
     },
     settled: (projectId, window) => store.pathSince(actorId, window.from).filter(({ note }) => withinWorkEventWindow(note.at, window))
       .flatMap(({ work_id, note }) => { const work = store.get(actorId, work_id); return workPartition(work) === projectId ? [{ work, note }] : []; }),

@@ -324,13 +324,14 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
       const index = await deps.index.read(session_id), talk = index && await talkIn(deps, index);
       if (!talk) return undefined;
       const sessions = new Set([session_id]), left = [index];
+      let whole = true;
       for (let at = left.pop(); at; at = left.pop()) for (const id of [at.continues, at.forked_from?.session]) {
         if (id === undefined || sessions.has(id)) continue;
         sessions.add(id);
-        const before = await deps.index.read(id);
+        const before = await deps.index.read(id).catch(() => { whole = false; return undefined; });
         if (before) left.push(before);
       }
-      return { ...talk, owner: { ...index.owner }, session_id, sessions: [...sessions] };
+      return { ...talk, owner: { ...index.owner }, session_id, sessions: whole ? [...sessions] : null };
     },
     search: sessionSearchPort(deps),
     async readStatus(id) {

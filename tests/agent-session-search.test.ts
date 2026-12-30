@@ -6,6 +6,8 @@ import test, { type TestContext } from "node:test";
 import type { AgentRunRef, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { trustedSupplementInput } from "../horizontal/agent-host/dist/material-instructions.js";
+import { modelDispatch } from "../horizontal/agent-host/dist/model-dispatch.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
@@ -25,7 +27,8 @@ async function conversations(t: TestContext, answer: (body: string) => string | 
   const session = (title: string, whose = owner) => adapter.createSession({ ...whose, role_id: "reader", title });
   /** A round as the Host starts one: the person's own words beside the text the model is given. */
   const start = async (where: AgentSessionRef, words: string, more: { task?: string; written_by?: "person" | "host"; id?: string } = {}, whose = owner) => (await adapter.start({ ...whose, session: where, role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] },
-    task: more.task ?? words, original_input: { input_id: more.id ?? `in-${words.length}-${where.session_id.slice(-6)}`, text: words, written_by: more.written_by ?? "person", occurred_at: AT }, directory: { canonical_path: root, realpath_verified: true } })).ref;
+    task: more.task ?? words, original_input: { input_id: more.id ?? `in-${words.length}-${where.session_id.slice(-6)}`, text: words, written_by: more.written_by ?? "person", occurred_at: AT }, directory: { canonical_path: root, realpath_verified: true } },
+    { beforeDispatch: modelDispatch(async () => {}, () => {}, () => undefined) })).ref;
   const ended = (run: AgentRunRef) => until(async () => { const view = await adapter.read(run); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined; });
   const say = async (...args: Parameters<typeof start>) => { const run = await start(...args); assert.equal((await ended(run)).phase, "completed"); return run; };
   return { get adapter() { return adapter; }, session, start, say, ended, async restart() { await adapter.close(); adapter = await open(); },
@@ -63,6 +66,8 @@ test("a supplement is the person's too, once, and not after they took it back", 
   const kept = await c.adapter.inputs!.send(run, { text: "音箱放门口", key: "s.1" });
   const dropped = await c.adapter.inputs!.send(run, { text: "音箱放楼上", key: "s.2" });
   await c.adapter.inputs!.send(run, { text: "平台写的音箱提示", key: "s.3", source: "host" });
+  // Too long for the model's text: the round is given a reference to it, and its words are in its receipt alone.
+  const long = "座位表".repeat(8_000) + "聚光灯对着门口", whole = await c.adapter.inputs!.send(run, trustedSupplementInput({ text: long, key: "send.in-long" }, { use: "supplement", install_id: owner.install_id, written_by: "person", input_id: "in-long", text: long }, owner.install_id, true));
   await c.adapter.inputs!.withdraw!(run, dropped.input_id);
   sent.resolve();
   assert.equal((await c.ended(run)).phase, "completed");
@@ -70,7 +75,8 @@ test("a supplement is the person's too, once, and not after they took it back", 
   assert.deepEqual([first!.who, first!.inputs, first!.text, first!.run_id], ["person", [added], "音箱放门口", run.run_id]);
   // What the AI said there answers what was added as well as what the round began with; what the platform added is nobody's message.
   assert.ok(answers.length);
-  for (const one of answers) assert.deepEqual([one.who, one.inputs.map(input => input.kind), one.inputs[1]], ["ai", ["original", "supplement"], added]);
+  for (const one of answers) assert.deepEqual([one.who, one.inputs.map(input => input.kind), one.inputs[1]], ["ai", ["original", "supplement", "supplement"], added]);
+  assert.deepEqual((await c.find("聚光灯", [talk])).passages.map(({ who, inputs, text }) => [who, inputs[0]!.input_id, text === long]), [["person", whole.input_id, true]]);
   assert.ok(Date.parse(passages[0]!.at) > Date.parse(AT));
 });
 

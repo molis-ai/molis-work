@@ -458,8 +458,8 @@ export interface AgentRuntimeAdapter {
    * neither a sub-task's nor a part handed to a role nor a single call of the plugin's is among them. `damaged`: how many records could not be read well enough to say whose they are.
    */
   sessionsOf?(...owners: AgentSessionOwner[]): Promise<{ sessions: ReadonlyArray<AgentSessionRecord | { owner: AgentSessionOwner; session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
-  /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept. */
-  sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] } | undefined>;
+  /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept; null where the record of one of them cannot be read. */
+  sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] | null } | undefined>;
   /**
    * The words of one conversation of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
    * Not what the platform or another AI put before the model, nor its thinking or its tools, nor what a branch carried over. Read-only. `stop` is

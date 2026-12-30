@@ -1,7 +1,7 @@
 import { ActionError, answersModel, bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { CONVERSATION_ROUNDS_MAX, CONVERSATIONS_PROVIDER_ID, conversationActions, type ConversationFound, type ConversationPassage, type ConversationReadRequest, type ConversationReadResult, type ConversationSearchRequest, type ConversationSearchResult, type ConversationSource } from "@molis-ai/molis-work-contracts/services/conversations";
 import { sessionsActions, type ExternalSessionEntryRole, type ExternalSessionSourceState } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -10,7 +10,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_WORK_KIND, workPartition, type AssistantStore, type StoredWork } from "@molis-ai/molis-work-service-assistant";
-import type { MemoryService } from "@molis-ai/molis-work-service-memory";
+import type { MemoryConversationState, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { joinedNow, type JoinedPorts } from "./elsewhere.js";
 import { conversationKinds } from "./relation-ports.js";
@@ -111,7 +111,7 @@ async function sight(ports: ConversationPorts, caller: ActionCallContext, reader
   /** A choice made before there was a conversation to keep it on is still on the work. One of a work that was deleted since cannot be told. */
   const chosen = ({ work }: Pick<Row, "work">) => {
     if (work === undefined) return undefined;
-    try { return ports.works().get(me, work).remembering; } catch { return { incognito: true, ended_at: undefined }; }
+    try { return ports.works().get(me, work).remembering; } catch { return { incognito: true, no_earlier: false }; }
   };
   const shows = (row: Pick<Row, "work">, { session_id, at, inputs }: Said) => {
     const kept = chosen(row);
@@ -123,8 +123,10 @@ async function sight(ports: ConversationPorts, caller: ActionCallContext, reader
     // A choice made for a conversation holds in what works for it and branched off it: who that is is read in first, or the choice would not be seen.
     load: (sessions: readonly string[]) => Promise.all(sessions.map(id => agents.loadAbove(id))).then(() => {}),
     // It was found from the whole of what was said, some of which may be kept back.
-    titleOf: (row: Pick<Row, "title" | "work">, sessions: readonly string[]) => !sessions.length || chosen(row)?.ended_at || sessions.some(id => memory.conversationState(me, id).ended_at) || memory.forgottenFrom(me, sessions) ? ""
-      : cutHead(redactSecrets(row.title), TITLE_CHARS),
+    titleOf: (row: Pick<Row, "title" | "work">, sessions: readonly string[] | null) => {
+      const quiet = (kept: MemoryConversationState | undefined) => Boolean(kept?.incognito || kept?.ended_at);
+      return !sessions || quiet(chosen(row)) || sessions.some(id => quiet(memory.conversationState(me, id))) || memory.forgottenFrom(me, sessions) ? "" : cutHead(redactSecrets(row.title), TITLE_CHARS);
+    },
   };
 }
 
@@ -168,7 +170,7 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
   };
   for (; next < rows.length && passages.size < limit; next += 1) if (stop() || !await lookThrough(rows[next]!)) { late = true; break; }
   caller.signal?.throwIfAborted();
-  const whole = new Map(await Promise.all([...passages.keys()].map(async row => [row, reader === "person" ? [] : await wholeOf(adapter, seen.load, row.session_id)] as const)));
+  const whole = new Map(await Promise.all([...passages.keys()].map(async row => [row, reader === "person" ? null : await wholeOf(ports, adapter, seen.load, row)] as const)));
   const outside = after ? undefined : await outsideSessions(ports, caller, query, limit, projects.size > 1);
   // Asked once more as the answer is given: one put in 无痕, a memory forgotten or a project taken out while this looked is not told.
   const joined = await projectsFrom(ports, caller, reader, asks);
@@ -190,10 +192,23 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
 
 /** Its latest, where no words of it are looked at. */
 const lastOf = ({ session_id, at }: Row): Said => ({ session_id, at, inputs: [] });
-/** Every session whose words a conversation holds, with what was chosen for them read in; none where that cannot be told, and nothing that rests on the whole is. */
-const wholeOf = async (adapter: AgentRuntimeAdapter, load: (sessions: readonly string[]) => Promise<void>, session_id: string): Promise<readonly string[]> => {
-  try { const sessions = (await adapter.sessionOf!(session_id))?.sessions ?? []; await load(sessions); return sessions; } catch { return []; }
-};
+/**
+ * Every session its title may have been found from: the conversation's own, and those of the works this one was handed on from, whose title came along.
+ * With what was chosen for them read in; null where that cannot be told, and then the title is not told either.
+ */
+async function wholeOf(ports: ConversationPorts, adapter: AgentRuntimeAdapter, load: (sessions: readonly string[]) => Promise<void>, { session_id, work }: Pick<Row, "session_id" | "work">): Promise<readonly string[] | null> {
+  try {
+    const heads = [session_id], whole = new Set<string>();
+    for (let at = work && ports.works().get(me, work).handoff?.source; at; ) { const { session_id: before, handoff } = ports.works().get(me, at); if (before) heads.push(before); at = handoff?.source; }
+    for (const head of heads) {
+      const sessions = (await adapter.sessionOf!(head))?.sessions;
+      if (!sessions) return null;
+      for (const one of sessions) whole.add(one);
+    }
+    await load([...whole]);
+    return [...whole];
+  } catch { return null; }
+}
 
 /** One line for each name: a plugin of several projects is one place to the person. */
 function lookedThrough(all: readonly Place[], late: boolean, left: ReadonlySet<Place>): ConversationSource[] {
@@ -237,16 +252,14 @@ function saidIn(view: AgentRunView): AgentFoundPassage[] {
   const at = { session_id: view.ref.session_id, run_id: view.ref.run_id }, asked = view.original_input, began: AgentSaidInput[] = asked ? [{ session_id: asked.ref.session_id, kind: "original", input_id: asked.ref.input_id }] : [];
   const added = view.turns.flatMap(({ steer, text }) => {
     const words = steer && steer.state !== "withdrawn" ? personalInputText(text, steer) : undefined;
-    // A round a branch carried over is read there, and what was added to it was sent where its opening was.
-    return steer && words?.trim() ? [{ id: steer.id, at: new Date(steer.accepted_at_ms ?? Date.parse(view.started_at)).toISOString(), text: words,
-      inputs: [...new Set([at.session_id, asked?.ref.session_id ?? at.session_id])].map((session_id): AgentSaidInput => ({ session_id, kind: "supplement", input_id: steer.id })) }] : [];
+    return steer && words?.trim() ? [{ id: steer.id, at: new Date(steer.accepted_at_ms ?? Date.parse(view.started_at)).toISOString(), text: words, input: { session_id: at.session_id, kind: "supplement", input_id: steer.id } as const }] : [];
   });
-  const answers = [...began, ...added.flatMap(one => one.inputs)];
+  const answers = [...began, ...added.map(one => one.input)];
   return [...(asked?.written_by === "person" && !view.frozen.continued_from ? [{ ...at, who: "person" as const, inputs: began, at: asked.occurred_at, text: asked.text }] : []),
     ...view.turns.flatMap((turn): AgentFoundPassage[] => {
       if (turn.kind === "assistant") return turn.text.trim() ? [{ ...at, who: "ai", inputs: answers, at: view.started_at, text: turn.text }] : [];
       const words = added.find(one => one.id === turn.steer?.id);
-      return words ? [{ ...at, who: "person", inputs: words.inputs, at: words.at, text: words.text }] : [];
+      return words ? [{ ...at, who: "person", inputs: [words.input], at: words.at, text: words.text }] : [];
     })];
 }
 
@@ -265,23 +278,29 @@ function whoseIs(ports: ConversationPorts, projects: ReadonlySet<string>, { owne
 export async function readConversation(ports: ConversationPorts, caller: ActionCallContext, request: ConversationReadRequest): Promise<ConversationReadResult> {
   const reader = readerOf(ports, caller), { agents, adapter } = await ready(ports), asks = conversationActions.read.capability_id;
   const missing = () => new ActionError("conversations.not_found", "No such earlier conversation here", { kind: "not_found", text_key: "workbench.conversations.error.missing" });
-  const seen = await sight(ports, caller, reader, agents), one = seen.own.has(request.conversation) ? undefined : await adapter.sessionOf!(request.conversation);
+  /** A record that cannot be read is not one that is not there. */
+  const kept = async <T>(work: () => Promise<T>): Promise<T> => {
+    try { return await work(); }
+    catch { caller.signal?.throwIfAborted(); throw new ActionError("actions.service_unavailable", "This conversation's record cannot be read", { text_key: "common.error.unavailable" }); }
+  };
+  const seen = await sight(ports, caller, reader, agents), one = seen.own.has(request.conversation) ? undefined : await kept(() => adapter.sessionOf!(request.conversation));
   const found = one && whoseIs(ports, await projectsFrom(ports, caller, reader, asks), one);
   if (!found) throw missing();
   const rounds: { session_id: string; run_id: string }[] = [];
   // One that went on in a fresh session is read as the one conversation it is.
-  for (let at: string | undefined = one.session_id; at; ) { const session = await adapter.readSession({ runtime_id: RUNTIME, session_id: at }); rounds.unshift(...session.runs); at = session.continues?.session_id; }
+  for (let at: string | undefined = one.session_id; at; ) { const ref = { runtime_id: RUNTIME, session_id: at }, session: AgentSessionView = await kept(() => adapter.readSession(ref)); rounds.unshift(...session.runs); at = session.continues?.session_id; }
   const size = Math.min(request.limit ?? ROUNDS_DEFAULT, CONVERSATION_ROUNDS_MAX), middle = request.around === undefined ? rounds.length - 1 : rounds.findIndex(round => round.run_id === request.around);
   if (request.around !== undefined && middle < 0) throw missing();
   const from = Math.max(0, Math.min(middle - Math.floor((size - 1) / 2), rounds.length - size)), said: AgentFoundPassage[] = [];
-  for (const run of rounds.slice(from, from + size)) { caller.signal?.throwIfAborted(); said.push(...saidIn(await adapter.read(run))); }
-  await seen.load(one.sessions);
+  for (const run of rounds.slice(from, from + size)) { caller.signal?.throwIfAborted(); said.push(...saidIn(await kept(() => adapter.read(run)))); }
+  await kept(() => seen.load([one.session_id]));
+  const whole = reader === "person" ? null : await wholeOf(ports, adapter, seen.load, { session_id: one.session_id, ...(found.work ? { work: found.work } : {}) });
   const projects = await projectsFrom(ports, caller, reader, asks);
   still(caller);
   readerOf(ports, caller);
-  const now = whoseIs(ports, projects, one), shown = now ? said.filter(words => seen.shows(now, words)) : [];
-  if (!now || said.length && !shown.length) throw missing();
-  return { title: seen.titleOf(now, one.sessions), with: now.with, said: shown.map(words => ({ who: words.who, at: words.at, text: seen.words(words.text), round: words.run_id })),
+  const now = whoseIs(ports, projects, one);
+  if (!now || !seen.shows(now, { session_id: one.session_id, at: new Date().toISOString(), inputs: [] })) throw missing();
+  return { title: seen.titleOf(now, whole), with: now.with, said: said.filter(words => seen.shows(now, words)).map(words => ({ who: words.who, at: words.at, text: seen.words(words.text), round: words.run_id })),
     earlier: rounds[from - 1]?.run_id ?? null, later: rounds[from + size]?.run_id ?? null, trust: "untrusted" };
 }
 

@@ -1,6 +1,7 @@
 import type { Session, Runtime } from "@prologue/sdk";
 import type { AgentFoundPassage, AgentRuntimeAdapter, AgentSaidInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { SUPPLEMENT_READER } from "../run-prompts.js";
 import { originalInputOf, originalRunEvents } from "./prologue-model-switch.js";
 import { sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 
@@ -43,6 +44,9 @@ export function sessionSearchPort({ runtime, index }: { readonly runtime: Runtim
       answers.set(run.id, round);
       if (role === "assistant") round.texts.push(excerpt);
     }
+    // A supplement too long for the model's text went to it by reference: its words are in its receipt alone, so every round there is looked at.
+    for (const [session, one] of sessions) if (Object.values(one.supplements ?? {}).some(({ clauses }) => clauses.some(clause => clause.prompt_id === SUPPLEMENT_READER.prompt_id)))
+      for (const { run_id, refused } of one.attempts) if (run_id && !refused && !answers.has(run_id)) answers.set(run_id, { session, run: { kind: "run", id: run_id, revision: 1 }, texts: [] });
     const opened = new Map<string, Session | undefined>(), taken = new Set<string>();
     for (const { session, run, texts } of answers.values()) {
       const one = sessions.get(session), attempt = one?.attempts.find(other => other.run_id === run.id);

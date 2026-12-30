@@ -43,23 +43,45 @@ export function goalOf(objective: Objective | undefined): AgentGoal | undefined 
   return { description: objective.description, ...(task ? { task_id: task } : {}), ...(with_open_steps ? { with_open_steps } : {}), state: objective.state };
 }
 
+/** Where the tasks a goal of the whole board is measured by stand. */
+export interface WholeGoal {
+  readonly done: number; readonly total: number; readonly open: Node[]; readonly cancelled: Node[];
+  /**
+   * With every task over, whether somebody stands for the result: the person, who ended the last one themselves, or the conversation, in a round that
+   * ended by itself (`run`: that is still on, and ends now). What others brought counts once the conversation took up a task of its own after the last
+   * of it was there, and finished that: that a part ended says only that whoever did it stopped.
+   */
+  checked(run?: string): boolean;
+}
+
 /**
  * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are: the board's own, each as one thing. What
  * stands under one is how it is done, and says nothing of whether it was. A round the person had with a part themselves is theirs. One that
  * failed is still wanted until it is put down, or the conversation sent the same part on and that began.
  */
-export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; cancelled: Node[] } {
+export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): WholeGoal {
   const since = Date.parse(set_at), byId = new Map(board.nodes.map(node => [node.id, node])), over = (node: Node) => ENDED.includes(node.state);
   // One that failed only because what it waits for did carries no time of its own.
   const endedAt = (node: Node): number => node.endedAtMs ?? Math.max(0, ...node.dependsOn.map(id => { const before = byId.get(id); return before?.state === "failed" ? endedAt(before) : 0; }));
-  const own = (node: Node) => { const above = node.parent ? byId.get(node.parent) : undefined; return !above || isWorkRoot(above, session); };
-  const within = boardOrder(board).filter(node => own(node) && !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id) && !personsOwn({ node_id: node.id })
+  const top = (node: Node) => { const above = node.parent ? byId.get(node.parent) : undefined; return !above || isWorkRoot(above, session); };
+  const within = boardOrder(board).filter(node => top(node) && !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id) && !personsOwn({ node_id: node.id })
     && !(over(node) && endedAt(node) <= since));
   const sentOn = (node: Node) => { const part = partOfStep(node.id); return part !== undefined
     && board.nodes.slice(board.nodes.indexOf(node) + 1).some(one => partOfStep(one.id) === part && !personsOwn({ node_id: one.id }) && (!over(one) || one.attempts.length > 0)); };
-  const done = within.filter(node => node.state === "succeeded").length, open = within.filter(node => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
+  const done = within.filter(node => node.state === "succeeded"), open = within.filter(node => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
-  return { done, total: done + open.length, open, cancelled: within.filter(node => node.state === "cancelled" && (node.attempts.length || isPartStep(node.id)) && !replaced.has(node.id)) };
+  const word = (node: Node) => node.reports.at(-1), latest = (nodes: readonly Node[]) => nodes.reduce<Node | undefined>((before, node) => before && endedAt(before) > endedAt(node) ? before : node, undefined);
+  const theirs = done.filter(node => isPartStep(node.id) || (word(node)?.session ?? node.attempts.at(-1)?.session ?? { id: session }).id !== session), brought = Math.max(0, ...theirs.map(endedAt));
+  // A task is taken up by the report before the one that ends it.
+  const own = done.filter(node => !theirs.includes(node)), takenUp = (node: Node) => (node.reports.at(-2) ?? word(node))?.atMs ?? node.attempts.at(-1)?.startedAtMs ?? 0;
+  const finishedIn = (node: Node) => word(node)?.madeIn?.run ?? node.attempts.at(-1)?.run?.id;
+  // Finished in a round that is still on, was stopped or was cut off, the last task may not have been meant as the last.
+  const left = (run: string) => board.nodes.some(node => node.attempts.some(attempt => attempt.run?.id === run && (attempt.state !== "settled" || attempt.reason !== undefined)));
+  return { done: done.length, total: done.length + open.length, open, cancelled: within.filter(node => node.state === "cancelled" && (node.attempts.length || isPartStep(node.id)) && !replaced.has(node.id)),
+    checked(run) {
+      const last = latest(done), mine = latest(own), by = mine && finishedIn(mine);
+      return last !== undefined && word(last)?.human !== undefined || own.some(node => takenUp(node) >= brought) && (by === undefined || by === run || !left(by));
+    } };
 }
 
 /**
@@ -77,7 +99,8 @@ export async function stoppedByThem(board: Board, session: string, index: Pick<S
   return stopped;
 }
 
-const standsAt = (goal: AgentGoal, { done, open }: Pick<ReturnType<typeof wholeGoal>, "done" | "open">) => open.length ? goal.state === "stalled" ? "stalled" : "open" : done ? "met" : goal.state;
+const standsAt = (goal: AgentGoal, { done, open, checked }: WholeGoal): AgentBoardDoneWhen["state"] =>
+  open.length ? goal.state === "stalled" ? "stalled" : "open" : !done ? goal.state : checked() ? "met" : "unchecked";
 
 /** Where a goal of the whole board stands now, whatever the last round made of it. `undefined`: this conversation has none. */
 export async function boardGoal(objective: Objective | undefined, board: Board, session: string, index: Pick<SessionIndexStore, "read" | "handouts">): Promise<AgentBoardDoneWhen | undefined> {
@@ -98,7 +121,7 @@ const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...arg
 
 /** What a round is told of a goal the whole board measures; `null`: the person took it away. */
 export const wholeGoalNote = (goal: AgentBoardDoneWhen | null) => hostNote(WHOLE_GOAL, { source: "goal", ...(goal
-  ? { goal: goal.description, state: goal.state === "met" ? "met" : "open", done: goal.done, total: goal.total, stopped: goal.stopped } : { goal: null }) });
+  ? { goal: goal.description, state: goal.state === "met" || goal.state === "unchecked" ? goal.state : "open", done: goal.done, total: goal.total, stopped: goal.stopped } : { goal: null }) });
 
 /**
  * Set again in the same words, the goal is taken up where it stands: the tasks already opened and the files already written for it still

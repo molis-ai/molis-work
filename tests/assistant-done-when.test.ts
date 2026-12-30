@@ -13,17 +13,45 @@ const report = (node: string, state: string) => (said: string): Call => ({ name:
 const board = async (b: Awaited<ReturnType<typeof bench>>, id: string) => b.adapter.conversationBoard!.read({ runtime_id: "prologue", session_id: b.store.get("web-user", id).session_id! });
 const standing = async (b: Awaited<ReturnType<typeof bench>>, id: string) => { const { description: _words, open, ...rest } = (await board(b, id)).done_when!; return { ...rest, open: open.length }; };
 
-test("written before the first message, it goes with the conversation; the last thing left is a plugin's, and its result reaches it", { timeout: 90_000 }, async t => {
-  const told: string[] = [];
-  const b = await bench(t, { assistant: [said => { told.push(said); return plan("改字号")(); }, report("改字号", "running"), report("改字号", "succeeded"), () => HAND, () => "字号改好了，按钮交给它了，在等它。", said => { told.push(said); return "都办到了：按钮蓝了，字号大了。"; }], maker: [() => "蓝色好了。"] });
-  const id = await b.send("把这两处改了", { done_when: `  ${WORDS}  ` });
+test("written before the first message, it goes with the conversation; the last thing left is a plugin's, and it is reached once the Assistant looked at what came back", { timeout: 90_000 }, async t => {
+  const told: string[] = [], seen: unknown[] = [], held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let id = "";
+  const b = await bench(t, { assistant: [said => { told.push(said); return plan("改字号")(); }, report("改字号", "running"), report("改字号", "succeeded"), async () => { seen.push(await standing(b, b.store.list("web-user")[0]!.work_id)); return HAND; }, () => "字号改好了，按钮交给它了，在等它。",
+    async said => { told.push(said); seen.push(await standing(b, id)); return plan("核对结果")(); }, report("核对结果", "running"), report("核对结果", "succeeded"), () => "都办到了：按钮蓝了，字号大了。"], maker: [async () => { await held.promise; return "蓝色好了。"; }] });
+  id = await b.send("把这两处改了", { done_when: `  ${WORDS}  ` });
   await b.allow(id);
+  await b.ended(id, 1);
+  held.resolve();
   const view = await b.ended(id, 2);
   assert.equal(view.done_when, WORDS, "as they typed it");
   assert.equal(b.store.get("web-user", id).done_when, undefined, "the conversation keeps it, and nothing else does");
   assert.match(told[0]!, /登录页的按钮是蓝色的\\+n首页的字号改大/u);
-  assert.match(told[1]!, /state\\+":\\+"met\\+",\\+"done\\+":2,\\+"total\\+":2/u, "with the part back, the round knows all of it is there");
-  assert.deepEqual(await standing(b, id), { state: "met", done: 2, total: 2, open: 0, stopped: 0 });
+  assert.match(told[1]!, /state\\+":\\+"unchecked\\+",\\+"done\\+":2,\\+"total\\+":2/u, "with the part back, the round knows all of it is there and is still to be looked at");
+  assert.deepEqual(seen, [{ state: "unchecked", done: 1, total: 1, open: 0, stopped: 0 }, { state: "unchecked", done: 2, total: 2, open: 0, stopped: 0 }], "neither between two steps nor as the part came back is it said to be reached");
+  assert.deepEqual(await standing(b, id), { state: "met", done: 3, total: 3, open: 0, stopped: 0 });
+});
+
+test("what a plugin brought falls short of the person's words: it is not reached, however finished the part says it is", { timeout: 90_000 }, async t => {
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", plan("核对结果"), report("核对结果", "running"), report("核对结果", "blocked"), () => "按钮还是灰的，要你定改哪个文件。"], maker: [() => "蓝色好了。"] });
+  const id = await b.send("把按钮改成蓝色", { done_when: "按钮是蓝色的" });
+  await b.allow(id);
+  await b.ended(id, 2);
+  assert.deepEqual(await standing(b, id), { state: "open", done: 1, total: 2, open: 1, stopped: 0 });
+});
+
+test("the Assistant is held to that look, and once it is reached a word of thanks takes nothing back", { timeout: 90_000 }, async t => {
+  const pressed: string[] = [], seen: unknown[] = [];
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "它说好了。", said => { pressed.push(said); return plan("核对结果")(); }, report("核对结果", "running"), report("核对结果", "succeeded"), () => "核对过了，是蓝色。",
+    async () => { seen.push((await standing(b, id)).state); return "不客气。"; }], maker: [() => "蓝色好了。"] });
+  const id = await b.send("把按钮改成蓝色", { done_when: "按钮是蓝色的" });
+  await b.allow(id);
+  await b.ended(id, 2);
+  assert.match(pressed[0]!, /Not done yet\. The objective still needs: .*in a step of its own/u);
+  assert.equal((await standing(b, id)).state, "met");
+  await b.say("谢谢", id);
+  await b.ended(id, 3);
+  assert.deepEqual([seen, (await standing(b, id)).state], [["met"], "met"]);
 });
 
 test("written when everything was already done, nothing of it counts yet: the look at it is what reaches it", { timeout: 90_000 }, async t => {

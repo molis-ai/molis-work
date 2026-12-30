@@ -258,6 +258,7 @@ function resultItemsPathProblems(source: Declared): string[] {
   if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`Action ${source.key}: list position ${items.list} is not in the contract of this output`];
   return [items.id, items.title].flat().filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
     .map(path => `Action ${source.key}: each item of list ${items.list} must declare ${path}`)
+    .concat(items.words === undefined || schemaPathExists(source.action.input_schema, String(items.words)) ? [] : [`Action ${source.key}: the search words ${items.words} are not in the contract of this input`])
     .concat(items.next === undefined || schemaPathExists(source.action.input_schema, String(items.next)) && schemaPathExists(source.action.output_schema, "next_cursor") ? [] : [`Action ${source.key}: the paging input ${items.next} or the output next_cursor is not declared`]);
 }
 

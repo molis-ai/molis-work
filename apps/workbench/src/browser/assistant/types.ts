@@ -32,7 +32,7 @@ export interface Host {
   receipts: InputReceipts;
   teamComposerDrafts?: boolean;
   showToast?(message: unknown, failed?: boolean): void;
-  openItem?(surface: string, id: string, title: string): void;
+  openItem?(surface: string, id: string, title: string, opened?: { focus?: boolean; /** What to show of it: a round of a conversation. */ at?: string }): void;
   openBeside?(surface: string, id: string, title: string): void;
   pluginTitle?(surface: string): string;
   placeholder?(project: Project | null): string;

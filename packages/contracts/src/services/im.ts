@@ -174,6 +174,25 @@ export function readDiscussionPlace(place: string): { thread_id: string; message
   return at < 0 ? { thread_id: place } : { thread_id: place.slice(0, at), message_id: place.slice(at + 1) };
 }
 
+/** Something said in a discussion. `mine`: by the person this Home belongs to. */
+export interface DiscussionLine { message_id: string; author: string; mine: boolean; at: string; text: string }
+/** A topic, or a project's main discussion (`thread_id` null), by its latest message. */
+export interface DiscussionTalk {
+  thread_id: string | null;
+  topic: { title: string; number: number | null } | null;
+  last_at: string;
+  /** Its latest messages that hold what was looked for, or its latest one where nothing was; `more`: how many others do. */
+  lines: DiscussionLine[];
+  more: number;
+}
+/** What was looked for in one project's discussion, as this device has it, the topic last spoken in first. `kept_here`: the rest of the room is with its server. */
+export interface DiscussionFound { talks: DiscussionTalk[]; kept_here?: true }
+/** Messages of one topic that follow each other, oldest first, with the one asked for among them. */
+export interface DiscussionStretch { topic: DiscussionTalk["topic"]; said: DiscussionLine[] }
+/** `unread`: the projects whose discussion could not be read; `kept_here`: those only looked through as far as this device has them. */
+export interface DiscussionSearchResult { talks: (DiscussionTalk & { project_id: string })[]; unread: string[]; kept_here: string[] }
+export interface DiscussionAroundResult { topic: DiscussionTalk["topic"]; lines: DiscussionLine[]; earlier: string | null; later: string | null }
+
 export interface ImThread {
   id: string;
   room_id: string;

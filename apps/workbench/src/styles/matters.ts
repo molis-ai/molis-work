@@ -38,13 +38,15 @@ ${MATTERS_STOP_STYLES}.mt-stop:is([data-stop=done],[data-stop=old]){font-size:14
 /* Two matters that bear on each other (122-3). At rest one line of words, in the column the matters have: at the end of the later one's row, or under the first one's where there is no room. */
 .mt-link{flex:none;box-sizing:border-box;min-width:0;max-width:min(46%,220px);padding:6px 0;overflow:hidden;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;line-height:1.65;text-align:start;text-overflow:ellipsis;white-space:nowrap;transition:color var(--dur-arrive) var(--ease-quint)}
 button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(--weight-control,500);transition:color var(--dur-arrive) var(--ease-quint)}[data-aim] .mt-link{color:var(--ink-soft)}[data-aim] .mt-link b{color:var(--ink)}
+/* In one line a long name gives way, and what happened to it stays to be read. */
+.mt-link[data-at=later]>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.mt-link[data-at=later]>button{flex:none}.mt-link[data-at=later]>[data-named]{display:flex;white-space:pre}.mt-link[data-at=later]>[data-named]>b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mt-link>button{min-height:24px;margin-inline-start:10px;padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}.mt-link>button:hover{color:var(--ink)}
 .mt-link:focus-visible,.mt-link>button:focus-visible{outline:var(--focus-stroke);outline-offset:-2px;border-radius:6px}
 .mt-link[data-at=first]{display:flex;align-items:center;gap:10px;max-width:100%;margin:12px 0 0;white-space:normal}.mt-link[data-at=first]>svg:first-child{flex:none;width:40px;height:20px;color:var(--ink);fill:none;stroke:currentColor;stroke-width:.6;opacity:.6}.mt-link[data-at=later]{display:none}
 .mt-stop:not([data-stop=now])>div>.mt-link[data-at=first]{margin:0 0 6px}.mt-item>.mt-link[data-at=first]{margin:-6px 0 6px 38px}
 .mt-row>.mt-of{flex:0 1 auto;color:var(--muted);font-size:13px}
 @container matters (min-width:760px){
-  .mt-link[data-at=first]{display:none}.mt-link[data-at=later]{display:block}
+  .mt-link[data-at=first]{display:none}.mt-link[data-at=later]{display:flex;align-items:center}
   .mt-stop>div:has(>.mt-link[data-at=later]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}.mt-stop>div>.mt-row:has(+.mt-link[data-at=later]){width:auto;margin-right:0}.mt-stop>div:has(>.mt-link[data-at=later])>.mt-inside{grid-column:1/-1}.mt-stop>div>.mt-link[data-at=later]{max-width:220px}
   .mt-item-head>.mt-link{margin-inline-start:24px}[data-mt-project] .mt-item-head{padding-right:12px}.mt-item-head:has(>.mt-link[data-at=later]) .mt-item-meta{display:none}
   /* Its paperclip and what can be done with it stay beside the name, so the threads run from there and over neither. */
@@ -204,7 +206,7 @@ body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition
   .ml-path .mt-stop{grid-template-columns:28px minmax(0,1fr)}
 }
 @container matters (max-width:640px){.mt-group~:is(.mt-away,.mt-check){margin-left:26px}.mt-head{padding-block:14px 6px}.mt-group{display:block;padding-bottom:18px}.mt-group>h2{position:static;min-height:34px;font-size:13px}}
-@media (pointer:coarse){.mt-face :is(.mt-progress,.mt-thing>button,.mw-btn){min-height:44px}.mt-face .mw-btn--icon-only{min-width:44px}}
+@media (pointer:coarse){.mt-face :is(.mt-progress,.mt-thing>button,.mw-btn,.mt-link),:is(.mt-link,.mt-card-over,.mt-check,.mt-away)>button{min-height:44px}:is(.mt-link,.mt-card-over,.mt-check,.mt-away)>button{min-width:44px}.mt-face .mw-btn--icon-only{min-width:44px}}
 @container matters (max-width:460px){.mt-progress{grid-template-columns:minmax(0,1fr) auto;gap:0 6px}.mt-progress span{grid-area:1/1/2/-1}.mt-heading .mt-title{margin-top:2px}.mt-head h1 span{display:none}.mt-stop{grid-template-columns:30px minmax(0,1fr)}.mt-title{font-size:22px}.mt-head{flex-wrap:wrap}.mt-head [data-mt-arrange]{order:1}.mt-lead{flex-wrap:wrap}.mt-lead>span{flex:0 0 100%;order:3}.mt-after{display:block}.mt-row{flex-wrap:wrap;gap:0 10px;padding-block:6px}.mt-row>span{white-space:normal}.mt-row small{flex:0 0 100%;margin:0}:is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{display:none}.mt-item-name{flex-wrap:wrap;align-content:center;gap:0 10px;padding-block:8px}.mt-item-name>span{flex:0 0 100%;white-space:normal}.mt-item-name small:empty{display:none}}
 @media (hover:none){.mt-group>h2 .mw-btn,.mt-item-head>.mw-btn{opacity:1}}
 @media (prefers-reduced-motion:reduce){[data-stop=just] .mt-after li{animation:none}}

@@ -18,7 +18,7 @@ import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
-import { buildSearchEntry, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
+import { buildSearchEntry, listCursor, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** How long one search may spend reading sessions it has not read yet. The rest is counted, and the next search goes on from there. */
@@ -39,6 +39,8 @@ interface Line { position: string; role: ExternalSessionEntry["role"]; at: strin
  */
 export class SessionTexts {
   private db: DatabaseSync | null = null;
+  /** Sessions whose reading outlasted a search: the next one leaves them to its end, so that they do not keep the others from being read. */
+  private readonly slow = new Set<string>();
 
   constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly list: List, private readonly active: ActiveSessionOperations) {}
 
@@ -74,24 +76,54 @@ export class SessionTexts {
   private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
     const query = input.query.trim(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
-    let unread = 0, cursor: string | null = null;
+    const late = new Map<string, number>(), broken = new Map<string, number>(), leave = (which: Map<string, number>, { tool }: { tool: { entry_id: string } }) => { unread++; which.set(tool.entry_id, (which.get(tool.entry_id) ?? 0) + 1); };
+    let unread = 0, cursor = input.cursor ?? null, sources: ExternalSessionListOutput["sources"] = [], last: ExternalSessionListOutput["sessions"][number] | undefined;
+    const answer = (more: boolean): ExternalSessionTextSearchOutput => ({ hits, unread, next_cursor: more && last ? listCursor(caller, { view }).encode(last.last_activity_at, last.session_key) : null, trust: "untrusted",
+      sources: sources.map(({ entry_id, display_name, state, reason, session_count, completed_at, next_step }, at) => {
+        // One tool may be several sources; what is left of it is said once.
+        const once = sources.findIndex(one => one.entry_id === entry_id) === at;
+        return { entry_id, display_name, state, reason, session_count, completed_at, next_step, unread: once ? late.get(entry_id) ?? 0 : 0, unreadable: once ? broken.get(entry_id) ?? 0 : 0 } as ExternalSessionTextSearchOutput["sources"][number];
+      }) });
+    const search = (row: ExternalSessionListOutput["sessions"][number]) => {
+      const found = this.find(row.session_key, query);
+      if (found) hits.push({ session_key: row.session_key, title: row.title, tool: row.tool, last_activity_at: row.last_activity_at, ...found });
+    };
+    /** Whether its copy is there to be searched. One source that cannot be read now, or not in time, leaves its sessions out, not the others. */
+    const copied = async (row: ExternalSessionListOutput["sessions"][number]): Promise<boolean> => {
+      if (this.isCurrent(row.session_key)) return true;
+      // One more copy than there is room for stays out; those there was no time for are gone on with when it is asked again.
+      if (this.isFull()) { leave(broken, row); return false; }
+      if (Date.now() >= until) { leave(late, row); return false; }
+      const deadline = AbortSignal.timeout(until - Date.now());
+      try { await this.read(row.session_key, { ...caller, signal: AbortSignal.any([deadline, ...(caller.signal ? [caller.signal] : [])]) }); }
+      catch {
+        caller.signal?.throwIfAborted();
+        if (deadline.aborted) this.slow.add(row.session_key);
+        leave(deadline.aborted ? late : broken, row);
+        return false;
+      }
+      this.slow.delete(row.session_key);
+      return true;
+    };
+    const held: ExternalSessionListOutput["sessions"][number][] = [], rest = async () => {
+      for (const row of held) if (await copied(row)) { if (hits.length < limit) search(row); else leave(late, row); }
+      if (held.length) hits.sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0);
+    };
     // The list decides what this caller may see; each session is asked for again when its text is read.
     do {
       const page: ExternalSessionListOutput = await this.list({ view, cursor, limit: EXTERNAL_SESSION_LIST_MAX }, caller);
+      sources = page.sources;
       for (const row of page.sessions) {
-        if (hits.length >= limit) return { hits, unread, more: true, trust: "untrusted" };
+        if (hits.length >= limit) { await rest(); return answer(true); }
         caller.signal?.throwIfAborted();
-        if (!this.isCurrent(row.session_key)) {
-          if (Date.now() > until || this.isFull()) { unread++; continue; }
-          // One source that cannot be read now leaves its sessions out, not the others.
-          try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); unread++; continue; }
-        }
-        const found = this.find(row.session_key, query);
-        if (found) hits.push({ session_key: row.session_key, title: row.title, tool: row.tool, last_activity_at: row.last_activity_at, ...found });
+        last = row;
+        if (this.slow.has(row.session_key) && !this.isCurrent(row.session_key)) held.push(row);
+        else if (await copied(row)) search(row);
       }
       cursor = page.next_cursor;
     } while (cursor);
-    return { hits, unread, more: false, trust: "untrusted" };
+    await rest();
+    return answer(false);
   }
 
   /** The person no longer lets Molis read this source: its copies go with the permission (C-09). */
@@ -113,16 +145,17 @@ export class SessionTexts {
     }
   }
 
-  close(): void { if (this.db?.isOpen) this.db.close(); this.db = null; }
+  close(): void { if (this.db?.isOpen) this.db.close(); this.db = null; this.slow.clear(); }
 
   /** Reads one session's record from the tool and keeps the redacted copy, unless its scope changed on the way. */
   private async read(sessionKey: string, caller: SessionsCaller): Promise<Line[]> {
     const person = isPersonalCaller(caller), check = () => precheckHistoryRead({ session_key: sessionKey }, caller, person, this.store, this.ports);
-    const before = await check(), lines: Line[] = [], signal = caller.signal ?? AbortSignal.any([]);
+    const before = await check(), signal = caller.signal ?? AbortSignal.any([]);
     const context = { tool: before.tool, entry_id: before.session.entry_id, location_key: before.session.location_key, root: before.root, connection_id: before.connectionId, ports: this.ports };
+    let lines: Line[] = [];
     for (let from: { before: string } | undefined, more = true; more;) {
-      const page = await before.adapter.readHistory!(context, before.session.native_id, { from, limit: EXTERNAL_SESSION_HISTORY_MAX, reader: "other" }, signal);
-      lines.unshift(...page.entries.flatMap(({ position, role, at, text }) => role === "you" || role === "tool" ? [{ position, role, at, text: redactSecrets(text) }] : []));
+      const page = await before.adapter.readHistory!(context, before.session.native_id, { from, limit: EXTERNAL_SESSION_HISTORY_MAX, whole: true, reader: "other" }, signal);
+      lines = [...page.entries.flatMap(({ position, role, at, text }) => role === "you" || role === "tool" ? [{ position, role, at, text: redactSecrets(text) }] : []), ...lines];
       if (page.older_cursor) from = { before: page.older_cursor };
       else more = false;
     }

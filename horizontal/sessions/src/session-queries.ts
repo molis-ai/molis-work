@@ -159,6 +159,10 @@ export async function runHistoryAuthorize(
   });
 }
 
+/** Goes on after one session of a list: by when it was last spoken in, and its key. */
+export const listCursor = (caller: SessionsCaller, { view, query, entry_ids }: Pick<ExternalSessionListInput, "view" | "query" | "entry_ids">) =>
+  pageCursor(["text", "text"], pageCaller(caller), ["sessions.list", view, query?.trim().toLowerCase(), entry_ids?.length ? [...new Set(entry_ids)].sort() : null]);
+
 export async function runSessionList(
   input: ExternalSessionListInput,
   caller: SessionsCaller,
@@ -177,7 +181,7 @@ export async function runSessionList(
 
   return ports.projects.read(snapshot => {
     if (!isPerson) requireProjectAiRead(caller, store);
-    const cursor = pageCursor(["text", "text"], pageCaller(caller), ["sessions.list", input.view, needle, entryFilter && [...entryFilter].sort()]);
+    const cursor = listCursor(caller, input);
     const position = cursor.decode(input.cursor, () => errors.cursor_invalid("Invalid session list cursor", { key: "common.error.invalid" }));
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopes = store.decisions.readScopes();

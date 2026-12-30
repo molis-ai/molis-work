@@ -20,7 +20,7 @@ export function requestedWork() {
   if (!location.hash.startsWith(WORK_HASH)) return;
   const params = new URLSearchParams(location.hash.slice(1)), id = params.get("assistant-work");
   history.replaceState(history.state, "", location.pathname + location.search);
-  return id ? { id, alongside: params.get("beside") === "page" } : undefined;
+  return id ? { id, alongside: params.get("beside") === "page", round: params.get("round") ?? undefined } : undefined;
 }
 
 export function workLink(id: string, styles: string, pick: () => void) {

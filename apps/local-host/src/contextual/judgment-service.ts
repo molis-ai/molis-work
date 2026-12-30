@@ -29,7 +29,7 @@ export interface ContextualJudgmentPorts<Caller> {
   readonly evaluate?: ContextualEvaluate<Caller>;
   /** Whether a model is there to ask right now; false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
-  /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
+  /** What the person has had kept for this place, through `memory.recall`; absent or failing is not an error. */
   recall?(focus: SurfaceFocus, caller: Caller, signal: AbortSignal): Promise<{ state: "ok" | "off"; items: readonly { kind: string; text: string }[] }>;
   /** Redact secrets and mark instruction-shaped text before anything leaves the machine. */
   screen?(text: string): { text: string; notes: readonly string[] };

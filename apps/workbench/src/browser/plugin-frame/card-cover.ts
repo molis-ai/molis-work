@@ -126,15 +126,15 @@ export function covered(holder: Element, card: Element, shown: Rect, closely: bo
 export function watchCover(page: Document, parts: () => Iterable<Element>, { signal, fresh, still }: { signal?: AbortSignal; fresh?: boolean; still?: boolean } = {}): () => "covered" | "moved" | null {
   const view = page.defaultView!;
   let looked = performance.now(), coveredAt = fresh ? looked : -Infinity, begun = -Infinity;
-  const places = new WeakMap<Element, Rect>();
-  /** One not seen before has only just come. */
-  const hasMoved = (part: Element): boolean => {
-    const now = rect(part.getBoundingClientRect()), was = places.get(part);
-    places.set(part, now);
-    return !was || Math.abs(was.left - now.left) >= .5 || Math.abs(was.top - now.top) >= .5;
+  /** Where each stood at the last look. One that was not there to be seen then has only just come, also when it comes back to where it stood before. */
+  let places = new Map<Element, Rect>();
+  const haveMoved = (all: readonly Element[]): boolean => {
+    const before = places;
+    places = new Map(all.map(part => [part, rect(part.getBoundingClientRect())]));
+    return [...places].some(([part, now]) => { const was = before.get(part); return !was || Math.abs(was.left - now.left) >= .5 || Math.abs(was.top - now.top) >= .5; });
   };
   const look = (closely: boolean): boolean => {
-    const all = [...parts()], moved = still && all.filter(hasMoved).length > 0;
+    const all = [...parts()], moved = still && haveMoved(all);
     const unseen = performance.now() - looked > UNSEEN_MS, over = all.some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
     looked = performance.now();
     if (over || unseen || moved) coveredAt = looked;

@@ -43,10 +43,34 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(line + " details")}).open`), false, "folded");
   await shot(take, "assistant-line");
   await click(line + " summary");
-  await waitFor(`document.querySelector(${JSON.stringify(line + " .assistant-memory")})?.checkVisibility()`);
-  assert.deepEqual((await evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(line + " .assistant-memory-open")})].map(one => one.textContent)`)).sort(), [...WORDS].sort());
+  const row = line + " [data-memory-looked-row]", words = `[...document.querySelectorAll(${JSON.stringify(row + " .memory-looked__words")})].map(one => one.textContent)`;
+  await waitFor(`${words}.length === 2 && document.querySelector(${JSON.stringify(row)}).checkVisibility()`);
+  assert.deepEqual((await evaluate<string[]>(words)).sort(), [...WORDS].sort());
   assert.equal(await evaluate(`${flat(line)}.split("已查看").length - 1`), 2, "the line and its one step");
   await shot(take, "assistant-open");
+  // One opened where it stands: kept out of this conversation from the next message on, and given every time in any other.
+  const press = async (act: string) => { await click(`${row}[open] [data-memory-looked-act="${act}"]`); await waitFor(`document.querySelector(${JSON.stringify(`${row}[open] [data-memory-looked-act="${act}"]`)})?.getAttribute("aria-pressed") === "true"`); };
+  await click(row + " summary"); await waitFor(`document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="skip"]')})?.checkVisibility()`);
+  await shot(take, "assistant-one");
+  await press("skip"); await press("always");
+  assert.equal(await evaluate(`${flat(row + "[open]")}.includes("从下一条消息起，本次对话不再参考这条记忆")`), true);
+  await shot(take, "assistant-skip");
+  const wide = (width: number) => command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await wide(390); await waitFor(`document.querySelector(${JSON.stringify(row + "[open]")})?.checkVisibility()`);
+  assert.equal(await evaluate(`(() => { const place = document.querySelector(${JSON.stringify(line + " [data-memory-looked]")}); return place.scrollWidth <= place.clientWidth; })()`), true, "narrow, nothing of it is cut off at the side");
+  await shot(take, "assistant-skip-390"); await wide(1440);
+  // Reworded and forgotten in the same place, and brought back within its minute.
+  const pressed = (act: string) => click(`${row}[open] [data-memory-looked-act="${act}"]`), board = async () => (await evaluate<{ rows: { text: string }[] }>(`fetch("/api/memory/board").then(answer => answer.json())`)).rows.map(one => one.text).sort();
+  const opened = await evaluate<string>(`document.querySelector(${JSON.stringify(row + "[open] .memory-looked__words")}).textContent`), other = WORDS.find(text => text !== opened)!, reworded = "对外的通知先给赵敏看";
+  await pressed("edit"); await waitFor(`document.activeElement?.matches(${JSON.stringify(row + "[open] textarea")})`);
+  await evaluate(`(() => { document.activeElement.value = ${JSON.stringify(reworded)}; })()`); await pressed("save");
+  await waitFor(`${flat(row + "[open] .memory-looked__words")} === ${JSON.stringify(reworded)}`);
+  assert.deepEqual(await board(), [reworded, other].sort());
+  await pressed("forget"); await waitFor(`!!document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="back"]')})`);
+  assert.deepEqual(await board(), [other]);
+  await pressed("back"); await waitFor(`!!document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="skip"]')})`);
+  assert.deepEqual(await board(), [reworded, other].sort());
+  assert.equal(await evaluate("document.querySelector('[data-side-memory]')?.checkVisibility() ?? false"), false, "nothing opens beside it");
   const second = await say(page, "drei", first.work);
   await waitWork(page, first.work, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run);
   await waitFor(`${flat(`[data-round="${second.run}"]`)}?.includes("那就先这样")`);
@@ -54,7 +78,7 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   await shot(take, "assistant-next");
 });
 
-test("Coding's line says the same, and which ones they are is beside the conversation", { timeout: 120_000 }, async t => {
+test("Coding's line says the same, and which ones they are is named right there by the platform", { timeout: 120_000 }, async t => {
   let asked = 0;
   const at = await openConversation(t, () => ++asked === 1 ? cogniaScriptedResponse({ name: "list-memories", input: { card_id: NOTICES } }) : cogniaModelResponse("按项目的约定写好了。"));
   const { home, page, frame } = at, take = () => page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
@@ -65,10 +89,19 @@ test("Coding's line says the same, and which ones they are is beside the convers
   await frame.waitFor(`${flat(".mw-process summary")}?.includes("已查看 2 条记忆")`, 30_000);
   await shot(take, "coding-line");
   await frame.click(".mw-process summary");
-  await frame.waitFor("document.querySelector('[data-coding-memory-round]')?.checkVisibility()");
+  const place = "[data-coding-memory-looked]", SLOT = "[data-host-memory-slot] [data-memory-looked-row]";
+  await frame.waitFor(`document.querySelector('${place}')?.checkVisibility()`);
   assert.equal(await frame.evaluate(`${flat(".mw-process")}.split("已查看").length - 1`), 2, "the line and its one step");
+  await page.wait(`document.querySelectorAll("${SLOT}").length === 2 && document.querySelector("${SLOT}").checkVisibility({ visibilityProperty: true })`, { timeoutMs: 20_000 });
+  assert.equal(await frame.evaluate(`document.body.innerText.includes("通知先写时间和地点")`), false, "the page learns none of the words");
   await shot(take, "coding-open");
-  await frame.click("[data-coding-memory-round]");
-  await page.wait(`document.querySelector("[data-side-memory]")?.checkVisibility() && document.querySelector("[data-side-memory]").innerText.includes("通知先写时间和地点")`, { timeoutMs: 20_000 });
-  await shot(take, "coding-which");
+  await page.click(`${SLOT} summary`);
+  await page.wait(`document.querySelector('${SLOT}[open] [data-memory-looked-act="skip"]')?.checkVisibility()`, { timeoutMs: 10_000 });
+  await shot(take, "coding-one");
+  await page.viewport(390, 844); await new Promise(resolve => setTimeout(resolve, 600)); await shot(take, "coding-one-390"); await page.viewport(1440, 900);
+  // Kept out of this conversation by a real press on the platform's own button, over the page.
+  await new Promise(resolve => setTimeout(resolve, 900));
+  await page.click(`${SLOT}[open] [data-memory-looked-act="skip"]`);
+  await page.wait(`document.querySelector('${SLOT}[open] [data-memory-looked-act="skip"]')?.getAttribute("aria-pressed") === "true"`, { timeoutMs: 10_000 });
+  await shot(take, "coding-skip");
 });

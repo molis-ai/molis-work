@@ -128,7 +128,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let memory!: MemoryService, alive = true;
-  const owner: MemoryRuntimePolicyOwner = { alive: () => alive,
+  const owner: MemoryRuntimePolicyOwner = { skipped: () => [], alive: () => alive,
     forgettingPhase: () => memory.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return memory.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => memory.prefsFor(...of), access: openAccess, gives: () => true }, automatic),

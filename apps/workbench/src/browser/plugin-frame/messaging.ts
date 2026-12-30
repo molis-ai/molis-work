@@ -210,7 +210,10 @@ export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElem
   return {
     link: (url: URL) => openSettings(url, { from: from() }),
     connection(service_id: string, slot: { slot_id: string; record_key?: string } | null, back: () => void) {
-      trip(connectionSettingsPath(service_id), { kind: "connection", service_id, ...(slot ? { slot } : {}) }, { id: 0, carry: {}, finish: back });
+      const need = service_id === "model-api"
+        ? { kind: "model" }
+        : { kind: "connection", service_id, ...(slot ? { slot } : {}) };
+      trip(connectionSettingsPath(service_id), need, { id: 0, carry: {}, finish: back });
     },
     receive(message: Extract<FrameUp, { type: "return-go" | "return-arrived" | "return-abort" }>) {
       if (message.type === "return-go") {

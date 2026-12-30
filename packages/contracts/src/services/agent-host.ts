@@ -216,7 +216,7 @@ export { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHE
   type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckPace, type AgentCheckProblem, type AgentCheckProblemCode, type AgentCheckReason, type AgentCheckRow, type AgentCheckRun, type AgentCheckScript, type AgentCheckState, type AgentCheckSteps,
   type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "./agent-host-checks.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
-export { memoryStorePlace } from "./agent-host-memory.js";
+export { carriedMemories, memoryStorePlace } from "./agent-host-memory.js";
 export type { AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentMemoryDirectory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
 export { agentSubagentCommandSchema, agentHostCapabilities } from "./agent-host-capabilities.js";

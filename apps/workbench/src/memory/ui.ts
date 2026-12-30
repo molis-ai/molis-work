@@ -108,6 +108,12 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-setting summary svg:last-child{width:12px}
 .memory-setting[open] summary svg:last-child{transform:rotate(90deg)}
 .memory-setting[open] summary{margin-bottom:8px}
+@container side-panel (width < 250px){
+  [data-memory-one]>.memory-hint{display:block}
+  .memory-setting summary{display:grid;grid-template-columns:15px 1fr 12px;row-gap:2px}
+  .memory-setting summary span{grid-area:2/2;max-width:none;margin:0;text-align:start}
+  .memory-setting summary span:empty{display:none}
+}
 .memory-setting summary:hover{color:var(--ink)}
 .memory-side{min-height:100%;display:flex;flex-direction:column}
 .memory-side__body{flex:auto}
@@ -123,7 +129,14 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-side .memory-actions:not(.memory-last,.memory-all){margin-top:14px}
 .memory-all{margin-top:18px}
 .memory-side .memory-row__check{display:none}
-.memory-ack{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--muted)}
+.memory-noted{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
+.memory-looked{display:grid;gap:2px}
+.memory-looked__row>summary{display:flex;align-items:baseline;gap:8px;padding:4px 0;cursor:pointer;list-style:none}
+.memory-looked__row>summary::-webkit-details-marker{display:none}
+.memory-looked__words{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-line}
+.memory-looked__row[open]>summary .memory-looked__words{display:block}
+.memory-looked__row>:not(summary){margin:4px 0 8px}
+.memory-looked__edit{display:grid;gap:8px}
 @container plugin-stage (max-width:760px){
  .memory-tools{margin-right:0}
  .memory-list{margin-inline:0}

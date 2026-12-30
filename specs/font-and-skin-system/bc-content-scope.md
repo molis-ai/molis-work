@@ -29,7 +29,7 @@ Coding 的「代码调查」「独立评审」「独立实现」子角色按 [�
 | 精确版本键 | 当前载体 |
 | --- | --- |
 | `prompt.alchemist.copilot`、`prompt.alchemist.cross-check`、`prompt.alchemist.exploration`、`prompt.alchemist.format-correction`、`prompt.alchemist.reuse`、`prompt.alchemist.synthesis` | `plugins/native/alchemist/src/prompts.ts` |
-| `prompt.assistant-base`、`prompt.assistant-delegated`、`prompt.assistant-thread`、`prompt.assistant-work` | [apps/local-host/src/assistant/assistant-agent.ts](../../apps/local-host/src/assistant/assistant-agent.ts) |
+| `prompt.assistant-base`、`prompt.assistant-delegated`、`prompt.assistant-thread`、`prompt.assistant-work` | [horizontal/assistant/src/assistant-agent.ts](../../horizontal/assistant/src/assistant-agent.ts) |
 | `prompt.choose.capability`、`prompt.choose.component` | `horizontal/plugin-studio/src/choice-prompts.ts`（已删） |
 | `prompt.coding-background`、`prompt.coding-base`、`prompt.coding-builder`、`prompt.coding-coordinator`、`prompt.coding-planner`、`prompt.coding-reader`、`prompt.coding-reviewer`、`prompt.coding-writer`、`prompt.coding-writers` | [plugins/native/coding/src/roles.ts](../../plugins/native/coding/src/roles.ts) |
 | `prompt.coding.commit-draft` | [plugins/native/coding/src/prompts.ts](../../plugins/native/coding/src/prompts.ts) |
@@ -52,7 +52,7 @@ Coding 的「代码调查」「独立评审」「独立实现」子角色按 [�
 
 | 精确版本键 | 当前载体 |
 | --- | --- |
-| `role.assistant`、`role.assistant-delegated`、`role.thread-reply` | [apps/local-host/src/assistant/assistant-agent.ts](../../apps/local-host/src/assistant/assistant-agent.ts) |
+| `role.assistant`、`role.assistant-delegated`、`role.thread-reply` | [horizontal/assistant/src/assistant-agent.ts](../../horizontal/assistant/src/assistant-agent.ts) |
 | `role.brief`、`role.schedule.reader` | [plugins/native/schedule/src/roles.ts](../../plugins/native/schedule/src/roles.ts) |
 | `role.builder`、`role.coding-builder`、`role.coding-reader`、`role.coding-reviewer`、`role.coding.main-reader`、`role.coordinator`、`role.planner`、`role.reviewer`、`role.writer`、`role.writers` | [plugins/native/coding/src/roles.ts](../../plugins/native/coding/src/roles.ts) |
 | `role.coder`、`role.designer` | [apps/local-host/src/agent-definitions/builtin-instructions.ts](../../apps/local-host/src/agent-definitions/builtin-instructions.ts) |

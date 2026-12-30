@@ -10,7 +10,7 @@ import { shownChildStep } from "../../shown-round.js";
 import { roundChangesHtml, type ChangeData } from "../change-view.js";
 import { el } from "../dom.js";
 import { subtaskDescription } from "../subagents.js";
-import { api, sessionPath, status } from "./helpers.js";
+import { api, lookedPlaces, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
 import { waitsForCommit } from "../../round-checks.js";
@@ -39,7 +39,12 @@ export function createRoundView(page: Page) {
   lifetime.listen(turns, "toggle", event => {
     const line = event.target instanceof HTMLDetailsElement ? event.target.parentElement : null;
     if (line?.matches(".mw-process[data-reading-key]")) opened.set(line.dataset.readingKey!, (event.target as HTMLDetailsElement).open);
+    if (line) lookedPlaces(page, line);
   }, true);
+  // An answer still being written looks up more of them while its line is open.
+  const looked = new MutationObserver(changes => { for (const { target } of changes) lookedPlaces(page, (target as HTMLElement).parentElement!); });
+  looked.observe(turns, { subtree: true, attributes: true, attributeFilter: ["data-coding-memory-looked"] });
+  lifetime.own(() => looked.disconnect());
 
   /** The line of a round that goes on may be far above what is being read: then the end of the answer says it too, out of a screen reader's way. */
   const sight = new IntersectionObserver(entries => { for (const { target, isIntersecting } of entries) { (target as HTMLElement).toggleAttribute("data-out-of-sight", !isIntersecting); standIn((target as HTMLElement).parentElement); } }, { root: turns });

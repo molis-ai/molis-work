@@ -105,6 +105,7 @@ interface MattersControls {
   drawBeside(): void;
   load(id: string): Promise<void>;
   reloadDetails(): void;
+  closeRelated(): void;
   openThing(id: string, entry: MainlineContentEntryView): void;
   unfold(key: string, id: string, choose?: boolean): Promise<void>;
   showItem(id: string, face: "all" | "line", pinContents?: boolean): void;
@@ -192,6 +193,7 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
     return;
   }
   if (data.mtFace) {
+    ctrl.closeRelated();
     if (state.face === "all") state.listTop = state.page?.querySelector(".mt-scroll")?.scrollTop ?? 0;
     state.face = data.mtFace as typeof state.face;
     draw(`[data-mt-face="${state.face}"]`);
@@ -784,7 +786,7 @@ export function createMatters(host: MattersHost) {
       view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
       [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
   };
-  const ctrl: MattersControls = { host, state, path: viewedPath, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, openThing, unfold, showItem, chooseDay, finish, note, change,
+  const ctrl: MattersControls = { host, state, path: viewedPath, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, closeRelated: () => related.close(), openThing, unfold, showItem, chooseDay, finish, note, change,
     link(id) {
       state.wanted = id; state.opens = true; state.later = state.starting = "";
       related.close();

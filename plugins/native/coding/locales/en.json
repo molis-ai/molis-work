@@ -53,7 +53,6 @@
         "other": "Looked at {count} memories"
       }
     },
-    "coding.reading.memories-which": "See which ones",
     "coding.reading.unavailable": "Unavailable at the time",
     "coding.reading.checked-done": "Verified as completed · {what}",
     "coding.reading.checked-failed": "Verified as failed · {what}",

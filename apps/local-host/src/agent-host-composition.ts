@@ -52,7 +52,8 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { runReader } from "./web-mcp-action-settings.js";
+import { capabilityStepReader } from "./action-words.js";
+import { projectActionLocaleReaders, runReader } from "./web-mcp-action-settings.js";
 import { workTakers } from "./work-takers.js";
 
 export { codeIntelligenceConfig } from "./directory-picker.js";
@@ -368,8 +369,12 @@ function registerAgentCompositionActions(
       projectId: runtime => runtime.project_id,
       readableRun: async (runtime, run) => run.activity.some(step => step.capability || step.child_run)
         ? (await runReader(options.localHost, options.homeDirectory ?? resolveConfiguredHome(), { project_id: runtime.project_id, storage_key: runtime.store.path }))(run) : run,
-      takeBack: (runtime, run, undoId, press) => takeBack(options.homeDirectory ?? resolveConfiguredHome(), runtime.project_id, run, undoId,
-        asPresser(options.localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }, press), () => { press.assertAuthorityCurrent(); }),
+      takeBack: async (runtime, run, undoId, press) => {
+        const home = options.homeDirectory ?? resolveConfiguredHome(), reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
+        const names = capabilityStepReader({ host: options.localHost, homeDirectory: home, projectReaders: await projectActionLocaleReaders(options.localHost, reference) });
+        press.assertAuthorityCurrent();
+        return takeBack(home, runtime.project_id, run, undoId, asPresser(options.localHost, reference, press), () => { press.assertAuthorityCurrent(); }, names);
+      },
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
       answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
         {

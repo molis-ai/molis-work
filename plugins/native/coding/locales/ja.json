@@ -29,7 +29,6 @@
     "coding.reading.interrupted": "中断しました",
     "coding.reading.memories": "メモリを {count} 件確認",
     "coding.reading.memories-step": "メモリを {count} 件確認しました",
-    "coding.reading.memories-which": "どのメモリか見る",
     "coding.reading.unavailable": "当時利用できませんでした",
     "coding.reading.checked-done": "確認済み・完了 · {what}",
     "coding.reading.checked-failed": "確認済み・失敗 · {what}",

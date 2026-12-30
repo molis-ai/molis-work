@@ -35,7 +35,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   let transformCaller: (trusted: AgentMemoryCaller | undefined) => AgentMemoryCaller | undefined = trusted => trusted;
   /** 谁能用, as the permission service answers it: the spaces switched off for this reader. */
   const off = new Set<string>(), access: MemoryReaderAccess = { ...openAccess, mayUse: space => !off.has(space) };
-  const policy = memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(),
+  const policy = memoryRuntimePolicy(() => ({ skipped: () => [], alive: () => alive, forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access, gives: () => true }, automatic),
     projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));

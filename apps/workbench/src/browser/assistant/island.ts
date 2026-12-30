@@ -2,6 +2,7 @@ import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { changedElsewhere, notedAnswers } from "../memory/noted.js";
 import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
@@ -22,7 +23,6 @@ import { createDoneWhen, createNextDoneWhen } from "./done-when.js";
 import { createHandoff } from "./handoff.js";
 import { createHead, createInfo, createWorkList, requestedWork } from "./head.js";
 import { createMaterials } from "./materials.js";
-import { memoryAnswers } from "./memory-ack.js";
 import { createPageMessages } from "./page-messages.js";
 import { createPermissions } from "./permissions.js";
 import { createReceipts, requireSendReceipt } from "./receipts.js";
@@ -325,8 +325,18 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
-  const memories = memoryAnswers({ session, host, reload: refresh });
+  const memories = notedAnswers({ reload: refresh, find: id => session.view?.memory_changes?.find(one => one.change_id === id),
+    post: (path, body) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body }) });
   memories.listen(thread, lifetime.signal);
+  // The memories an answer was given are read once its line is opened.
+  thread.addEventListener("toggle", event => {
+    const opened = event.target as HTMLDetailsElement, place = opened.open ? opened.querySelector<HTMLElement>("[data-memory-looked]:not([data-memory-mounted])") : null, work = session.view?.work;
+    if (!place?.checkVisibility() || !work) return;
+    place.dataset.memoryMounted = "";
+    globalThis.molisLookedMemories?.(place, { session: { kind: "assistant", id: work.work_id, project_id: work.scope.project_id } }, lifetime.signal);
+  }, { signal: lifetime.signal, capture: true });
+  // Changed on the memory page, in the block beside the conversation or where else it is on show, the line under the answer says what is so now.
+  document.addEventListener("molis-work:memory-changed", event => { if (changedElsewhere(event, memories.mine) && session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });
   const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen });
   const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });

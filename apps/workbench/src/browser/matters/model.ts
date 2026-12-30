@@ -1,6 +1,6 @@
 import { workPathOf, type WorkPath, type WorkPathAhead, type WorkPathNow } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { addLocalDays, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, isCalendarDate, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   type Linkable, type MatterGroupView, type MatterRowView, type MatterThingView, type PathNowView, type PathRowView, type PathView,
   renderMatterDay, renderMatterThings,
@@ -46,7 +46,7 @@ export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLin
   const path = workPathOf({ events: line.events, tasks: line.tasks, mainline: view.mainline, nameOf: id => itemName(view, id),
     itemOf: subject => matterOf(view, subject),
     completes: new Set(view.sources.filter(source => source.complete).map(source => source.kind)), putOffs: line.putOffs, now: now.toISOString(),
-    dayOf: at => localDate(new Date(at)) });
+    dayOf: at => isCalendarDate(at) ? at : localDate(new Date(at)) });
   return { ...path, idle: path.idle.filter(id => !view.resolved[id]?.presentation?.done && (view.resolved[id]?.state ?? "ok") === "ok") };
 }
 
@@ -119,12 +119,12 @@ const saysOrder = (view: MainlineViewResponse, { pair, matter_id, link }: Linkab
 
 /** Which row stands for each matter, the first one it has on the page, and which are the two that are drawn together. With one of them not there, neither is. */
 export function pairing(linked: Linked | undefined, view: MainlineViewResponse, matters: readonly (string | undefined)[]): (matter: string | undefined) => Linkable {
-  const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], link = linked && linkView(linked, namesIn(linked.relation, id => itemName(view, id))), taken = new Set<string>();
+  const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], taken = new Set<string>();
   const first = linked && at.every(one => one >= 0) ? at[0]! < at[1]! ? linked.a : linked.b : undefined;
   return matter => {
     if (matter === undefined || taken.has(matter)) return {};
     taken.add(matter);
-    return first === undefined || matter !== linked!.a && matter !== linked!.b ? { matter_id: matter } : { pair: matter === first ? "first" : "later", matter_id: matter, ...(link ? { link } : {}) };
+    return first === undefined || matter !== linked!.a && matter !== linked!.b ? { matter_id: matter } : { pair: matter === first ? "first" : "later", matter_id: matter, link: linkView(linked!, namesIn(linked!.relation, id => itemName(view, id)), matter) };
   };
 }
 

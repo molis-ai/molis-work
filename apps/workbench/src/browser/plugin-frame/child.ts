@@ -13,6 +13,7 @@ import { frameAppearance, frameLanguage } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
 import { childVoice } from "./voice.js";
 import { childNetwork } from "./agent-network.js";
+import { childMemory } from "./memory-kept.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
 import { childLetter } from "./letter.js";
 import { childChecksCard } from "./checks-card.js";
@@ -212,7 +213,8 @@ function bindChildMessages(ctx: {
   // Until then the centre counted from the right edge holds at both widths.
   const placeColumn = () => {
     if (!waiting || (fromRight && waiting.center !== null && Math.abs(innerWidth - waiting.frame) >= 1)) return;
-    const { center, width, gap } = waiting;
+    const { center, width, gap, side } = waiting;
+    page.toggleAttribute("data-page-side", !!side);
     waiting = undefined; fromRight = false;
     page.style.setProperty("--mw-page-center", center === null ? null : center + "px");
     page.style.setProperty("--mw-page-width", center === null ? null : width + "px");
@@ -306,7 +308,7 @@ function createChildHost(ctx: {
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
-    reviews: childReviews(port, scope), network: childNetwork(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
+    reviews: childReviews(port, scope), network: childNetwork(port, scope), memory: childMemory(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),

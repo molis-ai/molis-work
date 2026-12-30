@@ -64,7 +64,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
   function libraryToolbar() {
     const title = uiText("workbench.kit.all-capabilities");
     const category = actionType || model.selected && model.kind ? "action" : model.kind || "all";
-    const tabs = model.preview ? "" : `<div class="kit-states" role="group" aria-label="${uiText("workbench.kit.filter-kind")}">${Object.entries(categories).map(([id, name]) =>
+    const tabs = model.preview ? "" : `<div class="kit-states" data-view-switch role="group" aria-label="${uiText("workbench.kit.filter-kind")}">${Object.entries(categories).map(([id, name]) =>
       `<button type="button" data-kit-category="${id}" aria-pressed="${id === category}">${name}</button>`).join("")}</div>`;
     return `<form class="kit-toolbar" action="/settings/library" method="get">
       <header class="settings-page-heading"><h1>${title}</h1><span data-kit-count></span></header>

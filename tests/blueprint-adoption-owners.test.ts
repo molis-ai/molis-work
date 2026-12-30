@@ -10,6 +10,7 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PR
 import { sceneIdOf, BLUEPRINT_ANSWER, type BlueprintProposal, type ContentAdoptionInput, type ContentAdoptionReadInput, type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertInput, type ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions as a } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { adopt, hostWithProject, plugin, role, scene, states } from "./fixtures/scene-adoption.js";
@@ -17,7 +18,7 @@ import { adopt, hostWithProject, plugin, role, scene, states } from "./fixtures/
 // 118-2: every kind of part goes to its own owner. Plugins, Skills and roles run through a real Host; content runs against a stand-in owner here,
 // and against a real one (Workflows) in blueprint-saved-setups.
 
-const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", INDUSTRY_WATCH = "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23", CODING_PROJECT = "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
+const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", INDUSTRY_WATCH = "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23", CODING_PROJECT = "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4", PERSONAL_DAY = "f245c5bf-f5a1-41c2-8c78-3a022142e346", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const pages = builtinPluginUuid("pages"), risk = builtinPluginUuid("risk"), dataset = builtinPluginUuid("dataset");
 test("118-2 plugins: a scene opens what is closed, uses what is open, says what is missing, and undo closes only what it opened", async t => {
   const { user, open } = await hostWithProject(t);
@@ -125,6 +126,31 @@ test("118-3 following a field goes into the person's own space with its two role
 
   await mine.invoke(a.remove, { adoption_id: applied.adoption_id, request_id: "stop" });
   assert.deepEqual([await starts(mine), (await mine.invoke(characterRoleActions.list, {})).members.length], [["manual", "manual"], 0]);
+});
+
+test("118-5 personal tasks and a daily brief: everything opens in the person's own space or in a project, nothing is asked for first, and removing the scene keeps what they wrote", async t => {
+  const served = await hostWithProject(t), mine = await inSpace(served, PERSONAL_SPACE_PROJECT_ID), inbox = builtinPluginUuid("inbox");
+  const day = (await mine.invoke(a.library, {})).packs.find(pack => sceneIdOf(pack.source) === PERSONAL_DAY)!;
+  assert.deepEqual([day.place, day.ask], ["personal", undefined]);
+  const preview = await mine.invoke(a.preview, { source: day.source, target: { kind: "current_project" }, part_ids: day.part_ids });
+  assert.ok(preview.parts.every(part => part.proposal.kind === "plugin" && (part.decision === "create" || part.decision === "reuse")), JSON.stringify(preview.parts));
+  const applied = await mine.invoke(a.apply, { preview_id: preview.preview_id, part_ids: day.part_ids, request_id: "day" });
+  assert.ok(applied.steps.every(step => step.state === "applied"), JSON.stringify(applied.steps));
+  // Feed brings the Inbox along, so the scene does not name it: left out of the plan by itself, it would open all the same.
+  const open = async (user: BoundActionClient) => (await user.invoke(partitionPluginActions.get, {})).plugins, opened = await open(mine);
+  assert.ok([...day.plugins, inbox].every(id => opened.includes(id)));
+  assert.ok(!day.plugins.includes(inbox));
+
+  // What a call can reach is settled as it begins, so each step after the space changed is a new one.
+  const now = () => inSpace(served, PERSONAL_SPACE_PROJECT_ID), { item } = await (await now()).invoke(todoActions.create, { title: "周五前交房租" });
+  await (await now()).invoke(a.remove, { adoption_id: applied.adoption_id, request_id: "stop" });
+  const back = await now(), again = await back.invoke(a.preview, { source: day.source, target: { kind: "current_project" }, part_ids: day.part_ids });
+  await back.invoke(a.apply, { preview_id: again.preview_id, part_ids: day.part_ids, request_id: "day-again" });
+  assert.equal((await (await now()).invoke(todoActions.get, { id: item.id })).item.title, "周五前交房租");
+
+  const made = await inNewProject(served, PERSONAL_DAY);
+  assert.ok(made.steps.every(step => step.state === "applied"), JSON.stringify(made.steps));
+  assert.ok([...made.pack.plugins, inbox].every(id => made.open.includes(id)));
 });
 
 test("118-2 Skills: a scene sets how a Skill starts here, and undo puts back what this space had", async t => {

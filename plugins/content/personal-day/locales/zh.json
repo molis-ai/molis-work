@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "owner": "f245c5bf-f5a1-41c2-8c78-3a022142e346",
+  "locale": "zh",
+  "messages": {
+    "personal-day.title": "个人事务与每日简报",
+    "personal-day.audience": "手上事情多、想理清每天先做什么的人",
+    "personal-day.work": "记下要办的事和约好的时间，理清每天先做什么，并通过简报了解最新变化。",
+    "personal-day.inputs": "最近要办的和约好的事",
+    "personal-day.outputs": "待办清单、日程安排和每日简报",
+    "personal-day.first-result": "记好的待办和日程，以及今天先做哪件",
+    "personal-day.plugin.todo": "待办",
+    "personal-day.plugin.jelly": "Jelly",
+    "personal-day.plugin.work-brief": "简报",
+    "personal-day.plugin.schedule": "自动",
+    "personal-day.plugin.feed": "订阅",
+    "personal-day.step.note": "记下要办的事和约好的时间",
+    "personal-day.step.brief": "写简报，也可以定时自动写",
+    "personal-day.step.mail": "在「订阅」中添加邮箱或日历，接收邮件和日程更新",
+    "personal-day.task.title": "记下最近要办的事",
+    "personal-day.task.input": "把我最近要办的和约好的事记下来，再告诉我今天先做哪件：",
+    "personal-day.task.location": "「待办」和 Jelly 日程"
+  }
+}

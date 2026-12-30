@@ -11,7 +11,6 @@ import { artifactReferenceOf } from "./materials.js";
 import { codingRouteActions } from "./route-actions.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { rethrowIfCancelledOrDenied } from "./errors.js";
-import { withWriteChecks } from "./session-observation.js";
 import { text } from "./run-inputs.js";
 import { sessionTitleFor, codingErrors, codingText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
@@ -35,9 +34,7 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
   const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
   const ref = snapshot.runs.find(entry => entry.run_id === runId);
   if (!ref) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
-  const read = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
-  // The checks after its writes as the conversation has them, so that both say the same of the round.
-  const run = (await withWriteChecks(a, session, [read], beforeWrite))[0]!;
+  const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
   if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   const commands = await Promise.all((run.command_outputs ?? []).map(async command => {
     try {

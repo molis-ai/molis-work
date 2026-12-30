@@ -579,3 +579,4 @@ export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRe
 export { TRANSCRIPTION_MAX_BYTES } from "./adapters/prologue-inference.js";
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
 export type { PrologueAttemptReceipt, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueStructuredRequest, PrologueTextProgress, PrologueInferenceClient } from "./inference.js";
+export { projectCommands, PROJECT_COMMAND_FILES, type ProjectCommand } from "./checks/project-commands.js";

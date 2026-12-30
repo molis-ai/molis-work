@@ -1,5 +1,5 @@
 import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { checkWords, roundChecks, writeCheckWords } from "../../round-checks.js";
+import { checkWords, ownCheckLines, ownCheckName, roundChecks, uncheckedLines } from "../../round-checks.js";
 import { checkOutput } from "../../page/round-reading.js";
 import type { FileReview } from "../../rounds.js";
 import type { ChangeData } from "../change-view.js";
@@ -18,7 +18,10 @@ function evidence(run: RunView): string {
     const output = checkOutput(run.activity[check.activityIndex]);
     return output ? `<li><details class="mw-disclosure"><summary>${label}</summary>${output}</details></li>` : `<li>${label}</li>`;
   });
-  for (const item of writeCheckWords(checks.writes)) lines.push(`<li>${escapeHtml(item.text)}</li>`);
+  for (const check of checks.own) if (check.state === "running") lines.push(`<li>${escapeHtml(ownCheckName(check))}</li>`);
+  for (const { name, meta } of [...ownCheckLines(checks.own), ...uncheckedLines(run.checks)]) {
+    lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
+  }
   return lines.length ? `<ul>${lines.join("")}</ul>` : escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"));
 }
 

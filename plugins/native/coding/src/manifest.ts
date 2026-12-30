@@ -374,6 +374,7 @@ export const codingManifest: PluginManifest = {
         },
         settings_runtimes: true,
         settings_mcp_connections: true,
+        settings_checks: true,
         icon: "code",
       },
     ],

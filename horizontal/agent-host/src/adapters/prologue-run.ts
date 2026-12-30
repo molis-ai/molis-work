@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { type DynamicTool, type ExactRef, type ResolveCheck, type Run, type Runtime } from "@prologue/sdk";
+import { type DynamicTool, type ExactRef, type ResolveBatchChecks, type Run, type Runtime } from "@prologue/sdk";
 import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -114,7 +114,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly tail: readonly string[];
   readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
   readonly referenceKinds?: Array<{ kind: string; title: string }>;
-  readonly resolveCheck?: ResolveCheck;
+  readonly resolveBatchChecks?: ResolveBatchChecks;
   readonly modelIdleMs?: number;
   readonly repeatNotice?: boolean;
 }): Parameters<Runtime["startAgentRun"]>[0] {
@@ -129,7 +129,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   return {
     session,
     onAccepted: deps.effects.acceptance(),
-    ...(parts.resolveCheck ? { resolveCheck: parts.resolveCheck } : {}),
+    ...(parts.resolveBatchChecks ? { resolveBatchChecks: parts.resolveBatchChecks } : {}),
     ...(tools.length ? { tools } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     // A root-free role with a long task can read its own frozen inputs. Its tool names still come solely from this round.
@@ -304,7 +304,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         isRevoked: fences.isRevoked, revocationSignal: fences.combinedRevocation, holds: fences.holds,
         usePolicy: (id, assert) => { fences.appliedPolicies.set(id, assert); }, ...prepared, work, reader: res.reader, readOpening: res.readOpening,
         submitResult: res.submitResult, textResources: [...res.materials.textResources, ...ended], binding: res.binding, referenceKinds: res.referenceKinds,
-        ...(res.resolveCheck ? { resolveCheck: res.resolveCheck } : {}),
+        ...(res.resolveBatchChecks ? { resolveBatchChecks: res.resolveBatchChecks } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,
       });

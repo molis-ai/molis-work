@@ -26,6 +26,35 @@
     "coding.review.verify": "Reload review",
     "coding.review.browser": "Open browser to try it",
     "coding.reading.check-passed": "Passed",
+    "coding.checks.running": "Running “{name}”",
+    "coding.checks.passed": "{name} passed",
+    "coding.checks.failed": "{name} failed",
+    "coding.checks.failed-short": "Failed",
+    "coding.checks.not-run": "{name} did not run",
+    "coding.checks.all-passed": "All checks passed",
+    "coding.checks.stale": "Changed again since, so this is out of date",
+    "coding.checks.loosened": "The AI changed {files} in this turn, so a pass says less than it seems",
+    "coding.checks.tally": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Ran {count} check",
+        "other": "Ran {count} checks"
+      }
+    },
+    "coding.checks.unseen": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} repository check did not run",
+        "other": "{count} repository checks did not run"
+      }
+    },
+    "coding.checks.unseen-why": "Waiting for you to look",
+    "coding.checks.blind": "Files changed by commands were not checked",
+    "coding.checks.blind-why": "The folder is not a Git repository, so what changed can't be told",
+    "coding.checks.stopped-step": "Stopped by “{name}”: {said}",
+    "coding.checks.held-step": "“{name}” could not run, so this step is on hold: {reason}",
+    "coding.checks.see-setting": "See settings",
+    "coding.checks.go-on-prompt": "Go on with the step that was held back.",
     "coding.reading.check-stale": "Passed, but files changed afterward",
     "coding.reading.check-failed": "Failed · {end}",
     "coding.reading.check-failed-stale": "Failed · {end}, and files changed afterward",
@@ -83,13 +112,6 @@
       "forms": {
         "one": "{count} commit added during this turn",
         "other": "{count} commits added during this turn"
-      }
-    },
-    "coding.reading.write-checks-unknown": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "No check result after writing {count} file",
-        "other": "No check results after writing {count} files"
       }
     },
     "coding.reading.plan-left": {
@@ -1573,9 +1595,6 @@
     "coding.sub.verdict.needs-work": "You asked for rework: {notes}",
     "coding.sub.verdict.no-notes": "no notes",
     "coding.sub.workspace": "Workspace: {path}",
-    "coding.timeline.check.ran": "{checker} · {result}",
-    "coding.timeline.check.unnamed": "After-write check",
-    "coding.timeline.check.unreadable": "Check result can’t be read right now",
     "coding.timeline.colon": ": ",
     "coding.timeline.end.cancelled": "Canceled",
     "coding.timeline.end.exit": "Exit code {code}",
@@ -1985,28 +2004,7 @@
     "coding.subtask.notice.task-unavailable": "Original task description unavailable",
     "coding.subtask.notice.subagent-input": "New input received for this sub-task",
     "coding.subtask.input": "Say something to this sub-task…",
-    "coding.round.no-check": "No checks recorded after writing",
-    "coding.round.write-checks-failed": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "After-write check failed for {count} file",
-        "other": "After-write checks failed for {count} files"
-      }
-    },
-    "coding.round.unchecked-files": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} file lacks a completed post-write check",
-        "other": "{count} files lack a completed post-write check"
-      }
-    },
-    "coding.round.write-checks-passed": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "After-write check passed for {count} file",
-        "other": "After-write checks passed for {count} files"
-      }
-    },
+    "coding.round.no-check": "No checks were run after the changes",
     "coding.prep.title": "Preparation · {details}",
     "coding.prep.env-ready": "Environment ready",
     "coding.prep.folder": "folder",

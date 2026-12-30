@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { parseJson } from "../json-value.js";
 
 /**
  * Parent-issued, short-lived, single-use cross-frame interaction credentials (BLIND-22, C-05/C-08)
@@ -201,9 +202,7 @@ export function writeStoredText(key: string, value: string | null, storage: Brow
 }
 /** Read and JSON-parse a value from Web Storage, returning `fallback` when absent, blocked, or invalid JSON. */
 export function readStoredJson<T>(key: string, fallback: T, storage: BrowserStorage = "local"): T {
-  const raw = readStoredText(key, storage);
-  if (raw === null) return fallback;
-  try { return JSON.parse(raw) as T; } catch { return fallback; }
+  return parseJson(readStoredText(key, storage), fallback);
 }
 /** JSON-stringify and write a value to Web Storage; returns `false` when unavailable, full, or unserializable. */
 export function writeStoredJson(key: string, value: unknown, storage: BrowserStorage = "local"): boolean {

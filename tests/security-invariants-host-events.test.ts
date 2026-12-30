@@ -4,19 +4,22 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT,
+  HOST_ASSISTANT_WORK_CHANGED_EVENT, HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT,
   type PluginContribution, type PluginDefinition, type PluginEventDeliveryContext, type PluginEventDeliveryFailure, type PluginEventRecord,
   type PluginEventSubscribeDeclaration, type PluginHostServices, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { currentPluginAction, ledBy, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { announceAssistantWorkChanged } from "../apps/local-host/dist/assistant/assistant-work-tellings.js";
+import { noteProjectOpened, noteProjectReleased } from "../apps/local-host/dist/periodic-tasks.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -624,4 +627,33 @@ test("P1-10 PluginHostEvents.close() waits for an active onEvent callback to set
   await closing;
   assert.equal(closeResolved, true);
   assert.equal(handlerFinished, true);
+});
+
+test("117-2 S-54 a conversation a plugin's time opened is told to that plugin alone when it or a part it handed out changes, naming only the conversation", async t => {
+  const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", home = "/home-of-scheduled-works";
+  const hears = { event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }, keeper = probe(KEEPER, [hears]), other = probe(OTHER, [hears]);
+  const { running, settled, installOf } = await platform(t, [keeper, other]);
+  const project = { ports: { homeDirectory: home, projectId: DEMO_PROJECT_ID }, ready: Promise.resolve({ partitions: { platforms: () => [running] } }) };
+  noteProjectOpened(project); t.after(() => { noteProjectReleased(project); });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db); t.after(() => { db.close(); });
+  const open = (more: object, scope = DEMO_PROJECT_ID) => store.create({ actor_id: "person", title: "每晚检查", scope, origin: null, project_ref: { project_id: scope, database_path: "" } as never, ...more }).work_id;
+  /** What the two plugins hear of a change of that conversation. */
+  const told = async (work: string, subtasks?: boolean) => {
+    const from = [keeper.heard().length, other.heard().length] as const;
+    await announceAssistantWorkChanged(home, store, "person", work, subtasks);
+    await settled();
+    return { keeper: keeper.heard().slice(from[0]).map(record => record.payload), other: other.heard().slice(from[1]).map(record => record.payload) };
+  };
+  const work_id = open({ scheduled_by: KEEPER });
+  assert.deepEqual(await told(work_id), { keeper: [{ work_id }], other: [] }, "no title, state or words");
+  assert.deepEqual(await told(work_id, true), { keeper: [{ work_id }], other: [] }, "a sub-task of it that asks is how that time stands");
+  store.update("person", work_id, null, { taskboard_id: "board" });
+  const part = open({ delegated_by: { taskboard_id: "board", node_id: "part", title: "每晚检查", acceptance: "" } });
+  assert.deepEqual(await told(part), { keeper: [{ work_id }], other: [] }, "a part is told of as the conversation that plugin opened");
+  const nobody = { keeper: [], other: [] };
+  assert.deepEqual(await told(open({ origin: { surface: KEEPER, plugin_id: KEEPER } })), nobody, "one the person began on the plugin's page is theirs");
+  assert.deepEqual(await told(open({ scheduled_by: KEEPER }, "another-project")), nobody, "the plugin runs here, and the conversation is elsewhere");
+  const { starts } = keeper.state;
+  await running.runtime.stop(installOf(KEEPER).install_id);
+  assert.deepEqual([await told(work_id), keeper.state.starts], [nobody, starts], "a stopped plugin is not started for it");
 });

@@ -465,6 +465,23 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
 });
 
 
+test("117-2: a round that comes to wait for the person, goes on or ends is a change of its work, told once each time and for an end once it is settled", { timeout: 10_000 }, async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), watched = Promise.withResolvers<(view: never) => void>(), settled = Promise.withResolvers<void>();
+  const adapter = { observe: (_run: unknown, hear: (view: never) => void) => { hear({ phase: "running", activity: [] } as never); watched.resolve(hear); return () => {}; } };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => adapter }) as never, authority: async () => { throw new Error("No round should start"); } }, "user");
+  t.after(() => { service.continuations.close(); db.close(); });
+  t.mock.method(service.reads, "stateSafely", async () => { await settled.promise; return "completed" as const; });
+  const work = store.create({ actor_id: "user", title: "Nightly", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }), told: string[] = [];
+  store.onChange(id => { told.push(id); });
+  service.continuations.watch(work, { session_id: "session", run_id: "round" });
+  const hear = await watched.promise, turn = () => new Promise(resolve => setImmediate(resolve)), at = async (phase: string) => { hear({ phase, activity: [] } as never); await turn(); return told.splice(0); };
+  await turn(); told.splice(0);
+  assert.deepEqual([await at("running"), await at("compacting"), await at("awaiting-input"), await at("awaiting-input"), await at("running")], [[], [], [work.work_id], [], [work.work_id]]);
+  assert.deepEqual(await at("completed"), [], "its end is not told while what it leads to is still being settled");
+  settled.resolve(); await turn();
+  assert.ok(told.length > 0 && told.every(id => id === work.work_id), told.join());
+});
+
 test("B10-R3: draft generations distinguish same-text rewrites from unrelated work updates", () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   try {

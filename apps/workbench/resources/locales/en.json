@@ -3572,7 +3572,6 @@
         "other": "Changes reached “{path}” and {count} other new locations. The AI was prompted to verify whether they belong to this step."
       }
     },
-    "common.agent.note.browser-returned": "Notified the AI that browser control was returned",
     "common.board.add": "Add step",
     "common.board.add-words": "Step details",
     "common.board.add-ok": "Add",
@@ -6180,6 +6179,9 @@
     "workbench.assistant-review.surface.app-transfer-warning": "This transfers a file between this computer and the app. Check the file before approving.",
     "workbench.assistant-review.surface.blank-page": "Blank page",
     "workbench.assistant-review.surface.browser.download": "Save a file to this computer",
+    "workbench.assistant-review.surface.browser.drag": "Drag",
+    "workbench.assistant-review.surface.browser.hover": "Hover",
+    "workbench.assistant-review.surface.browser.scroll": "Scroll",
     "workbench.assistant-review.surface.browser.key": "Press a key",
     "workbench.assistant-review.surface.browser.navigate": "Open a URL",
     "workbench.assistant-review.surface.browser.pointer": "Click the page",
@@ -16564,6 +16566,8 @@
     "workbench.browser.step.drag-label": "Drag “{label}” on {origin}",
     "workbench.browser.step.drag-point": "Drag from ({x}, {y}) on {origin}",
     "workbench.browser.step.scroll": "Scroll the page on {origin}",
+    "workbench.browser.step.width": "Look at {origin} {width} wide",
+    "workbench.browser.step.width-phone": "Look at {origin} as a phone, {width} wide",
     "workbench.browser.step.press": "Press {label} on {origin}",
     "workbench.browser.step.type-field": {
       "plural_arg": "count",

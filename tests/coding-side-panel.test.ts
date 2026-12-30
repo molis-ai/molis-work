@@ -142,19 +142,3 @@ test("S-16 S-25 the person's own switches cover a plugin's AI", { timeout: 240_0
   assert.deepEqual(offered(second.requests()[1]!), ["desktop"]);
 });
 
-test("2A-2 the page handed back: a Coding round under way is told to look again, and nothing starts after one that ended", { timeout: 240_000 }, async t => {
-  const h = await codingWithPanel(t), agents = ensureSystemAgentService(h.f.host, h.f.home), url = await h.open();
-  const { session_id: session } = (await h.run(() => undefined, url)).ref;
-  const told = /handed the side-panel browser back to you/;
-  const { requests, view } = await h.run(async (request, turn) => {
-    if (turn === 1) await agents.browserHandedBack(session);
-    return turn === 0 ? list : turn === 1 ? look(request) : undefined;
-  }, url);
-  assert.doesNotMatch(heard(requests()[1]!), told);
-  assert.match(heard(requests()[2]!), told);
-  assert.deepEqual(view.turns.filter(turn => turn.notice === "browser-returned").map(turn => turn.text), [""], "the conversation says so in the reader's own language");
-  const sent = h.f.requests.length;
-  await agents.browserHandedBack(session);
-  const { runs } = (await h.f.call<{ runs: unknown[] }>(h.projectId, url)).body;
-  assert.deepEqual([h.f.requests.length, runs.length], [sent, 2]);
-});

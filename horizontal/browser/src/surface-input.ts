@@ -162,6 +162,10 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         }
         await round.settle(); return;
       }
+      case "viewport":
+        round.mark(readWorkbenchText(action.mobile ? "workbench.browser.step.width-phone" : "workbench.browser.step.width", undefined, textArgs({ origin, width: String(action.width) })), null);
+        await round.page.layOut(action, session.assertCurrent);
+        await round.settle(); return;
       case "wait":
         round.mark(readWorkbenchText("workbench.browser.step.wait", undefined, textArgs({ seconds: String(Math.round(Math.min(action.ms, 10_000) / 100) / 10) })), null);
         await wait(session, Math.max(0, Math.min(action.ms, 10_000))); return;

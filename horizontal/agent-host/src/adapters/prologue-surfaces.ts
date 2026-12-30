@@ -1,6 +1,6 @@
 import { type ExactRef, type Runtime, type UiAction, type UiExpectedTarget, type UiSurface, createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf, type EffectKind, type PolicyRule } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_BUSY, SURFACE_READONLY } from "../run-prompts.js";
+import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_READONLY, SURFACE_WORDS } from "../run-prompts.js";
 import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -9,7 +9,8 @@ import { type ReviewDecisionControl, reviewField, reviewText, surfacePermission 
 import type { PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { deliverDesktopAct, describeBrowserAction, describeDesktopAction, surfaceActionWords, type SurfaceReviewDetail } from "./prologue-surface-review-words.js";
 import { SURFACE_TOOLS } from "../tool-catalog.js";
-import type { AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { UnheardWords, waitForSurface } from "./prologue-surface-wait.js";
+import type { AgentSurfaceWait, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 
@@ -30,6 +31,7 @@ async function hostAction(action: UiAction, readResourceText: (ref: ExactRef<"re
     case "scroll": return { what: "scroll", x: action.x, y: action.y, dx: action.dx, dy: action.dy };
     case "drag": return { what: "drag", x: action.x, y: action.y, to_x: action.toX, to_y: action.toY };
     case "hover": return { what: "hover", x: action.x, y: action.y };
+    case "viewport": return { what: "viewport", width: action.width, mobile: action.mobile };
     case "app": return { what: "app", app: action.app };
     case "menu": return { what: "menu", path: [...action.path] };
   }
@@ -98,8 +100,6 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
     catch (error) {
       const failure = refusal(error);
       if (surfaceRefusalOf(failure) || isPrologueError(failure)) throw failure;
-      // The browser's driver answers so while another round holds the page: nothing ran, and this round goes on.
-      if (failure instanceof ActionError && failure.code === "browser.busy") throw createPrologueError("UI_TARGET_UNAVAILABLE", toolReply(SURFACE_BUSY, selectPrompt));
       if (failure instanceof ActionError && failure.code === "actions.forbidden") {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(SURFACE_DENIED, selectPrompt));
       }
@@ -217,6 +217,8 @@ export function surfaceRules(): PolicyRule[] {
     { source: "runtime", effect: "allow", match: { what: "surface", action: "observe" } },
     // Waiting changes nothing on the page, so it is not asked about (user decision, specs/post-merge-review PMR-29).
     { source: "runtime", effect: "allow", match: { what: "surface", action: "wait" } },
+    // Nor does how wide it is laid out here: the site hears of a window of another size.
+    { source: "runtime", effect: "allow", match: { what: "surface", action: "viewport" } },
     ...ASKED_ACTIONS.map(action => ({ source: "runtime" as const, effect: "ask" as const, match: { what: "surface" as const, action } })),
   ];
 }
@@ -233,6 +235,8 @@ export interface SurfaceAttachment {
   /** The desk's target id when the desktop is attached, so the round's record knows its calls are desktop steps. */
   readonly desktop_target?: string;
   readonly sight?: RoundSight;
+  /** What the person wrote to the round and it was not given yet: the round's control says so, and a look that waits stops waiting for it. */
+  readonly words?: UnheardWords;
   /** Bound to this exact attachment, not the session's later current round. */
   noteRun(runId: string): void;
   release(ended?: HostSurfaceRoundEnd): Promise<void>;
@@ -242,7 +246,7 @@ export interface PrologueSurfaces {
   /**
    * Attach the surfaces this round may use: its conversation's browser page, the one desktop desk, or both. A read-only round
    * only looks. Attaching takes neither: the driver gives its page or computer to the first round that looks, until that round
-   * ends, and tells any other that it is taken. `allowed` is asked again before each look and act.
+   * ends, and any other waits for it (`beforeLook`). `allowed` is asked again before each look and act.
    */
   attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly vision?: boolean; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt; /** The session the conversation began in; this one when it says nothing. */ readonly conversation?: string }): Promise<SurfaceAttachment>;
   /** Capture the SDK's original plan and its exact attached driver once for this card. */
@@ -253,6 +257,11 @@ export interface PrologueSurfaces {
    * kept for the person on the way, or the look fails.
    */
   redact(bytes: Uint8Array): Promise<Uint8Array>;
+  /**
+   * Holds a look back while the interface it is of is the person's or another round's (`waitForSurface`). Answers null once the look may go
+   * ahead, and otherwise why there is none, for the model.
+   */
+  beforeLook(sessionRefId: string, targetId: string, signal: AbortSignal | undefined): Promise<string | null>;
   /** The step whose look begins now. A round's looks come one after another, so a screenshot is of the last one named. */
   looking(sessionRefId: string, step: SurfaceLook): void;
   /** The live run of this session that was given the panel. */
@@ -275,6 +284,8 @@ interface SurfaceRound extends ReviewDecisionControl {
   readonly session: string;
   look?: SurfaceLook;
   readonly sight: RoundSight;
+  readonly words: UnheardWords;
+  readonly selectPrompt: SelectPrompt | undefined;
   readonly bindings: SurfaceBinding[];
   readonly run: string | undefined;
   current(): boolean;
@@ -283,13 +294,13 @@ interface SurfaceRound extends ReviewDecisionControl {
 }
 
 /** Session serialization belongs to the adapter; this holds only that round's attached SDK targets. */
-function surfaceRound(session: string, control: ReviewDecisionControl, sight: RoundSight,
+function surfaceRound(session: string, control: ReviewDecisionControl, sight: RoundSight, selectPrompt: SelectPrompt | undefined,
   named: (round: SurfaceRound) => void, retired: (round: SurfaceRound) => void, settled: (round: SurfaceRound) => void): SurfaceRound {
   let live = true, run: string | undefined, releasing: Promise<void> | undefined;
   let authority: ReviewDecisionControl | undefined = control;
   const bindings: SurfaceBinding[] = [];
   const round: SurfaceRound = {
-    session, sight, bindings, get run() { return run; },
+    session, sight, words: new UnheardWords(), selectPrompt, bindings, get run() { return run; },
     assertCurrent() {
       if (!live || !authority) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(authority.assertCurrent());
@@ -355,7 +366,9 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
 export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: PrologueSurfacePorts,
   readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean,
   /** A browser screenshot a round took, for the person to see in its conversation (prologue-pictures.ts). The computer keeps its own record of its looks. */
-  keep?: (session: string, shot: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void) => Promise<void>): PrologueSurfaces {
+  keep?: (session: string, shot: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void) => Promise<void>,
+  /** Hears what a round waits for before its look, and that it no longer does, so its conversation can say so. */
+  waits?: (runId: string, waiting: AgentSurfaceWait | null) => void): PrologueSurfaces {
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
   const rounds = new Set<SurfaceRound>();
   let closed = false;
@@ -387,7 +400,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       const round = surfaceRound(session.ref.id, {
         assertCurrent() { requireOpen(); requireSynchronous(options.control.assertCurrent()); },
         beforeEffect: () => options.control.beforeEffect(),
-      }, { reads: options.vision === true, given: false }, item => { runs.set(item.run!, item); }, item => {
+      }, { reads: options.vision === true, given: false }, options.selectPrompt, item => { runs.set(item.run!, item); }, item => {
         if (sessions.get(item.session) === item) sessions.delete(item.session);
         if (item.run && runs.get(item.run) === item) runs.delete(item.run);
       }, item => { rounds.delete(item); });
@@ -411,7 +424,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         return { tools: !present.length ? [] : options.readOnly ? SURFACE_TOOL_NAMES.filter(name => name !== "surface-act") : SURFACE_TOOL_NAMES,
           notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}),
           ...(readObservationText ? { readObservationText } : {}),
-          sight: round.sight, noteRun: round.noteRun, release: round.release };
+          sight: round.sight, words: round.words, noteRun: round.noteRun, release: round.release };
       } catch (error) {
         try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "Surface binding and cleanup failed"); }
         throw error;
@@ -436,6 +449,13 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       const round = runs.get(runId);
       return !!round && round.session === sessionRefId && round.current()
         && round.bindings.some(binding => binding.driver.kind === kind && binding.current());
+    },
+    async beforeLook(session, targetId, signal) {
+      const round = sessions.get(session), binding = round?.bindings.find(item => item.target.id === targetId);
+      if (!round || !binding) return null;
+      const outcome = await waitForSurface(binding.driver, binding.context, { signal, current: binding.current, words: round.words,
+        tell: waiting => { if (round.run) waits?.(round.run, waiting); } });
+      return outcome === "words" ? toolReply(SURFACE_WORDS, round.selectPrompt) : null;
     },
     looking(session, step) {
       const round = sessions.get(session);

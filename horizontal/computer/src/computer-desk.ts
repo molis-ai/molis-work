@@ -2,7 +2,7 @@ import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
-import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd, HostSurfaceWait } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { eachListener, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { DesktopActionRiskAssessor } from "./desktop-action-risk.js";
@@ -108,6 +108,8 @@ export class ComputerDesk implements DeskContext {
   private readonly unsubscribe: () => void;
   private readonly unsubscribeRevoked: () => void;
   private readonly surfaceDriver: ComputerDriver;
+  /** One object for every round, whichever is given the computer. */
+  private readonly offered: HostSurfaceDriver;
 
   readonly helper: ComputerHelper;
   readonly settings: ComputerSettingsView;
@@ -120,6 +122,7 @@ export class ComputerDesk implements DeskContext {
     this.unsubscribe = options.helper.on(event => this.heard(event));
     this.unsubscribeRevoked = options.onRevoked?.(event => this.revoked(event)) ?? (() => {});
     this.surfaceDriver = new ComputerDriver(this);
+    this.offered = { ...this.surfaceDriver.surface(), waitsFor: control => this.waitsFor(control), onWaitChanged: listener => this.onState(listener) };
   }
 
   private abortAssessments(reason: Error): void {
@@ -174,6 +177,13 @@ export class ComputerDesk implements DeskContext {
     this.letGo(lease, "stopped");
   }
 
+  /** What `control` waits for before it can look: the person, who paused or took over, or the round that has the computer. Anything else the look itself says. */
+  waitsFor(control: HostSurfaceContext): HostSurfaceWait | null {
+    if (this.closed || !this.settings.enabled) return null;
+    if (this.mode === "paused" || this.mode === "taken-over") return "person";
+    return this.lease && this.lease.control !== control && !this.lease.control.withdrawn?.() ? "turn" : null;
+  }
+
   assertReady(control: HostSurfaceContext): void {
     this.assertCurrent(control);
     if (this.lease?.control !== control || this.lease.monitoredGeneration !== this.helper.generation || !this.helper.ready) throw refused("driver-unavailable", "Input monitor not confirmed", { key: "common.error.unavailable" });
@@ -205,7 +215,7 @@ export class ComputerDesk implements DeskContext {
 
   onState(listener: (state: ComputerState) => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   onFrame(listener: (png: Buffer) => void): () => void { this.frameListeners.add(listener); return () => { this.frameListeners.delete(listener); }; }
-  driver(): HostSurfaceDriver { return this.surfaceDriver.surface(); }
+  driver(): HostSurfaceDriver { return this.offered; }
 
   async refreshFrame(): Promise<void> {
     const lease = this.lease, target = this.targetApp;
@@ -344,7 +354,7 @@ export class ComputerDesk implements DeskContext {
     if (this.mode === "taken-over" || this.mode === "paused")
       return refused("person-present", "Computer control paused or taken over", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" });
     if (this.lease && this.lease.control !== control)
-      return refused("driver-unavailable", "Computer held by another task", { key: "workbench.computer.error.busy" });
+      return refused("person-present", "Computer held by another task", { key: "workbench.computer.error.busy" });
     return null;
   }
 

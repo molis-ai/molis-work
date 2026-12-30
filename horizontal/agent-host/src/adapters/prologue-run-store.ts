@@ -187,6 +187,12 @@ export class PrologueRunStore {
       record.state.pictures = [...record.state.pictures ?? [], picture];
       this.publish(run);
     });
+    runtime.listenSurfaceWaits?.((run, waiting) => {
+      const record = this.#runs.get(run);
+      if (!record) return;
+      if (waiting) record.state.surface_wait = waiting; else delete record.state.surface_wait;
+      this.publish(run);
+    });
     runtime.listenChecks?.((run, checks) => {
       const record = this.#runs.get(run);
       if (!record) return;
@@ -503,6 +509,7 @@ export class PrologueRunStore {
       }])],
       activity: [...record.state.activity],
       ...(record.state.pictures ? { pictures: record.state.pictures } : {}),
+      ...(record.state.surface_wait || record.view.surface_wait ? { surface_wait: record.state.surface_wait } : {}),
       ...(record.state.checks ? { checks: record.state.checks } : {}),
       command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,

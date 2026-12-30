@@ -437,8 +437,6 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
 
 interface BrowserSocketOptions {
   readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
-  /** The person gave the page back to the round of this session, which they had taken it from. */
-  readonly onHandback?: (sessionId: string) => void;
 }
 
 /** The shape of a session's id. It only names a page within the project that was checked, so one nobody has is a blank page of the person's. */
@@ -451,7 +449,6 @@ const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
 interface BrowserSocketSession {
   readonly ws: WebSocket;
   readonly browsers: () => BrowserHost;
-  readonly options: BrowserSocketOptions;
   readonly listener: BrowserListener;
   readonly isClosed: () => boolean;
   readonly authorityValid: () => boolean;
@@ -459,25 +456,20 @@ interface BrowserSocketSession {
   readonly enqueueInput: (task: () => Promise<void>) => Promise<void>;
 }
 
-/** The person uses the page while AI drives it (spec D09): the AI yields first. */
-function takeOver(page: BrowserPage): void {
-  if (page.controlMode === "assistant") page.setControl({ ...page.snapshot().control, mode: "taken-over", activity: null });
-}
-
 async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activePage: BrowserPage, message: BrowserClientMessage): Promise<void> {
-  const { ws, browsers, options, listener, isClosed, authorityValid, currentPage, enqueueInput } = session;
+  const { ws, browsers, listener, isClosed, authorityValid, currentPage, enqueueInput } = session;
   switch (message.type) {
     case "visible": activePage.setVisible(listener, !!message.visible); return;
     case "resize": await activePage.resize(message.viewport); return;
     case "navigate": {
-      takeOver(activePage);
+      activePage.personActs();
       if (message.search_engine !== undefined) browsers().search.select(message.search_engine);
       const result = await activePage.navigate(message.input);
       if (result?.query !== undefined) sendSocketMessage(ws, { type: "choose-search-engine", input: message.input, engines: browsers().search.choices });
       return;
     }
-    case "history": takeOver(activePage); await activePage.history(message.delta === 1 ? 1 : -1); return;
-    case "reload": takeOver(activePage); await activePage.reload(); return;
+    case "history": activePage.personActs(); await activePage.history(message.delta === 1 ? 1 : -1); return;
+    case "reload": activePage.personActs(); await activePage.reload(); return;
     case "stop": await activePage.stop(); return;
     case "restart": await browsers().restart(); return;
     case "popup-close": await activePage.closePopup(); return;
@@ -486,9 +478,8 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
       return;
     case "handback": {
       if (activePage.controlMode !== "taken-over") return;
-      const { work_id } = activePage.snapshot().control;
-      activePage.setControl({ mode: "person", work_id: null, activity: null });
-      if (work_id) options.onHandback?.(work_id);
+      // The round that waits for it hears of that itself, and looks anew (`waitsFor`).
+      activePage.handBack();
       return;
     }
     case "mouse": case "key": case "text": case "compose": case "copy": case "lift":
@@ -505,9 +496,12 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
           if (isClosed() || currentPage() !== activePage || !authorityValid()) return;
           if (what) { sendSocketMessage(ws, { type: "lifted", held: true, ...what }); return; }
         }
-        if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
-        takeOver(activePage);
-        await activePage.input(message.type === "lift" ? message.key : message);
+        const input = message.type === "lift" ? message.key : message;
+        const looking = input.type === "mouse" && (input.event === "move" || input.event === "wheel");
+        // The person's pointer over a page AI is using is not the page's to hear. A page that is scrolled is looked at anew (`scrollCount`).
+        if (looking && (input as { event: string }).event === "move" && activePage.controlMode === "assistant") return;
+        if (!looking && activePage.personActs((input.type === "mouse" || input.type === "key") && input.event === "down" ? "down" : "rest")) return;
+        await activePage.input(input);
       });
       return;
     case "dialog": await activePage.answerDialog(String(message.id), !!message.accept, message.prompt_text); return;
@@ -576,7 +570,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
     detach = page.attach(listener, message.viewport);
   };
   const session: BrowserSocketSession = {
-    ws, browsers, options, listener,
+    ws, browsers, listener,
     isClosed: () => closed,
     authorityValid: () => Boolean(authority?.valid()),
     currentPage: () => page,

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentReviewQueue, createPrologueNodeAdapter, SURFACE_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { browserErrors } from "@molis-ai/molis-work-service-browser";
 import {
   PrologueApprovalBridge,
@@ -148,13 +148,14 @@ function claimedOnFirstLook(surface: HostSurfaceDriver): HostSurfaceDriver {
   return Object.assign(surface, {
     async identity(context: HostSurfaceContext) {
       const found = await identity(context);
-      if (holder && holder !== context) throw browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
+      if (holder && holder !== context) throw Object.assign(browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" }), { refusal: "person-present" });
       holder = context; return found;
     },
     async release(context: HostSurfaceContext) { if (holder === context) holder = undefined; await release!(context); },
   });
 }
-const busy = (error: unknown) => (error as { code?: string }).code === "UI_TARGET_UNAVAILABLE" && (error as Error).message.includes(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "browser.busy")!.body);
+/** The driver's own answer when a look came without its wait: the model is told to look once more, and that look waits (`waitForSurface`). */
+const busy = (error: unknown) => (error as { code?: string }).code === "UI_SURFACE_REFUSED" && (error as { reason?: string }).reason === "person-present";
 
 test("APR-11: two rounds are offered the browser; the one that looks second is told it is taken, keeps its tools and gets it once the first ends", async t => {
   const page = driver(), f = assembly(t, claimedOnFirstLook(page.surface)), old = authority();

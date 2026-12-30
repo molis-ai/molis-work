@@ -21,11 +21,13 @@ export type HostSurfaceAction =
   | { readonly what: "wait"; readonly ms: number }
   | { readonly what: "upload"; readonly from: readonly string[] }
   | { readonly what: "download"; readonly to: readonly string[] }
-  /** Desktop: scroll at a point of the observed frame; positive dy shows what is further down. */
+  /** Scroll at a point of the observed frame; positive dy shows what is further down. */
   | { readonly what: "scroll"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
-  /** Desktop: press at one point and release at another, both on the same app. */
+  /** Press at one point and release at another, both on the same page or app. */
   | { readonly what: "drag"; readonly x: number; readonly y: number; readonly to_x: number; readonly to_y: number }
   | { readonly what: "hover"; readonly x: number; readonly y: number }
+  /** Browser: lay the page out this many points wide, as a phone would when `mobile`, until the round ends or the person takes the page. */
+  | { readonly what: "viewport"; readonly width: number; readonly mobile: boolean }
   /** Desktop: make this app (bundle id) the one the desktop surface looks at and acts on, opening it when needed. */
   | { readonly what: "app"; readonly app: string }
   /** Desktop: choose a menu item of the current app by its titles from the menu bar down. */
@@ -63,6 +65,12 @@ export function isHostSurfaceRefusal(error: unknown): error is HostSurfaceRefusa
 
 /** How the round that used a surface ended, as its run settled: a person or the Host stopping it is `stopped`. */
 export type HostSurfaceRoundEnd = "completed" | "failed" | "stopped";
+
+/**
+ * What a round has to wait for before it may look, with nothing wrong: `person`, who took the interface from it and has not handed it back;
+ * `pause`, the person is using it and it is theirs until they have left it alone for a moment; `turn`, another round has it.
+ */
+export type HostSurfaceWait = "person" | "pause" | "turn";
 
 /** Trusted, in-process control fixed to one original round. Object identity also identifies its exact driver lease. */
 export interface HostSurfaceContext {
@@ -130,6 +138,10 @@ export interface HostSurfaceDriver {
    * fields. The Agent Host's redactor refuses any other screenshot (spec D10).
    */
   masked(bytes: Uint8Array): boolean;
+  /** What this round waits for before its next look; null when it may look now, or when waiting would not help and the look says why. */
+  waitsFor?(context: HostSurfaceContext): HostSurfaceWait | null;
+  /** Hears when the answer to `waitsFor` may be another. A pause that runs out is not told: it is asked again by the clock. */
+  onWaitChanged?(listener: () => void): () => void;
   /** Desktop: whether looking and acting may happen at all right now; null when nothing stands in the way. */
   readiness?(context: HostSurfaceContext): Promise<{ readonly refusal: HostSurfaceRefusal; readonly detail: string } | null>;
   /**

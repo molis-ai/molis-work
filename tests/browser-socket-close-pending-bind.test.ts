@@ -45,7 +45,6 @@ interface Harness {
 async function harness(
   t: TestContext,
   immediate: Record<string, boolean> = {},
-  extra: { onHandback?: (sessionId: string) => void } = {},
 ): Promise<Harness> {
   // A real host and real pages that never start Chrome: binding is recorded instead of reaching a browser.
   const home = await mkdtemp(join(tmpdir(), "browser-socket-close-"));
@@ -85,7 +84,7 @@ async function harness(
     return emit.call(this, event, ...rest);
   });
   const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
-  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists, ...extra });
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   // Upgraded sockets are no longer the HTTP server's connections: end the clients first, or `close` waits on them.
   const clients = new Set<WebSocket>();
@@ -207,8 +206,8 @@ test("P1-F1: closing while a queued attach(late) and navigate/takeover are pendi
   assert.equal(h.host.existingPage("late"), undefined);
 });
 
-test("the person taking the page over makes the AI yield at once; handing it back names the session it was taken from, once", async t => {
-  const returned: string[] = [], h = await harness(t, { held: true }, { onHandback: session => { returned.push(session); } });
+test("the person taking the page over makes the AI yield at once, and handing it back leaves it free for the AI that waits for it", async t => {
+  const h = await harness(t, { held: true });
   const { ws } = await h.connect();
   sendTo(ws, { type: "attach", project_id: "held", viewport: { width: 800, height: 600 } } as BrowserClientMessage);
   await until(() => h.pages.get("held")?.listeners.size === 1, "the page to attach");
@@ -218,14 +217,33 @@ test("the person taking the page over makes the AI yield at once; handing it bac
   sendTo(ws, { type: "handback" });
   sendTo(ws, { type: "navigate", input: "https://example.com" });
   await until(() => modes.length === 1, "the person's own navigation");
-  assert.deepEqual(modes, ["taken-over"], "the AI yielded before the person's step ran");
-  assert.deepEqual(returned, [], "nothing is handed back while the AI still has the page");
-  sendTo(ws, { type: "handback" });
+  assert.deepEqual(modes, ["taken-over"], "the AI yielded before the person's step ran, and there was nothing to hand back before");
   sendTo(ws, { type: "handback" });
   await until(() => page.controlMode === "person", "the page to be handed back");
-  sendTo(ws, { type: "navigate", input: "https://example.com" });
-  await until(() => modes.length === 2, "what followed the hand-back");
-  assert.deepEqual(returned, ["session-1"]);
+  assert.equal(page.personAt, 0, "what the person did before handing it back is no reason to wait any longer");
+});
+
+test("Decision 138: the click or key that takes the page from the AI is not the page's to hear; the one after it is, and scrolling takes nothing", async t => {
+  const h = await harness(t, { held: true });
+  const { ws } = await h.connect();
+  sendTo(ws, { type: "attach", project_id: "held", viewport: { width: 800, height: 600 } } as BrowserClientMessage);
+  await until(() => h.pages.get("held")?.listeners.size === 1, "the page to attach");
+  const page = h.host.existingPage("held")!, heard: string[] = [];
+  t.mock.method(page, "input", async (message: BrowserClientMessage) => { heard.push("event" in message ? `${message.type}:${message.event}` : message.type); });
+  const mouse = (event: "down" | "up" | "move" | "wheel") => sendTo(ws, { type: "mouse", event, x: 5, y: 5, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
+  const key = (event: "down" | "up") => sendTo(ws, { type: "key", event, key: "a", code: "KeyA", key_code: 65, text: "a", modifiers: 0 });
+  const using = () => page.setControl({ mode: "assistant", work_id: "session-1", activity: null });
+  using();
+  mouse("move"); mouse("wheel");
+  await until(() => heard.length === 1, "the scrolling");
+  assert.deepEqual([heard.splice(0), page.controlMode], [["mouse:wheel"], "assistant"]);
+  mouse("down"); mouse("up"); mouse("down"); mouse("up");
+  await until(() => heard.length === 2, "the second click");
+  assert.deepEqual([heard.splice(0), page.controlMode], [["mouse:down", "mouse:up"], "taken-over"]);
+  using();
+  key("down"); key("up"); key("down"); key("up");
+  await until(() => heard.length === 2, "the second key");
+  assert.deepEqual(heard, ["key:down", "key:up"]);
 });
 
 // BL-side-browser-socket-drops-last-frame: frames that come while two are still being written are not lost wholesale.

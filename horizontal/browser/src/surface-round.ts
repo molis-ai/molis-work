@@ -41,7 +41,7 @@ export class BrowserSurfaceRound {
     requireSynchronous(this.context.assertCurrent());
     if (!this.live) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
     if (!this.enabled()) throw new ActionError("actions.forbidden", "Assistant browser access disabled", { text_key: "workbench.side-panel-browser.assistant-no-longer-uses-side-panel-browser" });
-    if (this.page.controlMode === "taken-over") throw browserErrors.load_failed("Person took over the browser", { key: "workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand" });
+    if (this.page.controlMode === "taken-over") throw Object.assign(browserErrors.load_failed("Person took over the browser", { key: "workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand" }), { refusal: "person-present" as const });
     const state = this.page.snapshot();
     if (this.page.sourceKnown && !state.origin && state.url !== "") throw browserErrors.load_failed("Page has no web origin", { key: "workbench.browser.error.unsupported-page" });
     if (this.blocked(state.origin)) throw new ActionError("actions.forbidden", "Assistant access to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });
@@ -64,6 +64,9 @@ export class BrowserSurfaceRound {
     original();
     const session = await this.page.session(original);
     original(); session.assertCurrent();
+    // A phone shrinks a page that is wider than its screen until all of it shows, and then a place on the page is not that place on the
+    // screen. Unshrunk, the two are one, and what runs off the screen is seen to.
+    if (this.page.asPhone) { await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 }); original(); session.assertCurrent(); }
     if (expected && (expected.identity !== this.identity(session.targetId) || expected.scope !== (this.page.snapshot().origin || "about:blank"))) {
       throw browserErrors.load_failed("Observed page or origin changed", { key: "workbench.prologue.error.surface-changed" });
     }
@@ -145,6 +148,7 @@ export class BrowserSurfaceRound {
     if (!this.live) return;
     this.live = false; this.observation = undefined; clearTimeout(this.idle); this.screens.length = 0; this.releaseControl();
     await this.drainInputs();
+    await this.page.layOut(null).catch(() => undefined);
     await this.nodes.clear();
   }
 }

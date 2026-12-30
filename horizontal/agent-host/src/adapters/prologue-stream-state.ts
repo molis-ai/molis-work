@@ -78,6 +78,8 @@ export interface PrologueStreamState {
   command_calls: string[];
   tool_previews?: AgentRunView["tool_previews"];
   command_preview?: AgentRunView["command_preview"];
+  /** What the round waits for before its next look; the Host says so, no event of the runtime's. */
+  surface_wait?: AgentRunView["surface_wait"];
   /** What the round took of a page for the person, oldest first. */
   pictures?: AgentRunView["pictures"];
   checks?: AgentRunView["checks"];

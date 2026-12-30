@@ -106,7 +106,7 @@ test("the person takes the page after a click has landed, while it is still load
   assert.equal(f.told().length, before);
 });
 
-const SITE = `<!doctype html><title>Gestures</title><style>body{margin:0;height:3000px}#card{position:absolute;left:40px;top:40px;width:100px;height:40px;background:#ccc}
+const SITE = `<!doctype html><title>Gestures</title><meta name="viewport" content="width=device-width"><style>body{margin:0;height:3000px}#card{position:absolute;left:40px;top:40px;width:100px;height:40px;background:#ccc}
 #zone{position:absolute;left:300px;top:20px;width:160px;height:90px;background:#eee}#track{position:absolute;left:40px;top:160px;width:300px;height:20px;background:#ddd}
 #knob{position:absolute;left:0;top:0;width:20px;height:20px;background:#333}#menu{position:absolute;left:40px;top:240px;width:120px;height:30px}#more{display:none}#menu:hover #more{display:block}</style>
 <div id="card" draggable="true">card</div><div id="zone">zone</div><div id="track"><div id="knob"></div></div><div id="menu">menu<span id="more">more</span></div>
@@ -138,4 +138,42 @@ test("in a real Chrome a round drops a card, pulls a slider, opens a hover menu 
   await performSurface(driver, { what: "scroll", x: 400, y: 300, dx: 0, dy: 500 }, round);
   assert.equal(await read("scrollY"), 500);
   await assert.rejects(performSurface(driver, { what: "hover", x: 80, y: 250 }, round), scrolled);
+});
+
+test("in a real Chrome a round looks at the page as a desktop and as a phone shows it, and the person has it back as it was", { timeout: 90_000 }, async t => {
+  const chrome = locateTestChrome(); assert.ok(chrome, "a dedicated test browser is required");
+  const home = await mkdtemp(join(tmpdir(), "browser-widths-"));
+  const site = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(SITE); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  const browsers = new BrowserHost({ homeDirectory: home, locate: () => ({ path: chrome, name: basename(chrome) }) });
+  t.after(async () => { await browsers.close(); site.close(); await rm(home, { recursive: true, force: true, maxRetries: 3 }); });
+  const page = browsers.page("widths");
+  t.after(page.attach({ state: () => undefined, frame: () => undefined }, { width: 420, height: 700, dpr: 1 }));
+  await page.navigate(`http://127.0.0.1:${(site.address() as AddressInfo).port}/`);
+  const driver = createBrowserSurfaceDriver(page), round = surfaceContext("round"); t.after(() => driver.close());
+  const laid = async () => JSON.parse(String(await page.evaluate("JSON.stringify([visualViewport.width, visualViewport.height, matchMedia('(pointer: coarse)').matches])")));
+  for (let waited = 0; await page.evaluate("!!window.log && document.readyState") !== "complete" && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(await laid(), [420, 700, false]);
+
+  await observeSurface(driver, "dom", round);
+  await performSurface(driver, { what: "viewport", width: 1280, mobile: false }, round);
+  assert.deepEqual(await laid(), [1280, 800, false]);
+  assert.deepEqual(page.snapshot().viewport, { width: 1280, height: 800 }, "the panel is told, and scales what it shows");
+  await page.resize({ width: 500, height: 700, dpr: 1 });
+  assert.deepEqual(await laid(), [1280, 800, false], "the person's panel changing size does not move it under the round");
+  await performSurface(driver, { what: "viewport", width: 390, mobile: true }, round);
+  // This page is wider than a phone, which would shrink it: a place on it is still the place that was seen.
+  await observeSurface(driver, "dom", round);
+  assert.deepEqual(await laid(), [390, 844, true]);
+  await performSurface(driver, { what: "drag", x: 50, y: 170, to_x: 250, to_y: 170 }, round);
+  assert.equal(await page.evaluate("log.at(-1)"), "knob:200px");
+
+  page.setControl({ mode: "taken-over", work_id: "round", activity: null });
+  for (let waited = 0; page.snapshot().viewport.width !== 500 && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(await laid(), [500, 700, false], "taken over, it is the person's size again");
+
+  page.setControl({ mode: "person", work_id: null, activity: null });
+  await performSurface(driver, { what: "viewport", width: 390, mobile: true }, round);
+  await driver.release!(round);
+  assert.deepEqual(await laid(), [500, 700, false], "and so it is when the round ends");
 });

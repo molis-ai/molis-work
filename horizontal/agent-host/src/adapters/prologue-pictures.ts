@@ -14,10 +14,17 @@ export const attemptPictures = (kept: readonly KeptPicture[]): AgentRunPicture[]
 
 interface Deps { readonly runtime: Pick<Runtime, "resources">; readonly state: Pick<RoundState, "pictureListeners">; readonly index: Pick<SessionIndexStore, "read" | "update"> }
 
-/** Tells the round's surfaces which step looks next. The runtime makes a round's looks one after another, never two at once. */
-export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => Pick<PrologueSurfaces, "looking"> | undefined): void {
-  runtime.hooks.register({ id: "molis-surface-look", event: "tool-before", blocking: true, toolFilter: ["surface-observe"], handler: ({ origin }) => {
-    if (origin?.session && origin.run && origin.toolCall) surfaces()?.looking(origin.session, { run_id: origin.run, call_id: origin.toolCall });
+/**
+ * Before each look: it waits here while the page or the computer is the person's or another round's, for as long as that lasts, and the round's
+ * surfaces are told which step looks next. The runtime makes a round's looks one after another, never two at once.
+ */
+export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => Pick<PrologueSurfaces, "looking" | "beforeLook"> | undefined): void {
+  runtime.hooks.register({ id: "molis-surface-look", event: "tool-before", blocking: true, toolFilter: ["surface-observe"], timeoutMs: Infinity, handler: async ({ origin, input, signal }) => {
+    if (!origin?.session) return { kind: "allow" };
+    const target = (input as { target?: unknown } | null)?.target;
+    const why = typeof target === "string" ? await surfaces()?.beforeLook(origin.session, target, signal) : null;
+    if (why) return { kind: "deny", why };
+    if (origin.run && origin.toolCall) surfaces()?.looking(origin.session, { run_id: origin.run, call_id: origin.toolCall });
     return { kind: "allow" };
   } });
 }

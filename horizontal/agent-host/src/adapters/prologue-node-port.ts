@@ -358,6 +358,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     listenSettledRuns(listen) { state.settledRuns.any.add(listen); return () => { state.settledRuns.any.delete(listen); }; },
     listenPictures(listen) { state.pictureListeners.add(listen); return () => { state.pictureListeners.delete(listen); }; },
+    listenSurfaceWaits(listen) { state.surfaceWaits.add(listen); return () => { state.surfaceWaits.delete(listen); }; },
     listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
     readPicture: (run, picture_id) => readPicture(deps, run, picture_id),
     listenPersonAsks(listen) { state.personAsks.add(listen); return () => { state.personAsks.delete(listen); }; },

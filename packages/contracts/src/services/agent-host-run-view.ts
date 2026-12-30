@@ -207,7 +207,7 @@ export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice 
  * conversation, another conversation given priority over shared files, a changed plan, the browser given back, that the round was told it
  * keeps repeating itself, or was reminded of something it did. Every page words these.
  */
-export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "browser-returned", "repeat", "execution-reminder"] as const;
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "repeat", "execution-reminder"] as const;
 export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
 export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
   (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
@@ -217,7 +217,7 @@ export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice 
  * wording, the fenced data and the ids the model reads are never part of a run's record.
  */
 export type AgentHostNoteFacts =
-  | { readonly notice: "review-declined" | "plan-updated" | "browser-returned" | "host-note" }
+  | { readonly notice: "review-declined" | "plan-updated" | "host-note" }
   | { readonly notice: "session-message" | "session-priority"; readonly other_session?: { readonly title: string } };
 
 export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
@@ -248,7 +248,6 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
   if (turn.notice === "session-message") return turn.other_session ? read("common.agent.note.session-message", { ...turn.other_session }) : read("common.agent.note.session-message-untitled");
   if (turn.notice === "session-priority") return turn.other_session ? read("common.agent.note.session-priority", { ...turn.other_session }) : read("common.agent.note.session-priority-untitled");
   if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
-  if (turn.notice === "browser-returned") return read("common.agent.note.browser-returned");
   if (turn.notice === "repeat") return turn.repeat && read(REPEAT_KEYS[turn.repeat.kind], { count: turn.repeat.count });
   if (turn.notice === "execution-reminder" && turn.reminder) {
     const { reminder } = turn;
@@ -578,6 +577,11 @@ export function agentRunForOthers({ pictures: _pictures, ...view }: AgentRunView
   return view;
 }
 
+export interface AgentSurfaceWait {
+  readonly surface: import("./ui-surfaces.js").HostSurfaceKind;
+  readonly for: import("./ui-surfaces.js").HostSurfaceWait;
+}
+
 export interface AgentRunView {
   /** Accepted arguments of this round's latest result submission. A later failed submission clears it. */
   submitted_result?: Record<string, unknown>;
@@ -606,6 +610,8 @@ export interface AgentRunView {
   command_preview?: { call_id: string; command_id: string; bytes: number; tail: readonly string[] };
   /** The pictures the round took for the person, oldest first. Absent while there are none. */
   pictures?: readonly AgentRunPicture[];
+  /** What the round's next look at the page or the computer waits for. Absent while it waits for nothing; the round stays `running`, and stopping it or writing to it acts at once. */
+  surface_wait?: AgentSurfaceWait;
   /** What the person's checks came to in this round. Absent while none ran and none waits to be looked at. */
   checks?: import("./agent-host-checks.js").AgentRoundChecks;
   /** References to durable command facts, not inferred from assistant text. */

@@ -297,6 +297,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
       at.compactionConnection.pending = undefined;
     }
     observeSupplement(event);
+    if (event.type === "steer-applied" || event.type === "steer-withdrawn") at.surface.words?.over(event.steerId);
     at.reminders?.observe(event);
     deps.folderChecks?.observe(input.session_id, started.run.ref.id, event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
@@ -441,7 +442,12 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         // taken by now, so a failed save costs only that.
         await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.switched_to = { provider_id: target.provider_id, model_id: target.model }; }).catch(() => undefined);
       },
-      steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
+      steer: async input => {
+        const taken = await deps.effects.untilInputReceipt(() => control.steer(input));
+        // Only the person's own words end a wait for the page: a note of the Host's is read whenever the round goes on.
+        if (input.source !== "app") at.surface.words?.accepted(taken.steerId);
+        return taken;
+      },
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
       subscribe(listener) {
         const controlSubscription = control.subscribe(listener), settledSubscription = deps.state.settledRuns.observe(started.run.ref.id, listener);

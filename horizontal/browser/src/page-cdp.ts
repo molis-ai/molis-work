@@ -30,14 +30,22 @@ export interface PageState {
   readonly host: BrowserHost;
   /** When it was last used, by the person or a round. */
   usedAt: number;
+  /** When the person last did something on it: a click, a key, an address. Scrolling and moving the pointer are only looking. */
+  personAt: number;
+  /** The rest of the click or key the person took it over with, which the page does not hear. */
+  takingOver: boolean;
   /** Rounds that hold it now, whatever they are doing: looking, thinking, or waiting for the person to approve a step. */
   rounds: number;
+  /** The sessions of the windows in it that are told fingers are used on them. */
+  readonly touched: Set<string>;
   /** Something was typed into the document that is open. */
   typed: boolean;
   stack: Layer[];
   starting: Promise<Layer> | null;
   readonly listeners: Map<BrowserListener, { visible: boolean }>;
   viewport: BrowserViewport;
+  /** How a round has it laid out instead, whatever the size of the panel, which then shows it scaled. Null: as the person sees it. */
+  layout: (Pick<BrowserViewport, "width" | "height"> & { readonly mobile: boolean }) | null;
   /** The viewport (including DPR) last confirmed applied to the active CDP target. */
   appliedViewport: BrowserViewport;
   url: string;
@@ -128,7 +136,7 @@ export function pageSnapshot(page: PageState): BrowserPageState {
     loading: page.loading,
     can_go_back: page.canGoBack,
     can_go_forward: page.canGoForward,
-    viewport: { width: (page.stack.length ? page.appliedViewport : page.viewport).width, height: (page.stack.length ? page.appliedViewport : page.viewport).height },
+    viewport: (({ width, height }) => ({ width, height }))(page.stack.length ? page.appliedViewport : laidOut(page)),
     popup_depth: Math.max(0, page.stack.length - 1),
     dialog: page.dialog,
     file_chooser: page.fileChooser ? { id: page.fileChooser.id, multiple: page.fileChooser.multiple } : null,
@@ -149,11 +157,19 @@ export function emitPageState(page: PageState): void {
   });
 }
 
+/** The size the page is laid out at, now or as soon as it runs. */
+const laidOut = (page: PageState): BrowserViewport => page.layout ? { width: page.layout.width, height: page.layout.height, dpr: page.viewport.dpr } : { ...page.viewport };
+
 export async function applyViewport(page: PageState, sessionId: string): Promise<void> {
-  const next = { ...page.viewport };
+  const next = laidOut(page), mobile = page.layout?.mobile === true;
   await page.connection!.send("Emulation.setDeviceMetricsOverride", {
-    width: next.width, height: next.height, deviceScaleFactor: next.dpr, mobile: false,
+    width: next.width, height: next.height, deviceScaleFactor: next.dpr, mobile,
   }, sessionId);
+  // A page asks for a finger as well as for a width: menus that wait for a pointer to rest on them are laid out otherwise on a phone.
+  if (mobile !== page.touched.has(sessionId)) {
+    await page.connection!.send("Emulation.setTouchEmulationEnabled", { enabled: mobile }, sessionId);
+    if (mobile) page.touched.add(sessionId); else page.touched.delete(sessionId);
+  }
   if (topLayer(page)?.sessionId === sessionId || page.pendingSessions.has(sessionId)) {
     page.appliedViewport = next;
   }
@@ -182,13 +198,13 @@ async function syncScreencast(page: PageState): Promise<void> {
   const top = topLayer(page);
   const wanted = !!top && [...page.listeners.values()].some(held => held.visible);
   if (!wanted) { await endScreencast(page); return; }
-  const key = `${top!.sessionId}:${page.viewport.width}x${page.viewport.height}@${page.viewport.dpr}`;
+  const { width, height, dpr } = laidOut(page), key = `${top!.sessionId}:${width}x${height}@${dpr}`;
   if (page.screencasting === key) return;
   await endScreencast(page);
   page.screencasting = key;
   await page.connection!.send("Page.startScreencast", {
     format: "jpeg", quality: 78, everyNthFrame: 1,
-    maxWidth: Math.round(page.viewport.width * page.viewport.dpr), maxHeight: Math.round(page.viewport.height * page.viewport.dpr),
+    maxWidth: Math.round(width * dpr), maxHeight: Math.round(height * dpr),
   }, top!.sessionId).catch(() => { page.screencasting = null; });
 }
 
@@ -433,8 +449,8 @@ function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
 async function dragInput(page: PageState, message: Point & { readonly event: Extract<BrowserClientMessage, { type: "mouse" }>["event"] }): Promise<boolean> {
   const { drag } = page;
   if (!drag || message.event === "down" || message.event === "wheel") return false;
-  const within = await drag.within;
-  const inside = isIn(within ?? { left: 0, top: 0, right: page.viewport.width, bottom: page.viewport.height }, message) && (!!within || !await otherSiteAt(page, drag.sessionId, message));
+  const within = await drag.within, { width, height } = laidOut(page);
+  const inside = isIn(within ?? { left: 0, top: 0, right: width, bottom: height }, message) && (!!within || !await otherSiteAt(page, drag.sessionId, message));
   if (message.event === "move") {
     if (inside) {
       if (!drag.over) await dragStep(page, drag, "dragEnter", message);

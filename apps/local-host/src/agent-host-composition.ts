@@ -7,7 +7,6 @@ import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/char
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import {
   AgentHost,
@@ -146,7 +145,6 @@ export interface AgentHostComposition {
    * The person gave the side panel's page back to the round of this session. A plugin's round still under way is told to look again; after
    * one that ended nothing starts. The Assistant's own page tells its work (`browser-handback.ts`).
    */
-  browserHandedBack(sessionId: string): Promise<void>;
   /** Synchronous count of currently live Prologue AI runs (never starts the runtime). */
   activeRunCount(): number;
   /** Unregisters the Capabilities this composition added. */
@@ -220,11 +218,6 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   const pluginReviews = createPluginReviewsPorts(options, agentHost, initialize, () => prologue);
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
-  const browserHandedBack = async (session_id: string) => {
-    if (!prologue?.surfaces) return;
-    const { owner } = await prologue.readSession({ runtime_id: "prologue", session_id });
-    if (owner.plugin_id !== ASSISTANT_PLUGIN_ID) await prologue.surfaces.handedBack(session_id);
-  };
   // C-09 (D-28): withdrawing the consent to run commands without a sandbox, from 「命令执行」 or the permissions list, stops the commands
   // still running without one before the withdrawal answers.
   const offUnsandboxedRevoked = options.localHost.permissions?.service.onRevoked((event, waitUntil) => {
@@ -273,7 +266,7 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   };
   const works: AgentWorks = new AgentWorks({ homeDirectory: home, agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking,
     unattended: ({ plugin_id, project_id }, work) => unattendedGrant(homePermissionServiceFor(home), project_id, plugin_id, work)?.createdAt ?? null });
-  return { resumeAgents, goOn: goPluginOn, taking, works, charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, browserHandedBack, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { resumeAgents, goOn: goPluginOn, taking, works, charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     closing.abort();

@@ -49,6 +49,10 @@ export interface BrowserPage {
   targetGone(targetId: string, crashed: boolean): void;
   adoptPopup(targetId: string, preAttached?: { sessionId: string; waitingForDebugger?: boolean }): Promise<void>;
   resize(viewport: BrowserViewport): Promise<void>;
+  /** A round lays the page out at another width; null: back to the person's. While it does, the person's own size only waits. */
+  layOut(as: { readonly width: number; readonly mobile: boolean } | null, assertCurrent?: () => void): Promise<void>;
+  /** A round has it laid out as on a phone. */
+  readonly asPhone: boolean;
   resolveAddress(input: string): { url: string } | { blocked: string } | { query: string };
   navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem; query?: string } | void>;
   history(delta: -1 | 1): Promise<void>;
@@ -88,6 +92,16 @@ export interface BrowserPage {
   /** A round scrolled it. The person's own scrolling is counted as it comes in. */
   scrolled(): void;
   setControl(control: PageControl): void;
+  /** The person gives back what they took. What they did last on it is no longer a reason to wait. */
+  handBack(): void;
+  /** When the person last did something on it (`Date.now()`); 0: never. */
+  readonly personAt: number;
+  /**
+   * The person acts on it. One that a round is using is theirs from now on, until they hand it back; a round that is thinking or waiting only
+   * finds that what it saw no longer stands. `gesture`: a click or a key, of which the first only takes the page and is not the page's to hear:
+   * then this answers true, as it does for what is left of that click or key.
+   */
+  personActs(gesture?: "down" | "rest"): boolean;
   emit(): void;
 }
 
@@ -199,7 +213,7 @@ function attachPageListener(state: PageState, listener: BrowserListener, viewpor
   state.viewport = next;
   listener.state(pageSnapshot(state));
   void ensurePage(state).then(async top => {
-    if (state.appliedViewport.width !== state.viewport.width || state.appliedViewport.height !== state.viewport.height || state.appliedViewport.dpr !== state.viewport.dpr) {
+    if (state.layout ? state.appliedViewport.dpr !== state.viewport.dpr : state.appliedViewport.width !== state.viewport.width || state.appliedViewport.height !== state.viewport.height || state.appliedViewport.dpr !== state.viewport.dpr) {
       await applyViewport(state, top.sessionId);
       emitPageState(state);
     }
@@ -210,6 +224,15 @@ function attachPageListener(state: PageState, listener: BrowserListener, viewpor
   });
   // Whoever was dragging on it says no more.
   return () => { state.listeners.delete(listener); void callOffDrag(state).catch(() => undefined); void refreshScreencast(state); };
+}
+
+async function relayPage(state: PageState): Promise<void> {
+  const top = topLayer(state);
+  if (top && state.connection) {
+    await applyViewport(state, top.sessionId);
+    await refreshScreencast(state);
+  }
+  emitPageState(state);
 }
 
 async function pageHistoryStep(state: PageState, delta: -1 | 1): Promise<void> {
@@ -308,7 +331,7 @@ async function choosePageFiles(state: PageState, id: string, files: readonly str
 
 export function createBrowserPage(projectId: string, conversation: string | null, host: BrowserHost): BrowserPage {
   const state: PageState = {
-    projectId, conversation, usedAt: 0, rounds: 0, typed: false, away: false, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
+    projectId, conversation, usedAt: 0, personAt: 0, takingOver: false, rounds: 0, typed: false, away: false, layout: null, touched: new Set(), host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false, status: "stopped",
     problem: null, dialog: null, fileChooser: null, downloads: new Map(),
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0, scrolls: 0,
@@ -332,6 +355,7 @@ export function createBrowserPage(projectId: string, conversation: string | null
     get pixelRatio() { return state.appliedViewport.dpr; },
     get takeoverCount() { return state.takeovers; },
     get scrollCount() { return state.scrolls; },
+    get asPhone() { return state.layout?.mobile === true; },
     owns: targetId => state.stack.some(layer => layer.targetId === targetId),
     adopting: targetId => state.pendingTargets.has(targetId),
     snapshot: () => pageSnapshot(state),
@@ -365,14 +389,17 @@ export function createBrowserPage(projectId: string, conversation: string | null
     targetGone: (targetId, crashed) => handleTargetGone(state, targetId, crashed),
     adoptPopup: (targetId, preAttached) => adoptPopup(state, targetId, preAttached),
     async resize(viewport) {
-      const next = clampViewport(viewport);
-      state.viewport = next;
-      const top = topLayer(state);
-      if (top && state.connection) {
-        await applyViewport(state, top.sessionId);
-        await refreshScreencast(state);
-      }
-      emitPageState(state);
+      state.viewport = clampViewport(viewport);
+      await relayPage(state);
+    },
+    async layOut(as, assertCurrent) {
+      if (!as && !state.layout) return;
+      requireSynchronous(assertCurrent?.());
+      // The height goes with the width, as on the screens people have.
+      const size = as && clampViewport({ width: as.width, height: as.mobile ? 844 : 800, dpr: 1 });
+      state.layout = size && { width: size.width, height: size.height, mobile: as!.mobile };
+      // Chrome has laid it out by the next frame it draws.
+      await relayPage(state);
     },
     resolveAddress,
     async navigate(input, assertCurrent, onDispatch, afterResponse) {
@@ -433,6 +460,25 @@ export function createBrowserPage(projectId: string, conversation: string | null
     setControl(control) {
       if (control.mode === "taken-over" && state.control.mode !== "taken-over") state.takeovers += 1;
       state.control = control; emitPageState(state);
+      if (control.mode === "taken-over" && state.layout) { state.layout = null; void relayPage(state).catch((error: unknown) => hostLog.warn("browser", "layout_not_given_back", error)); }
+    },
+    get personAt() { return state.personAt; },
+    handBack() {
+      if (state.control.mode !== "taken-over") return;
+      state.personAt = 0; state.takingOver = false;
+      this.setControl({ mode: "person", work_id: null, activity: null });
+    },
+    personActs(gesture) {
+      if (state.control.mode === "assistant") {
+        this.setControl({ ...state.control, mode: "taken-over", activity: null });
+        state.personAt = Date.now(); state.takingOver = gesture !== undefined;
+        return state.takingOver;
+      }
+      if (gesture === "down") state.takingOver = false;
+      if (state.takingOver) return true;
+      state.personAt = Date.now();
+      if (state.rounds > 0 && state.control.mode === "person") state.takeovers += 1;
+      return false;
     },
     emit: () => emitPageState(state),
   };

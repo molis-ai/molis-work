@@ -6,8 +6,11 @@ import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX, type SurfaceReading } from 
 import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";
 import { performBrowserSurface } from "./surface-input.js";
 
+/** How long the person has to have left the page alone before a round comes to it. */
+const PERSON_PAUSE_MS = 10_000;
+
 /**
- * The shared side-panel page admits one exact round: the first that looks, once nothing stands in its way, until that round ends or, no
+ * A side-panel page admits one exact round: the first that looks, once nothing stands in its way, until that round ends or, no
  * longer allowed here, another asks. An old cleanup never looks up a replacement by session id.
  */
 export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: string) => boolean = () => false, enabled: () => boolean = () => true, reading: SurfaceReading = {}): HostSurfaceDriver {
@@ -26,7 +29,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
     const assertFree = () => {
       if (closed || released.has(context)) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
-      if (active && active.context !== context && !active.context.withdrawn?.()) throw browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
+      if (active && active.context !== context && !active.context.withdrawn?.()) throw Object.assign(browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" }), { refusal: "person-present" as const });
     };
     assertFree();
     const asking = active?.context === context ? active : new BrowserSurfaceRound(page, context, enabled, blocked, reading);
@@ -86,6 +89,13 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       const round = await forExpected(context, expected), session = await round.session(expected);
       const field = await withSurfaceField(session, field => field); session.assertCurrent(); return field;
     },
+    waitsFor(context) {
+      if (page.controlMode === "taken-over") return "person";
+      if (active && active.context !== context && !active.context.withdrawn?.()) return "turn";
+      // Under way, it is the round's until the person acts on it, which takes it over.
+      return page.controlMode === "person" && Date.now() - page.personAt < PERSON_PAUSE_MS ? "pause" : null;
+    },
+    onWaitChanged: listener => page.watch({ state: listener, frame: () => undefined }),
     release,
     async close() { closed = true; if (active) await release(active.context); await Promise.all(releasing); },
     masked: bytes => active?.masked(bytes) ?? false,

@@ -313,7 +313,7 @@ async function continueSubagentAttempt(
   state.sessionRuns.add(newRunId);
   state.activeRuns.set(newRunId, {
     selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
-    stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
+    stop: () => { for (const listen of state.stopListeners) listen(newRunId); return stopSdkRun(continued.run); }, usePolicy: authority.usePolicy,
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
     steer: steerNotice(deps.index, parentRun.session_id, continued.control, assertCurrent),
@@ -329,6 +329,7 @@ async function continueSubagentAttempt(
   }
   if (rootRef) {
     state.runRoots.set(newRunId, rootRef);
+    // Not waited for: its events are listened to below. Its first step that changes anything waits until what may not be changed is known.
     void deps.folderChecks?.roundStarted(child.session.id, newRunId).catch(() => undefined);
   }
   const bridgeFailed = async () => {
@@ -424,6 +425,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
     }, {
       inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
+      stopping: run => { for (const listen of deps.state.stopListeners) listen(run); },
       waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),

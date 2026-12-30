@@ -100,3 +100,56 @@ test("the file reaches a script by the variable older hooks of Claude Code read 
   await round.written((await round.start(["read-file", "write"])).ref);
   assert.equal(await readFile(join(round.project, "old.log"), "utf8"), "a b.ts\n");
 });
+
+const TOOLS = ["read-file", "write", "run-command", "start-command", "await-commands"];
+/** A command in the background that has ended by the time the next step is taken. */
+const beside = (command: string, id: string) => [{ tool: "start-command", input: { executable: "bash", argv: ["-c", command] }, id }, (result: (id: string) => string | undefined) => ({ tool: "await-commands", input: { handles: [/started (\S+)/u.exec(result(id) ?? "")![1]!] }, id: `${id}-ended` })] as const;
+
+test("what a command in the background changed is checked with the next reply that is, and where there is none it is said that nothing looked at it", LIMIT, async t => {
+  const checks = [batch("echo ran >> ../ran.log")];
+  for (const more of [true, false]) await t.test(more ? "with a reply after it" : "as the last thing", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", git: true, checks, turns: [...beside("echo '1;' > made.ts", "b1"), ...(more ? [write("note.ts", "2;\n", "w1")] : []), say("done")] });
+    const { ref } = await round.start(TOOLS);
+    await round.written(ref);
+    const said = await round.until(async () => { const { checks } = await round.adapter.read(ref); return checks && (more ? checks.runs.length : checks.blind) ? checks : undefined; }, "what is said of it");
+    assert.deepEqual([said.blind, said.runs.map(one => [...one.files].sort())], more ? [undefined, [["made.ts", "note.ts"]]] : ["background", []]);
+  });
+});
+
+test("a command run after a background one does not have what a formatter did checked over again", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [batch("echo '// formatted' >> {file}", { pace: "file", files: [".ts"], display_name: "Format" })],
+    turns: [...beside("true", "b1"), write("a.ts", "1;\n", "w1"), run("true", "c1"), say("done")] });
+  const view = await round.written((await round.start(TOOLS)).ref);
+  assert.deepEqual([view.checks?.runs.length, await readFile(join(round.project, "a.ts"), "utf8")], [1, "1;\n// formatted\n"]);
+});
+
+test("a formatter of the whole folder says which other files it changed", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", git: true, files: { "other.ts": "1;\n", "still.ts": "1;\n" }, checks: [batch("for f in a.ts other.ts; do echo '// f' >> $f; done")], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref);
+  assert.deepEqual([...view.checks?.runs[0]?.changed ?? []].sort(), ["a.ts", "other.ts"]);
+  assert.match(JSON.stringify(round.requests.at(-1)?.messages), /other\.ts/);
+});
+
+test("the model hears of a changed file when the check that changed it is over, whatever comes of the next one", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [batch("echo '// f' >> a.ts", { display_name: "Format" }), batch("true", { display_name: "Lint" })], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(["read-file", "write"]), ended = round.written(ref);
+  const first = await round.pending("command");
+  await round.approve(first);
+  await round.reject(await round.pending("command", new Set([first.review_id])));
+  await ended;
+  assert.match(JSON.stringify(round.requests.at(-1)?.messages), /checks that just ran changed the files/);
+});
+
+test("what was found of a file that is gone, renamed or deleted, is let go; and the endings a check looks at are on its record", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [batch("! grep -q TODO {file}", { pace: "file", files: [".ts"] })], turns: [write("old.ts", "TODO\n", "w1"), run("rm old.ts; echo ok > new.ts", "c1"), say("done")] });
+  const view = await round.written((await round.start(TOOLS)).ref);
+  assert.deepEqual(view.checks?.runs.map(one => [one.state, one.files[0], one.gone, one.endings]), [["failed", "old.ts", true, [".ts"]], ["passed", "new.ts", undefined, [".ts"]]]);
+});
+
+test("one command over many files leaves a record that can still be opened: what passed keeps no output, and only the newest failures theirs", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [batch("head -c 3000 /dev/zero | tr '\\0' x; [ {file} = 1.ts ]", { pace: "file", files: [".ts"] })], turns: [run("for i in $(seq 1 60); do echo $i > $i.ts; done", "c1"), say("done")] });
+  const { ref } = await round.start(TOOLS);
+  await round.until(async () => (await round.adapter.read(ref)).phase === "completed", "the end", 2000);
+  const runs = await round.ran(ref);
+  assert.deepEqual([runs.length, runs.filter(one => one.output).length, runs.find(one => one.state === "passed")?.output], [60, 40, undefined]);
+});

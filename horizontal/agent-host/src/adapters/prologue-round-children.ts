@@ -104,7 +104,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     // What the person allowed answers a sub-task as it answers its conversation (user 2026-12-21): the parent's checks hold every rule it uses, and
     // withdrawing one stops it.
     state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
-      stop: () => stopSdkRun(observed.run), usePolicy: children.usePolicy,
+      stop: () => { for (const listen of state.stopListeners) listen(observed.run.ref.id); return stopSdkRun(observed.run); }, usePolicy: children.usePolicy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
       assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;

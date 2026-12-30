@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, type AgentCheckRun, type AgentRoundChecks, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, standingCheckRuns, type AgentCheckRun, type AgentRoundChecks, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 
@@ -56,7 +56,7 @@ export interface OwnCheck {
   readonly state: "passed" | "failed" | "not-run" | "running";
   /** The run that says so: the first that did not pass, else the newest. */
   readonly run: AgentCheckRun;
-  /** Something changed after it ran, and it did not run again. */
+  /** Something it looks at changed after it ran, and it did not run again. */
   readonly stale: boolean;
 }
 
@@ -70,6 +70,10 @@ export interface RoundChecks {
   readonly rerun?: string;
   /** The person's checks and hooks after changes, each once, in the order they first ran. */
   readonly own: readonly OwnCheck[];
+  /** The person's checks before a step that broke by themselves, by their newest run: the step went on, and nothing was stopped. */
+  readonly broke: readonly AgentCheckRun[];
+  /** Everything that looked at the changes passed, and nothing was left unlooked at: only then can it be said of all of them at once. */
+  readonly clear: boolean;
   /** Files changed, and nothing was run or checked since. Never said of a round with subtasks: what they ran is in their own records. */
   readonly none: boolean;
 }
@@ -188,20 +192,15 @@ export const delegated = (run: { readonly activity: readonly Step[] }): boolean 
 /** Only a whole command line, file or folder names the same thing twice. */
 export const namesItsObject = (target: string): boolean => target !== "" && !target.endsWith("…");
 
-/** The person's checks after changes, by the newest run over each thing one looked at. */
-function ownChecks(run: WriteRun, wrote: number): OwnCheck[] {
-  const newest = new Map<string, Map<string, AgentCheckRun>>(), calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
+/** The person's checks after changes, by the newest run over each thing one looked at that is still there. */
+function ownChecks(run: WriteRun, writes: ReturnType<typeof fileWrites>): OwnCheck[] {
+  const calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
   // It is known by the reply it looked at, not by the clock: the results of a reply are told only once its checks are over.
   const since = (one: AgentCheckRun) => one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity;
-  for (const one of run.checks?.runs ?? []) {
-    if (one.when !== "after-changes") continue;
-    const kept = newest.get(one.check_id) ?? new Map<string, AgentCheckRun>();
-    // A run of the whole batch stands for the whole, however few files set it off; one of each file, for that file.
-    kept.set(one.pace === "file" ? one.files[0] ?? "" : "", one);
-    newest.set(one.check_id, kept);
-  }
-  return [...newest].map(([check_id, runs]) => {
-    const all = [...runs.values()], said = (["running", "failed", "not-run"] as const).map(state => all.find(one => one.state === state)).find(Boolean) ?? all.at(-1)!;
+  return [...standingCheckRuns(run.checks?.runs ?? [], "after-changes")].map(([check_id, all]) => {
+    const said = (["running", "failed", "not-run"] as const).map(state => all.find(one => one.state === state)).find(Boolean) ?? all.at(-1)!;
+    // A change to a file it does not look at leaves what it found as it was.
+    const wrote = writes.filter(({ path }) => !said.endings?.length || said.endings.some(ending => path.endsWith(ending))).at(-1)?.at ?? -1;
     return { check_id, name: said.display_name, state: said.state === "stopped-step" ? "failed" : said.state, run: said, stale: all.every(one => since(one) < wrote) };
   });
 }
@@ -212,8 +211,10 @@ export function roundChecks(run: WriteRun): RoundChecks {
   const newest = [...new Map(ran.map(one => [one.key, one])).values()].filter(one => one.at > first).sort((a, b) => a.at - b.at);
   const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ activityIndex: at, call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
-  const own = ownChecks(run, last);
-  return { edited: pathsOf(writes), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own,
+  const own = ownChecks(run, writes), failed = newest.filter(one => one.end !== 0).map(check);
+  const broke = [...standingCheckRuns(run.checks?.runs ?? [], "before-step").values()].flat().filter(one => one.state === "failed");
+  const clear = !failed.length && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
+  return { edited: pathsOf(writes), failed, ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear,
     none: writes.length > 0 && !own.length && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
 
@@ -227,20 +228,21 @@ export const checkWords = (check: CommandCheck): string => check.end === 0 ? uiT
 
 const FAILED = { running: "coding.checks.running", passed: "coding.checks.passed", failed: "coding.checks.failed", "not-run": "coding.checks.not-run" } as const;
 /** One check of the person's and what it came to, in one phrase. */
-export const ownCheckName = ({ state, name }: Pick<OwnCheck, "state" | "name">): string => uiText.text(FAILED[state], { name });
+export const ownCheckName = ({ state, name, run }: Pick<OwnCheck, "state" | "name"> & { readonly run?: Pick<AgentCheckRun, "waiting"> }): string => uiText.text(state === "running" && run?.waiting ? "coding.checks.waiting" : FAILED[state], { name });
 
 /** What the person's own checks came to, as the rows under the answer and the saved report both say it: each that did not pass by itself, the rest in one. */
-export function ownCheckLines(own: readonly OwnCheck[]): readonly { readonly key: string; readonly kind: "failed" | "not-run" | "stale" | "passed"; readonly name: string; readonly meta: string; readonly check?: OwnCheck }[] {
+export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "broke" | "clear">): readonly { readonly key: string; readonly kind: "failed" | "not-run" | "stale" | "passed"; readonly name: string; readonly meta: string; readonly check?: Pick<OwnCheck, "state" | "run"> }[] {
   const amiss = own.filter(one => one.state === "failed" || one.state === "not-run"), good = own.filter(one => one.state === "passed"), fresh = good.filter(one => !one.stale), stale = good.filter(one => one.stale);
   const names = (checks: readonly OwnCheck[]) => format.list.text(checks.map(one => one.name)), loosened = [...new Set(fresh.flatMap(one => one.run.loosened_by ?? []))];
   const facts = (one: OwnCheck) => [one.state === "not-run" ? checkReasonText(one.run.reason) : one.run.exit_code === undefined ? "" : endWords(one.run.exit_code), one.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ");
   return [...amiss.map(one => ({ key: one.check_id, kind: one.state as "failed" | "not-run", name: ownCheckName(one), meta: facts(one), check: one })),
+    ...broke.map(one => ({ key: one.check_id, kind: "not-run" as const, name: uiText.text("coding.checks.let-by", { name: one.display_name }), meta: one.exit_code === undefined ? "" : endWords(one.exit_code), check: { state: "not-run" as const, run: one } })),
     ...(stale.length ? [{ key: "stale", kind: "stale" as const, name: names(stale), meta: uiText.text("coding.reading.check-stale") }] : []),
-    ...(fresh.length ? [{ key: "passed", kind: "passed" as const, name: amiss.length || stale.length ? uiText.text("coding.checks.passed", { name: names(fresh) }) : uiText.text("coding.checks.all-passed"),
-      meta: [amiss.length || stale.length ? "" : names(fresh), loosened.length ? uiText.text("coding.checks.loosened", { files: format.list.text(loosened) }) : ""].filter(Boolean).join(" · ") }] : [])];
+    ...(fresh.length ? [{ key: "passed", kind: "passed" as const, name: clear ? uiText.text("coding.checks.all-passed") : uiText.text("coding.checks.passed", { name: names(fresh) }),
+      meta: [clear ? names(fresh) : "", loosened.length ? uiText.text("coding.checks.loosened", { files: format.list.text(loosened) }) : ""].filter(Boolean).join(" · ") }] : [])];
 }
 
 /** What of the round's changes nothing of the person's looked at, and why. */
 export const uncheckedLines = (checks: AgentRoundChecks | undefined): readonly { readonly key: string; readonly name: string; readonly meta: string }[] => [
   ...(checks?.unseen ? [{ key: "unseen", name: uiText.text("coding.checks.unseen", { count: checks.unseen }), meta: uiText.text("coding.checks.unseen-why") }] : []),
-  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text(checks.blind === "no-git" ? "coding.checks.blind-why" : "coding.checks.blind-unknown") }] : [])];
+  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text(checks.blind === "no-git" ? "coding.checks.blind-why" : checks.blind === "background" ? "coding.checks.blind-background" : "coding.checks.blind-unknown") }] : [])];

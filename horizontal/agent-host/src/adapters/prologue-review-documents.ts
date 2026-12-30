@@ -373,8 +373,9 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       run.assertAuthority();
       // Turning a check off stops that check (`prologue-checks.ts`), not the round it looks at.
       const held = queue.holdForRun(source, request, permission, permission?.standing_only ? async () => {} : run.stop);
+      // For the same reason the round's later requests do not lean on its allow: the check itself is asked about again before each of its processes.
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
-        activate: () => run.usePolicy!(source.id, held.assertCurrent), release: held.release };
+        activate: () => { if (!permission?.standing_only) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
     },
     // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {

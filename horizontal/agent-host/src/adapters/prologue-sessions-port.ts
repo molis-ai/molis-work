@@ -135,6 +135,7 @@ async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly
     for (const child of ordered) {
       cancelled.add(child.ref.id);
       deps.state.childActionControllers.get(child.session.id)?.abort();
+      for (const listen of deps.state.stopListeners) listen(child.run.id);
       try {
         await deps.runtime.subagents.cancel(child.ref);
       } catch (error) {

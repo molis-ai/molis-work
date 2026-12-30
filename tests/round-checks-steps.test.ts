@@ -3,10 +3,10 @@
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LIMIT, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { LIMIT, afterWriteRound, run, say, together, write, type Turn } from "./fixtures/after-write-round.ts";
 
 const TOOLS = ["read-file", "write", "run-command"];
 const text = (path: string) => readFile(path, "utf8").catch(() => undefined);
@@ -67,7 +67,7 @@ test("a turn that broke runs its command once it is over", LIMIT, async t => {
 });
 
 test("turning a check off stops the one that is running, and the next reply is not checked", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("after-changes", "echo on >> ran.log; sleep 30", { pace: "batch" })], turns: [write("a.ts", "1;\n", "w1"), write("a.ts", "2;\n", "w2"), say("done")] });
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("after-changes", "echo on >> ran.log; sleep 30", { pace: "batch" })], turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "2;\n", "w2"), say("done")] });
   const handle = await round.start(TOOLS), ended = round.written(handle.ref);
   await round.until(async () => (await lines(join(round.project, "ran.log"))).length === 1, "the check running");
   const from = Date.now();
@@ -76,6 +76,80 @@ test("turning a check off stops the one that is running, and the next reply is n
   assert.ok(Date.now() - from < 15_000, "it did not wait for the command's own end");
   assert.deepEqual(view.checks?.runs.map(one => [one.state, one.reason]), [["not-run", "turned-off"]]);
   assert.equal((await lines(join(round.project, "ran.log"))).length, 1);
+  assert.deepEqual([view.phase, await text(join(round.project, "b.ts"))], ["completed", "2;\n"], "the round went on without it");
+});
+
+/** A command of the AI's that ends once the test lets it. */
+const until = (file: string, id: string): Turn => run(`until [ -f ${file} ]; do sleep 0.05; done`, id);
+
+test("a round goes on when a check that ran in it is turned off, changed, renamed or removed", LIMIT, async t => {
+  const own = check("after-changes", "echo ran >> ran.log", { pace: "batch", files: [".ts"] });
+  for (const how of ["off", "changed", "renamed", "removed"] as const) await t.test(how, LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", checks: [own], turns: [write("a.ts", "1;\n", "w1"), until(".go", "c1"), write("b.ts", "2;\n", "w2"), say("done")] });
+    const { ref } = await round.start(TOOLS), id = (await round.checks()).checks[0]!.check_id, ended = round.written(ref);
+    await round.until(async () => (await round.ran(ref))[0]?.state === "passed", "the first check");
+    await round.change(how === "off" ? { turn: id, on: false } : how === "removed" ? { remove: id } : { save: how === "changed" ? { ...own, command: "echo other >> ran.log" } : { ...own, display_name: "Types" }, shared: false, replaces: id });
+    await writeFile(join(round.project, ".go"), "");
+    const view = await ended;
+    assert.deepEqual([view.phase, await text(join(round.project, "b.ts")), await lines(join(round.project, "ran.log"))], ["completed", "2;\n", how === "changed" ? ["ran", "other"] : how === "renamed" ? ["ran", "ran"] : ["ran"]]);
+  });
+});
+
+test("a guard that could not run is turned off while its round goes on, and the round goes on without it", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "no-such-program", { steps: "edit" })], turns: [write("a.ts", "1;\n", "w1"), until(".go", "c1"), write("a.ts", "1;\n", "w2"), say("done")] });
+  const { ref } = await round.start(TOOLS), ended = round.written(ref);
+  await round.until(async () => (await round.ran(ref))[0]?.state === "not-run", "the guard");
+  await round.change({ turn: (await round.checks()).checks[0]!.check_id, on: false });
+  await writeFile(join(round.project, ".go"), "");
+  assert.deepEqual([(await ended).phase, await text(join(round.project, "a.ts"))], ["completed", "1;\n"]);
+});
+
+test("a check that waits for another conversation's says so, and a stop does not wait for that one", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("after-changes", "until [ -f .go ]; do sleep 0.05; done; echo ran >> ran.log", { pace: "batch" })], turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "1;\n", "w2"), say("done"), say("done")] });
+  const first = await round.start(TOOLS), ends = round.written(first.ref);
+  await round.until(async () => (await round.ran(first.ref))[0]?.state === "running", "the first check running");
+  const second = await round.start(TOOLS, undefined, await round.another()), stops = round.written(second.ref);
+  await round.until(async () => (await round.ran(second.ref))[0]?.waiting, "the second one waiting");
+  await round.adapter.control(second.ref, { kind: "cancel" });
+  const view = await stops;
+  assert.deepEqual([view.phase, view.checks?.runs.map(one => [one.state, one.reason, one.waiting])], ["cancelled", [["not-run", "cancelled", undefined]]]);
+  assert.equal((await round.ran(first.ref))[0]?.state, "running", "the one ahead of it goes on");
+  await writeFile(join(round.project, ".go"), "");
+  await ends;
+  assert.deepEqual(await lines(join(round.project, "ran.log")), ["ran"]);
+});
+
+test("a command tried by hand that does not end keeps no conversation waiting, and ends when the person stops it", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("after-changes", "echo ran >> ran.log", { pace: "batch" })], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const pressed = new AbortController(), tried = round.adapter.checks!.tryOnce(round.at, check("after-changes", "echo on >> tried.log; sleep 50; echo late >> tried.log"), pressed.signal);
+  await round.until(async () => (await lines(join(round.project, "tried.log"))).length === 1, "the try running");
+  assert.equal((await round.written((await round.start(TOOLS)).ref)).phase, "completed");
+  assert.deepEqual(await lines(join(round.project, "ran.log")), ["ran"]);
+  pressed.abort();
+  assert.deepEqual([(await tried).state, (await tried).reason, await lines(join(round.project, "tried.log"))], ["not-run", "cancelled", ["on"]]);
+});
+
+test("a second guard that let a later step through does not answer for the one that could not run", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "no-such-program", { steps: "edit", display_name: "Broken" }), check("before-step", "exit 0", { steps: "command", display_name: "Fine" })], turns: [write("a.ts", "1;\n", "w1"), run("true", "c1"), say("done")] });
+  const { ref } = await round.start(TOOLS);
+  await round.written(ref);
+  assert.equal((await round.adapter.checks!.round(round.at, ref)).held?.display_name, "Broken");
+});
+
+test("a conversation whose first round only reads runs its start all the same", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("conversation", "echo start >> moments.log", { edge: "start" })], turns: [say("done")] });
+  await round.written((await round.start(["read-file"])).ref);
+  await round.until(async () => (await lines(join(round.project, "moments.log"))).length === 1, "the start");
+});
+
+test("a step in a folder that was taken back is held while a guard looks at such steps", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "exit 0", { steps: "edit" })], turns: [until(".go", "c1"), write("a.ts", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(TOOLS), ended = round.written(ref);
+  await round.until(async () => (await round.adapter.read(ref)).activity.some(item => item.call_id === "c1"), "the command running");
+  round.authorize(false);
+  await writeFile(join(round.project, ".go"), "");
+  await ended;
+  assert.equal(await text(join(round.project, "a.ts")), undefined);
 });
 
 test("a pass says less when the round changed what the command does", LIMIT, async t => {

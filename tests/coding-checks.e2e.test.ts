@@ -161,3 +161,67 @@ test("Coding settings: opening and cancelling a check returns focus without savi
     }
   } finally { await browser.close(); }
 });
+
+test("115-3: the settings list keeps what is being written and the keyboard's place, undoes where it was done, and can be gone on from when a folder cannot be read", { timeout: 180_000 }, async t => {
+  const home = await codingProductHost(t, () => cogniaModelResponse("OK")), project = home.project.project_id, docs = join(home.home, "../docs-folder");
+  await mkdir(docs, { recursive: true });
+  type Folders = { directories: { workspace_id: string; canonical_path: string }[]; revision: string };
+  const { revision } = (await home.call<Folders>(project, "/api/project-settings/directories")).body;
+  const linked = await home.call<Folders>(project, "/api/project-settings/directories", { change: "add", input: { workspace_path: docs, access: "read_write", expected_revision: revision } });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  const other = linked.body.directories.find(one => one.workspace_id !== home.workspaceId)!.workspace_id, route = (folder: string) => `/api/agent/checks?workspace=${folder}`;
+  const own = (display_name: string, command: string) => ({ save: { display_name, when: "after-changes", pace: "batch", command }, shared: false });
+  for (const [folder, body] of [[home.workspaceId, own("Types", "pnpm typecheck")], [home.workspaceId, own("Lint", "pnpm lint")], [other, own("Types", "pnpm typecheck")]] as const) assert.equal((await home.call(project, route(folder), body)).status, 200);
+  const on = async (folder: string) => (await home.call<{ checks: { display_name: string; on: boolean }[] }>(project, route(folder))).body.checks.map(row => [row.display_name, row.on]);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), at = (selector: string) => `[data-checks] ${selector}`, command = at('[data-checks-field="command"]'), pick = (folder: string) => page.evaluate(`(()=>{const s=document.querySelector(${JSON.stringify(at("[data-checks-folder]"))});s.value=${JSON.stringify(folder)};s.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+    const focused = (selector: string) => page.wait(`document.activeElement.matches(${JSON.stringify(at(selector))})`), key = (name: string, code: string) => page.command("Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: { Escape: 27, " ": 32 }[name] }).then(() => page.command("Input.dispatchKeyEvent", { type: "keyUp", key: name, code }));
+    await page.viewport(1280, 860);
+    await page.command("Page.navigate", { url: `${home.origin}/settings/${CODING_PLUGIN_ID}?project=${project}` });
+    await page.wait(`document.querySelectorAll(${JSON.stringify(at("[data-check]"))}).length === 2`);
+    // Half a command is written; another check is turned off by the keyboard: the words stay, and so does the keyboard.
+    await page.click(at('[data-checks-act="new"]'));
+    await focused('[data-checks-field="command"]');
+    await page.command("Input.insertText", { text: "pnpm exec half\nand a second line" });
+    const toggle = await page.evaluate<string>(`[...document.querySelectorAll(${JSON.stringify(at("[data-checks-switch]"))})].find(one => one.getAttribute("aria-label") === "Types").dataset.checksSwitch`);
+    await page.evaluate(`document.querySelector(${JSON.stringify(at(`[data-checks-switch="${toggle}"]`))}).focus()`);
+    await key(" ", "Space");
+    await page.wait(`!document.querySelector(${JSON.stringify(at(`[data-checks-switch="${toggle}"]`))}).checked && !document.querySelector(${JSON.stringify(at(`[data-checks-switch="${toggle}"]`))}).disabled`);
+    await focused(`[data-checks-switch="${toggle}"]`);
+    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(command)}).value`), "pnpm exec half\nand a second line");
+    assert.deepEqual([await on(home.workspaceId), await on(other)], [[["Types", false], ["Lint", true]], [["Types", true]]]);
+    // Undone from another folder it is undone in the one it was done in.
+    await home.call(project, route(other), { turn: toggle, on: false });
+    await pick(other);
+    await page.wait(`document.querySelectorAll(${JSON.stringify(at("[data-check]"))}).length === 1`);
+    await page.click(".mw-toast button");
+    for (let wait = 0; (await on(home.workspaceId))[0]![1] !== true; wait += 1) { assert.ok(wait < 100, "undone"); await new Promise(resolve => setTimeout(resolve, 50)); }
+    assert.deepEqual(await on(other), [["Types", false]]);
+    // Back, what was half written is there; closed by Escape and opened again, too; given up, it is gone.
+    await pick(home.workspaceId);
+    const written = `document.querySelector(${JSON.stringify(command)})?.value === "pnpm exec half\\nand a second line"`;
+    await page.wait(written);
+    await page.click(command); await key("Escape", "Escape"); await page.wait(`!document.querySelector(${JSON.stringify(command)})`);
+    await page.click(at('[data-checks-act="new"]')); await page.wait(written);
+    await page.click(at('[data-checks-act="cancel"]')); await page.click(at('[data-checks-act="new"]'));
+    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(command)}).value`), "");
+    await page.click(at('[data-checks-act="cancel"]'));
+    // A command that does not end is stopped by the person, and nothing else of the list waits for it.
+    await page.click(at('[data-checks-act="new"]')); await focused('[data-checks-field="command"]');
+    await page.command("Input.insertText", { text: "sleep 60" });
+    await page.click(at('[data-checks-act="try"][data-checks-of="form"]'));
+    await focused('[data-checks-act="stop-try"]');
+    await page.click(at('[data-checks-act="stop-try"]'));
+    await focused('[data-checks-act="try"][data-checks-of="form"]');
+    await page.click(at('[data-checks-act="cancel"]'));
+    // A folder that cannot be read leaves the way to the others, and can be asked for again.
+    await page.command("Network.enable", {}); await page.command("Network.setBlockedURLs", { urls: ["*/api/agent/checks*"] });
+    await pick(other);
+    await page.wait(`document.querySelector(${JSON.stringify(at('[data-checks-act="retry"]'))})?.checkVisibility() && !!document.querySelector(${JSON.stringify(at("[data-checks-folder]"))}) && !document.querySelector(${JSON.stringify(at('[data-checks-act="new"]'))})`);
+    await page.command("Network.setBlockedURLs", { urls: [] });
+    await page.click(at('[data-checks-act="retry"]'));
+    await page.wait(`document.querySelectorAll(${JSON.stringify(at("[data-check]"))}).length === 1`);
+  } finally { await browser.close(); }
+});

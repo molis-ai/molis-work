@@ -49,7 +49,7 @@ export const AGENT_CHECK_STATES = ["running", "passed", "failed", "stopped-step"
 export type AgentCheckState = typeof AGENT_CHECK_STATES[number];
 
 /** Why a check has no result. A code, never words: who shows it says it from the dictionary. */
-export const AGENT_CHECK_REASONS = ["timed-out", "program-missing", "turned-off", "cancelled", "not-started", "asks-to-rewrite", "no-git", "no-sandbox", "nobody-to-ask", "file-unreadable"] as const;
+export const AGENT_CHECK_REASONS = ["timed-out", "program-missing", "turned-off", "cancelled", "not-started", "asks-to-rewrite", "no-sandbox", "nobody-to-ask", "file-unreadable"] as const;
 export type AgentCheckReason = typeof AGENT_CHECK_REASONS[number];
 
 /** One run of one check, kept with the round it belongs to. */
@@ -61,13 +61,19 @@ export interface AgentCheckRun {
   readonly origin: AgentCheckOrigin;
   /** After changes only: a run of the whole batch stands for all of it, a run of one file for that file. */
   readonly pace?: AgentCheckPace;
+  /** After changes only: the endings it looks at. A file with another one changes nothing about what it found. None: every file. */
+  readonly endings?: readonly string[];
   /** The files it looked at, relative to the folder; for a check before a step, the file the step was about to change. */
   readonly files: readonly string[];
   readonly state: AgentCheckState;
+  /** While it is running: it waits for another check of the same folder to end, another conversation's perhaps. */
+  readonly waiting?: true;
   readonly reason?: AgentCheckReason;
   readonly exit_code?: number;
-  /** The end of what it wrote, bounded; the whole is in the command's receipt. */
+  /** The end of what one that did not pass wrote, bounded; the whole is in the command's receipt. */
   readonly output?: string;
+  /** The one file it looked at is no longer there, so what it found is about nothing any more. */
+  readonly gone?: true;
   /** Files the check itself changed (a formatter). They set off no other check. */
   readonly changed?: readonly string[];
   /** What says what this command does (`package.json`) changed during the round, by whoever's hand, so passing says less than it seems. */
@@ -78,17 +84,35 @@ export interface AgentCheckRun {
   readonly ms?: number;
 }
 
+/**
+ * The runs that still speak for each check of one moment, by its id in the order they first ran: its newest over the whole batch or, where it looks at
+ * each file by itself, over each; none over a file that is gone.
+ */
+export function standingCheckRuns(runs: readonly AgentCheckRun[], when: AgentCheckMoment): ReadonlyMap<string, readonly AgentCheckRun[]> {
+  const newest = new Map<string, Map<string, AgentCheckRun>>();
+  for (const one of runs) {
+    if (one.when !== when) continue;
+    const kept = newest.get(one.check_id) ?? new Map<string, AgentCheckRun>();
+    kept.set(one.pace === "file" ? one.files[0] ?? "" : "", one);
+    newest.set(one.check_id, kept);
+  }
+  return new Map([...newest].flatMap(([id, held]) => { const left = [...held.values()].filter(one => !one.gone); return left.length ? [[id, left] as const] : []; }));
+}
+
 /** The receipt of a check's own command, among the commands of a round: it is told by its check, and is none of the AI's. */
 export const isCheckReceipt = (callId: string): boolean => /:checks:\d+$/u.test(callId);
 
 /** What a round has to say about checks beside the runs themselves. */
 export interface AgentRoundChecks {
   readonly runs: readonly AgentCheckRun[];
-  /** Checks of the repository the person has not looked at yet: none of them ran. */
+  /** Checks of the repository the person has not looked at yet: none of them ran, over what the round changed or a sub-task of it did. */
   readonly unseen?: number;
-  /** What commands of the round changed cannot be told, so that part was not checked: the folder is no Git repository, or its files could not be listed. */
-  readonly blind?: "no-git" | "unknown";
-  /** While checks wait to be looked at: the files commands changed, for the run that makes up for it. */
+  /**
+   * Something a command changed was not checked: the folder is no Git repository, its files could not be listed, or a background command changed
+   * them after the round's last reply that could be checked.
+   */
+  readonly blind?: "no-git" | "unknown" | "background";
+  /** While checks wait to be looked at: the files commands and sub-tasks changed, for the run that makes up for it. */
   readonly by_commands?: readonly string[];
 }
 
@@ -108,7 +132,7 @@ export interface AgentRoundAsks {
 }
 
 /** Why a hook of a file cannot be used here: a code, and what of the file it is about. */
-export type AgentCheckProblemCode = "stop" | "event" | "kind" | "no-command" | "condition" | "matcher" | "start" | "tools" | "only-files";
+export type AgentCheckProblemCode = "stop" | "event" | "kind" | "no-command" | "condition" | "matcher" | "start" | "tools" | "only-files" | "file-in-code";
 export interface AgentCheckProblem { readonly code: AgentCheckProblemCode; readonly args?: TextArgs }
 
 export interface AgentCheckRow extends AgentCheck {
@@ -116,10 +140,14 @@ export interface AgentCheckRow extends AgentCheck {
   readonly last?: AgentCheckLast;
   /** The scripts of the folder the command names, for the person to read beside it. */
   readonly scripts?: readonly AgentCheckScript[];
+  /** Programs of the folder the command names in a way that could not be told from what it only looks at: an AI may change these. */
+  readonly loose?: readonly string[];
   /** Of the repository, and the person has not said whether to run it. */
   readonly unseen?: true;
-  /** It was on with this command, and the repository has another one now: held until the person has seen the difference. */
-  readonly was?: string;
+  /** It was on as this, and the repository says something else now: held until the person has seen what is different. */
+  readonly was?: AgentCheckInput;
+  /** `.molis/hooks.json` cannot be read right now: this is what the person saw of it, and it is on. One before a step holds that step; any other does not run. */
+  readonly unread?: true;
   readonly problem?: AgentCheckProblem;
 }
 
@@ -135,19 +163,22 @@ export interface AgentChecksView {
   readonly folders: readonly AgentCheckFolder[];
   readonly folder: AgentCheckFolder;
   readonly checks: readonly AgentCheckRow[];
-  /** `.molis/hooks.json` could not be read: the line it stops making sense at, where that is known. */
-  readonly broken?: { readonly line?: number };
+  /** `.molis/hooks.json` could not be read: the line it stops making sense at and how that begins, where it is known. */
+  readonly broken?: { readonly line?: number; readonly text?: string };
   /** The hooks of the repository's Claude Code settings, while the person has neither taken nor declined them. */
   readonly importable?: readonly AgentCheckRow[];
   /** Commands the project already has, offered while the person has no check of their own. */
   readonly suggested?: readonly { readonly command: string; readonly kind: "types" | "lint" | "test" }[];
   /** This computer has no working command sandbox: every run is asked. */
   readonly sandboxed: boolean;
+  /** The plugin whose settings page has this list and is in use in the project; none: the person has nowhere to go through it one by one. */
+  readonly settings_page?: string;
   /** Asked for a conversation: what its last round waits for. */
   readonly round?: AgentRoundAsks;
 }
 
-export const AGENT_CHECK_LIMITS = { name: 120, command: 8000, files: 32, checks: 60, output: 4000, script: 32_000 } as const;
+/** `outputs`: how many of a round's runs keep what they wrote, newest first, so one command over many files does not make a record nobody can open (L5). */
+export const AGENT_CHECK_LIMITS = { name: 120, command: 8000, files: 32, checks: 60, output: 4000, outputs: 40, script: 32_000 } as const;
 export const MOLIS_HOOKS_FILE = ".molis/hooks.json";
 
 /** One folder of a project, as its owner resolved it for this call. */
@@ -168,12 +199,12 @@ export type AgentChecksChange =
 export interface AgentChecksCapability {
   /** Where a conversation's round works, a worktree included, and which of the project's folders that is; none where it has no folder any more. */
   worksIn(run: import("./agent-host.js").AgentRunRef): Promise<{ readonly workspace_id: string; readonly folder: string } | undefined>;
-  read(at: AgentChecksAt): Promise<Omit<AgentChecksView, "folders" | "folder" | "round">>;
+  read(at: AgentChecksAt): Promise<Omit<AgentChecksView, "folders" | "folder" | "round" | "settings_page">>;
   /** What a round still waits to be told. */
   round(at: AgentChecksAt, run: import("./agent-host.js").AgentRunRef): Promise<AgentRoundAsks>;
   change(at: AgentChecksAt, caller: import("../platform/actions.js").ActionExecutionContext, change: AgentChecksChange): Promise<void>;
-  /** Runs one now, kept or not: the person's press is the yes for this one run. */
-  tryOnce(at: AgentChecksAt, check: AgentCheckInput): Promise<AgentCheckRun>;
+  /** Runs one now, kept or not: the person's press is the yes for this one run, and it ends with `signal`, when they stop it or leave. */
+  tryOnce(at: AgentChecksAt, check: AgentCheckInput, signal?: AbortSignal): Promise<AgentCheckRun>;
   /**
    * Runs the checks the person just turned on over what a finished round changed, onto that round's record; any other check keeps its own yes.
    * Asked again while it is under way, it waits for that one; with none named it only waits.

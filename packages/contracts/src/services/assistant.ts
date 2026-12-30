@@ -370,6 +370,13 @@ export type AssistantCharacterRef = CharacterChoiceRef;
 export interface AssistantCharacter { ref: AssistantCharacterRef; title: string; character_id: string }
 
 /** One round the person started, with the run's own facts. */
+export interface AssistantRoundChecks {
+  /** `failed`: it did not pass. `not-run`: it could not say. `broke`: one before a step failed by itself, and the step went on. */
+  readonly amiss: readonly { readonly check_id: string; readonly name: string; readonly state: "failed" | "not-run" | "broke"; readonly reason?: import("./agent-host-checks.js").AgentCheckReason; readonly exit_code?: number; readonly output?: string }[];
+  /** The repository's that the person has not looked at: none of them ran. */
+  readonly unseen?: number;
+}
+
 export interface AssistantRound {
   folder?: AssistantFolder;
   run_id: string;
@@ -399,6 +406,8 @@ export interface AssistantRound {
   pictures?: readonly AgentRunPicture[];
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
+  /** What the person's checks of the round's folder found amiss, or did not look at; nothing when all of them passed. */
+  checks?: AssistantRoundChecks;
   /** The relations between the person's matters this round told them of (`relations.find`): the page draws each as it stands now. */
   relations?: readonly string[];
   awaiting_input: readonly AgentPendingQuestion[];

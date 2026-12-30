@@ -4,11 +4,12 @@ import { dirname, join } from "node:path";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, standingCheckRuns, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors, notThePerson } from "../errors.js";
 import type { RoundChecks } from "../adapters/prologue-checks.js";
 import { checkIsOn, checkRows, claudeHooks, rememberSeen, repositoryChecks, turnChecks, unseenHooks, type RepositoryChecks } from "./folder-checks.js";
 import { PROJECT_COMMAND_FILES, projectCommands } from "./project-commands.js";
+import { fileInCode } from "./command-line.js";
 import { FILE_ENDING, HooksFileBroken, addHook, checkOf, matcherOf, removeHook, replaceHook } from "./hooks-file.js";
 
 /**
@@ -36,6 +37,7 @@ export function checkedInput(input: AgentCheckInput): AgentCheckInput {
   if (files.length > AGENT_CHECK_LIMITS.files) throw refuse("workbench.checks.refusal.endings", { limit: AGENT_CHECK_LIMITS.files });
   if (input.timeout_ms !== undefined && !(Number.isSafeInteger(input.timeout_ms) && input.timeout_ms > 0)) throw refuse("workbench.checks.refusal.limit");
   if (!matcherOf(input.matcher)) throw refuse("workbench.checks.refusal.matcher");
+  if (fileInCode({ command: input.command, when: input.when, pace: input.pace ?? "batch" })) throw refuse("workbench.checks.refusal.file-in-code");
   return input;
 }
 
@@ -48,6 +50,12 @@ async function writeHooks(folder: string, text: string): Promise<void> {
   const next = join(home, `.hooks-${randomUUID()}.json`);
   try { await writeFile(next, text, { flag: "wx" }); await rename(next, file); }
   finally { await rm(next, { force: true }); }
+}
+
+/** Where the hooks file stops making sense, with the beginning of that line for the person to find it by. */
+function brokenAt({ source, broken }: RepositoryChecks): NonNullable<AgentChecksView["broken"]> {
+  const text = broken?.line === undefined ? undefined : source?.split("\n")[broken.line - 1]?.trim().slice(0, 200);
+  return { ...broken, ...(text ? { text } : {}) };
 }
 
 /** The commands the folder's project already has, offered while the person has no check of their own there. */
@@ -64,7 +72,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
     turnChecks(permissions, caller, { projectId: at.project_id, workspaceId: at.workspace_id, folder: at.folder }, list, on);
   const keep = async (at: AgentChecksAt, change: Parameters<typeof store.change>[2]) => {
     const kept = await store.change(at.project_id, at.workspace_id, change);
-    checks.changed(at.project_id, at.workspace_id, kept);
+    checks.changed(at, kept);
     return kept;
   };
   const missing = () => agentErrors.check_invalid("The check is not there any more", { key: "workbench.checks.refusal.gone" });
@@ -144,7 +152,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       const [kept, last, repository, claude] = await Promise.all([store.read(at.project_id, at.workspace_id), store.last(at.project_id, at.workspace_id), repositoryChecks(at.folder), claudeHooks(at.folder)]);
       const rows = await checkRows({ folder: at.folder, kept, repository, last, isOn: isOn(at) });
       const suggested = kept.own.length ? [] : await commandsOf(at.folder);
-      return { checks: rows, sandboxed: sandboxed(), ...(repository.broken ? { broken: repository.broken } : {}), ...(claude && kept.imported !== claude.digest ? { importable: claude.rows } : {}), ...(suggested.length ? { suggested } : {}) };
+      return { checks: rows, sandboxed: sandboxed(), ...(repository.broken ? { broken: brokenAt(repository) } : {}), ...(claude && kept.imported !== claude.digest ? { importable: claude.rows } : {}), ...(suggested.length ? { suggested } : {}) };
     },
     async change(at, caller, change) {
       // Asked here as well as at the door: what a check runs is only ever the person's own act (S-42).
@@ -155,7 +163,9 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]);
       if ("take" in change) {
         const claude = await claudeHooks(at.folder), taken = (claude?.rows ?? []).filter(row => change.take.includes(row.check_id) && !row.problem).map(({ on: _on, scripts: _scripts, problem: _problem, ...check }): AgentCheck => check);
-        await keep(at, held => ({ ...held, ...(claude ? { imported: claude.digest } : {}), own: [...held.own.filter(one => !taken.some(check => check.check_id === one.check_id)), ...taken] }));
+        const own = [...kept.own.filter(one => !taken.some(check => check.check_id === one.check_id)), ...taken];
+        if (own.length > AGENT_CHECK_LIMITS.checks) throw agentErrors.check_invalid("Too many checks", { key: "workbench.checks.refusal.many", args: { limit: AGENT_CHECK_LIMITS.checks } });
+        await keep(at, held => ({ ...held, ...(claude ? { imported: claude.digest } : {}), own }));
         return turn(at, caller, taken, true);
       }
       if ("decide" in change) {
@@ -167,12 +177,12 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       }
       const hook = repository.hooks.find(one => one.check.check_id === change.turn), seen = change.on ? undefined : kept.seen.find(one => one.check_id === change.turn);
       // One that is on and cannot be read right now can still be turned off, by what the person saw of it.
-      const check = kept.own.find(one => one.check_id === change.turn) ?? hook?.check ?? (seen && { check_id: seen.check_id, display_name: seen.display_name, command: seen.command, when: "before-step" as const, origin: "repository" as const });
+      const check = kept.own.find(one => one.check_id === change.turn) ?? hook?.check ?? (seen && { ...seen, origin: "repository" as const });
       if (!check || hook?.problem && check === hook.check) throw missing();
       if (hook) await keep(at, held => rememberSeen(held, [hook]));
       return turn(at, caller, [check], change.on);
     },
-    async tryOnce(at, input) {
+    async tryOnce(at, input, signal) {
       const check = checkOf("own", checkedInput(input));
       let files: string[] = [];
       if (check.when === "after-changes") {
@@ -180,11 +190,12 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
         const listed = await folderState?.(at.folder), state = listed === "no-git" ? undefined : listed, written = (mark: string) => BigInt(mark.split(":")[1] ?? 0);
         files = [...state ?? []].filter(([file]) => !check.files?.length || check.files.some(ending => file.endsWith(ending))).sort(([, a], [, b]) => written(b) > written(a) ? 1 : -1).slice(0, 1).map(([file]) => file);
       }
-      return checks.tryOnce({ project: at.project_id, workspace: at.workspace_id, folder: at.folder }, check, files);
+      return checks.tryOnce({ project: at.project_id, workspace: at.workspace_id, folder: at.folder }, check, files, signal);
     },
     async round(at, run) {
-      const { checks: record } = await roundOf(run), last = record?.runs.filter(one => one.when === "before-step").at(-1);
-      const held = last?.state === "not-run" && isOn(at)(last.check_id) ? last : undefined;
+      const { checks: record } = await roundOf(run), guards = [...standingCheckRuns(record?.runs ?? [], "before-step").values()].flat();
+      // By each check's own last run: another that let a later step pass says nothing about the one that could not run.
+      const held = guards.filter(one => one.state === "not-run" && isOn(at)(one.check_id)).at(-1);
       const [kept, repository] = held ? await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]) : [];
       const command = held && (kept!.own.find(one => one.check_id === held.check_id) ?? repository!.hooks.find(hook => hook.check.check_id === held.check_id)?.check ?? kept!.seen.find(one => one.check_id === held.check_id))?.command;
       return { ...(held ? { held: { check_id: held.check_id, display_name: held.display_name, command: command ?? "", ...(held.reason ? { reason: held.reason } : {}), ...(held.output ? { output: held.output } : {}) } } : {}), ...(checks.catching(run.run_id) ? { catching_up: true as const } : {}) };

@@ -1,5 +1,6 @@
 import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentCheck, AgentCheckInput, AgentCheckMoment, AgentCheckOrigin, AgentCheckProblem, AgentCheckSteps } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { fileInCode } from "./command-line.js";
 
 /**
  * Hooks as a repository keeps them (115-3): Claude Code's form, in `.molis/hooks.json` and, to be taken over, in `.claude/settings.json`.
@@ -104,6 +105,7 @@ function readHook(event: string, matcher: unknown, hook: Record<string, unknown>
   if (at.edge === "start" && !matches("startup")) return { input, problem: problem("start", { matcher: pattern! }) };
   if ((at.when === "before-step" || at.when === "step-failed") && !steps) return { input, problem: problem("tools", { matcher: pattern! }) };
   if (at.when === "after-changes" && !EDITS.some(matches)) return { input, problem: problem("only-files", { matcher: pattern! }) };
+  if (fileInCode({ command, when: at.when, ...(input.pace ? { pace: input.pace } : {}) })) return { input, problem: problem("file-in-code") };
   return { input };
 }
 
@@ -164,7 +166,9 @@ const written = (root: HooksRoot, source: string | undefined) => `${JSON.stringi
 
 function rootOf(source: string | undefined): HooksRoot {
   const root = source === undefined || !source.trim() ? {} : parse(source);
-  if ("broken" in root) throw new HooksFileBroken((root as { broken: { line?: number } }).broken.line);
+  // Held to all that reading it asks for, so what is written back is never a file nobody can read.
+  const read = source === undefined || !source.trim() ? undefined : readHooks(source, "repository");
+  if ("broken" in root || read && "broken" in read) throw new HooksFileBroken(("broken" in root ? root as { broken: { line?: number } } : read as { broken: { line?: number } }).broken.line);
   return structuredClone(root) as HooksRoot;
 }
 

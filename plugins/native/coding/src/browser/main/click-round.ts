@@ -194,6 +194,15 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
   (row ?? section.querySelector<HTMLElement>("summary"))?.focus({ preventScroll: Boolean(!row) });
 }
 
+/** A check run after the round had ended told the AI nothing: what it found goes with the person's word to put it right. */
+function fixCheck(page: Page, target: HTMLButtonElement) {
+  const { codingFixRun, codingFixCheck } = target.dataset, run = page.s.allRuns.find(one => one.ref.run_id === codingFixRun);
+  const found = run?.checks?.runs.filter(one => one.check_id === codingFixCheck && one.state === "failed" && !one.gone) ?? [];
+  if (!found.length) return;
+  const name = found[0]!.display_name, said = found.flatMap(one => one.output?.trim() ? [one.output.trim()] : []).join("\n\n");
+  void sendBeside(page, page.s.current, said ? uiText.text("coding.checks.fix-prompt", { name, said }) : uiText.text("coding.checks.fix-prompt-bare", { name }), () => undefined).catch(error => status(page, { error }));
+}
+
 export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
@@ -201,6 +210,7 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-rerun-checks]", rerunChecks],
   // Asked for in words the person sees in the conversation: which checks a project has is the AI's to find.
   ["[data-coding-run-check]", page => sendBeside(page, page.s.current, uiText.text("coding.round.run-check-prompt"), () => undefined).catch(error => status(page, { error }))],
+  ["[data-coding-fix-check]", fixCheck],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {
     page.q<HTMLDialogElement>("[data-coding-method-dialog]").close();

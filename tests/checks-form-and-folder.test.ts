@@ -16,6 +16,8 @@ test("a hook keeps the tools its file named only while it is about the same step
   assert.equal(checkFromForm({ ...form, steps: "command" }).matcher, "Bash", "back where it was, it is what it was");
   const after = formOf({ ...row, when: "after-changes", matcher: "Write" });
   assert.deepEqual([checkFromForm(after).matcher, checkFromForm({ ...after, when: "before-step" }).matcher], ["Write", undefined]);
+  // An ending without its dot gets one; a whole file name is kept as written, for whoever keeps it to refuse.
+  assert.deepEqual(checkFromForm({ ...after, files: "ts, *.tsx package.json" }).files, [".ts", ".tsx", "package.json"]);
 });
 
 test("a folder in no Git repository is told apart from one whose files could not be listed", async t => {

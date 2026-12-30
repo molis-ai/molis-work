@@ -32,7 +32,7 @@ export type AutomationNext =
   | { readonly kind: "connection"; readonly service_id: string }
   | { readonly kind: "role"; readonly owner_id: string; readonly role_id: string }
   /** The settings page the person's checks and hooks stand on: this plugin's. They read the command there and add it themselves. */
-  | { readonly kind: "check"; readonly plugin_id: string };
+  | { readonly kind: "check"; readonly plugin_id: string; readonly workspace_id: string };
 export interface AutomationSuggestion {
   readonly id: string;
   readonly category: AutomationCategory;

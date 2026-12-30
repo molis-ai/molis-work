@@ -1,4 +1,3 @@
-import { requestsOver } from "./plugin-requests.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +10,7 @@ import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/r
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
+import { requestsOver } from "./plugin-requests.js";
 
 export const PROJECT = "bench-project";
 export const weekly = (weekdays: number[], time = "09:00", start = "2026-12-01"): RecurrenceTiming => ({ rule: { unit: "week", every: 1, weekdays }, start, time, time_zone: "Asia/Shanghai" });

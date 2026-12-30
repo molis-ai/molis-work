@@ -10,7 +10,7 @@ const uiText = globalThis.t;
 export interface Draft {
   readonly id: string | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
   error: unknown; invalid?: string; recovered?: string;
-  /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: string;
+  /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: { title: string; instructions: string; timing: string };
 }
 /** The one line a new task begins with, and what it was read as, which the person says yes to. */
 export interface Sentence { text: string; read: ScheduleSentence | null; busy: boolean; error: unknown }

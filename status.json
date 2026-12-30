@@ -1,6 +1,6 @@
 {
   "revision": "4f4204b5539f2dad5752f933ae32e6b1498049b4",
-  "generatedAt": "2026-12-30T03:11:55Z",
+  "generatedAt": "2026-12-30T03:22:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10189,7 +10189,7 @@
     },
     {
       "number": 4672,
-      "title": "让 Cognia 列表跟随工作台正文对齐"
+      "title": "让 Cognia 列表、正文和编辑工具栏对准同一条工作台中线"
     },
     {
       "number": 4673,

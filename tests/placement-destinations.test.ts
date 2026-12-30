@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PlacementConvertResponse, PlacementConvertTargetView, PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -51,7 +51,14 @@ test("a plugin that declares once that it takes text is a place in every list, t
   assert.deepEqual([todo?.kind, note?.to], ["intake", { intake: { provider_id: note!.id.split("/")[0], intake_id: "note" } }]);
   for (const kind of ["station:pages", "station:lingguang"]) assert.equal(targets.filter(target => `${target.kind}:${target.id}` === kind).length, 1);
   assert.ok(!targets.some(target => target.kind === "intake" && (target.title === "文档" || target.title === "灵光")), "a station and an entry for the same kind of object are one place");
-  const { targets: places } = await home.web.post<{ targets: { place: string; title: string }[] }>(`${prefix}/mainline/receive/targets`, {});
+  const destinations = () => home.web.post<{ targets: { place: string; title: string }[] }>(`${prefix}/mainline/receive/targets`, {});
+  const client = home.host.actionClient.bind(home.host);
+  const offline = t.mock.method(home.host, "actionClient", (...args: Parameters<typeof client>) => ({
+    ...client(...args), async discover() { throw new ActionError("catalog.unavailable", "Catalog unavailable", { text_key: "common.error.unavailable" }); },
+  }));
+  await assert.rejects(destinations(), { code: "catalog.unavailable" }, "the failure is distinct from Shelf only");
+  offline.mock.restore();
+  const { targets: places } = await destinations();
   assert.deepEqual(places.slice(1).map(({ place, title }) => [place, title]), targets.filter(({ kind }) => kind !== "attach").map(({ kind, id, title }) => [`${kind}:${id}`, title]),
     "the card of something done offers the same places, after the Shelf, but nothing whose own words it would become");
 

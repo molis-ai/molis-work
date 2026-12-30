@@ -405,7 +405,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         return convertTargets(views, resolveActionLibraryWords(views, { host, projectReaders })).filter(({ kind }) => kind !== "attach");
       };
       if (pathname.endsWith("/targets")) {
-        const targets = (await places().catch(() => [])).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));
+        const targets = (await places()).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
           ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(platformSurfaceText(shelfManifest)))

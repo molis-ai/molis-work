@@ -148,31 +148,42 @@ for (const readFails of [false, true]) test("an added requirement survives a los
 });
 
 test("putting a finished result elsewhere retries just its destination even after reopening the card", async () => {
-  const slot = new MiniElement("div"), body = new MiniElement("body"), pending = Promise.withResolvers<void>();
+  const slot = new MiniElement("div"), body = new MiniElement("body");
+  let pending = Promise.withResolvers<void>();
   body.dataset.projectId = "p";
   body.append(slot);
   const document = Object.assign(new EventTarget(), { documentElement: {}, body, querySelector: (query: string) => body.querySelector(query), createElement: (tag: string) => new MiniElement(tag) });
   const { subject: object } = subject, sent: { place: string; request_id: string }[] = [];
   let event = { subject: object, id: "v1", event_id: "v1", title: "地铁路线", content: "北门集合", wing: "done" };
+  const failures: unknown[] = [];
+  let reads = 0;
   const molisWorkRequest = async (path: string, { body }: { body: typeof sent[number] }) => {
-    if (path.endsWith("/targets")) return { targets: ["system.shelf", "todo", "notes"].map(place => ({ place, title: place, icon: "plus" })) };
+    if (path.endsWith("/targets")) {
+      if (++reads === 1) throw new Error("offline");
+      return { targets: ["system.shelf", "todo", "notes"].map(place => ({ place, title: place, icon: "plus" })) };
+    }
     assert.equal(path, "/api/mainline/receive");
     sent.push(body);
     if (sent.length <= 2) throw new Error("reply lost");
     return pending.promise;
   };
+  molisWorkRequest.toast = (_slot: unknown, error: unknown) => failures.push(error);
   const { installEventCards } = acceptanceModule({ document, molisWorkRequest, location: { origin: "https://example.test" } });
   const cards = installEventCards({ route: (path: string) => path }, {
     keyOf: () => "trip", event: () => event, facts: () => "", parts: () => ({ owner: "", state: "", glyph: "done" }), press: () => event,
     decisions: () => ({ html: "" }), rows: () => ({ html: "" }), acceptance: () => ({ update() {}, destroy() {} }),
   });
   const mount = () => cards.mount(slot, { subject: object, composed: true });
-  const send = (place: string, from = slot) => {
-    from.querySelector("[data-event-receive-more]")!.click();
-    from.querySelector('[data-event-receive="' + place + '"]')!.click();
+  const more = (from = slot) => from.querySelector("[data-event-receive-more]")!;
+  const send = (place: string) => {
+    more().click();
+    slot.querySelector('[data-event-receive="' + place + '"]')!.click();
     return settled();
   };
   const first = mount();
+  await settled();
+  assert.ok(slot.querySelector("[data-event-receive]"), "the Shelf remains available during an outage");
+  first.update();
   await settled();
   await send("todo");
   await send("notes");
@@ -185,14 +196,30 @@ test("putting a finished result elsewhere retries just its destination even afte
   assert.equal(retry, a);
   const also = new MiniElement("div");
   const page = cards.page(also, { subject: object, composed: true });
-  await send("todo", also);
-  assert.equal(sent.length, 3, "two views of the same request cannot send twice");
+  assert.equal(more(also).disabled, true, "the page shares the card's pending state");
+  second.destroy();
+  pending.resolve();
+  await settled();
+  const reopened = mount();
+  for (const view of [slot, also]) {
+    assert.equal(more(view).disabled, true);
+    assert.ok(more(view).textContent.includes("todo"), "the destination is on both copies of the result");
+    more(view).click();
+    assert.equal(view.querySelector("[data-event-receive-menu]"), null);
+  }
+  assert.equal(sent.length, 3);
+  assert.equal(reads, 2);
+  assert.equal(failures.length, 3, "the list outage and both lost receipts were reported");
   page.destroy();
+  pending = Promise.withResolvers<void>();
   event = { ...event, id: "v2", event_id: "v2" };
+  cards.paint();
+  await send("todo");
+  assert.ok(sent[3]?.request_id && sent[3].request_id !== a);
+  event = { ...event, id: "v3", event_id: "v3" };
   cards.paint();
   pending.resolve();
   await settled();
-  await send("todo");
-  assert.ok(sent[3]?.request_id && sent[3].request_id !== a);
-  second.destroy();
+  assert.equal(more().disabled, false, "an older reply cannot lock a new delivery");
+  reopened.destroy();
 });

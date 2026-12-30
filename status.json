@@ -1,6 +1,6 @@
 {
-  "revision": "d965800e5bea7d8a7546f20e99b5256812153a0f",
-  "generatedAt": "2026-12-30T04:35:10Z",
+  "revision": "5901a7ac86313a49d44695d7f6458a7f34895b76",
+  "generatedAt": "2026-12-30T04:49:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9103,7 +9103,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d965800e5bea7d8a7546f20e99b5256812153a0f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5901a7ac86313a49d44695d7f6458a7f34895b76/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10181,10 +10181,6 @@
       "title": "设置页恢复字号规范，技能详情在窄窗和触屏上对齐返回与目录"
     },
     {
-      "number": 4687,
-      "title": "讨论补页和跳转时稳住正在读的消息，按实际可见范围计已读"
-    },
-    {
       "number": 4690,
       "title": "合并助理的两套子任务：一个入口、一份页面（117-2 复审）"
     },
@@ -10207,14 +10203,6 @@
     {
       "number": 4695,
       "title": "「自动」任务到点可以派活：交给本人选好的插件（决定 129 ⑨）"
-    },
-    {
-      "number": 4696,
-      "title": "灵光在编辑时只隐藏对应的阅读标题"
-    },
-    {
-      "number": 4697,
-      "title": "后台任务分组标题沿用右栏 15px 字阶"
     },
     {
       "number": 4698,

@@ -418,7 +418,7 @@ function studioPage(host: StudioHost): void {
       if (isOpen(one) && !working(one.facts!, one.following.live)) await say(one.id, t("plugin-builder.page.go-on.said"), [], crypto.randomUUID());
     }),
     "put-in": (_value, one) => doing(one, "put-in", async () => { await call("tables.move", { build_uuid: one.id }); }),
-    "swap-tables": (_value, one) => doing(one, "swap-tables", async () => { await call("tables.move", { build_uuid: one.id, replace: true }); }),
+    "swap-tables": (_value, one) => doing(one, "swap-tables", async () => { await call("tables.move", { build_uuid: one.id, replace: one.facts!.installed!.tables_replacing }); }),
     try: (_value, one) => install(one, "try", true),
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),

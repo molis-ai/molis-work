@@ -164,9 +164,9 @@ export class ExtensionHost {
     return moved;
   }
 
-  /** The worker of this plugin, in any partition, in which a call is under way. */
-  callingIn(pluginUuid: string): { ended(tell: () => void): void } | undefined {
-    const channel = [...this.#plugins.values()].find(one => one.about.plugin_uuid === pluginUuid && one.calling());
+  /** The worker of this plugin, in any partition, in which more than `besides` calls are under way. */
+  callingIn(pluginUuid: string, besides?: number): { ended(tell: () => void): void } | undefined {
+    const channel = [...this.#plugins.values()].find(one => one.about.plugin_uuid === pluginUuid && one.calling(besides));
     return channel && { ended: tell => { channel.callEnded.add(tell); } };
   }
 
@@ -472,12 +472,12 @@ export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: num
   return moved.reduce((sum, count) => sum + count, 0);
 }
 
-/** A call under way in any worker of this plugin's, or none. Asking starts no process and holds nothing back. */
-export async function pluginCallUnderWay(homeDirectory: string, pluginUuid: string): Promise<{ readonly ended: Promise<void> } | undefined> {
+/** A call under way in any worker of this plugin's, or none; `besides`: how many the caller made itself and waits for no more. Asking starts no process and holds nothing back. */
+export async function pluginCallUnderWay(homeDirectory: string, pluginUuid: string, besides = 0): Promise<{ readonly ended: Promise<void> } | undefined> {
   const pool = existingHomeTable(homeDirectory, hosts);
   if (!pool || pool.closing) return undefined;
   const running = await Promise.all([...pool.tiers.values()].map(host => host.catch(() => undefined)));
-  const calling = running.map(host => host?.callingIn(pluginUuid)).find(Boolean);
+  const calling = running.map(host => host?.callingIn(pluginUuid, besides)).find(Boolean);
   return calling && { ended: new Promise<void>(resolve => { calling.ended(resolve); }) };
 }
 

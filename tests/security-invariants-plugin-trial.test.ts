@@ -194,31 +194,58 @@ test("S-plugin-trial what one version shows is held against the other by its ent
   const lost: [object, object][] = [
     [{ list: rows }, { list: [] }], [{ list: rows }, { list: { rows: [], categories: ["food", "travel", "hotel"] } }], [{ list: { rows, kinds: ["food"] } }, { list: { rows: [], kinds: ["food", "hotel", "fuel"] } }],
     [{ list: { months: [{ month: 11, rows }] } }, { list: { months: [{ month: 11, rows: [] }] } }], [{ list: { rows } }, { list: { months: [{ month: "10", rows: [] }], rows: [] } }], [{ list: ["a", "b"] }, { list: [] }],
-    [{ list: rows }, { list: { rows: [], categories: [{ id: 1, name: "food" }, { id: 2, name: "travel" }] } }], [{ sum: { total: 244.9, count: 3, currency: "CNY" } }, { sum: { total: 0, count: 0, currency: "CNY", limit: 500 } }]];
+    [{ list: rows }, { list: { rows: [], categories: [{ id: 1, name: "food" }, { id: 2, name: "travel" }] } }], [{ sum: { total: 244.9, count: 3, currency: "CNY" } }, { sum: { total: 0, count: 0, currency: "CNY", limit: 500 } }],
+    // What they belong to is still there, with its names and numbers; they are not.
+    [{ list: { rows, people: ["Ann", "Bob"], shares: [{ of: 1, who: "Ann", part: 60 }, { of: 1, who: "Bob", part: 60.5 }] } }, { list: { rows, people: ["Ann", "Bob"], shares: [] } }],
+    [{ orders: [{ id: 1, who: "A" }, { id: 2, who: "B" }], goods: [{ id: 1, name: "Tea" }, { id: 2, name: "Cup" }], lines: [{ id: 1, order: 1, good: 2, count: 2 }] }, { orders: [{ id: 1, who: "A" }, { id: 2, who: "B" }], goods: [{ id: 1, name: "Tea" }, { id: 2, name: "Cup" }], lines: [] }],
+    [{ list: { spent: [{ id: 7, who: "Ann", day: "2026-11-02", amount: 120 }], hours: [{ who: "Ann", day: "2026-11-02", hours: 8 }] } }, { list: { spent: [{ id: 7, who: "Ann", day: "2026-11-02", amount: 120 }], hours: [] } }],
+    [{ list: rows }, { list: [{ name: "food", rows: [] }, { name: "travel", rows: [] }] }],
+    // This may be a problem that was mended as well. Nobody can tell from here, and the person can put the version in all the same.
+    [{ list: { rows, problems: [{ id: 1, message: "No receipt" }] } }, { list: { rows, problems: [] } }]];
   for (const [before, now] of lost) assert.equal(gone(before, now).length, 1, JSON.stringify([before, now]));
   const seen: [object, object][] = [
     [{ list: rows }, { list: rows.slice(1) }], [{ list: { rows } }, { list: { items: rows.map(({ amount, ...one }) => ({ ...one, amount: Number(amount) })) } }], [{ list: { overdue: [rows[0]], open: [rows[1]] } }, { list: { overdue: [], open: rows } }],
     [{ list: { rows, warnings: ["No receipt"] } }, { list: { rows, warnings: [] } }], [{ list: rows.map(one => ({ ...one, problems: ["No receipt"] })) }, { list: rows.map(one => ({ ...one, problems: [] })) }], [{ list: { rows, twice: [{ ids: [1, 2] }] } }, { list: { rows, twice: [] } }],
+    [{ list: { rows, late: [rows[1]] } }, { list: { rows, late: [] } }], [{ list: { rows } }, { list: { groups: [{ name: "food", rows: rows.map(one => ({ ...one, late: 3 })) }, { name: "travel", rows: [] }], budgets: [] } }],
     [{ list: rows, late: rows }, { list: rows, late: [] }], [{ list: rows }, { list: [{ date: "Nov", total: 1 }] }], [{ list: [] }, { list: [] }], [{ list: rows }, {}], [{ sum: { total: 3, open: 1 } }, { sum: { total: 3, open: 0 } }]];
   for (const [before, now] of seen) assert.deepEqual(gone(before, now), [], JSON.stringify([before, now]));
 });
 
+/** A renewal of `old` by `new` over ports of its own; `reads` answers for whichever of the two is in place. */
+function renewing(reads: (digest: string, signal: AbortSignal) => unknown, underWay: (besides: number) => Promise<{ ended: Promise<void> } | undefined> = async () => undefined) {
+  const { manifest } = codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload, source = { plugin_id: ID, ref: DRAFT }, done: string[] = [];
+  let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", trial: { source, since: "" } }, held = false;
+  const answer = renewTrial({
+    consent: { watch: () => () => {} }, underWay: (_id: string, besides: number) => underWay(besides), installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }),
+    packages: { record: () => record, installed: () => ({ packaged: { manifest } }), discard: (_id: string, digest: string) => { done.push(`discard ${digest}`); }, async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
+    install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new" }; await settled(); }, installRelease: async () => { record = { ...record, package_digest: "old" }; done.push("back"); },
+    read: async (_plugin: string, _read: string, signal: AbortSignal) => reads(record.package_digest, signal),
+  } as never, { plugin_id: ID, source, bundle: {}, expected: { installation_generation: "one", package_digest: "old" }, assertCurrent: () => {} });
+  return { answer, done, held: () => held };
+}
+
 test("S-plugin-trial a version that starts and does not come to an answer is not waited for without end, as the installation is held for it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const manifest = { ...codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload.manifest }, source = { plugin_id: ID, ref: DRAFT }, asked: AbortSignal[] = [], done: string[] = [];
-  let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", trial: { source, since: "" } }, held = false;
-  const waiting = Promise.withResolvers<void>(), release = { packaged: { manifest } };
-  const answer = renewTrial({
-    consent: { watch: () => () => {} }, underWay: async () => undefined, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }),
-    packages: { record: () => record, installed: () => release, discard: (_id: string, digest: string) => { done.push(`discard ${digest}`); }, async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
-    install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new" }; await settled(); }, installRelease: async () => { record = { ...record, package_digest: "old" }; done.push("back"); },
-    read: async (_plugin: string, _read: string, signal: AbortSignal) => { if (record.package_digest === "old") return [{ id: "1", text: "kept" }]; asked.push(signal); waiting.resolve(); return new Promise(() => {}); },
-  } as never, { plugin_id: ID, source, bundle: {}, expected: { installation_generation: "one", package_digest: "old" }, assertCurrent: () => {} });
+  const waiting = Promise.withResolvers<AbortSignal>(), h = renewing((digest, signal) => { if (digest === "old") return [{ id: "1", text: "kept" }]; waiting.resolve(signal); return new Promise(() => {}); }), signal = await waiting.promise;
+  assert.deepEqual([h.held(), signal.aborted], [true, false]);
+  t.mock.timers.tick(20_000);
+  assert.equal((await h.answer).status, "kept");
+  assert.deepEqual([h.held(), signal.aborted, h.done], [false, true, ["back", "discard new"]]);
+});
+
+test("S-plugin-trial a read the version in use does not answer holds up nothing: it is asked once, and what goes on of it is not taken for something the person is in the middle of", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const waiting = Promise.withResolvers<void>(), theirs = Promise.withResolvers<void>(), waited = Promise.withResolvers<void>(), asked: string[] = [], besides: number[] = [];
+  let busy = true;
+  const h = renewing(digest => { asked.push(digest); waiting.resolve(); return new Promise(() => {}); }, async count => { besides.push(count); if (!busy) return undefined; waited.resolve(); return { ended: theirs.promise }; });
   await waiting.promise;
-  assert.deepEqual([held, asked[0]!.aborted], [true, false]);
-  t.mock.timers.tick(30_000);
-  assert.equal((await answer).status, "kept");
-  assert.deepEqual([held, asked[0]!.aborted, done], [false, true, ["back", "discard new"]]);
+  assert.equal(h.held(), false);
+  t.mock.timers.tick(20_000);
+  await waited.promise;
+  busy = false;
+  theirs.resolve();
+  assert.equal((await h.answer).status, "replaced");
+  assert.deepEqual([asked, besides], [["old"], [1, 1]]);
 });
 
 test("S-package-install-sheet only a draft of the person's own is said to be made by them, whatever the page that hands it over says of it", slow, async t => {

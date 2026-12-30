@@ -330,8 +330,8 @@ export class PluginChannel {
     };
   }
 
-  /** Whether something of it is being waited for; what it keeps running in the background is not. */
-  calling(): boolean { return this.calls.size > 1; }
+  /** Whether more than `besides` calls of it are being waited for; what it keeps running in the background is not. */
+  calling(besides = 0): boolean { return this.calls.size > 1 + besides; }
 
   tellCallEnded(): void { const told = [...this.callEnded]; this.callEnded.clear(); for (const tell of told) tell(); }
 

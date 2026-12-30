@@ -2009,7 +2009,7 @@
     "workbench.plugin-trial.error.keep-first": "这个插件还在试用。先转为正式，再加到项目里。",
     "workbench.plugin-trial.error.not-back": "原来的版本没能恢复。数据还在，请到设置里重新启用这个插件。",
     "workbench.plugin-trial.error.data-changed": "新版动过你的内容，现在这份里看不到了。让它改好以后再接着用。",
-    "workbench.plugin-trial.error.data-unseen": "原来的内容在新版里看不到。",
+    "workbench.plugin-trial.error.data-unseen": "有些原来的内容，在新版里没找到。",
     "workbench.prologue.error.text-unreadable": "这段文字未能完整读取，未填入。请重新选择。",
     "workbench.prologue.error.instruction-limit": "本轮指令超过 {limit} 个字符，还未开始。请精简指令或调高上限。",
     "workbench.prologue.error.round-ended": "这一轮已结束，无法继续操作。",

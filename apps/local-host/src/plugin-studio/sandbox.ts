@@ -47,6 +47,8 @@ export interface StudioSandboxOptions {
 /** Per-Host process secret for sandbox preview URLs and `client.mjs` module keys (C-01); never written down. */
 const STUDIO_SANDBOX_PREVIEW_SECRET = randomBytes(32);
 const MAX_STAGED_FILE_BYTES = 64 * 1024 * 1024;
+/** How long all reads of one version may take as an update is tried. */
+const REHEARSED_READS_MS = 30_000;
 
 export function studioSandboxPreviewKey(buildUuid: string, instanceId: string): string {
   return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-preview\0${buildUuid}\0${instanceId}`).digest("hex");
@@ -439,9 +441,11 @@ class StudioSandbox implements StudioSandboxPort {
     if (!report.ok) return { ok: false, problems: report.problems };
     const running = this.#running.get(sandboxKey(draft)), manifest = running?.definition.manifest;
     if (!running?.plugin || !manifest) return { ok: false, problems: [resetProblem(draft.locale)] };
-    const ask = (capability_id: string, input: unknown = {}) => invokeRunningSandbox(running, draft.locale, { capability_id, input }, "tester", signal);
+    const ask = (capability_id: string, input: unknown = {}, limit?: AbortSignal) => invokeRunningSandbox(running, draft.locale, { capability_id, input }, "tester", limit ? AbortSignal.any([limit, ...(signal ? [signal] : [])]) : signal);
+    // A read that comes to no answer is no answer, whichever version it is of: whoever waits for this one hears so.
+    const first = AbortSignal.timeout(REHEARSED_READS_MS);
     const answered = new Map<string, Shown>(), answers = new Map<string, Shown>();
-    for (const id of openReads(installed.packaged.manifest)) { const { ok, output } = await ask(id); if (ok) answered.set(id, shownIn(output)); }
+    for (const id of openReads(installed.packaged.manifest)) { const { ok, output } = await ask(id, {}, first); if (ok) answered.set(id, shownIn(output)); }
     const before = running.plugin;
     try { running.plugin = await running.space.replace(before, running.definition); } catch (error) { return problem("start-failed", "workbench.plugin-studio.error.data-left-behind", error); }
     const problems: StudioSandboxProblem[] = [];
@@ -450,8 +454,9 @@ class StudioSandbox implements StudioSandboxPort {
     const theirs = pluginLibraryFile(partitionRoot(this.#home, PERSONAL_SPACE_PROJECT_ID), draft.plugin_uuid);
     for (const detail of new Set([studioSandboxLibraryScope(running.data, draft.plugin_uuid, "").libraryPath(), theirs].flatMap(library => schemaLeftUndone(library, manifest)))) lost("schema-undone", detail);
     // What it no longer offers was taken away on purpose; what it still offers has to answer, and to show what was there.
+    const then = AbortSignal.timeout(REHEARSED_READS_MS);
     for (const id of openReads(manifest).filter(one => answered.has(one))) {
-      const { ok, error, output } = await ask(id);
+      const { ok, error, output } = await ask(id, {}, then);
       if (ok) answers.set(id, shownIn(output));
       else lost("read-failed", `${id}: ${error?.text ?? ""} (${error?.code ?? ""})`);
     }

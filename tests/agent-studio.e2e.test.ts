@@ -583,7 +583,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   assert.deepEqual(of("plugin_builder.tables.move"), []);
   await frame.click(SWAP);
   await frame.waitFor(`!document.querySelector(${JSON.stringify(SWAP)})`, WAIT_MS);
-  assert.deepEqual(of("plugin_builder.tables.move"), [{ build_uuid: draft.build_uuid, replace: true }]);
+  assert.deepEqual(of("plugin_builder.tables.move"), [{ build_uuid: draft.build_uuid, replace: ["november.csv"] }]);
 });
 
 test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 240_000 }, async t => {

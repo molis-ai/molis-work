@@ -5,8 +5,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { placeOneMore, placeSheet, type StudioImport, StudioImports, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
-import { pluginRoomInstallOf, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioTableSheet, StudioImports, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { pluginRoomInstallOf, pluginStudioAttachments, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { pluginStudioRoundsFor } from "../apps/local-host/dist/plugin-studio/rounds.js";
@@ -53,23 +53,23 @@ const weeklyManifest = {
 };
 
 /** Keeps what it is handed: each row once, or (`careless`) every time. `column` and `extra` are what a later version does to its table. */
-const expenses = ({ careless = false, clings = false, table = "rows", columns = "amount TEXT NOT NULL", keep = `INSERT OR IGNORE INTO ${table} (import_id, row, amount) VALUES (?, ?, ?)`, read = "amount" }: { careless?: boolean; clings?: boolean; table?: string; columns?: string; keep?: string; read?: string } = {}) => ({
+const expenses = ({ named = "expenses", careless = false, clings = false, table = "rows", columns = "amount TEXT NOT NULL", keep = `INSERT OR IGNORE INTO ${table} (import_id, row, amount) VALUES (?, ?, ?)`, read = "amount" }: { named?: string; careless?: boolean; clings?: boolean; table?: string; columns?: string; keep?: string; read?: string } = {}) => ({
   code: `export default { start({ services }: any) { const db = services.database; return { actions: [
-    { capability_id: "expenses.take", async handle(_caller: any, { import_id, rows }: any) { await db.transaction((tx: any) => { for (const { row, cells } of rows) {
+    { capability_id: "${named}.take", async handle(_caller: any, { import_id, rows }: any) { await db.transaction((tx: any) => { for (const { row, cells } of rows) {
       tx.run("INSERT OR IGNORE INTO seen (import_id, row) VALUES (?, ?)", [import_id, row]);
       if (row > 1 && cells[1]) tx.run(${JSON.stringify(keep)}, [import_id, ${careless ? "row + Math.random()" : "row"}, cells[1].text]);
     } }); return { ok: true }; } },
-    { capability_id: "expenses.progress", handle(_caller: any, { import_id }: any) {
+    { capability_id: "${named}.progress", handle(_caller: any, { import_id }: any) {
       return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM ${table} WHERE import_id = ?", [import_id]).kept };
     } },
-    { capability_id: "expenses.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM seen WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
+    { capability_id: "${named}.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM seen WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
     { capability_id: "expenses.list", handle() { return { amounts: db.all("SELECT ${read} AS amount FROM ${table} ORDER BY row").map((one: any) => one.amount) }; } },
   ] }; } };\n`,
   manifest: {
     permissions: [{ permission: "storage:private", reason: "rows" }, { permission: "expenses:read", reason: "rows" }, { permission: "expenses:write", reason: "rows" }],
     databases: { partition: { version: 1, read_permission: "expenses:read", write_permission: "expenses:write",
       schema: `CREATE TABLE IF NOT EXISTS seen (import_id TEXT NOT NULL, row REAL NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS ${table} (import_id TEXT NOT NULL, row REAL NOT NULL, ${columns}, PRIMARY KEY (import_id, row))` } },
-    actions: [declaredAction("expenses.take", { permissions: ["expenses:write"] }), declaredAction("expenses.progress", { query: true, permissions: ["expenses:read"] }), declaredAction("expenses.remove", { effect: "destructive", permissions: ["expenses:write"] }),
+    actions: [declaredAction(`${named}.take`, { permissions: ["expenses:write"] }), declaredAction(`${named}.progress`, { query: true, permissions: ["expenses:read"] }), declaredAction(`${named}.remove`, { effect: "destructive", permissions: ["expenses:write"] }),
       declaredAction("expenses.list", { query: true, permissions: ["expenses:read"] })],
   },
 });
@@ -293,8 +293,10 @@ test("S-studio-sandbox-contained: a table the person corrected and handed over a
   assert.deepEqual(await outside(), [1, ["november.csv"]]);
   await move();
   assert.deepEqual([await used(), await outside()], [["120.50", "300", "36.4", "7", "98"], [0, ["november.csv"]]]);
-  await assert.rejects(h.studio("tables.move", { build_uuid, replace: true }, true), { code: "actions.forbidden" });
-  for (let time = 0; time < 2; time += 1) await move({ replace: true });
+  await assert.rejects(h.studio("tables.move", { build_uuid, replace: ["november.csv"] }, true), { code: "actions.forbidden" });
+  await move({ replace: ["december.csv"] });
+  assert.deepEqual(await outside(), [0, ["november.csv"]], "nor by their word on another file");
+  for (let time = 0; time < 2; time += 1) await move({ replace: ["november.csv"] });
   assert.deepEqual([await used(), await outside()], [["120.50", "36.4", "7", "88"], [0, []]], "the earlier one is out, once, and nothing else with it");
 });
 
@@ -319,13 +321,33 @@ test("S-studio-sandbox-contained: a workbook handed over again takes the place o
   assert.deepEqual([await used(), await outside()], [["11", "120", "88"], [0, ["book.xlsx"]]]);
   await move();
   assert.deepEqual(await used(), ["11", "120", "88"], "none of its sheets goes in beside the earlier ones");
-  await move({ replace: true });
+  await move({ replace: ["book.xlsx"] });
   assert.deepEqual([await used(), await outside()], [["12", "120", "98"], [0, []]]);
+  // A month is added and the others stand as they were: nothing of theirs is touched, and there is nothing to ask.
+  await h.installed(draft.plugin_uuid, "expenses.take", { import_id: "by hand", rows: [{ row: 2, cells: [{ kind: "text", text: "Tram" }, { kind: "number", text: "3" }] }] });
+  await hand({ October: [head, ["Train", "12"]], November: [head, ["Taxi", "120"], ["Dinner", "98"]], December: [head, ["Gift", "40"]] });
+  assert.equal((await place("December")).also, undefined);
+  assert.deepEqual(await outside(), [1, []]);
+  await move();
+  assert.deepEqual([await used(), await outside()], [["12", "120", "3", "40", "98"], [0, []]]);
+  await h.installed(draft.plugin_uuid, "expenses.remove", { import_id: "by hand" });
+  // The next build takes tables by other names: the sheets that were in go by those as well, and so does what is taken out.
+  const later = expenses({ named: "costs" }), LATER = { take: "costs.take", progress: "costs.progress", remove: "costs.remove" };
+  await h.built("Expenses", later.code, later.manifest, {}, draft);
+  await h.studio("sandbox.reset", { build_uuid }, true);
+  await hand({ October: [head, ["Train", "13"]], November: [head, ["Taxi", "120"], ["Dinner", "97"]] });
+  assert.deepEqual((await place("November", LATER)).also, [{ sheet: "October", given: 2, kept: 1 }]);
+  await h.install((await h.drafts.package(build_uuid)).bundle);
+  await move({ replace: ["book.xlsx"] });
+  assert.deepEqual([await used(), await outside()], [["120", "13", "97"], [0, []]]);
+  await h.built("Expenses", first.code, first.manifest, {}, draft);
+  await h.studio("sandbox.reset", { build_uuid }, true);
+  await h.install((await h.drafts.package(build_uuid)).bundle);
   // Its sheet goes by another name now, and the other is gone from it.
   await hand({ Final: [head, ["Taxi", "120"], ["Dinner", "99"]] });
   await place("Final");
   assert.deepEqual(await outside(), [0, ["book.xlsx"]]);
-  await move({ replace: true });
+  await move({ replace: ["book.xlsx"] });
   assert.deepEqual([await used(), await outside()], [["120", "99"], [0, []]]);
 
   // The team puts a corrected one to use while the person's tables are on their way in: what it took the place of does not go in after all.
@@ -333,9 +355,10 @@ test("S-studio-sandbox-contained: a workbook handed over again takes the place o
   await csv("5");
   await place("tips", {}, "tips.csv");
   const corrected = await csv("6"), begin = StudioImports.prototype.begin;
+  const [tips] = await pluginStudioAttachments(h.f.home).tables(build_uuid, corrected) as [StudioTableSheet];
   let once = true;
   t.mock.method(StudioImports.prototype, "begin", function (this: StudioImports, ...given: Parameters<typeof begin>) {
-    if (once && given[1].file === "tips.csv") { once = false; this.keep(build_uuid, [{ ...TAKES, file: "tips.csv", sheet: "tips", ref: corrected }], () => {}); }
+    if (once && given[1].file === "tips.csv") { once = false; this.keep(build_uuid, [{ table: { ...TAKES, import_id: importIdOf("tips.csv", tips), file: "tips.csv", sheet: "tips", ref: corrected } }], () => {}); }
     return begin.apply(this, given);
   });
   await move();
@@ -349,7 +372,7 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   await h.studio("tables.place", { build_uuid, file: "november.csv", ...TAKES }, true);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   const sandbox = pluginStudioSandboxFor(h.f.home), sheet = { name: "november", rows: [{ row: 1, cells: [{ kind: "text", text: "What" }, { kind: "text", text: "Amount" }] }, { row: 2, cells: [{ kind: "text", text: "Train" }, { kind: "number", text: "120.50" }] }] } as never;
-  const item = { ref: attachment.ref, file: "november.csv", sheet: "november", ...TAKES } as never;
+  const item = { ref: attachment.ref, import_id: "a".repeat(32), file: "november.csv", sheet: "november", ...TAKES } as never;
   const orThrow = (call: (id: string, input: unknown) => Promise<StudioSandboxCall>) => async (id: string, input: unknown) => { const { ok, output, error } = await call(id, input); if (!ok) throw new Error(error?.text); return output; };
   const rehearse = async () => sandbox.rehearse({ build_uuid, plugin_uuid: draft.plugin_uuid, build: h.drafts.folders(build_uuid).build, locale: "en", tables: {
     place: async call => [await placeSheet(sheet, item, orThrow(call))], oneMore: async (call, placed) => placeOneMore(sheet, item, orThrow(call), placed[0]?.kept).then(() => null, (error: Error) => error.message) } });

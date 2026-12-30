@@ -97,7 +97,7 @@ export interface PluginInstallPorts {
   /** Whether this plugin is the piece of work the source names, and that is one of the person's own drafts. */
   ownWork?(source: PluginTrialSource, pluginId: string): boolean;
   /** Whether something of the plugin's is being waited for now: a version nobody pressed for takes its place once nothing is. */
-  underWay?(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
+  underWay?(pluginId: string, besides: number): Promise<{ readonly ended: Promise<void> } | undefined>;
   /** One read of an installed plugin as the person makes it in this space (`plugin-trial.ts`). */
   read?(projectId: string, pluginId: string, capabilityId: string, signal: AbortSignal): Promise<unknown>;
   /** The installation goes on as it is, no longer a trial. */
@@ -717,7 +717,7 @@ export class PluginInstallService {
         return ports.read(who.project_id, pluginId, capabilityId, signal);
       },
       installRelease: release => ports.installInProject(who.project_id, release),
-      underWay: async pluginId => ports.underWay?.(pluginId),
+      underWay: async (pluginId, besides) => ports.underWay?.(pluginId, besides),
     }, input);
   }
 

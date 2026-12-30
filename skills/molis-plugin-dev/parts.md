@@ -57,7 +57,7 @@ export function page(rows: readonly Row[], failed: string | null): string {
 | The same facts compared across things | `renderTable` |
 | Search and filters over a list | `renderListToolbar` |
 | Things that go from one stage to the next, dragged between columns | `renderKanban`, with `bindKanban` from `/browser` |
-| A heading over a set of rows | `renderGroup` |
+| A heading over a set of rows | `renderSettingsSection({ title, body })`, one for each set; its `action` stands at the end of the heading |
 | One thing that stands by itself | `renderCard` |
 | A form | `renderForm`, and in it `renderField` around each control |
 | Words, a number, a day, one of many, on or off | `renderInput`, `renderTextarea`, `renderNumberField`, `renderInput({ type: "date" })`, `renderSelect`, `renderRadioGroup`, `renderCheckbox`, `renderSwitch` |
@@ -78,7 +78,7 @@ A page with `renderFigure` or a chart declares `"style_features": ["charts"]` un
 ## How each is called
 
 ```ts
-import { renderBadge, renderButton, renderCard, renderCheckbox, renderCollapsible, renderColumnChart, renderEmpty, renderField, renderFigure, renderGroup, renderInput, renderKanban, renderListToolbar, renderNote, renderNumberField, renderObjectRow, renderProgress, renderRadioGroup, renderSelect, renderShareBar, renderSkeleton, renderStatusMark, renderSwitch, renderTable, renderTabs, renderTextarea, renderToggleGroup, renderTrendChart } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderBadge, renderButton, renderCard, renderCheckbox, renderCollapsible, renderColumnChart, renderEmpty, renderField, renderFigure, renderInput, renderKanban, renderListToolbar, renderNote, renderNumberField, renderObjectRow, renderProgress, renderRadioGroup, renderSelect, renderSettingsSection, renderShareBar, renderSkeleton, renderStatusMark, renderSwitch, renderTable, renderTabs, renderTextarea, renderToggleGroup, renderTrendChart } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const samples: Record<string, string> = {
   button: renderButton({ label: "Add", icon: "plus", variant: "secondary", size: "sm", attrs: { "data-act": "add" } }),
@@ -92,7 +92,7 @@ export const samples: Record<string, string> = {
     { id: "signed", label: "Signed", cards: [] },
   ] }),
   toolbar: renderListToolbar({ label: "Clients", search: renderInput({ type: "search", placeholder: "Search clients", attrs: { "data-search": "" } }), filters: renderToggleGroup({ label: "State", items: [{ value: "all", label: "All", current: true }, { value: "late", label: "Late" }] }) }),
-  group: renderGroup({ label: "Shanghai, 3 days", body: "<div>the rows</div>" }),
+  section: renderSettingsSection({ title: "Shanghai, 3 days", body: renderObjectRow({ name: "Train", hint: "10 November" }) + renderObjectRow({ name: "Hotel, 2 nights", hint: "10 November" }) }),
   card: renderCard({ title: "This month", description: "9 entries", body: "<p>…</p>", footer: renderButton({ label: "Open", size: "sm" }) }),
   field: renderField({ label: "Amount", hint: "In yuan", required: true, control: renderNumberField({ name: "amount", value: 38, min: 0, step: 0.01 }) }),
   day: renderField({ label: "Day", control: renderInput({ name: "day", type: "date" }) }),

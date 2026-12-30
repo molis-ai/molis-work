@@ -505,7 +505,7 @@ export function bindListboxSelection(list: HTMLElement, options: ListboxSelectio
  */
 
 /**
- * A part of a settings page: a title, then one card holding its rows. Every settings page is made of these and nothing else, so
+ * A title over a set of rows, on a plugin's page or a settings page. Every settings page is made of these and nothing else, so
  * the pages read alike. `action` sits at the title's end; `lead` (a list's toolbar) sits between the title and the card. Without
  * a title the card stands alone and `id`, the title's, is not written. `titleAttrs` go on the title, for a script that rewrites it.
  */

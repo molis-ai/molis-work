@@ -415,6 +415,7 @@ export function renderFrame(options: {
   </section>`;
 }
 
+/** A few small controls side by side. `label` is for whoever cannot see them and is not shown: a heading over rows is `renderSettingsSection`. */
 export function renderGroup(options: { body: string; label?: string; className?: string }): string {
   return `<div class="${cx("mw-group", options.className)}" data-slot="group"${
     options.label ? ` role="group" aria-label="${escapeHtml(options.label)}"` : ""

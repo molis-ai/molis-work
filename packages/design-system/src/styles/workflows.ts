@@ -441,6 +441,7 @@ export const LIST_PART_STYLES = `
   .mw-kanban__column > ul { display: grid; align-content: start; gap: 8px; min-height: 64px; margin: 0; padding: 0; list-style: none; }
   .mw-kanban__card { position: relative; display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--paper); box-shadow: var(--lift-1); font-size: 13px; overflow-wrap: anywhere; cursor: grab; }
   .mw-kanban__card > span { color: var(--muted); font-size: 12px; }
+  .mw-kanban__card > :is(.mw-badge, .mw-status) { justify-self: start; }
   .mw-kanban__card[data-held] { z-index: 2; box-shadow: var(--lift-2); cursor: grabbing; pointer-events: none; user-select: none; }
 
   .mw-list-toolbar { min-width: 0; margin: 0 0 8px; }
@@ -468,6 +469,18 @@ export const LIST_PART_STYLES = `
     .mw-list-toolbar__more-body { left: 0; right: auto; }
   }
   @media (prefers-reduced-motion: reduce) { .mw-object-row__chevron, .mw-list-toolbar__more > summary > svg { transition: none; } }
+  /* A title over a set of rows, on a settings page and on a plugin's. */
+  .mw-settings-section { min-width: 0; margin: 32px 0 0; padding: 0; border: 0; background: none; }
+  .mw-settings-section[hidden] { display: none; }
+  .mw-settings-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
+  .mw-settings-section__head > h2 { min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }
+  /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑦). Nothing in it is cut, so a row's
+     menu can stand past the group. The last hairline goes under a pixel of the ground instead. The last thing shown, that is: a
+     message kept hidden at the end of the group (an error that has not happened) or a template is not it. The rule weighs what
+     a plain last-child rule weighed, so a page's own margin on its last block still wins as it did. */
+  .mw-settings-section__rows { display: flow-root; min-width: 0; }
+  .mw-settings-section__rows::after { content: ""; display: block; position: relative; height: 1px; background: var(--page); }
+  .mw-settings-section__rows > :not([hidden], template, :empty):where(:not(:has(~ :not([hidden], template, :empty)))) { margin-bottom: -1px; }
 `;
 
 /**
@@ -487,18 +500,7 @@ export const SETTINGS_DOCUMENT_STYLES = `${LIST_PART_STYLES}
   @container plugin-stage (max-width: 480px) {
     .project-preferences-page .settings-heading h1 { font-size: 20px; }
   }
-  .mw-settings-section { min-width: 0; margin: 32px 0 0; padding: 0; border: 0; background: none; }
   :is(.settings-page-heading, .settings-heading) + .mw-settings-section, .settings-heading + div > .mw-settings-section:first-child { margin-top: 0; }
-  .mw-settings-section[hidden] { display: none; }
-  .mw-settings-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
-  .mw-settings-section__head > h2 { min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }
-  /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑦). Nothing in it is cut, so a row's
-     menu can stand past the group. The last hairline goes under a pixel of the ground instead. The last thing shown, that is: a
-     message kept hidden at the end of the group (an error that has not happened) or a template is not it. The rule weighs what
-     a plain last-child rule weighed, so a page's own margin on its last block still wins as it did. */
-  .mw-settings-section__rows { display: flow-root; min-width: 0; }
-  .mw-settings-section__rows::after { content: ""; display: block; position: relative; height: 1px; background: var(--page); }
-  .mw-settings-section__rows > :not([hidden], template, :empty):where(:not(:has(~ :not([hidden], template, :empty)))) { margin-bottom: -1px; }
   .mw-settings-section__note { margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; }
   /* What a card holds that is not a row (a form, a group under its own small heading): ruled off like a row, on the note's padding. */
   .mw-settings-section__block { min-width: 0; margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: 13px; line-height: 1.5; }

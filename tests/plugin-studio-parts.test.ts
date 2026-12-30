@@ -95,6 +95,15 @@ test("a page that draws its own controls is not done until the person asked for 
   await drafts.build(build_uuid);
   assert.deepEqual([passed(), state().drawn], ["met", []]);
 
+  // A figure has its look only with its group of styles, which the Manifest asks for.
+  const { draft: folder } = drafts.folders(build_uuid), client = join(folder, "src", "client.ts"), manifest = join(folder, "manifest.json"), declared = readFileSync(manifest, "utf8");
+  writeFileSync(client, readFileSync(client, "utf8").replaceAll("renderButton", "renderFigure").replace("label:", "value:"));
+  await drafts.build(build_uuid);
+  assert.match(state().drawn.join("\n"), /^src\/client\.ts:2 .*style_features": \["charts"\]/u);
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(declared), ui: { ...JSON.parse(declared).ui, style_features: ["charts"] } }));
+  await drafts.build(build_uuid);
+  assert.deepEqual([passed(), state().drawn], ["met", []]);
+
   written('"<button>Add</button>"');
   await drafts.build(build_uuid);
   qa.save(build_uuid, state().requirements, undefined, "Like the paper form, in green");

@@ -393,6 +393,12 @@ async function checkSources(root: string, out: string, authored: unknown, result
   for (const [path, text] of [...texts, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) if (!/(?:^|\/)tests?\//u.test(path)) for (const { file, line, what, take } of drawnIn(path, text)) {
     result.warnings.push({ code: "drawn_by_hand", file, line, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
   }
+  // A figure or a chart without its group of styles is bare words on the page: the part is right, and does not look like one.
+  const charted = manifest.ui?.style_features?.includes("charts") ? undefined : [...texts].flatMap(([path, text]) => { const at = /tests?\//u.test(path) ? -1 : text.search(/\brender(?:Figure|TrendChart|ColumnChart|ShareBar)\(/u); return at < 0 ? [] : [{ file: path, line: text.slice(0, at).split("\n").length }]; })[0];
+  if (charted) {
+    const what = "a figure or chart without its styles", take = `"style_features": ["charts"] under ui in ${PLUGIN_PACKAGE_FILES.manifest}`;
+    result.warnings.push({ code: "drawn_by_hand", ...charted, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
+  }
   // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
   if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
     text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out or shows them as they are. Give one to each that the person should read, write choices as oneOf with const and title_text, and point result_view.title_pointer at the answer itself.` });

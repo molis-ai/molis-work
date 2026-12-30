@@ -5,7 +5,7 @@ import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/bro
 import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import type { ComposerHandle, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { agentConversationWords } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan, StudioPlanState } from "../plan.js";
@@ -418,7 +418,10 @@ function studioPage(host: StudioHost): void {
       if (isOpen(one) && !working(one.facts!, one.following.live)) await say(one.id, t("plugin-builder.page.go-on.said"), [], crypto.randomUUID());
     }),
     "put-in": (_value, one) => doing(one, "put-in", async () => { await call("tables.move", { build_uuid: one.id }); }),
-    "swap-tables": (_value, one) => doing(one, "swap-tables", async () => { await call("tables.move", { build_uuid: one.id, replace: one.facts!.installed!.tables_replacing }); }),
+    "swap-tables": (_value, one) => doing(one, "swap-tables", async () => {
+      const { left_in } = await call<{ left_in?: string[] }>("tables.move", { build_uuid: one.id, replace: one.facts!.installed!.tables_replacing });
+      if (left_in && isOpen(one)) failed(undefined, t("plugin-builder.page.tables.left-in", { names: listArg(left_in) }));
+    }),
     try: (_value, one) => install(one, "try", true),
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),

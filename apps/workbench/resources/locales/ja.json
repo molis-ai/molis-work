@@ -3209,6 +3209,7 @@
     "workbench.permissions.error.rule-limit": "このプロジェクトの承認ルールが上限に達したため、新しいルールを保存できません。",
     "workbench.plugin-studio.error.data-left-behind": "新しい版では、既存のデータの一部を使えません。",
     "workbench.plugin-studio.error.import-failed": "この表をプラグインに入れられませんでした。",
+    "workbench.plugin-studio.error.import-removes": "前の分をまだ取り出せないため、入れ替えていません。会話でそう伝えて、先に取り出せるようにしてもらってください。",
     "workbench.plugin-studio.error.no-conversation": "この下書きにはまだ会話がありません。メッセージを送って始めてください。",
     "workbench.plugin-studio.error.person-only": "作成アシスタントの質問にはご本人だけが回答できます。",
     "workbench.plugin-studio.error.select-model": "提供元と使用するモデルを選んでください。",

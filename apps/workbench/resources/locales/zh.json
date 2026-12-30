@@ -3204,6 +3204,7 @@
     "workbench.permissions.error.rule-limit": "这个项目的审批规则已达上限，无法再保存新的规则。",
     "workbench.plugin-studio.error.data-left-behind": "新版用不了一部分已有的数据。",
     "workbench.plugin-studio.error.import-failed": "这张表没能放进插件。",
+    "workbench.plugin-studio.error.import-removes": "上一份还拿不出来，所以没有换。在对话里说一声，让新版先能拿出它。",
     "workbench.plugin-studio.error.no-conversation": "这份草稿还没有对话，请先发一条消息。",
     "workbench.plugin-studio.error.person-only": "创作助理的提问只能由你本人回答。",
     "workbench.plugin-studio.error.select-model": "请选择模型来源和要使用的模型。",

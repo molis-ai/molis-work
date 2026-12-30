@@ -169,6 +169,7 @@
     "plugin-builder.page.tables.again": "{names} の新しい分がありますが、前の分はもう入っています。入れ替えると、前の分から入った内容は、あとで直したところも含めて削除されます。",
     "plugin-builder.page.tables.swap": "新しい分に入れ替える",
     "plugin-builder.page.tables.untaken": "{names} に入れられなかった表があります。今の版には入れる場所がありません。入れたいときは、会話でそう伝えてください。",
+    "plugin-builder.page.tables.left-in": "{names} から入った内容は、この版では取り出せないため、そのまま残しています。",
     "plugin-builder.page.open-plugin": "開く",
     "plugin-builder.page.look.board": "ワークベンチの部品でできています。",
     "plugin-builder.page.look.own": "ご希望どおり：{asked}",

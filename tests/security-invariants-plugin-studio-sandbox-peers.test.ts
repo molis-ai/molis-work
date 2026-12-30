@@ -391,6 +391,7 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
       attach: (file_name: string, bytes: string | Buffer) => h.studio("files.attach", { build_uuid, file_name, data_base64: Buffer.from(bytes).toString("base64") }),
       place: (file: string, kind: string, more: object = {}) => h.studio<{ kept: number; also?: object[]; left_out?: { sheet: string }[]; bring_back?: string[] }>("tables.place", { build_uuid, file, ...takenBy(kind), ...more }, true),
       move: async (...replace: string[]) => (await h.studio<{ sheets: { sheet: string }[] }>("tables.move", { build_uuid, replace })).sheets.map(({ sheet }) => sheet),
+      left: async (...replace: string[]) => (await h.studio<{ left_in?: string[] }>("tables.move", { build_uuid, replace })).left_in,
       outside: async () => { const { installed } = await h.studio<{ installed: { tables_waiting: number; tables_replacing: string[] } }>("drafts.get", { build_uuid }); return [installed.tables_waiting, installed.tables_replacing]; },
       untaken: async () => (await h.studio<{ installed: { tables_untaken: string[] } }>("drafts.get", { build_uuid })).installed.tables_untaken,
       tried: async () => ((await h.run(draft, "expenses.list")).output as { amounts: string[] }).amounts.toSorted(), used: async () => (await h.installed(draft.plugin_uuid, "expenses.list") as { amounts: string[] }).amounts.toSorted(),
@@ -473,6 +474,34 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
   await split.place("more.csv", "expenses");
   await split.move("rides.csv");
   assert.deepEqual([await split.outside(), await listed("expenses", split), await listed("trips", split)], [[0, []], ["7"], ["3", "4", "30"]]);
+
+  // Where one of what is to be replaced cannot be taken out, none of it is: they are not left with neither.
+  const sum = await start("A sum", ["import", "trips"]), both = (far: string) => sum.attach("book.xlsx", workbook({ Sum: [["All", "9"]], October: [["Taxi", far]] }));
+  await both("5");
+  await sum.place("book.xlsx", "trips", { sheet: "October" });
+  await sum.place("book.xlsx", "import", { sheet: "Sum" });
+  await sum.install();
+  await sum.move();
+  await sum.build(["expenses", "trips"]);
+  await both("6");
+  await sum.place("book.xlsx", "trips", { sheet: "October", instead_of: "Sum" });
+  await sum.install();
+  await assert.rejects(sum.move("book.xlsx"), { code: "plugin_builder.import_failed", details: { reason: "removes" } });
+  assert.deepEqual([await listed("expenses", sum), await listed("trips", sum)], [["9"], ["5"]]);
+  // A sheet that is no longer in the file comes in nowhere again: what the version cannot take out of it stays, and holds up none of the others.
+  for (const [title, order] of [["Trips last", ["Expenses", "Trips"]], ["Trips first", ["Trips", "Expenses"]]] as const) {
+    const gone = await start(title);
+    await gone.attach("book.xlsx", workbook({ Expenses: [["Train", "11"]], Trips: [["Beijing", "1200"]] }));
+    for (const sheet of order) await gone.place("book.xlsx", sheet.toLowerCase(), { sheet });
+    await gone.install();
+    await gone.move();
+    await gone.build(["expenses"]);
+    await gone.attach("book.xlsx", workbook({ Expenses: [["Train", "12"], ["Bus", "7"]] }));
+    assert.equal((await gone.place("book.xlsx", "expenses")).bring_back, undefined);
+    await gone.install();
+    assert.deepEqual([await gone.outside(), await gone.move(), await gone.used()], [[0, ["book.xlsx"]], [], ["11"]]);
+    assert.deepEqual([await gone.left("book.xlsx"), await gone.used(), await gone.outside()], [["Trips"], ["12", "7"], [0, []]]);
+  }
 });
 
 test("S-studio-sandbox-contained: before a new version takes the installed one's place, it is tried on data the installed one made, and the installed one's own data stays out of it", { timeout: 180_000 }, async t => {

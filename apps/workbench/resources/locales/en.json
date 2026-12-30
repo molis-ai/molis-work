@@ -3420,6 +3420,7 @@
     "workbench.permissions.error.rule-limit": "This project has reached the limit for approval rules. No more rules can be saved.",
     "workbench.plugin-studio.error.data-left-behind": "The new version cannot use everything that is already there.",
     "workbench.plugin-studio.error.import-failed": "The table could not be put into the plugin.",
+    "workbench.plugin-studio.error.import-removes": "The earlier one can’t be taken out yet, so it wasn’t swapped. Say so in the conversation, so that the new version can take it out first.",
     "workbench.plugin-studio.error.no-conversation": "This draft has no conversation yet. Send a message to start one.",
     "workbench.plugin-studio.error.person-only": "Only you can answer the creation assistant’s question.",
     "workbench.plugin-studio.error.select-model": "Choose a provider and the model to use.",

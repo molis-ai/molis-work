@@ -558,7 +558,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
     "plugin_builder.session.round": () => ({ round: { ref: run, phase: "completed", ended_at: "2026-12-30T00:00:00Z", awaiting_input: [], turns: [], activity: [] } }),
     "plugin_builder.session.control": () => { atWork = false; return { ok: true }; },
     "plugin_builder.drafts.get": () => ({ draft, installed: { trial: true, content: "one", current: true, renewal: null, tables_waiting: 0, tables_replacing: again, tables_untaken: [] } }),
-    "plugin_builder.tables.move": () => { again = []; return { sheets: [] }; },
+    "plugin_builder.tables.move": () => { again = []; return { sheets: [], left_in: ["October"] }; },
   };
   const off = browser.on("Fetch.requestPaused", (params, session) => {
     const { requestId, request } = params as { requestId: string; request: { postData?: string } };
@@ -584,6 +584,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   await frame.click(SWAP);
   await frame.waitFor(`!document.querySelector(${JSON.stringify(SWAP)})`, WAIT_MS);
   assert.deepEqual(of("plugin_builder.tables.move"), [{ build_uuid: draft.build_uuid, replace: ["november.csv"] }]);
+  await frame.waitFor("document.body.innerText.includes('October')", WAIT_MS);
 });
 
 test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 240_000 }, async t => {

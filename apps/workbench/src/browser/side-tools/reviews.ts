@@ -53,3 +53,88 @@ export const reviewWordsText = (words: AgentReviewWords): string =>
 /** A field's value as a person reads it: its words when it has some, else the data itself. */
 export const reviewFieldText = (field: AgentToolReviewField): string =>
   field.value_text ? reviewWordsText(field.value_text) : (field.value ?? "");
+
+export interface SideToolSocketOptions<ServerMessage extends { type: string }> {
+  path: string;
+  token: () => string;
+  onBinary: (data: ArrayBuffer) => void;
+  onReady: () => void;
+  onMessage: (message: ServerMessage) => void;
+  onClose?: () => void;
+}
+
+/** Shared WebSocket transport for side tools (Browser and Computer): auth handshake, binary frames, exponential reconnect, visibility pause/resume. */
+export function createSideToolSocket<ClientMessage, ServerMessage extends { type: string }>(
+  opts: SideToolSocketOptions<ServerMessage>,
+) {
+  const { path, token, onBinary, onReady, onMessage, onClose } = opts;
+  let socket: WebSocket | null = null,
+    ready = false,
+    retry = 0,
+    reconnectPending = false,
+    retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const sendPayload = (payload: string) => {
+    if (socket && socket.readyState === 1 && ready) socket.send(payload);
+  };
+  const sendRaw = (message: ClientMessage) => {
+    if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
+  };
+  const connect = () => {
+    if (socket) return;
+    clearTimeout(retryTimer);
+    const connection = (socket = new WebSocket(
+      (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + path,
+    ));
+    socket.binaryType = "arraybuffer";
+    socket.addEventListener("open", () =>
+      connection.send(JSON.stringify({ type: "auth", token: token() })),
+    );
+    socket.addEventListener("message", (event) => {
+      if (event.data instanceof ArrayBuffer) {
+        onBinary(event.data);
+        return;
+      }
+      let message: ServerMessage;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (message.type === "ready") {
+        ready = true;
+        retry = 0;
+        onReady();
+      } else {
+        onMessage(message);
+      }
+    });
+    socket.addEventListener("close", () => {
+      socket = null;
+      ready = false;
+      onClose?.();
+      if (document.visibilityState === "visible") {
+        reconnectPending = false;
+        retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
+      } else reconnectPending = true;
+    });
+  };
+  const syncVisibility = () => {
+    if (document.visibilityState === "visible" && reconnectPending && !socket) {
+      reconnectPending = false;
+      connect();
+    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      reconnectPending = true;
+    }
+  };
+  return {
+    sendPayload,
+    sendRaw,
+    connect,
+    syncVisibility,
+    isReady: () => ready,
+    isConnected: () => ready && socket?.readyState === 1,
+  };
+}

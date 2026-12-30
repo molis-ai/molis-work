@@ -1,4 +1,4 @@
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, receivesText, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey as key, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, receivesText, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -15,7 +15,6 @@ import { objectStageLocation, type HomeDirectoryEntry, type withSurfaceSample } 
 
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
-const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
 export const homeChanged = () => new ActionError("actions.provider_changed", "Home content changed", { text_key: "workbench.surfaces.error.home-changed" });
 
 /** Dispatch asks once at admission; the original command asks again at beforeEffect. An allowed effect can outlive its reply. */

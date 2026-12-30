@@ -36,10 +36,6 @@ export function bindHomeSyncReadSource(home: string, source: SyncReadSource): ()
   return syncReadSources.bind(home, source);
 }
 
-export function homeSyncReadSource(home: string): SyncReadSource | undefined {
-  return syncReadSources.get(home);
-}
-
 function unavailableSyncResponse(source: Pick<SyncReadSource, "local" | "expired">): Record<string, unknown> {
   const expired = source.expired?.() === true;
   return {

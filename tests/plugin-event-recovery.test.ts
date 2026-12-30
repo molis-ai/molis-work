@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { PluginEventRecoveryInput, PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { eventCrashDefinition, EVENT_BOARD, EVENT_SOURCE, EVENT_SUBSCRIBER, EVENT_TYPE } from "./fixtures/plugin-event-crash.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 

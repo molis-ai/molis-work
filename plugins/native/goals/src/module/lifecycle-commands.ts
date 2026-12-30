@@ -252,4 +252,3 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
   },
   };
 }
-export type GoalArchiveCommands = ReturnType<typeof createGoalArchiveCommands>;

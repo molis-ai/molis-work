@@ -313,12 +313,13 @@ export class KnowledgeOrganizer {
       const is = same?.(subject);
       return is !== undefined && kept.some(card => is(card.subject));
     };
+    // The pieces of one catalog share their check, and nothing can be taken back while this loop runs: it never pauses. Each check runs once.
+    for (const check of new Set(pieces.map(piece => piece.assertCurrent))) check?.();
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
     for (const piece of [...pieces].sort((left, right) =>
       compareCodeUnits(left.subject.kind, right.subject.kind)
       || compareCodeUnits(left.subject.id, right.subject.id)
       || compareCodeUnits(left.source_key, right.source_key))) {
-      piece.assertCurrent?.();
       const card = cards.get(subjectKey(piece.subject));
       cards.delete(subjectKey(piece.subject));
       const next = card

@@ -20,7 +20,6 @@ import { booleanInt, numeric, text, withTransaction, type ProjectsSqliteDatabase
  */
 
 export const PROJECT_GUIDANCE_JOURNAL = "project_guidance";
-export const PROJECT_GUIDANCE_TABLES = ["guidance_entries", "guidance_revisions", "guidance_proposals"] as const;
 export const PROJECT_GUIDANCE_EVENT_PREFIX = "project.guidance_";
 export const PROJECT_GUIDANCE_OBJECT_TYPE = "project_guidance";
 export const PROJECT_GUIDANCE_RECEIPTS = { add: "add_project_guidance", update: "update_project_guidance", propose: "propose_project_guidance" } as const;

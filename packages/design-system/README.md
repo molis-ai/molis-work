@@ -82,7 +82,7 @@ Open `http://127.0.0.1:4182/__ui/catalog`.
 
 - Owns: design tokens, controls, icons, themes, and accessibility basics.
 - Does not own: business decisions of product pages, plugin state, or routing.
-- Public entry: `@molis-ai/molis-work-design-system` (`src/index.ts`, `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./home-page-adoption`, `./unsaved-inputs`, `./browser`); contract `@molis-ai/molis-work-contracts/platform/ui`.
+- Public entry: `@molis-ai/molis-work-design-system` (`src/index.ts`, `./capability-pack`, `./navigation`, `./workspace-frame`, `./work-records`, `./session-sources`, `./unsaved-inputs`, `./browser`); contract `@molis-ai/molis-work-contracts/platform/ui`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (`/ui`, `/browser`, `/page-globals`); direction follows [PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md).
 - Invariants:
   - Token values live only in `resources/` (loaded via `src/baseline.ts`); the 194 public names stay locked in `tests/fixtures/baseline-token-names.json` (`tests/ui-baseline.test.ts`).

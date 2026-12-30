@@ -64,8 +64,11 @@ function makePage(api: IssuesPage["api"]) {
   const more = new FakeEl("button");
   more.hidden = true;
   const elements: Record<string, FakeEl> = { list, "list-error": listError, more };
+  // The main page has a root but no side-panel search controls.
+  const root = new FakeEl("div");
+  root.append(listError, list, more);
   const page = {
-    el: { list, desc: new FakeEl("textarea") },
+    el: { root, list, desc: new FakeEl("textarea") },
     state: {
       rows: [] as IssueSummary[], next: null as string | null, pending: [] as Pending[],
       current: null, editing: false, saving: false, images: [], edits: [],

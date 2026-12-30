@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   ActionError, bindActionHandler, bindArtifactContinue, bindArtifactPreview,
@@ -6,13 +6,13 @@ import {
   isFixedArtifact,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ArtifactCompareResult, type ArtifactContinueResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sha256Json } from "./actions.js";
 import { actionErrorKind } from "./errors.js";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /** Retries name the same project copy. Starting again from the library without a request id creates a new one. */
 export function publishedCopyId(projectId: string | null, requestId?: string): string {
-  return requestId ? uuidFromDigest(createHash("sha256")
-    .update(JSON.stringify([projectId, requestId])).digest("hex")) : randomUUID();
+  return requestId ? uuidFromDigest(sha256Json([projectId, requestId])) : randomUUID();
 }
 
 /** One JSON snapshot, shared by the pin and the comparison. Only the owner knows what belongs in it. */

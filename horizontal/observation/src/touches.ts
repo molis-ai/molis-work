@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ActionCallContext, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ObjectTouch, ObjectTouches } from "@molis-ai/molis-work-contracts/services/relations";
-import { authorizeObservationScope, authorizeObservationUse, coverageScopeFilter, readingPlugins, recordsScopeFilter } from "./access.js";
+import { type ActionCallContext, type ActionSubject, answersModel } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ObjectTouch, ObjectTouches, ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
+import { assertPersonCaller, authorizeObservationScope, authorizeObservationUse, coverageScopeFilter, readingPlugins, recordsScopeFilter } from "./access.js";
 import { readStoredSettings } from "./management-state.js";
 import { observationErrors } from "./queries.js";
 import { SIMULATED_SOURCE_CLASSES } from "./read-actions.js";
@@ -12,6 +12,11 @@ import { sqlPlaceholders, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 /** What a record names beside the objects: the action called and the plugin that read. */
 const ABOUT_THE_RECORD: ReadonlySet<string> = new Set(["action", "plugin"]);
 const SESSION = "agent_session";
+/** Whether the person lets the records be used for this now. */
+function letsUse(db: DatabaseSync, caller: ActionCallContext): boolean {
+  try { return authorizeObservationUse(caller, "assistant", readStoredSettings(db)) === "assistant"; }
+  catch (error) { if (errorCode(error) === "observation.use_disabled") return false; throw error; }
+}
 
 /**
  * What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). Three kinds of
@@ -25,10 +30,7 @@ const SESSION = "agent_session";
 export async function readObjectTouches({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches> {
   if (readingPlugins(caller).length) throw observationErrors.forbidden("What happened to the project's objects is not given to plugins", { key: "common.error.forbidden" });
   const off: ObjectTouches = { touches: [], missing: [{ code: "off" }] };
-  const allowed = (db: DatabaseSync): boolean => {
-    try { return authorizeObservationUse(caller, "assistant", readStoredSettings(db)) === "assistant"; }
-    catch (error) { if (errorCode(error) === "observation.use_disabled") return false; throw error; }
-  };
+  const allowed = (db: DatabaseSync): boolean => letsUse(db, caller);
   if (!writer.withDatabaseForAction(allowed)) return off;
   const scope = await authorizeObservationScope(env, caller, { use: "assistant" });
   return writer.withDatabaseForAction((db): ObjectTouches => {
@@ -53,5 +55,26 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
       AND owner IN ('service:gateway', 'service:agent', 'observation') AND (state IN ('lost', 'expired') OR reason = 'recording_paused') GROUP BY state, reason`).all(...gaps.params, since) as { state: string; started_at: string; ended_at: string }[];
     return { touches, missing: [...(stored.paused ? [{ code: "paused" as const, ...(stored.paused_at ? { from: stored.paused_at } : {}) }] : []),
       ...lost.map(gap => ({ code: gap.state === "expired" ? "expired" as const : gap.state === "lost" ? "lost" as const : "paused" as const, from: gap.started_at, to: gap.ended_at }))] };
+  });
+}
+
+/**
+ * What the person had before them in this project since a moment, minute by minute (122-3 ⑦): the shell's own record of it (`ui.dwell`), read to find
+ * the things they use together. It says how the person works, so it is given to them alone (user, 2026-12-29): an AI, a workflow, an outside tool and
+ * a plugin are refused, whatever else of the records they may read, and so is a call of the person's whose answer goes to a model. The same switch
+ * turns it off as what was done to the objects.
+ */
+export async function readObjectViews({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string): Promise<ObjectView[]> {
+  assertPersonCaller(caller);
+  if (readingPlugins(caller).length || answersModel(caller)) throw observationErrors.forbidden("What the person had open is told to them alone", { key: "common.error.forbidden" });
+  if (!writer.withDatabaseForAction(db => letsUse(db, caller))) return [];
+  const records = recordsScopeFilter(await authorizeObservationScope(env, caller, { use: "assistant" }));
+  return writer.withDatabaseForAction((db): ObjectView[] => {
+    if (!letsUse(db, caller)) return [];
+    const rows = db.prepare(`SELECT subjects, occurred_at, json_extract(detail, '$.seconds') AS seconds FROM records
+      WHERE ${records.sql} AND fact = 'ui.dwell' AND owner_kind = 'shell' AND stage = 'minute' AND occurred_at >= ? AND outcome = 'succeeded' AND source_class NOT IN (${sqlPlaceholders(SIMULATED_SOURCE_CLASSES.length)})
+      ORDER BY occurred_at, seq`).all(...records.params, since, ...SIMULATED_SOURCE_CLASSES) as { subjects: string; occurred_at: string; seconds: number | null }[];
+    // The shell names the plugin's page and the object's id there, not the object's kind.
+    return rows.flatMap(({ subjects, occurred_at, seconds }) => { const [shown] = JSON.parse(subjects) as ActionSubject[]; return shown && seconds ? [{ at: occurred_at, surface: shown.kind, id: shown.id, seconds }] : []; });
   });
 }

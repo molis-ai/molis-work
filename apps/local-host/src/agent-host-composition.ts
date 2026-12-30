@@ -27,7 +27,6 @@ import { hostTextOrigin } from "@molis-ai/molis-work-service-models";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import {
   answerAside,
-  keptWriteCheckers,
   prologueAdapterOptions,
   runPlaces,
   suppliedWords,
@@ -216,7 +215,7 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
-  const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, () => prologue, assertMayStart);
+  const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, assertMayStart);
   const inference = inferenceClient(initialize, () => prologue);
   const pluginReviews = createPluginReviewsPorts(options, agentHost, initialize, () => prologue);
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
@@ -350,7 +349,6 @@ function registerAgentCompositionActions(
   externalMcp: ReturnType<typeof createExternalMcpDirectory>,
   initialize: () => Promise<void>,
   ownInference: () => Promise<PrologueInferenceClient>,
-  currentPrologue: () => PrologueNodeAdapter | undefined,
   assertMayStart: (caller: HostPluginCaller) => void,
 ): () => void {
   const unregisterHost = registerAgentHostCapabilities<MolisWorkProjectRuntime>(
@@ -389,7 +387,6 @@ function registerAgentCompositionActions(
             ...(invocation.call_id ? { call_id: invocation.call_id } : {}),
           }),
         }),
-      writeCheckers: async runtime => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(currentPrologue()) }),
     },
   );
   return unregisterHost;

@@ -62,6 +62,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // An action that declares its input an unsent draft, called by the person: kept as saved, by whom and when, never its words (OCL-11).
   // Any other caller's write through it keeps its content like any write.
   { owner: "service:gateway", fact: "action.call.draft_content", entries: ["workbench", "cli"], state: "by_rule", reason: "unsent_draft_not_kept" },
+  // An action that declares `person_only`, called by the person: what it says may be told to nobody else, and others may read the records.
+  { owner: "service:gateway", fact: "action.call.person_only_content", entries: ["workbench", "cli"], state: "by_rule", reason: "person_only_not_kept" },
   { owner: "service:gateway", fact: "action.call.read_timing", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin"], state: "by_rule", reason: "reads_coalesced_per_minute" },
   // Skill subjects include the plugin UUID so equal Skill IDs in different packages stay distinct.
   // `agent.instructions`, `agent.skill`, and `agent.materials` cover `AgentTextMaterial.instruction_prompt_id` resolution

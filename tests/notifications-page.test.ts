@@ -216,6 +216,25 @@ test("where the system shows the banners, the window takes only those the person
   assert.deepEqual([off.asked, off.sent], [2, []], "held back on that page only: it is offered on the next one");
 });
 
+test("a banner quiet on the page in front is offered as soon as the person moves to another page, with nothing read again", async t => {
+  const quiet = notice({ level: "strong", work_id: "w3", banner: true, quiet_on: [TODO] });
+  // Behind another app nothing is taken for the page in front, so the shell is asked only once there is a banner to offer.
+  const home = openPage(t, { front: TODO, system: { state: async () => { home.asked++; return "off"; } } });
+  const move = async (front: string) => { home.place.front = front; home.document.dispatchEvent(new CustomEvent("molis-work:place-changed")); await settled(); await settled(); };
+  home.windowActive(false); home.read([quiet]); await settled();
+  await move(TODO);
+  assert.equal(home.asked, 0, "it is quiet on this page");
+  await move("home");
+  assert.deepEqual([home.asked, home.refreshes], [1, 0]);
+
+  const system = openPage(t, { front: TODO, system: {} });
+  system.windowActive(true); system.read([quiet]); await settled(); await settled();
+  assert.deepEqual(system.sent, [{ banners: [quiet.notification_id] }], "taken here, so that the system shows none either");
+  const other = openPage(t, { system: {} });
+  other.windowActive(true); other.read([quiet]); await settled(); await settled();
+  assert.deepEqual(other.sent, [], "on another page it is the system's to show");
+});
+
 test("a notification pressed outside the app opens once it is known here, or from the earlier ones, and only once", async t => {
   const one = reminder(), old = reminder({ unseen: false, open: { surface: TODO, id: "t2", title: "Tickets", project_id: "p" } });
   let pressed: string | null = one.notification_id, press = () => {};

@@ -91,12 +91,12 @@ const saidOf = (one: unknown) => one && typeof one === "object" ? Object.fromEnt
 
 /** What each of the two is asked, shown and taken for: what one round brought, and what took several (`app-scheduled`). */
 function extractionOf(input: AgentMemoryExtractionRequest) {
-  if (input.trigger === "app-scheduled") return { prompt: MEMORY_MATTER, structured: { name: "memory_matters", schema: MATTERS_SCHEMA }, payload: prepareMatterAccounts(input),
+  if (input.trigger === "app-scheduled") return { structured: { name: "memory_matters", schema: MATTERS_SCHEMA }, payload: prepareMatterAccounts(input),
     drafts: (structured: unknown) => projectMatterAccounts(input, ((structured as { accounts: unknown[] } | undefined)?.accounts ?? []).map(saidOf).filter((one): one is MatterModelAccount => matterFormed(one))) };
   // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
   // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
   const { slots, payload } = prepareMemoryExtraction(input), wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
-  return { prompt: MEMORY_EXTRACT, structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, payload,
+  return { structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, payload,
     drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, ((structured as { drafts: unknown[] } | undefined)?.drafts ?? []).map(saidOf).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft))) };
 }
 
@@ -114,14 +114,14 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     // The Host checks again once the answer has arrived (its receipt comes first): from then on the recheck is told so, and a change
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
-    const prompt = materialPrompt(homeDirectory, asks.prompt, data);
+    const prompt = input.trigger === "app-scheduled" ? materialPrompt(homeDirectory, MEMORY_MATTER, data) : materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: asks.structured, signal: input.signal,
       timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: async () => { await messageTaken(caller, input.signal); await input.before_dispatch(arrived); },
       onReceipt: () => { arrived = true; }, origin: hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }),
     }));
     result.validateResult(); await messageTaken(caller, input.signal); input.signal.throwIfAborted();
-    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, asks.prompt.prompt_id, result);
+    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, (input.trigger === "app-scheduled" ? MEMORY_MATTER : MEMORY_EXTRACT).prompt_id, result);
     const projected = asks.drafts(result.structured);
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,

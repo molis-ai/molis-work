@@ -14,7 +14,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
-import { matterStands } from "./matters.js";
+import { accountsOf, matterStands } from "./matters.js";
 import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
@@ -210,10 +210,12 @@ export function createMemoryForgetting(ports: {
       operation_id: prior.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   };
-  /** The duplicates merged into these memories that the selection does not name yet. */
-  const mergedTwins = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
-    const twins = mergedInto(ports.ledger, caller.actor_id, memories.map(one => one.memory_id));
-    return !twins.size ? [] : (await current()).filter(entry => isMergedAway(entry) && twins.has(entry.memory_id) && !memories.some(one => one.memory_id === entry.memory_id));
+  /** What goes with these memories and the selection does not name yet: the duplicates merged into them, and the account of a matter that tells the same message. */
+  const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
+    const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids), said = (id: string) => ports.ledger.sources(caller.actor_id, id);
+    if (!twins.size && !ids.some(id => said(id).length)) return [];
+    const entries = await current(), accounts = new Set(accountsOf(ids, entries, said));
+    return entries.filter(entry => (isMergedAway(entry) && twins.has(entry.memory_id) || accounts.has(entry.memory_id)) && !ids.includes(entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, memories: Selection,
     { cleanup = true, exact, planned, there }: { cleanup?: boolean; exact?: Fixed; planned?: Fixed["candidates"]; there?: Parameters<MemoryForgettingApi["acceptPlanned"]>[3] } = {}): Promise<MemoryForgettingDecision | undefined> => {
@@ -222,11 +224,11 @@ export function createMemoryForgetting(ports: {
     const earlier = planned ? undefined : ports.operations.find(caller, "forget-selection");
     memories = asked;
     if (!exact) {
-      // A forgotten memory takes with it the duplicates merged into it. A retry keeps the ones it first took.
+      // A forgotten memory takes with it what `alongWith` finds. A retry keeps the ones it first took.
       const fixedBefore = previous?.memories ?? earlier?.forgetting?.memories;
       if (planned && previous) memories = previous.memories;
       else if (fixedBefore) { if (isDeepStrictEqual(earlier?.asked ?? fixedBefore, asked)) memories = fixedBefore; }
-      else memories = inOrder([...asked, ...await mergedTwins(caller, asked, () => backend.list())]);
+      else memories = inOrder([...asked, ...await alongWith(caller, asked, () => backend.list())]);
     }
     const twins = memories.filter(one => !asked.some(item => item.memory_id === one.memory_id));
     // Re-bind edit authority for duplicates merged in after initial target binding before any erase_target is minted (UPS asset:edit:memory:* TOCTOU).
@@ -266,10 +268,10 @@ export function createMemoryForgetting(ports: {
       there?.(current, currentCandidates);
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
-      // Upkeep finished merging one in since the selection was made: accepted as it is, the decision would leave that duplicate hidden for good,
+      // Upkeep finished merging one in, or an account was kept, since the selection was made: accepted as it is, the decision would leave a duplicate hidden for good,
       // unless an earlier decision already names it.
       const decided = new Set(ports.ledger.forgetting.read().decisions.flatMap(one => one.memories.map(item => item.memory_id)));
-      if ((await mergedTwins(caller, memories, async () => current)).some(twin => !decided.has(twin.memory_id)))
+      if ((await alongWith(caller, memories, async () => current)).some(twin => !decided.has(twin.memory_id)))
         throw memoryErrors.conflict("A duplicate was merged in before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (planned?.some(one => currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version !== one.version)))
         throw memoryErrors.conflict("Suggestion changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });

@@ -5,7 +5,7 @@ import { formationSlots, personOriginals, saidOn, type FormationSlot, type Forma
 import { isMatter, MEMORY_LAYER } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
-import type { MemoryCaller } from "./support.js";
+import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
 
 /*
  * What took several rounds to get done, kept as one account (按事情记, specs/memory-redesign/step-116-4.md §6.2). A round is learned from as it
@@ -44,6 +44,16 @@ export function matterMaterial(caller: MemoryCaller, messages: readonly MatterMe
     if (own.length === ids.length) accounts.push({ memory, messages: own });
   }
   return { fresh: messages.filter(one => !taken.has(one.event_id)), accounts };
+}
+
+/**
+ * The accounts that tell what one of these memories came from, by their entries: forgotten, it takes them along, since they say it too. Not one
+ * the person wrote or changed: that stays.
+ */
+export function accountsOf(memoryIds: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[], sourcesOf: (memoryId: string) => readonly { event_id: string }[]): string[] {
+  const said = new Set(memoryIds.flatMap(id => sourcesOf(id)).map(one => one.event_id));
+  return !said.size ? [] : entries.filter(({ memory_id, meta }) => isMatter(meta) && meta.source === "auto" && !memoryIds.includes(memory_id)
+    && sourcesOf(memory_id).some(one => said.has(one.event_id))).map(one => one.memory_id);
 }
 
 /** As much as one request takes, the latest first: whole messages, and an account with all of its own or not at all. */

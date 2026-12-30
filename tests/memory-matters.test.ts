@@ -20,12 +20,13 @@ const caller = (night: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_
 async function night(t: TestContext) {
   let at = Date.parse("2026-12-20T10:00:00.000Z");
   const now = () => new Date(at), sources = originalMemorySources([PROJECT], () => at), asked: Payload[] = [];
-  let answer: (data: Payload) => Told[] = () => [];
+  let answer: (data: Payload) => Told[] = () => [], noting = { text: "", quote: "" };
   const generate = (async (prompt, options) => {
     await options?.beforeDispatch?.();
-    const data = parseFencedMaterials<Payload>(prompt);
-    asked.push(data);
-    return { value: "{}", structured: { accounts: answer(data) }, run_ref: { kind: "run", id: "matter-fixture", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
+    const data = parseFencedMaterials<Payload & { sources?: { id: string }[]; destinations: { replacement?: string; slots: Record<string, string> }[] }>(prompt);
+    const round = data.sources && { drafts: [{ slot_id: data.destinations.find(one => !one.replacement)!.slots.preference, text: noting.text, suggested_basis: "explicit", evidence: [{ source_id: data.sources[0]!.id, quote: noting.quote }] }] };
+    if (!round) asked.push(data);
+    return { value: "{}", structured: round ?? { accounts: answer(data) }, run_ref: { kind: "run", id: "matter-fixture", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   }) as HostTextGeneration;
   const env = await memoryServiceHome(t, { projects: [PROJECT], now, sources: sources.port, generate }), service = await env.open(), rounds: MatterRound[] = [];
   /** One round of the conversation, with what the person said in it. */
@@ -36,7 +37,14 @@ async function night(t: TestContext) {
       return sources.add(memoryInputSource({ actor_id: LOCAL_PERSON_ACTOR_ID, session_id: SESSION, kind: "original", input_id: `${run_id}-${index}` }).event_id, text);
     }) });
   };
-  return { service, say, rounds, asked, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
+  /** A preference noted from the round that said this, as it ended. */
+  const note = async (text: string, words: string) => {
+    const source = rounds.flatMap(round => round.sources).find(one => one.text === text)!;
+    noting = { text: words, quote: text };
+    const { learned } = await service.learnFromWork({ ...caller("round"), operation_id: `memory-learn:${text}`, said_at: new Date(source.occurred_at_ms).toISOString() }, { said: [text], sources: [source] });
+    return learned[0]!.memory_id!;
+  };
+  return { service, say, note, rounds, asked, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
     tonight: async (name: string) => (await service.accountForMatters(caller(name), rounds)).learned,
     kept: async () => (await service.list(person)).items.filter(item => item.state === "active").map(item => item.text) };
 }
@@ -129,4 +137,25 @@ test("116-4: one look a night for each conversation, at four in the morning", ()
   assert.equal(new Date(first.due_at).getHours(), 4);
   assert.notEqual(first.key, next.key);
   assert.notEqual(first.key, tonight("other", new Date(2026, 11, 20, 10)).key);
+});
+
+test("116-4: forgetting what was noted from one of its messages forgets the account too, for a minute and for good, and both come back together", { timeout: 60_000 }, async t => {
+  const env = await night(t), { service, say, tell, pass, tonight: look, kept } = env;
+  say(DROOPS); say(WATERED); say(MOVED); say(STANDS);
+  const note = await env.note(STANDS, "罗勒放窗帘后面养");
+  tell(data => [basil(data)]);
+  await look("d1");
+  assert.equal((await kept()).length, 2);
+  const gone = await service.forget({ ...person, operation_id: "forget-1" }, [note]);
+  assert.equal(gone.memory_ids.length, 2);
+  assert.deepEqual(await kept(), []);
+  service.takeBack(person, gone.forget_id);
+  assert.equal((await kept()).length, 2);
+  await service.forget({ ...person, operation_id: "forget-2" }, [note]);
+  pass(61_000);
+  await service.resumeUnfinished(person);
+  assert.deepEqual(await kept(), []);
+  say("后来又浇了水"); say("还是挺着的");
+  await look("d2");
+  assert.ok(!env.asked.at(-1)!.messages.some(one => [DROOPS, WATERED, MOVED, STANDS].includes(one.text)), "none of its messages is told again");
 });

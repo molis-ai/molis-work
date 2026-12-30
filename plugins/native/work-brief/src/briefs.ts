@@ -428,24 +428,28 @@ async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput,
   return { brief: stored.brief, version, changed: stored.changed, changes, ...(stored.changed ? { revision: stored.brief.revision } : {}) };
 }
 
-async function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, caller: ActionExecutionContext): Promise<BriefSaved> {
+async function editBrief(ports: BriefPorts, { request_id, ...input }: EditInput, caller: ActionExecutionContext): Promise<BriefSaved> {
   if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Editing a brief requires a direct human caller", { text_key: "work-brief.error.edit-person-only" });
+  const { brief_id, claim_id, text } = input;
   return writeBrief(ports, await editReader(ports, brief_id), store => {
     const brief = store.get(brief_id), at = ports.now();
-    // The change lands on the current version: a sentence a refresh or a draft took out meanwhile comes back as the person's own words.
-    const current = store.version(brief) ?? emptyBriefBody();
-    const existing = claim_id ? current.claims.find(claim => claim.claim_id === claim_id) : undefined;
-    if (!claim_id && text === null) throw workBriefErrors.invalid("A new claim needs text", { key: "work-brief.claim.empty" });
-    if (claim_id && !existing && text === null) return { result: savedView(store, brief) };
-    const id = claim_id ?? ports.newId("c");
-    const claims = !existing ? [...current.claims, { claim_id: id, text: text!, cites: [], supplied_by: "owner" as const, edited: true as const }]
-      : text === null ? current.claims.filter(claim => claim.claim_id !== id) : current.claims.map(claim => claim.claim_id === id ? { ...claim, text, edited: true as const } : claim);
-    const next = store.append(brief, brief.revision, { sources: current.sources, attention: current.attention, next: current.next, claims }, { kind: "person" }, at);
-    store.recordEdit(brief_id, { edit_id: ports.newId("edit"), claim_id: id, text, base_version: next.current_version, actor_id: caller.actor_id, at });
-    // A proposal that waits is measured against the person's changes as they are now, so this one is neither lost nor an old wording (WBR-05).
-    const waiting = store.proposal(brief_id);
-    if (waiting) { store.dropProposal(brief_id); store.putProposal(brief_id, { ...waiting, conflicts: conflictsOf(store, brief_id, waiting.body.claims).conflicts }); }
-    return { result: savedView(store, next), change: "version" };
+    const edited = store.editOnce(caller.actor_id, request_id, input, () => {
+      // The change lands on the current version: a sentence a refresh or a draft took out meanwhile comes back as the person's own words.
+      const current = store.version(brief) ?? emptyBriefBody();
+      const existing = claim_id ? current.claims.find(claim => claim.claim_id === claim_id) : undefined;
+      if (!claim_id && text === null) throw workBriefErrors.invalid("A new claim needs text", { key: "work-brief.claim.empty" });
+      if (claim_id && !existing && text === null) return;
+      const id = claim_id ?? ports.newId("c");
+      const claims = !existing ? [...current.claims, { claim_id: id, text: text!, cites: [], supplied_by: "owner" as const, edited: true as const }]
+        : text === null ? current.claims.filter(claim => claim.claim_id !== id) : current.claims.map(claim => claim.claim_id === id ? { ...claim, text, edited: true as const } : claim);
+      const next = store.append(brief, brief.revision, { sources: current.sources, attention: current.attention, next: current.next, claims }, { kind: "person" }, at);
+      store.recordEdit(brief_id, { edit_id: ports.newId("edit"), claim_id: id, text, base_version: next.current_version, actor_id: caller.actor_id, at });
+      // A proposal that waits is measured against the person's changes as they are now, so this one is neither lost nor an old wording (WBR-05).
+      const waiting = store.proposal(brief_id);
+      if (waiting) { store.dropProposal(brief_id); store.putProposal(brief_id, { ...waiting, conflicts: conflictsOf(store, brief_id, waiting.body.claims).conflicts }); }
+      return next;
+    });
+    return edited ? { result: savedView(store, edited), change: "version" } : { result: savedView(store, brief) };
   });
 }
 

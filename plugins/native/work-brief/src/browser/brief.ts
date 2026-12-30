@@ -41,6 +41,8 @@ export interface BriefPageState {
   selection: number;
   /** An empty id adds a sentence. Existing sentences have nonempty ids. */
   editing: { id: string } | null;
+  /** Each editor keeps its unanswered submissions while the person reads another sentence or version. */
+  attempts: Map<string, Map<string | null, string>>;
   /** The edit on screen and the person's choice for it, by claim id. */
   picks: Map<string, { editId: string; changed: boolean; take?: "mine" | "theirs" }>;
   /** What the last refresh reported, until the page is left or refreshed again. */

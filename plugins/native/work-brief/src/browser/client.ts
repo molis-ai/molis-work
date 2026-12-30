@@ -23,7 +23,7 @@ const ALLOWED_ACTIONS = new Set([
 
 const initialState = (): BriefPageState => ({
   loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
-  old: null, thenNow: "then", pop: "", selection: 0, editing: null, picks: new Map(), delta: null, busy: "",
+  old: null, thenNow: "then", pop: "", selection: 0, editing: null, attempts: new Map(), picks: new Map(), delta: null, busy: "",
 });
 
 /** Keep the host's frame root and build the reading area before the first saved brief arrives. */
@@ -237,7 +237,7 @@ function draw(page: BriefPage, drawn: Drawn): void {
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
   const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
   const briefId = state.head?.brief?.brief_id, previous = field?.form?.dataset.wbValue;
-  if (field && drawn.briefId && previous !== undefined && (drawn.briefId !== briefId || state.old || state.editing && state.editing.id !== previous)) {
+  if (field && drawn.briefId && previous !== undefined && state.editing) {
     drawn.drafts.set(JSON.stringify([drawn.briefId, previous]), {
       text: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection,
     });
@@ -289,13 +289,15 @@ function draw(page: BriefPage, drawn: Drawn): void {
     });
   }
   const editor = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
-  if (editor && editor !== field) {
+  if (editor) {
     const key = JSON.stringify([briefId, editor.form?.dataset.wbValue]);
     const draft = drawn.drafts.get(key);
     drawn.drafts.delete(key);
-    if (draft) editor.value = draft.text;
-    editor.focus();
-    editor.setSelectionRange(draft?.start ?? editor.value.length, draft?.end ?? editor.value.length, draft?.direction);
+    if (editor !== field) {
+      if (draft) editor.value = draft.text;
+      editor.focus();
+      editor.setSelectionRange(draft?.start ?? editor.value.length, draft?.end ?? editor.value.length, draft?.direction);
+    }
   }
   if (!active || document.activeElement === active) return;
   if (active.isConnected) active.focus({ preventScroll: true });
@@ -364,11 +366,17 @@ async function openVersion(page: BriefPage, version: number): Promise<void> {
 }
 
 async function saveClaim(page: BriefPage, claimId: string, value: string | null): Promise<void> {
-  const brief = briefOf(page);
-  if (!brief) return;
-  if (value !== null && !value.trim()) { page.toast(uiText.text("work-brief.claim.empty"), true); return; }
-  const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, ...(claimId ? { claim_id: claimId } : {}), text: value === null ? null : value.trim() });
+  const brief = briefOf(page), { editing, attempts } = page.state;
+  if (!brief || !editing || editing.id !== claimId || page.state.busy) return;
+  const text = value === null ? null : value.trim();
+  if (text === "") { page.toast(uiText.text("work-brief.claim.empty"), true); return; }
+  const pending = attempts.get(claimId) ?? new Map<string | null, string>();
+  const request_id = pending.get(text) ?? crypto.randomUUID();
+  pending.set(text, request_id);
+  attempts.set(claimId, pending);
+  const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, ...(claimId ? { claim_id: claimId } : {}), text, request_id });
   if (!answer) return;
+  attempts.delete(claimId);
   page.state.editing = null;
   page.state.delta = null;
   await rereadQuiet(page);
@@ -440,7 +448,10 @@ function closeLayer(page: BriefPage): void {
   const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing.id}` : "";
   if (!trigger || (!state.pop && state.busy === "claim")) return;
   if (state.pop) state.pop = "";
-  else state.editing = null;
+  else if (state.editing) {
+    state.attempts.delete(state.editing.id);
+    state.editing = null;
+  }
   page.render();
   page.body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(trigger)}"]`)?.focus();
 }

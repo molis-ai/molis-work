@@ -180,7 +180,7 @@ export const workBriefActions = {
     object({ brief: briefSchema, version: loose, changed: { type: "boolean" }, changes: changesSchema, revision: { type: "integer", minimum: 1 } }, ["brief", "version", "changed", "changes"]), { concurrent: true, reads_project: true, result: "refreshed", invalidates: [] }),
   edit: define<BriefSaved>()("briefs.edit", "修改简报的一句",
     "Only the person can edit the current brief. Supply claim_id and text to replace a sentence, null text to remove it, or text without claim_id to add the person’s words. Editing a sentence removed since it was read restores it as the person’s words. Save a new version and protect manual edits from conflicting drafts.",
-    "local_write", PERSON, object({ brief_id: idSchema, claim_id: idSchema, text: nullableSchema(textSchema()) },
+    "local_write", PERSON, object({ brief_id: idSchema, claim_id: idSchema, text: nullableSchema(textSchema()), request_id: textSchema(BRIEF_LIMITS.request_id) },
       ["brief_id", "text"]), savedSchema, { concurrent: true, result: "brief", invalidates: [] }),
   resolve: define<BriefSaved>()("proposals.resolve", "处理简报提案",
     "Only the person can resolve a proposal. For every conflicting claim_id, submit a choice with expected_edit_id from that sentence in briefs.get edits. Choose mine for the person’s wording or theirs for the draft. If an edit changed, read the brief again and ask the person to choose for that sentence. Resolving all conflicts saves a new version. Set discard to true to drop the entire proposal without changing the brief.",
@@ -382,6 +382,16 @@ export class BriefStore {
   wasAnswered(key: string): boolean { return this.db.requests.done(SAVE, key) !== null; }
   /** A save asked for again returns its answer; the same key with another draft is refused, so a retry never lands a second version. */
   answerOnce<T>(key: string, input: unknown, save: () => T): T { return this.tx.requests.once({ operation: SAVE, key, input }, save).value; }
+  /** Repeating a manual edit reads the current version. Never apply its words again over a later edit. */
+  editOnce(actor: string, request: string | undefined, input: unknown, edit: () => BriefRecord | undefined): BriefRecord | undefined {
+    if (request === undefined) return edit();
+    let changed: BriefRecord | undefined;
+    this.tx.requests.once({ operation: "edit", key: JSON.stringify([actor, request]), input }, () => {
+      changed = edit();
+      return changed?.current_version ?? null;
+    });
+    return changed;
+  }
 }
 
 // Replication schema and validation for synced brief records.

@@ -12,6 +12,7 @@ import { publishingProject } from "./fixtures/published-object.js";
 import { createWorkBriefPlugin, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
 import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
+import { fakeFailureView } from "./fixtures/page-request.js";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
@@ -1836,7 +1837,8 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
 });
 
 function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<ReturnType<typeof fixture>>["call"], locale: WebLocale = "zh") {
-  let bodyHtml = "";
+  let bodyHtml = "", retry: () => void;
+  const failures = fakeFailureView(), error = new MiniElement("div");
   const messages: string[] = [], merges: unknown[] = [];
   let button: { dataset: { wbAct: string; wbValue: string }; matches(): boolean; getAttribute(): null };
   let onRefresh: (event: { signal: AbortSignal }) => Promise<void>;
@@ -1846,7 +1848,7 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     scrollTop: 0,
     closest: () => button,
     contains: () => true,
-    querySelector: (selector: string) => selector === '[data-wb-focus="editor"]' ? editor ?? null : null,
+    querySelector: (selector: string) => selector === '[data-wb-focus="editor"]' ? editor ?? null : selector === "[data-wb-failure]" ? error : null,
     querySelectorAll: () => [],
   });
   Object.defineProperty(bodyNode, "innerHTML", {
@@ -1859,7 +1861,7 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     },
   });
   const rootNode = Object.assign(new EventTarget(), {
-    dataset: {},
+    dataset: {}, append() {},
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
   });
   rootNode.addEventListener("molis-work:item-unreadable", (event: Event) => {
@@ -1868,6 +1870,8 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
 
   const actionMap = new Map<string, { capability_id: string }>([
     ["work-brief.briefs.get", workBriefActions.get],
+    ["work-brief.briefs.edit", workBriefActions.edit],
+    ["work-brief.briefs.refresh", workBriefActions.refresh],
     ["work-brief.versions.list", workBriefActions.versions],
     ["work-brief.proposals.resolve", workBriefActions.resolve],
   ]);
@@ -1881,9 +1885,11 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     document: Object.assign(new EventTarget(), {
       documentElement: { lang: locale },
       activeElement: null,
-      createElement: () => ({ textContent: "", innerHTML: "", className: "", setAttribute() {}, remove() {} }),
+      createElement: (tag: string) => new MiniElement(tag),
     }),
-    HTMLElement: class FakeHtmlElement {},
+    HTMLElement: class FakeHtmlElement {}, crypto,
+    FormData: class { get(name: string) { return name === "text" ? editor?.value : null; } },
+    molisWorkRequest: { ...failures.view, show(_slot: unknown, _error: unknown, _fallback: string, steps: { retry: () => void }) { retry = steps.retry; } },
     CustomEvent,
     Event,
     CSS: { escape: (v: string) => v },
@@ -1933,11 +1939,62 @@ function mountBriefReader(t: Parameters<typeof fixture>[0], call: Awaited<Return
     bodyNode.dispatchEvent(new Event("click"));
   }
   return { html: () => bodyHtml, unreadableEvents, waitUntil, messages, merges, click, wbHost,
+    failures: failures.shown, retry: () => retry(), editing: () => !!editor,
+    submit(text: string) {
+      assert.ok(editor);
+      editor.value = text;
+      bodyNode.dispatchEvent(Object.defineProperty(new Event("submit", { cancelable: true }), "target", { value: editor.form }));
+    },
     editor: () => { assert.ok(editor); return editor; },
     open: (id: string, reason: "link" | "restore" = "link") => openRecordSlot.fn!({ kind: "brief", id, reason }, stop.signal),
     select: (itemId: string | null, quiet = false) => rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } })),
     refresh: () => onRefresh({ signal: stop.signal }) };
 }
+
+for (const adding of [true, false]) test(`WBR-05: the ${adding ? "new sentence survives a lost receipt without duplicating a version" : "sentence editor keeps my words through a failed reread"}`, async t => {
+  const { call } = await fixture(t);
+  const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "Deliver Friday" }] } });
+  const p = mountBriefReader(t, call), text = "Wait for confirmation\nKeep Tuesday open";
+  await p.waitUntil(() => p.html().includes("Deliver Friday"), "brief");
+  p.click("edit-claim", adding ? "" : saved.version!.claims[0]!.claim_id);
+  await p.waitUntil(p.editing, "editor");
+  const invoke = p.wbHost.invokeAction, alternate = "Check Wednesday instead";
+  let lost = true;
+  p.wbHost.invokeAction = async (ref, input) => {
+    if ((input as { text?: string }).text === alternate) throw new Error("Edit refused");
+    const result = await invoke(ref, input);
+    if (lost && ref.capability_id === (adding ? workBriefActions.edit : workBriefActions.get).capability_id) {
+      lost = false;
+      throw Object.assign(new Error("Connection lost"), { recovery: adding ? "check_result" : "retry" });
+    }
+    return result;
+  };
+  if (!adding) {
+    p.editor().value = text;
+    p.click("refresh");
+    await p.waitUntil(() => p.html().includes("data-wb-failure"), "retry after failed refresh");
+    p.retry();
+    await p.waitUntil(p.editing, "editor after reread");
+    assert.equal(p.editor().value, text);
+    return;
+  }
+  const read = () => call<BriefView>(workBriefActions.get, { brief_id: saved.brief.brief_id });
+  p.submit(text);
+  await p.waitUntil(() => p.failures.length === 1, "lost reply");
+  const first = await read();
+  assert.equal(first.version!.claims.at(-1)!.text, text);
+  assert.equal(p.editor().value, text);
+  p.submit(alternate);
+  await p.waitUntil(() => p.failures.length === 2, "refused edit");
+  p.submit(text);
+  await p.waitUntil(() => !p.editing(), "acknowledged submission");
+  assert.deepEqual(await read(), first);
+  p.click("edit-claim");
+  await p.waitUntil(p.editing, "intentional new sentence");
+  p.submit(text);
+  await p.waitUntil(() => !p.editing(), "second submission");
+  assert.deepEqual((await read()).version!.claims.map(c => c.text), ["Deliver Friday", text, text]);
+});
 
 test("WBR-05: the page reopens only changed and added choices and drops a choice once both sides agree", { timeout: 90_000 }, async t => {
   const { call } = await fixture(t);

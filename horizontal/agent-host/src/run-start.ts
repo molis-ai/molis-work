@@ -393,7 +393,7 @@ export async function frozenGateway(source: ActionSource, character: AgentFrozen
     ...(granted.deliver ? { deliver: granted.deliver } : {}),
     ...(granted.memory ? { memory: granted.memory } : {}), ...(granted.reader ? { reader: granted.reader } : {}),
     // Which changes may run without a confirmation stays the caller's call (a declared undo, the person's setting).
-    ...(granted.direct ? { direct: (view: ActionView) => granted.direct!(view) } : {}),
+    ...(granted.direct ? { direct: (view: ActionView) => granted.direct!(view) } : {}), ...(granted.confirms === false ? { confirms: false as const } : {}),
   } };
 }
 
@@ -641,7 +641,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and other memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.
-      const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
+      const { discover, invoke, check, offer, direct, confirms, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
       // the parent's recipe. A child that goes on after that is gone, or with no round to answer for what it is shown, still has the tool, which then refuses.
       const remembering = !granted.memory && authority.space && memory ? withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character) : undefined;
@@ -653,7 +653,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
         ...(check ? { check: (...args: Parameters<NonNullable<typeof check>>) => check.call(granted, ...args) } : {}),
         ...(offer ? { offer: (...args: Parameters<NonNullable<typeof offer>>) => offer.call(granted, ...args) } : {}),
         ...(prepareReview ? { prepareReview: (...args: Parameters<NonNullable<typeof prepareReview>>) => prepareReview.call(granted, ...args) } : {}),
-        ...(direct ? { direct: (...args: Parameters<NonNullable<typeof direct>>) => direct.call(granted, ...args) } : {}),
+        ...(direct ? { direct: (...args: Parameters<NonNullable<typeof direct>>) => direct.call(granted, ...args) } : {}), ...(confirms === false ? { confirms } : {}),
         ...(budgetSkills ? { budgetSkills: (autoChars: number) => budgetSkills.call(granted, autoChars) } : {}),
         memory: { list: async (call, asked) => {
           if (!kept) throw new ActionError("memory.unavailable", "The look-up of this child's parent is gone", { text_key: "common.error.unavailable" });

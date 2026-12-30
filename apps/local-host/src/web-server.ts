@@ -24,6 +24,7 @@ import { hostInstaller } from "./host-installer.js";
 import { platformPartUrl } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio/preview.js";
+import { handlePluginStudioQaViewHttp } from "./plugin-studio/qa-view.js";
 import { bindTerminalHost } from "./terminal-launch.js";
 import { appearanceForHome, resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletionService, webProjectDeletionPorts } from "./project-deletion-service.js";
@@ -191,6 +192,7 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
         }
         if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, origin(), webPageToken(request))) return;
+        if (handlePluginStudioQaViewHttp(request, response, url, storageHome)) return;
         if (await computer.handleHttp(request, response, url, { host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await voice.handleHttp(request, response, url, { host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await im.handle(request, response, url, origin(), () => webRequestAuthenticated(request, controlToken))) return;

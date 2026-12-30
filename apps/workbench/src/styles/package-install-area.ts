@@ -24,6 +24,7 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__by{display:inline-flex;align-items:center;gap:6px;flex:none}.install-sheet__by svg{width:14px;height:14px}.install-sheet__by strong{font-weight:var(--weight-strong,600)}
 .install-sheet__guard{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.8}
 .install-sheet__main{min-height:0;overflow:auto;overscroll-behavior:contain}
+.install-sheet__main[data-keep]{display:grid;align-content:start;gap:6px;padding:16px 20px 14px}.install-sheet__ask{margin:0 0 4px;font-size:15px;line-height:24px;font-weight:var(--weight-strong,600)}
 .install-sheet__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 20px 12px}
 .install-sheet__app{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
 .install-sheet__app svg{width:22px;height:22px}
@@ -42,7 +43,7 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__replacement p{margin:0}
 .install-sheet__news{display:flex;align-items:center;gap:8px;height:32px;margin:0 20px 12px;padding:0 12px;border-radius:10px;background:color-mix(in srgb,var(--accent-soft) 60%,transparent);white-space:nowrap;overflow:hidden}
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
-.install-sheet__news:is([data-personal-space-warning],[data-predecessor-notice]){display:grid;grid-template-columns:14px minmax(0,1fr);height:auto;padding-block:6px;white-space:normal;overflow-wrap:anywhere;line-height:18px}
+.install-sheet__news:is([data-personal-space-warning],[data-predecessor-notice],[data-install-trial]){display:grid;grid-template-columns:14px minmax(0,1fr);height:auto;padding-block:6px;white-space:normal;overflow-wrap:anywhere;line-height:18px}
 .install-sheet__inherit{grid-column:2;display:flex;align-items:baseline;gap:6px}
 .install-sheet__inherit input{flex:none;margin:0}
 .install-sheet__access{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:start;gap:8px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}

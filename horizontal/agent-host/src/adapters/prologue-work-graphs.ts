@@ -368,7 +368,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error))}` });
     stepFailures.splice(0, Math.max(0, stepFailures.length - 50));
   };
-  const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts), unwoken), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
+  const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts), unwoken), jobs = createWorkJobs(runtime, ROOT, isWorkGraph, async graph => { const of = boards.owner(graph); return of?.kind === "conversation" ? sessionOf(of.session) : undefined; });
   const view = (graph: string, node: Node): AgentBoardCell => {
     const last = node.reports.at(-1), job = jobs.view(graph, node), attempt = node.attempts.at(-1);
     return { node_id: node.id, generation: node.generation, ...(attempt?.run ? { attempt_run: attempt.run.id } : {}),

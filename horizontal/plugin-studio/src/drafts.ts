@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codePackageFiles, parseJson, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, parseJson, parsePluginManifest, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -17,22 +17,49 @@ import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult
 /** The Studio's owner-files name: a platform package's slug, not a plugin installation. */
 export const PLUGIN_STUDIO_OWNER = "plugin-studio";
 
-/** What a new draft starts with: the smallest standard plugin that builds. 114-2 brings real samples. */
+/**
+ * What a new draft starts with: a standard plugin that builds, with the page the platform draws of any tool from what its Manifest declares. So
+ * there is something to see and try from the first action on, whether or not the tool ever gets a page of its own.
+ */
 function skeleton(pluginUuid: string, title: string): Record<string, string> {
   // A brace in a language file marks an argument, and the title is the person's own words, kept as typed: such a name has no words of its own yet.
   // The key is the new plugin's, in a dictionary of its own; none of the Studio's code reads it.
-  const own = `${pluginUuid}.name`, worded = !/[{}]/u.test(title);
+  const own = `${pluginUuid}.name`, page = `${pluginUuid}.page`, worded = !/[{}]/u.test(title), named = Object.fromEntries([["key", own]]) as { key: string };
   return {
     "manifest.json": JSON.stringify({
-      plugin_uuid: pluginUuid, name: title, ...(worded ? { name_text: Object.fromEntries([["key", own]]) as { key: string } } : {}),
+      plugin_uuid: pluginUuid, name: title, ...(worded ? { name_text: named } : {}),
       entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
-      permissions: [], artifacts: { produces: [], consumes: [] },
-      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: pluginUuid } },
+      permissions: [], artifacts: { produces: [], consumes: [] }, actions: [],
+      ui: {
+        contributions: [page], locales: { default: "en", available: ["en"], text_prefix: pluginUuid },
+        views: [{ view_id: "tool", slot: "stage", contribution_id: page, icon: "wand", title, ...(worded ? { title_text: named } : {}) }],
+      },
     } satisfies PluginManifest, null, 2) + "\n",
     "package.json": JSON.stringify({ name: "draft-" + pluginUuid.slice(0, 8), private: true, type: "module" }, null, 2) + "\n",
     // The platform loads the default export in its extension process, as it loads every installed plugin's.
-    "src/index.ts": "import type { PluginDefinition } from \"@molis-ai/molis-work-contracts/platform/plugin\";\n\n"
-      + "export default {\n  async start() {\n    return {};\n  },\n} satisfies Pick<PluginDefinition, \"start\">;\n",
+    "src/index.ts": `import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import manifest from "../manifest.json";
+
+export default {
+  async start() {
+    return {
+      views: manifest.ui.contributions.map(contribution_id => ({
+        descriptor: {
+          contribution_id, kind: "primary-page", label: manifest.name, slots: [],
+          surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+        },
+      })),
+      actions: [],
+    };
+  },
+} satisfies Pick<PluginDefinition, "start">;
+`,
+    "src/client.ts": `import { toolPage } from "@molis-ai/molis-work-plugin-sdk/browser";
+import manifest from "../manifest.json";
+
+// What this tool can do, to fill in and press, drawn from the Manifest. It is the tool's page until the person needs another.
+export default toolPage(manifest);
+`,
     "locales/en.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "en", messages: worded ? { [own]: title } : {} }, null, 2) + "\n",
   };
 }
@@ -54,7 +81,17 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
     record_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL,
     evidence TEXT NOT NULL, carried_from TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id)`,
+  CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id);
+  CREATE TABLE IF NOT EXISTS plugin_studio_person_records (
+    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, PRIMARY KEY (build_uuid, requirement_id)
+  );
+  CREATE TABLE IF NOT EXISTS plugin_studio_plans (build_uuid TEXT PRIMARY KEY, plan TEXT NOT NULL, ids TEXT NOT NULL, chosen TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_looks (build_uuid TEXT PRIMARY KEY, asked TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_imports (build_uuid TEXT PRIMARY KEY, imports TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_builds (
+    kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS plugin_studio_builds_of ON plugin_studio_builds (build_uuid, kept_id)`,
 };
 
 export interface StudioDraft {
@@ -64,6 +101,19 @@ export interface StudioDraft {
   readonly created_at: string;
   readonly updated_at: string;
 }
+
+/** A build that worked, kept with the source it came from, so that the person can go back to it. */
+export interface StudioKeptBuild {
+  readonly kept_id: number;
+  readonly version: string;
+  readonly created_at: string;
+  /** What the person had said when it was built; null when nothing they said is behind it. */
+  readonly words: string | null;
+  readonly views: readonly string[];
+  readonly actions: readonly string[];
+}
+
+type KeptRow = { kept_id: number; version: string; words: string | null; views: string; actions: string; created_at: string };
 
 const COLUMNS = "build_uuid, plugin_uuid, title, created_at, updated_at";
 const row = (value: unknown): StudioDraft => {
@@ -94,12 +144,12 @@ export class StudioDrafts {
   }
 
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
-  folders(buildUuid: string): { draft: string; build: string } {
+  folders(buildUuid: string): { draft: string; build: string; kept: string } {
     if (!isUuid(buildUuid)) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     const base = ensurePlatformOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
-    const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
+    const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid), kept: join(base, "kept", buildUuid) };
     // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
-    for (const path of [join(base, "drafts"), join(base, "builds"), folders.draft, folders.build]) {
+    for (const path of [join(base, "drafts"), join(base, "builds"), join(base, "kept"), folders.draft, folders.build, folders.kept]) {
       if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw studioErrors.build_path_escape("Draft root is a symlink", { key: "workbench.plugin-studio.error.folder-link" }, { build_uuid: buildUuid });
     }
     return folders;
@@ -130,6 +180,11 @@ export class StudioDrafts {
     return draft;
   }
 
+  /** What the draft goes by; its plugin's own name is its Manifest's. */
+  rename(buildUuid: string, title: string): void {
+    this.db(db => db.writer.prepare("UPDATE plugin_studio_drafts SET title = ? WHERE build_uuid = ?").run(title.trim(), buildUuid));
+  }
+
   list(): StudioDraft[] {
     return this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
   }
@@ -146,13 +201,14 @@ export class StudioDrafts {
    * swap, and a build whose draft is gone is not swapped in. A delete that lands between that check and the swap is caught after it,
    * and the build it left is removed, so no `builds/<build_uuid>/` outlives its draft.
    */
-  async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> = {}): Promise<StudioBuildResult> {
+  async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { readonly words?: string | null } = {}): Promise<StudioBuildResult> {
     const { build_uuid } = this.get(buildUuid);
     const folders = this.folders(build_uuid);
     const deleted = () => studioErrors.draft_missing("Draft deleted during build", { key: "workbench.plugin-studio.error.draft-deleted" }, { build_uuid });
     const orphaned = async () => {
       if (this.exists(build_uuid)) return false;
       await rm(folders.build, { recursive: true, force: true });
+      await rm(folders.kept, { recursive: true, force: true });
       return true;
     };
     let result: StudioBuildResult;
@@ -160,7 +216,7 @@ export class StudioDrafts {
       result = await buildDraft({ root: folders.draft, out: folders.build, signal: call.signal, beforeEffect: async () => {
         await call.beforeEffect?.();
         if (!this.exists(build_uuid)) throw deleted();
-      } });
+      }, keep: made => this.keep(build_uuid, folders.kept, made, call.words ?? null) });
     } catch (error) {
       await orphaned();
       throw error;
@@ -170,13 +226,16 @@ export class StudioDrafts {
   }
 
   /**
-   * The draft's latest build as an install package (`PluginPackageBundle`, the shape every package has, 113 K-line 3b), for the person to
+   * The draft's latest build that worked as an install package (`PluginPackageBundle`, the shape every package has, 113 K-line 3b), for the person to
    * install through the shell's install sheet like any other package. It always carries the draft's own `plugin_uuid` (decision 71), so
-   * installing the same draft again replaces the same plugin. A build with errors is packaged as it is when it has a Manifest and an entry;
-   * `build_ok` says how the build went, and the install sheet, not the Studio, decides what installing it means.
+   * installing the same draft again replaces the same plugin. Where none worked yet, one with errors is packaged as it is when it has a
+   * Manifest and an entry; `build_ok` says so, and the install sheet, not the Studio, decides what installing it means.
    */
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
-    const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
+    const draft = this.get(buildUuid), { build: last } = this.folders(draft.build_uuid), [worked] = this.builds(draft.build_uuid);
+    // One that failed is no version of the plugin while an earlier one works: that is what the person sees, tries and installs.
+    const failed = (parseJson<{ ok?: unknown } | null>(readFileOrNull(join(last, "build-result.json")), null))?.ok !== true;
+    const build = failed && worked ? this.keptBuild(draft.build_uuid, worked.version).build : last;
     const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
     // Publishing moves the old directory aside before renaming the staged one. The path can briefly be absent.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
@@ -211,10 +270,93 @@ export class StudioDrafts {
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 
+  /**
+   * Keeps a build that worked beside the source it came from. The same content is on disk once; coming back to it later is another entry of the
+   * list, since that is when it was the latest again.
+   */
+  private async keep(buildUuid: string, folder: string, made: { source: string; build: string; version: string }, words: string | null): Promise<void> {
+    const at = join(folder, made.version);
+    if (!(await lstat(at).catch(() => null))?.isDirectory()) {
+      const staged = join(folder, `.${made.version}.${randomUUID()}`);
+      try {
+        await mkdir(staged, { recursive: true, mode: 0o700 });
+        await cp(made.source, join(staged, "source"), { recursive: true, verbatimSymlinks: true });
+        await cp(made.build, join(staged, "build"), { recursive: true, verbatimSymlinks: true });
+        // Two builds of the same content can end together: the first one in is as good as the second.
+        await rename(staged, at).catch(async (error: NodeJS.ErrnoException) => { if (!(await lstat(at).catch(() => null))?.isDirectory()) throw error; });
+      } finally { await rm(staged, { recursive: true, force: true }); }
+    }
+    const manifest = parseJson<{ actions?: { capability_id?: unknown }[]; ui?: { views?: { view_id?: unknown }[] } } | null>(readFileOrNull(join(made.build, PLUGIN_PACKAGE_FILES.manifest)), null);
+    const names = (list: readonly unknown[] | undefined) => JSON.stringify((Array.isArray(list) ? list : []).filter(name => typeof name === "string"));
+    this.db(({ writer }) => {
+      const last = writer.prepare("SELECT version FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC LIMIT 1").get(buildUuid) as { version: string } | undefined;
+      if (last?.version === made.version) return;
+      writer.prepare(`INSERT INTO plugin_studio_builds (build_uuid, version, words, views, actions, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+        WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)`)
+        .run(buildUuid, made.version, words, names(manifest?.ui?.views?.map(view => view.view_id)), names(manifest?.actions?.map(action => action.capability_id)), this.now().toISOString());
+    });
+  }
+
+  /** The draft's builds that worked, the latest first. */
+  builds(buildUuid: string): StudioKeptBuild[] {
+    const { build_uuid } = this.get(buildUuid);
+    return (this.db(({ reader }) => reader.prepare("SELECT kept_id, version, words, views, actions, created_at FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC").all(build_uuid)) as KeptRow[])
+      .map(({ views, actions, kept_id, version, words, created_at }) => ({ kept_id, version, words, created_at, views: JSON.parse(views) as string[], actions: JSON.parse(actions) as string[] }));
+  }
+
+  /** What one of its builds that worked was made from and what came of it. */
+  keptBuild(buildUuid: string, version: string): { source: string; build: string } {
+    const { build_uuid } = this.get(buildUuid);
+    const missing = () => studioErrors.build_missing("No such build is kept for this draft", { key: "workbench.plugin-studio.error.build-missing" }, { build_uuid, version });
+    if (!this.builds(build_uuid).some(kept => kept.version === version)) throw missing();
+    const at = join(this.folders(build_uuid).kept, version);
+    if (!lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) throw missing();
+    return { source: join(at, "source"), build: join(at, "build") };
+  }
+
+  /**
+   * Puts the source of an earlier build back as the draft's own. The whole folder is swapped, so what the team left half written goes with it;
+   * whoever calls this has seen to it that nobody of the team is writing. The draft's build follows with the next `build`.
+   */
+  async restoreSource(buildUuid: string, version: string, call?: WriteCall): Promise<void> {
+    const { source } = this.keptBuild(buildUuid, version), { draft } = this.folders(buildUuid);
+    await beforeWrite(call);
+    const staged = `${draft}.restoring-${randomUUID()}`, previous = `${draft}.previous-${randomUUID()}`;
+    try {
+      await cp(source, staged, { recursive: true, verbatimSymlinks: true });
+      await beforeWrite(call);
+      if (!this.exists(buildUuid)) throw studioErrors.draft_missing("Draft deleted while going back", { key: "workbench.plugin-studio.error.draft-deleted" }, { build_uuid: buildUuid });
+      await rename(draft, previous);
+      try { await rename(staged, draft); }
+      catch (error) { await rename(previous, draft); throw error; }
+    } finally {
+      await rm(staged, { recursive: true, force: true });
+      if (await lstat(draft).catch(() => null)) await rm(previous, { recursive: true, force: true });
+    }
+  }
+
   /** The latest build that worked, by its content: what the sandbox runs and what QA's findings are about. */
   version(buildUuid: string): string | null {
     const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);
     return report?.ok === true && typeof report.version === "string" ? report.version : null;
+  }
+
+  /** What the pages of the latest build draw themselves though the component board has a part for it, each with where it is and the part to take. */
+  drawn(buildUuid: string): string[] {
+    const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);
+    return (report?.warnings ?? []).flatMap(item => "code" in item && item.code === "drawn_by_hand" ? [`${item.file}:${item.line} ${item.text}`] : []);
+  }
+
+  /** The Manifest of the latest build that worked; null when there is none, or it does not parse. */
+  manifest(buildUuid: string): PluginManifest | null {
+    if (this.version(buildUuid) === null) return null;
+    const written = parseJson<unknown>(readFileOrNull(join(this.folders(buildUuid).build, PLUGIN_PACKAGE_FILES.manifest)), null);
+    try { return isRecord(written) ? parsePluginManifest({ ...written, plugin_uuid: this.get(buildUuid).plugin_uuid }) : null; } catch { return null; }
+  }
+
+  /** The text of one of the latest build's language files; null for any other file, and for one that is not there. */
+  builtText(buildUuid: string, path: string): string | null {
+    return /^locales\/[A-Za-z-]+\.json$/u.test(path) ? readFileOrNull(join(this.folders(this.get(buildUuid).build_uuid).build, path)) : null;
   }
 
   private exists(buildUuid: string): boolean {
@@ -241,7 +383,7 @@ export class StudioDrafts {
     await call?.beforeEffect?.();
     const result = this.db(db => {
       checkCall(call);
-      for (const table of ["plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
+      for (const table of ["plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {
@@ -249,6 +391,7 @@ export class StudioDrafts {
       const folders = this.folders(buildUuid);
       await rm(folders.draft, { recursive: true, force: true });
       await rm(folders.build, { recursive: true, force: true });
+      await rm(folders.kept, { recursive: true, force: true });
     }
     return { removed: Number(result.changes) > 0 };
   }

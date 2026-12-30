@@ -35,7 +35,7 @@ const shippedOf = (sample_id: string) => EVALUATION_BANK.find(sample => sample_i
 export interface QuestionsJudge { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: WorkloadModelConfig["apiFormat"]; readonly apiKey: string }
 
 /** One time a question was done: what two ways of doing it are compared by. The Home it is on record in is deleted, so it goes along here. */
-interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "sample_version" | "usage">, Partial<Pick<EvaluationAnswer, "reply" | "ended" | "memories" | "kept" | "recall_failed" | "took_ms">> {
+interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "sample_version" | "usage">, Partial<Pick<EvaluationAnswer, "reply" | "ended" | "memories" | "kept" | "before_ended" | "recall_failed" | "took_ms">> {
   readonly purpose: EvaluationRunView["sample_purpose"];
   readonly verdict: EvaluationRunView["effective_verdict"];
   readonly points: readonly EvaluationPointResult[];
@@ -49,6 +49,11 @@ interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "
 interface QuestionsReport extends EvaluationRoundDetail {
   /** The questions right and wrong, those to tune on, to validate with and to hold out each on their own: they are never counted together. */
   readonly by_purpose: ReturnType<typeof talliesOf>;
+  /**
+   * For questions with earlier conversations, each thing looked at on its own and right only when it was right every time: the answers of those with
+   * something to keep and of those with nothing to keep, and what was kept. A question's own verdict needs both, so it says less than these.
+   */
+  readonly by_look?: ReturnType<typeof looksOf>;
   readonly runs: readonly QuestionRun[];
 }
 
@@ -57,11 +62,22 @@ const talliesOf = (questions: readonly EvaluationRoundQuestion[]) => EVALUATION_
   return own.length ? [{ purpose, total: own.length, passed: count("passed"), failed: count("failed"), unknown: count("unknown") }] : [];
 });
 
+const hasSomethingToKeep = (sample_id: string): boolean => EVALUATION_BANK.find(sample => sample.sample_id === sample_id)?.expectations
+  .some(one => one.source === "evaluator" && one.rule.about === "kept" && one.rule.points?.some(point => point.point_id === "whole")) ?? false;
+function looksOf(runs: readonly QuestionRun[]) {
+  const with_before = runs.filter(run => run.kept), questions = [...new Set(with_before.map(run => run.sample_id))];
+  return EVALUATION_SAMPLE_PURPOSES.flatMap(purpose => ([["answer", true], ["answer", false], ["kept", true], ["kept", false]] as const).flatMap(([look, to_keep]) => {
+    const own = questions.filter(id => hasSomethingToKeep(shippedOf(id)?.sample_id ?? id) === to_keep).map(id => with_before.filter(run => run.sample_id === id && run.purpose === purpose)).filter(all => all.length);
+    const right = own.filter(all => all.every(run => run.looked_at[look] === "passed")).length, wrong = own.filter(all => all.some(run => run.looked_at[look] === "failed")).length;
+    return own.length ? [{ purpose, look, to_keep, total: own.length, passed: right, failed: wrong, unknown: own.length - right - wrong }] : [];
+  }));
+}
+
 function questionRun({ run_id, sample_id, sample_version, sample_purpose, usage, effective_verdict, answer, expectation_results }: EvaluationRunView): QuestionRun {
   const needs = EVALUATION_BANK_NEEDS.get(sample_id);
   return { run_id, sample_id, sample_version, purpose: sample_purpose, verdict: effective_verdict, usage, points: expectation_results.flatMap(result => result.judge?.points ?? []),
     looked_at: Object.fromEntries(expectation_results.map(result => [result.expectation_id, result.effective_verdict])),
-    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), memories: answer.memories, ...(answer.kept ? { kept: answer.kept } : {}), recall_failed: answer.recall_failed, took_ms: answer.took_ms } : {}),
+    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), memories: answer.memories, ...(answer.kept ? { kept: answer.kept, before_ended: answer.before_ended } : {}), recall_failed: answer.recall_failed, took_ms: answer.took_ms } : {}),
     ...(needs && answer?.memories ? { needs: needs.map(text => ({ text, given: answer.memories!.some(memory => memory.text === text) })) } : {}) };
 }
 
@@ -100,7 +116,8 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
         const runs: QuestionRun[] = [];
         for (const run_id of detail.questions.flatMap(question => question.run_ids)) runs.push(questionRun(await call<EvaluationRunView>(evaluationActions.runsGet as ActionDefinition<never, EvaluationRunView>, { run_id })));
         const questions = detail.questions.map(question => { const shipped = shippedOf(question.sample_id); return shipped ? { ...question, set_id: shipped.set_id ?? null, purpose: shipped.purpose } : question; });
-        return { ...detail, questions, by_purpose: talliesOf(questions), runs: runs.map(run => ({ ...run, purpose: shippedOf(run.sample_id)?.purpose ?? run.purpose })) };
+        const done = runs.map(run => ({ ...run, purpose: shippedOf(run.sample_id)?.purpose ?? run.purpose })), by_look = looksOf(done);
+        return { ...detail, questions, by_purpose: talliesOf(questions), ...(by_look.length ? { by_look } : {}), runs: done };
       }
       await new Promise(resolve => setTimeout(resolve, 1_000));
     }
@@ -111,10 +128,10 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
 }
 
 /** What one run took and, where it matters, whether it was handed what it needs: a wrong answer that never got it is another fault than one that did. */
-function renderRun({ verdict, usage, took_ms, memories = [], kept, looked_at, recall_failed, needs }: QuestionRun): string {
+function renderRun({ verdict, usage, took_ms, memories = [], kept, before_ended, looked_at, recall_failed, needs }: QuestionRun): string {
   const missing = needs?.filter(need => !need.given).length, given = `${memories.length} ${memories.length === 1 ? "memory" : "memories"} given`;
   return `      ${verdict}: ${usage.model_requests} model ${usage.model_requests === 1 ? "request" : "requests"}, ${usage.input_tokens} + ${usage.output_tokens} tokens in + out, ${took_ms === undefined ? "no time on record" : `${(took_ms / 1_000).toFixed(1)} s`}`
-    + (kept ? `; answer ${looked_at.answer ?? "not looked at"}, ${kept.length} kept of the earlier conversations: ${looked_at.kept ?? "not looked at"}` : "")
+    + (kept ? `; answer ${looked_at.answer ?? "not looked at"}, ${kept.length} kept of the earlier conversations: ${looked_at.kept ?? "not looked at"}${before_ended?.includes("asked") ? "; it asked something back on the way" : ""}` : "")
     + (recall_failed ? "; looking for memories failed" : "") + (needs ? `; ${given}, ${!needs.length ? "none needed" : missing ? "not the one it needs" : "with the one it needs"}` : memories.length ? `; ${given}` : "");
 }
 
@@ -124,7 +141,9 @@ export function renderQuestions(detail: QuestionsReport): string {
   return [
     `Round ${round.round_id}: ${round.state}${round.stopped_by ? ` (${round.stopped_by})` : ""}, model ${round.model.provider_id}/${round.model.model_id}, done ${round.times}x`,
     `All: ${round.usage.model_requests} model requests, ${round.usage.input_tokens + round.usage.output_tokens} tokens${round.usage.requests_without_usage ? ` (+${round.usage.requests_without_usage} unreported)` : ""}`,
-    ...detail.sets.flatMap(({ set_id }) => [`  ${set_id}`, ...tallies(detail.questions.filter(question => question.set_id === set_id), "    ")]),
+    ...EVALUATION_SETS.flatMap(set_id => { const own = detail.questions.filter(question => question.set_id === set_id); return own.length ? [`  ${set_id}`, ...tallies(own, "    ")] : []; }),
+    ...(detail.by_look ?? []).map(({ purpose, look, to_keep, total, passed, failed, unknown }) =>
+      `    ${purpose}, ${look === "answer" ? "answers" : "what was kept"} where there is ${to_keep ? "something" : "nothing"} to keep: ${passed}/${total} right, ${failed} wrong, ${unknown} cannot tell`),
     ...detail.questions.flatMap(question => [`  [${question.verdict ?? "-"}] ${question.sample_id} (${question.purpose})${question.unknown_reasons.length ? ` ${question.unknown_reasons.join(",")}` : ""}`,
       ...detail.runs.filter(run => run.sample_id === question.sample_id).map(renderRun)]),
   ].join("\n") + "\n";

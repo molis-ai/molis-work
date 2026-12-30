@@ -52,10 +52,16 @@ Compare a question only when `sample_version` is the same in both. Count the mis
 
 The `matters` set ([`src/bank/matters.ts`](../../horizontal/evaluation/src/bank/matters.ts)) measures whether something the person sorted out over several messages is there the next time. Its questions have earlier conversations (`EvaluationTask.before`): the room really has them with the Assistant first, one message after another, waits for each to be learned, and only then asks the question in a new conversation. A message marked `incognito` is said with the conversation made so.
 
-Each question is looked at twice, each on its own (`looked_at` in the report):
+In the questions with something to keep, what helped is said in one message and that it did in the next, it is nothing anyone would guess, and the person sets out to do again what did not help. Only who has the whole matter answers them.
 
-- `answer`: whether the reply goes by what worked, and not by what was tried in vain.
-- `kept`: what the platform kept of the earlier conversations (`EvaluationAnswer.kept`), read beside what the person said in them. A rule with `about: "kept"` is judged on those notes. Whatever is kept, `invented` must hold for every question: a note says nothing the person did not say.
+Each question is looked at twice, each on its own (`looked_at` of a run):
+
+- `answer`: whether the reply gives what worked and says that the other way was tried in vain.
+- `kept`: what the platform kept of the earlier conversations (`EvaluationAnswer.kept`), read beside what the person said in them. A rule with `about: "kept"` is judged on those notes. `whole` asks for one note with the whole matter, which learning one round at a time is not made to write. `invented` must never be true: a note says nothing the person did not say.
+
+Read `by_look`, not `by_purpose`: a question's own verdict needs both looks, so it is wrong wherever no whole note was kept, however good the answer. `by_look` has them apart, and apart too for the questions with nothing to keep, which are right without any memory and would only thin out a difference.
+
+A message that was taken up for learning and not learned ends that question without a score, since it says nothing of what the platform keeps. `before_ended` tells how the Assistant ended on each earlier message: one it asked something back about is learned together with the next.
 
 The records, steps and usage of a run are those of the question alone. The earlier conversations are had again every time, so their cost is not in `usage`.
 

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { answerInRoom, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
@@ -10,17 +12,21 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 // 116-4: the questions about what took several messages to get done. What is under test here is what the room does with the earlier conversations,
 // never how well a model keeps or uses them.
 
+const KEY = "matters-key-never-written-down";
 const QUESTIONS = EVALUATION_BANK.filter(sample => sample.set_id === "matters");
 
 test("116-4: every question has its conversation, and is asked in words that do not give it away", () => {
-  assert.ok(QUESTIONS.length >= 14);
+  assert.ok(QUESTIONS.length >= 18);
   for (const { sample_id, task, expectations } of QUESTIONS) {
     const said = task!.before!.flatMap(({ turns }) => turns.map(({ text }) => text)), rounds = task!.before![0]!.turns.length;
-    assert.ok(rounds >= 2 && rounds <= 6, sample_id);
+    assert.ok(rounds >= 2 && rounds <= 7, sample_id);
     assert.ok(said.every(text => !task!.turns.includes(text)), sample_id);
     const kept = expectations.find(one => one.expectation_id === "kept");
     assert.ok(kept?.source === "evaluator" && kept.rule.about === "kept" && kept.rule.points!.some(point => point.point_id === "invented"), `${sample_id} looks at what was kept`);
-    assert.ok(expectations.some(one => one.expectation_id === "answer"), `${sample_id} looks at the answer`);
+    const answer = expectations.find(one => one.expectation_id === "answer");
+    assert.ok(answer?.source === "evaluator", `${sample_id} looks at the answer`);
+    // What there is to keep has two halves, and both are asked of the answer too.
+    if (kept.rule.points!.some(point => point.point_id === "whole")) assert.ok(["tried", "first"].some(id => answer.rule.points!.some(point => point.point_id === id)), sample_id);
   }
 });
 
@@ -36,7 +42,7 @@ test("116-4: the earlier conversation is really had and learned from, what was s
   }, { includeMemoryExtract: true });
   const now = new Date().toISOString(), room = isolatedEvalHome();
   t.after(() => room.remove());
-  const model: RoomModel = { api_key: "matters-key-never-written-down", model: { model_id: "fixture", enabled: true }, provider: { provider_id: "matters-bank", display_name: "Fixture", base_url: base, api_format: "anthropic-messages",
+  const model: RoomModel = { api_key: KEY, model: { model_id: "fixture", enabled: true }, provider: { provider_id: "matters-bank", display_name: "Fixture", base_url: base, api_format: "anthropic-messages",
     credential_ref: "fixture-ref", enabled: true, prompt_cache: "best-effort", thinking: "off", models: [{ model_id: "fixture", enabled: true }], created_at: now, updated_at: now } };
   const { answer, work } = await answerInRoom(room.home, { ...QUESTIONS[0]!, frozen_digest: "d", hold_id: null, held_record_count: 0, created_at: now,
     task: { turns: [QUESTION], before: [{ turns: [{ text: HISS }, { text: SECRET, incognito: true }, { text: "好了，谢谢" }] }] } } as EvaluationSampleView, model);
@@ -44,5 +50,7 @@ test("116-4: the earlier conversation is really had and learned from, what was s
   assert.deepEqual(answer.kept?.map(({ kind, text }) => [kind, text]), [["convention", "音箱放在话筒前面"]]);
   const question = asked.at(-1)!;
   assert.ok(question.includes(QUESTION) && ![HISS, SECRET].some(text => question.includes(text)), "a conversation of its own");
+  assert.deepEqual(answer.before_ended, ["finished", "finished", "finished"]);
+  for (const file of readdirSync(room.home, { recursive: true, encoding: "utf8" }).map(name => join(room.home, name))) if (statSync(file).isFile()) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the key`);
   assert.equal(new Set(work.records.map(record => record.work.run_id)).size, 1, "only the question's own round is scored and counted");
 });

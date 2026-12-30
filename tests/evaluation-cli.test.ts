@@ -260,6 +260,19 @@ test("--questions with sample IDs does those questions and no others", { timeout
   assert.deepEqual(done.questions.map(question => [question.sample_id, question.run_ids.length]).sort(), [["bank.board.small-talk", 1], ["bank.proof.goal", 1]]);
 });
 
+test("116-4: --memory off does the same questions with the memories closed, reports them as what they are, and has the two looks apart", { timeout: 300_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "molis-eval-memory-off-")), json = join(dir, "off.json");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = await runEvalCli(["--questions", "bank.matters.still-jammed,bank.matters.wont-open", "--memory", "off", "--json", json]);
+  assert.equal(run.code, 0, run.stderr);
+  const done = JSON.parse(readFileSync(json, "utf8")) as { questions: { sample_id: string; set_id: string; purpose: string }[]; runs: { kept: unknown[]; memories: unknown[]; before_ended: string[] }[]; by_look: { purpose: string; look: string; to_keep: boolean; total: number }[] };
+  assert.deepEqual(done.questions.map(question => [question.set_id, question.purpose]), [["matters", "tuning"], ["matters", "tuning"]]);
+  assert.deepEqual(done.runs.map(one => [one.kept, one.memories]), [[[], []], [[], []]], "none is used and none is kept");
+  assert.deepEqual(done.by_look.map(({ purpose, look, to_keep, total }) => [purpose, look, to_keep, total]), [["tuning", "answer", true, 1], ["tuning", "answer", false, 1], ["tuning", "kept", true, 1], ["tuning", "kept", false, 1]]);
+  assert.match(run.stdout, /matters\n {4}tuning: .*\n {4}tuning, answers where there is something to keep: /u);
+  for (const args of [["--memory", "off"], ["--questions", "matters", "--memory", "some"]]) assert.match((await runEvalCli(args)).stderr, /--memory/u);
+});
+
 test("116-4: --questions says of each run what it took and which memories it was given, the one it needs apart", { timeout: 300_000 }, async (t) => {
   const outDir = mkdtempSync(join(tmpdir(), "eval-cli-memory-")), json = join(outDir, "round.json");
   t.after(() => rmSync(outDir, { recursive: true, force: true }));

@@ -772,7 +772,7 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
 
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
   const win = Object.assign(new EventTarget(), {
-    location: loc, history: { replaceState() {}, pushState() {} },
+    location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {},
     molisReflow: (_list: unknown, change: () => void) => change(),
     requestAnimationFrame: (cb: () => void) => { cb(); return 1; },
     cancelAnimationFrame() {},
@@ -1068,7 +1068,7 @@ test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather tha
     close() { this.open = false; }
   }
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
-  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} } });
+  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {} });
   const doc = Object.assign(new EventTarget(), {
     documentElement: new PeekEl("html", null), hidden: false, activeElement: null, location: loc, defaultView: win, body: null as PeekEl | null,
     querySelector: () => null, querySelectorAll: () => [],

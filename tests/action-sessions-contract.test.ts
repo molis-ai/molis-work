@@ -84,8 +84,8 @@ test("the actions pass the platform's declaration rules, every schema compiles, 
     compileActionSchema(definition.action.input_schema);
     compileActionSchema(output(definition)!);
   }
-  // The brief, the Automatic page and a conversation's references ask within a project; everything else reads the whole computer's sessions.
-  assert.deepEqual(definitions.filter(({ action }) => action.scope !== "home").map(reference), ["sessions.project_subject.read", "sessions.overview", "sessions.follow.running", "sessions.follow.stop"]);
+  // Following is a project's, and the brief, the Automatic page and a conversation's references ask within one; everything else reads the whole computer's sessions.
+  assert.deepEqual(definitions.filter(({ action }) => action.scope !== "home").map(reference), ["sessions.project_subject.read", "sessions.overview", "sessions.follow.read", "sessions.follow.set", "sessions.follow.running", "sessions.follow.stop"]);
 });
 
 test("115-12: only the person begins, narrows or widens following; the Automatic page may end it and an Agent learns no more than that it runs", () => {

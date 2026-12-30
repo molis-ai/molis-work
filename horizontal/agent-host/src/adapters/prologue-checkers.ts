@@ -235,7 +235,7 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
     type: "object",
     description: WAIT_SESSION.description.body,
     properties: {
-      session_key: { type: "string", minLength: 1, maxLength: 64, description: WAIT_SESSION.session_key.body },
+      session_key: { type: "string" },
       seen: { type: "integer", minimum: 0, description: WAIT_SESSION.seen.body },
     },
     required: ["session_key", "seen"],

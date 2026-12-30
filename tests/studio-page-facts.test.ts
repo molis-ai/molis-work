@@ -12,13 +12,14 @@ const plan = (options: { id: string }[], chosen: object = {}) => ({ plan: { step
 const build = (version: string) => ({ kept_id: 1, version, created_at: "2026-12-29T00:00:00Z", words: null, views: [], actions: [] });
 const facts = (more: object = {}): StudioFacts => ({
   draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null,
-  plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, requirements: [] }, builds: [], uses: null, ...more,
+  plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, look: null, drawn: [], requirements: [] }, builds: [], uses: null, ...more,
 }) as unknown as StudioFacts;
 const requirement = (more: object = {}) => ({ requirement_id: "q1", statement: "a", expected: "b", result: null, ...more });
 const waiting = (state = "waiting") => ({ session_id: "s", wait: { wait_id: "w", run_id: "r", state } });
 
 test("the screen follows from the records, whatever led to them", () => {
   const ways = plan([{ id: "o1" }, { id: "o2" }]), picked = plan([{ id: "o1" }, { id: "o2" }], { option: "o1" }), on = session(round("running")), over = session(round("completed"));
+  const cut = session(round("reconcile-required", { ended_at: null }), { recovery: { required: true } });
   const screens: [string, StudioFacts][] = [
     ["talk", facts()],
     ["talk", facts({ session: on })],
@@ -26,13 +27,18 @@ test("the screen follows from the records, whatever led to them", () => {
     // The assistant is still ending the turn it proposed them in.
     ["pick", facts({ session: on, plan: ways })],
     ["make", facts({ session: on, plan: picked })],
-    ["make", facts({ session: on, qa: { version: null, requirements: [requirement()] } })],
+    ["make", facts({ session: on, qa: { version: null, look: null, drawn: [], requirements: [requirement()] } })],
     ["make", facts({ session: on, plan: picked, builds: [build("1")] })],
     // Its members are at work between the assistant's turns.
     ["make", facts({ session: over, waits: waiting(), plan: picked })],
     ["halted", facts({ session: session(round("stopped")), plan: picked })],
     ["halted", facts({ session: session(round("reconcile-required", { ended_at: null }), { recovery: { required: true } }), plan: picked })],
     ["ready", facts({ session: over, plan: picked, builds: [build("1")] })],
+    // Something of it runs, and it was cut off before anybody checked it: that is not made. What was checked is, however the turn ended.
+    ["halted", facts({ session: cut, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
+    ["halted", facts({ session: session(round("failed")), plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: ["client.css:1 color"], requirements: [requirement({ result: "passed" })] } })],
+    ["ready", facts({ session: cut, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement({ result: "passed" })] } })],
+    ["ready", facts({ session: over, plan: picked, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
     ["trial", facts({ session: over, plan: picked, builds: [build("1")], installed: { trial: true, content: "c", current: true, renewal: null } })],
     // Changing it takes nothing away from the person who uses it.
     ["trial", facts({ session: on, plan: picked, builds: [build("1")], installed: { trial: true, content: "c", current: true, renewal: null } })],
@@ -56,6 +62,8 @@ test("questions of the assistant's come before those of its members, each with w
   const live = round("awaiting-input", { awaiting_input: [{ pending_id: "1", unavailable_code: "loading" }] }), read = session(round("awaiting-input", { awaiting_input: [{ ...own, view: {} }] }));
   assert.deepEqual(asked(facts({ session: read }), live as never).map(unread), [false]);
   assert.deepEqual(asked(facts({ session: session(round("running")) }), live as never).map(unread), [true]);
+  // Cut off with Molis Work, it can be answered no more: the page offers to go on instead.
+  assert.deepEqual(asked(facts({ session: session(round("reconcile-required", { awaiting_input: [own] }), { recovery: { required: true } }) })), []);
   // A turn that is over asks nothing any more.
   assert.deepEqual(asked(facts({ session: session(round("stopped", { awaiting_input: [own] })) })), []);
 });

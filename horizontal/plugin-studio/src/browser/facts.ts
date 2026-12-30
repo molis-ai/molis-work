@@ -23,7 +23,7 @@ export interface StudioFacts {
   readonly uses: StudioUses | null;
 }
 
-/** `talk`: finding out what it is about; `pick`: ways to choose from; `make`: it is being made; `halted`: that stopped before anything worked; `ready`: made, not installed. */
+/** `talk`: finding out what it is about; `pick`: ways to choose from; `make`: it is being made; `halted`: that was cut off before it was done, whether or not something of it runs; `ready`: made, not installed. */
 export type StudioStage = "talk" | "pick" | "make" | "halted" | "ready" | "trial" | "kept";
 
 export const latestRound = ({ session }: Pick<StudioFacts, "session">, live?: AgentRunView | null): AgentRunView | null => live ?? session?.latest_run ?? null;
@@ -40,7 +40,8 @@ export type AskedQuestion = AgentPendingQuestion & { readonly part?: AgentPartQu
 export function asked({ waits, session }: Pick<StudioFacts, "session" | "waits">, live?: AgentRunView | null): AskedQuestion[] {
   const latest = latestRound({ session }, live), kept = session?.latest_run;
   // The stream only says that something is asked. What it asks, with the card for it, is read with the session.
-  const own = !latest || agentRoundOver(latest) ? [] : latest.awaiting_input.map(one => kept?.ref.run_id === latest.ref.run_id && kept.awaiting_input.find(({ pending_id }) => pending_id === one.pending_id) || one);
+  // One whose round was cut off with Molis Work can be answered no more: the round is gone on with first, and asks again what it still has to know.
+  const own = !latest || agentRoundOver(latest) || session?.recovery ? [] : latest.awaiting_input.map(one => kept?.ref.run_id === latest.ref.run_id && kept.awaiting_input.find(({ pending_id }) => pending_id === one.pending_id) || one);
   return [...own, ...(waits?.asks ?? []).map(part => ({ ...part.question, part }))];
 }
 
@@ -50,10 +51,19 @@ export const unread = (question: AskedQuestion): boolean => question.unavailable
 /** The plan offers something to choose, and the person has not chosen what it offers now. */
 export const toPick = ({ plan, chosen }: StudioPlanState): boolean => plan !== null && plan.options.length > 0 && chosen.option === undefined;
 
+/** What was asked of it and QA has not seen hold on the latest build. */
+export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);
+/** The last round ended before its end: with Molis Work, by a failure or by the person. */
+export function cutOff(facts: Pick<StudioFacts, "session">, live?: AgentRunView | null): boolean {
+  const latest = latestRound(facts, live);
+  return !!facts.session?.recovery || latest !== null && agentRoundOver(latest) && latest.phase !== "completed";
+}
+
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {
   if (facts.installed) return facts.installed.trial ? "trial" : "kept";
   const busy = working(facts, live);
-  if (!busy && facts.builds.length) return "ready";
+  // A build runs long before the work is done: "made" is said only of what was gone through to its end.
+  if (!busy && facts.builds.length) return cutOff(facts, live) && (unseen(facts.qa).length || notDone(facts.qa).length || facts.qa.drawn.length) ? "halted" : "ready";
   if (toPick(facts.plan)) return "pick";
   const begun = facts.plan.chosen.option !== undefined || facts.qa.requirements.length > 0 || facts.builds.length > 0;
   return !begun ? "talk" : busy ? "make" : "halted";

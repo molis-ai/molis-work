@@ -139,7 +139,8 @@ function studioPage(host: StudioHost): void {
     if (asked(one.facts!, one.following.live).length) return null;
     if (one.facts!.session?.recovery) return t("plugin-builder.page.stopped.cut-off");
     if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
-    return latest.phase === "failed" ? latest.stop_reason || t("plugin-builder.page.stopped.failed") : t("plugin-builder.page.stopped.by-you");
+    // Why it ended is told by its kind: `stop_reason` is written for developers.
+    return t(latest.phase !== "failed" ? "plugin-builder.page.stopped.by-you" : latest.model_failure ? "plugin-builder.page.stopped.model" : "plugin-builder.page.stopped.failed");
   }
   function paint(one: Open): void {
     const facts = one.facts;
@@ -164,7 +165,7 @@ function studioPage(host: StudioHost): void {
     if (turned) { parts.talk.scrollTop = 0; comeUp([parts.head, parts.thread, parts.panel]); } else if (following && busy && stage === "talk") parts.talk.scrollTop = parts.talk.scrollHeight;
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
     else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
-    composer?.setRunning(live !== null && !agentRoundOver(live));
+    composer?.setRunning(live !== null && !agentRoundOver(live) && !facts.session?.recovery);
   }
 
   // ── saying something ──

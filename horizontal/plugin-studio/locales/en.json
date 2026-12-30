@@ -127,13 +127,22 @@
     "plugin-builder.page.now.improving": "Improving it. What you have keeps working",
     "plugin-builder.page.stopped.cut-off": "It was closed before this was finished.",
     "plugin-builder.page.stopped.failed": "This turn didn’t finish.",
+    "plugin-builder.page.stopped.model": "The model did not answer. Check it in Settings › Models, then carry on.",
     "plugin-builder.page.stopped.by-you": "You stopped here.",
     "plugin-builder.page.go-on": "Carry on",
     "plugin-builder.page.halted.title": "Paused before it was ready.",
     "plugin-builder.page.halted.note": "What’s done so far is kept. Press to carry on from here.",
+    "plugin-builder.page.halted.try": "Try it as it is",
     "plugin-builder.page.ready.title": "It’s ready. Try it out.",
     "plugin-builder.page.ready.note": "What you try is the real tool, and what you put in stays. Anything going out is shown to you first.",
     "plugin-builder.page.ready.try": "Start the trial",
+    "plugin-builder.page.ready.unseen": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} thing has not been checked. Keep an eye on it while you try.",
+        "other": "{count} things have not been checked. Keep an eye on them while you try."
+      }
+    },
     "plugin-builder.page.trial.title": "It works. Try it on something real.",
     "plugin-builder.page.trial.note": "Say what to change, or point at it and draw on it on the right. Changes go in when they’re ready, and what you entered stays.",
     "plugin-builder.page.trial.keep": "Keep it for good",

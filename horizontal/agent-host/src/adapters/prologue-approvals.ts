@@ -9,7 +9,7 @@ import type { ReviewPermission } from "../review-decisions.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import type { ExactRef } from "@prologue/sdk";
 
 /**
@@ -21,7 +21,7 @@ import type { ExactRef } from "@prologue/sdk";
  * whether the effect was really authorized.
  */
 
-interface ProloguePendingRef { kind: "pending"; id: string; revision: number }
+export interface ProloguePendingRef { kind: "pending"; id: string; revision: number }
 
 export type ProloguePendingState = "open" | "settled" | "expired" | "cancelled";
 
@@ -478,7 +478,7 @@ export class PrologueCredentialBridge {
       missing.cause = new Error(`No key for credential reference ${credentialRef}`);
       throw missing;
     }
-    const digest = sha256Hex(plaintext);
+    const digest = createHash("sha256").update(plaintext).digest("hex");
     const label = `${channel}:${credentialRef}`;
     const cached = this.#exchanged.get(label);
     if (cached?.digest === digest) {

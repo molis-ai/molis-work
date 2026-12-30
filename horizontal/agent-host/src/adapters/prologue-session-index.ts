@@ -3,7 +3,7 @@ import { isIsoTimestamp, sha256Json, errorCode, createKeyedQueue } from "@molis-
 import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTiming, PrologueStartInput } from "./prologue.js";
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
 import type { NodeHost } from "./prologue-node-kit.js";
@@ -67,6 +67,8 @@ export interface SessionIndex {
   queued_words?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputDraft;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
+  /** How many rounds it had when the person's hooks for a conversation's end last ran: they run again only after another. */
+  checks_ended?: number;
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
   network_off?: true;
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
@@ -105,11 +107,11 @@ export interface SessionIndex {
     /** Memories whose words a look-up of the round answered with itself, by id and version. */
     memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
-    memory_context?: { spaces: string[]; carried?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    memory_context?: { spaces: string[]; carried?: string[]; /** `AgentRecalledMemory.skipped`. */ skipped?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** What the round took of a page for the person (prologue-pictures.ts). */
     pictures?: import("./prologue-pictures.js").KeptPicture[];
-    /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
-    write_checks?: Record<string, AgentWriteCheckNote>;
+    /** What the person's checks came to in this round (prologue-checks.ts). */
+    checks?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRoundChecks;
     /** The texts stored as this round opened, by the name each has in the conversation (`prologue-openings.ts`). References only. */
     told?: ToldOpening[];
     /** Pending IDs of child information questions delivered to this attempt in its opening materials. */

@@ -125,7 +125,7 @@ test("a linked folder belongs to one work item and remains available from that i
   await t.test("the line and input share an axis; the preview follows automatic and manual side widths", async () => {
     const line = ".mt-face > .mt-line";
     await settled();
-    await centered(line);
+    const before = await box(line), input = await box("[data-work-line-slot]");
     await click(opener);
     await waitFor("!!document.querySelector('#mt-contents[data-pinned][open]')");
     const auto = async () => {
@@ -135,15 +135,28 @@ test("a linked folder belongs to one work item and remains available from that i
         return { left: buttons[0].getBoundingClientRect().left, right: buttons.at(-1).getBoundingClientRect().right };
       })()`);
       const panel = await box("#mt-contents");
-      assert.equal(panel.left, tools.left);
+      assert.equal(panel.width, 320);
+      assert.ok(panel.left < tools.left, "the preview has its own reading width");
       assert.equal(panel.right, tools.right);
       assert.ok((await box(line)).right <= panel.left, "the preview leaves the line usable");
       assert.ok(await evaluate(`[...document.querySelectorAll('#mt-contents header button')].filter(el => el.checkVisibility()).every(el => {
         const r = el.getBoundingClientRect(), p = el.closest('dialog').getBoundingClientRect();
         return r.width > 0 && r.left >= p.left && r.right <= p.right;
       })`), "the header actions fit the visible column");
-      return panel.width;
+      return { panel, tools };
     };
+    // At 1280 a centered line would run into the preview. Keep the input still and leave a
+    // frame gap and the line's control inset between the two, even while pointing at a row.
+    const middle = await auto();
+    assert.ok(input.right > middle.panel.left);
+    assert.deepEqual(await box("[data-work-line-slot]"), input);
+    assert.deepEqual(await box(line), before);
+    assert.equal(before.width, input.width);
+    const gutter = await evaluate<number>("(() => { const s = document.querySelector('.mt-scroll'); return s.offsetWidth - s.clientWidth; })()");
+    assert.equal(middle.panel.left - before.right - gutter, 20);
+    await shot("preview-clearance");
+    const wide = 1500;
+    await browser.setViewport(wide, 860);
     const full = await auto();
     await centered(line);
     await click("[data-directory-toggle]");
@@ -153,10 +166,12 @@ test("a linked folder belongs to one work item and remains available from that i
     await click("[data-directory-toggle]");
     await waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
     await browser.setViewport(800, 860);
-    assert.ok(await auto() < full);
+    const narrow = await auto();
+    assert.ok(narrow.tools.right - narrow.tools.left < full.tools.right - full.tools.left, "the bottom bar fits fewer tools");
+    assert.equal(narrow.panel.width, full.panel.width);
     await shot("narrow-rail");
-    await browser.setViewport(1280, 860);
-    assert.equal(await auto(), full);
+    await browser.setViewport(wide, 860);
+    assert.deepEqual(await auto(), full);
     await click("#mt-contents [data-ref-close]");
     await openSideTool(browser, "files");
     await waitFor("document.querySelector('.side-panel-divider')?.checkVisibility()");
@@ -164,7 +179,7 @@ test("a linked folder belongs to one work item and remains available from that i
     for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft" }, sessionId);
     await settled();
     const rail = await box("[data-side-panel]");
-    assert.equal(rail.width, full + 24);
+    assert.equal(rail.width, full.panel.width + 24);
     await click('[data-side-block="files"] [data-side-close]');
     await waitFor("document.body.dataset.sideOpen !== 'true'");
     await click(opener);

@@ -28,7 +28,7 @@ export interface JellyPage {
   readForm(): void;
   saveEntry(): Promise<void>;
   /** Closes the entry's form; unless told not to, asks first when something was written in it. */
-  closePanel(ask?: boolean): Promise<void>;
+  closePanel(ask?: boolean): Promise<boolean>;
   deleteEntry(entry: JellyOccurrence): Promise<void>;
   /** Opens the repeat editor over the form; "done" keeps what it holds, "stop" leaves the entry without a repeat. */
   openRepeat(): void;

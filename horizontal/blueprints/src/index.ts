@@ -8,7 +8,7 @@ import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
 import type { SettingsAccess } from "./settings-owner.js";
 import { AdoptionStore, pluginsOpened, type SceneSnapshot } from "./store.js";
 
-export { BLUEPRINTS_HOME_TABLES, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
+export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
 export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord, type ReplacedProposal } from "./arrangement.js";
 export type { AdoptionAccess, AdoptionProgress, ContentBinding, ContentOwner, SceneSnapshot, SettingsAccess };
 

@@ -93,6 +93,8 @@ function oneLine({ shell, field, toolsInAdd }: Composer) {
  * when a turn starts or ends; words written while it runs take the rows above, with stop and the delivery choice at the foot.
  */
 function atRest(c: Composer) {
+  // In a moved page the inline editor needs a row of its own, even before the first keystroke.
+  if (c.options.placement === "local" && document.documentElement.hasAttribute("data-page-side")) return false;
   const state = shownState(c);
   return c.delivery === "next-boundary" && !c.dictating && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c) && oneLine(c);
 }

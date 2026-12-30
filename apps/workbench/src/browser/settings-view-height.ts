@@ -15,12 +15,40 @@ if (typeof ResizeObserver === "function" && !page.molisSettingsViewHeight) {
       (entry.target as HTMLElement).style.setProperty("--settings-view-h", `${entry.target.clientHeight}px`);
     }
   });
-  const watch = () => document.querySelectorAll(".settings-content").forEach(area => sizes.observe(area));
+  const watch = () => {
+    document.querySelectorAll(".settings-content").forEach(area => sizes.observe(area));
+    const directory = document.getElementById("settings-sections");
+    if (directory) bindSettingsDirectory(directory);
+  };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", watch, { once: true });
   } else {
     watch();
   }
+}
+
+// The same links are a permanent rail on wide pages and a native popover in a narrow window.
+function bindSettingsDirectory(directory: HTMLElement) {
+  const compact = matchMedia("(max-width: 760px)");
+  const filter = directory.querySelector<HTMLInputElement>("[data-settings-nav-filter]");
+  const current = directory.querySelector<HTMLElement>('.settings-nav-body [aria-current="page"]');
+  let group: Element | null | undefined = current;
+  while (group?.previousElementSibling && group.matches("a")) group = group.previousElementSibling;
+  const layout = () => {
+    directory.popover = compact.matches ? "auto" : null;
+  };
+  layout();
+  compact.addEventListener("change", layout);
+  directory.addEventListener("toggle", () => {
+    if (directory.matches(":popover-open")) {
+      // Start at the section heading. On short screens the selected row takes priority.
+      group?.scrollIntoView({ block: "start" });
+      current?.scrollIntoView({ block: "nearest" });
+    } else if (filter?.value) {
+      filter.value = "";
+      applySettingsNavFilter(filter);
+    }
+  });
 }
 
 function applySettingsNavFilter(input: HTMLInputElement): void {

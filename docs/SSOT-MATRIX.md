@@ -168,7 +168,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `plugins/native/risk` | 项目风险：记录、关联、进展与总览 | 风险记录、关联对象、进展时间线，列表、读取器、搜索、呈现与首页概况；复查由 Schedule 的一次性对象任务承载，到点开一段普通对话，风险不调 AI；Goal 的顾虑可引用风险。缺片：RISK-06 的历次结果与采纳（[BL-risk-review-history-adopt](../specs/backlog/BL-risk-review-history-adopt.md)）；RISK-05/06/09 的本人验收 | `experimental` | `specs/risk-plugin/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/work-brief` | 项目简报与个人简报：现在怎么样、要你处理什么、下一步 | 简报及其版本、每句的依据、人工修改、待处理的提案、下一步的处置、固定版本（发成成果）、个人事项汇总；别的插件的内容只经它们公开的概况、读取器和动作读，不存副本；首页上的开头几句话经概况的 `lede` 交给平台首页；缺片：决定卡（39-2 的受保护入口已就位，卡本身待做）、定时刷新走 Schedule、周期报告／living page／使用回顾／交互式报告页等后续片 | `experimental` | `specs/work-brief/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/schedule` | 定时：到点在后台做一件事 | 本人写给助理的定时（到点开一段普通对话，无人看着的那一轮只读）与其他插件的定时操作，每次运行一行；时间与重复规则归 `horizontal/scheduler`，对话归助理，人用的日程与提醒归 Jelly 与 Todo（第 125 批） | `slice` | [`batches/125.md`](../specs/post-anticorruption-roadmap/reference/batches/125.md) | 插件：@yijunw0212 |
-| `apps/workbench/src/judgment-rules` | 系统能力服务的判断编辑器：创建、保存生效、可选试跑 | 通过 Host 系统动作调用 modules/judgment-rules；判断模型沿用本人模型设置；用途按 `judgment_uses` 声明派生，Feed 捕捉与首页判断已真实消费；入口在「能力」 | `production` | `specs/action-architecture/spec.md`；`specs/archive/functions-independent-authoring/spec.md` | 共享核心：@yijunw0212 |
+| `apps/workbench/src/judgment-rules` | 系统能力服务的判断编辑器：创建、保存生效、可选试跑 | 通过 Host 系统动作调用 modules/judgment-rules；判断模型沿用本人模型设置；用途按 `judgment_uses` 声明派生，Feed 捕捉与首页判断已真实消费；入口在「设置 › 判断规则」，也可从「全部能力」进入 | `production` | `specs/action-architecture/spec.md`；`specs/archive/functions-independent-authoring/spec.md` | 共享核心：@yijunw0212 |
 | `plugins/native/pages` | Pages 一级入口：本机文档 | 库、ProseMirror 内核、块备注、正文批注与持久评论线程（含助理回复与引用锚点）、卡、通用放置挂接与平台转换（决定 123）；外部文件预览/批量导入与幂等收据；由宿主的按分区装配在每个启用它的分区（个人空间与项目）各起一个实例，库在分区根的 `libraries/<plugin_uuid>.db`，写作模型（经 Prologue）、成果与上传文件读取来自 Runtime 服务，材料快照与幂等生成收据归 Pages；对外只经动作目录与逐客户端授权 | `production` | `specs/archive/pages-plugin/spec.md`；`specs/archive/plugin-outbound-mcp/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/form` | Forms 一级入口：本机问卷 | 建题、预览填写、提交与结果；另有显式「AI 拟题」（经 Prologue 文字模型）；对外只经动作目录与逐客户端授权 | `production` | `specs/archive/creative-tools-plugins/spec.md`；`specs/archive/plugin-outbound-mcp/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/dataset` | Dataset 一级入口：本机数据表 | 行列编辑、CSV 导入导出、版本回滚；另有显式「AI 拟列」（经 Prologue 文字模型）；对外只经动作目录与逐客户端授权 | `production` | `specs/archive/creative-tools-plugins/spec.md`；`specs/archive/plugin-outbound-mcp/spec.md` | 插件：@yijunw0212 |
@@ -222,8 +222,9 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- | --- |
 | 技能包身份与安装状态 | Plugin Runtime / Host 包存储 | 当前安装记录（UUID 加整包摘要）与留存的包；同一 UUID 内容不同由本人确认替换；没有第二份 Skill 注册表 |
 | 技能声明和正文 | 提供技能的插件 | Manifest 的 `methods` 和已校验正文/资源（无运行期签名、无技能版本号、无 `SKILL_LIMITS` 业务条数上限，仅守 `[L5]` 物理护栏）；内置声明由原注册提供 |
-| 平台模块的场景方法 | 各平台模块（个人助理、Shelf） | 主人在 `apps/local-host/src/agent-definitions/host-methods.ts` 自己登记，正文在 `apps/local-host/methods/`、`modules/shelf/methods/`；技能目录列为宿主自带内容（`host:<owner>`，默认仅手动）；角色装配与单次指令按 `SkillRef` 引用 |
-| 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；manual 只认宿主冻结点名 |
+| 平台模块的场景方法 | 各平台模块（个人助理、Shelf） | 主人在 `apps/local-host/src/agent-definitions/host-methods.ts` 自己登记，正文在 `apps/local-host/methods/`、`modules/shelf/methods/`；技能目录列为宿主自带内容（`host:<owner>`，默认仅手动）；角色、场景装配与单次指令按 `SkillRef` 引用 |
+| 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；仅手动允许本轮点名及宿主冻结的角色、场景引用。停用和本轮禁用优先于装配 |
+| 场景选用的技能 | apps/local-host 的 Agent definitions | `home/home.db` 的 `skill_scene_bindings` 保存场景、范围、技能引用与版本。`skills.scenes.set` 校验后写入。分区可继承全局、清空或独立设置，只有当前可用的场景参与装配 |
 | 技能自动/仅手动状态、接受后的使用记录 | apps/local-host 的 Agent definitions | `<Home>/home/home.db`（`AGENT_DEFINITIONS_HOME_TABLES`，幂等建表无版本升级段）的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage`；用户 2026-12-11 裁定，推翻 R22；设置按分区（含个人空间）优先、本人 `home` 次之、包默认值最后，使用记录按调用分区记；卸载删除状态、保留历史 |
 | 随系统自带的技能包 | 宿主构建产物 | `plugins/content/<包>/pack-content.json` 写 `system.default_state`（第 113 批 SLIM-09 统一归入 `plugins/content/`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录。`plugin-development` 包的正文由 `skills/` 经 `skill-sources.json` 在构建时生成，正文只在 `skills/` 改 |
 | 自己写的技能 | 每范围一个内容包 | 两个固定 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS.project`／`.home`，`packages/contracts/src/services/skills.ts`）；正文与声明在内容包，`skill_settings` 只存状态；认主只看 UUID，谁能修改由统一权限服务的 `asset:edit:skill:<id>` 决定（本人可以，Agent 与插件不能） |
@@ -232,24 +233,24 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。提示词与角色指令正文归独立横向包 `horizontal/prompts`（[决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)），系统自带技能包在 `plugins/content`；技能目录不在那里。
 
-## 能力包
+## AI 能力目录
 
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
 | 本人在项目里的事项、分组、顺序、先做哪件、当前事项、装进的引用，以及本人定下的两件事项谁先做 | `horizontal/mainline` | `home/home.db` 的 `mainline_*` 表（`MAINLINE_HOME_TABLES`）；引用对象仍由其主人读取 |
 | 事项线怎样读：按类型发现项目里的事件登记方、逐个现问，事件在哪一翼、排第几、线上显示什么状态 | `horizontal/mainline` | `mainline.line.read` 现读事件和状态；事项本身的容器与排列存在主线库 |
 | 一件工作的各项要求、每次交付的版本、逐项如实记录的核对结果（验收证据不分档，如实展示谁报的、跑了什么、结果如何）、用户本人的认可与退回（平台能力，Goals 与助理后台任务均消费） | `modules/acceptance` | 项目库内的五张认可表，与可信决定同库同事务，除对象表外只追加；每项此刻的状态由 `acceptance.read` 从记录现算，不另存；对象归它的插件，证据正文归成果库与 Agent Host，这里只存引用 |
-| 事项和事项的关联：哪两件、哪一种、依据什么 | `horizontal/mainline`（`relationsAmong`） | 不存结果，`relations.find` 每次从工作记录、任务板和装进关系现算；只有本人的答复存在主线库的 `mainline_links` |
+| 事项和事项的关联：哪两件、哪一种、依据什么 | `horizontal/mainline`（`relationsAmong`） | 平台找到的不存，`relations.find` 每次从工作记录、任务板和装进关系现算；助理提的存在主线库的 `mainline_suggestions`，只有它写的原因和两处原文的位置与校验值，原文每次从对象现读；本人的答复存在 `mainline_links`，停下来等本人定先后的改动存在 `mainline_intents` |
 | 事项页那条线的先后：现在先做哪件、哪些到时会来找人 | `workPathOf`（`packages/contracts/src/services/work-line.ts`） | 不存任何东西；页面和主线服务用同一个函数，从读到的事件、任务、排列、本人排的先后（`mainline.read` 的 `orders`，存在 `mainline_links`）和放一放的记录算出来 |
-| 个人空间里看到的各项目的事项 | 各项目自己的事项线；给外面看的那一份由 `apps/local-host/src/project-lines.ts` 读 | 与项目列表同一份（`project-arrival` 里的 `ProjectLine`），`mainline.elsewhere.read` 只读；哪些项目只看「跨空间使用」的设置 |
+| 个人空间里看到的各项目的事项 | 各项目自己的事项线；给外面看的那一份由 `apps/local-host/src/project-lines.ts` 读 | 与项目列表同一份（`project-arrival` 里的 `ProjectLine`），`mainline.elsewhere.read` 只读；哪些项目只看「跨空间使用」的设置。不同项目之间的关联由本人按下检查才找，只存在个人空间（`mainline_suggestions`），显示前现读原文 |
 | 本人在助理对话里定过的事、助理补的一句 | `horizontal/assistant`（`StoredRound.path`） | 随那一轮对话存；作为 `along_the_way` 事件报给事项线，只有本人读得到 |
 | 打开的页面上「什么在等你」 | `apps/workbench/src/browser/attention-store.ts` | 每次 `/api/attention` 的回答留一份，底栏、事项页、通知清单和右侧的批准卡都从这里读 |
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |
 | 后台任务总表怎样读：按类型发现项目里的任务提供方、逐个现问、核对每一行；命令执行前重读提供方、只认它仍给出的那一条 | `horizontal/mainline` | 不存任何东西，每次由 `background.tasks.read` 现读；任务的事实在各提供方 |
-| 能力包怎样拼：三种包（插件安装、Molis Work 自带、你的角色）、给条目盖来源与所属的包、算包的状态 | `apps/local-host`（`src/kit-catalog.ts`） | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
+| 按安装来源、内置项和自建角色归集，计算条目归属与导出范围 | `apps/local-host`（`src/kit-catalog.ts`） | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
 | 技能、插件角色条目，提示词条目 | apps/local-host 的 Agent definitions；提示词在 `horizontal/prompts` | 上报动作读同一份登记 |
 | Character 条目 | `modules/characters` | 它自己的上报动作 |
-| 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，几个包声明同一个工具时各自列出；谁真能用由角色的工具名单决定 |
+| 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，多个来源共用一个工具时，工具目录只列一次；谁真能用由角色的工具名单决定 |
 | MCP 条目 | 项目 MCP：`horizontal/agent-host` 的 MCP 库；连接带的：连接器；对外的：对外接入 | 各自的上报动作 |
 | 包头（已安装、停用、已卸载、上次升级） | Plugin Runtime / Host 包存储 | 当前安装记录 |
 | 提示词改写的导出与导回 | `horizontal/prompts`（文件与逐条确认由 apps/local-host 装配） | 本人的改写；导出成 `molis.prompt-overrides` 文件，只给本人，逐条确认后写回同一份改写；本人可选同步该格式的改写 |
@@ -261,7 +262,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
 | 外部 MCP 服务器的配置（地址或命令、超时、启用；凭据只给引用） | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-mcp`；宿主能力 `agent.mcp.*` |
-| 写后检查器：每个项目、每个已授权工作区一份，带版本 | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-write-checkers`；动作 `agent.write_checkers.list`、`agent.write_checkers.save`，受众只有人（[写后检查器记录](../specs/prologue-adoption/diagnostic-records.md)） |
+| 检查与 Hooks：每个项目、每个已授权文件夹一份（115-3，决定 135） | `horizontal/agent-host`（`src/checks/`） | 本人自己的存在 Prologue Runtime 的存储，kind `molis-folder-checks`；仓库带来的只在它自己的 `.molis/hooks.json`；**开没开**只看统一权限服务里主体 `folder_checks:<workspace_id>` 的长期许可（`exec:cmd:check:<check_id>`），别处不另存；上次结果 kind `molis-folder-check-runs`，一轮里的结果随那一轮的会话索引（`AgentRunView.checks`）。动作 `agent_checks.*`，只有本人能调（`S-42`） |
 | 本次工作和持续授权（工作委托）的范围与语义 | `horizontal/agent-host`（`delegations.ts` 解释） | 统一权限服务的 `permission_grants`（`delegation:` 能力）；运行时仍逐次核对原授权、安装和操作版本 |
 | 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、同类命令 `exec:cmd:files:<摘要>`、`trust:workspace-auto`；没选过即高效，谨慎存成拒绝）；权限目标由执行方从原命令计划和文件的真实位置得出（`command-rules.ts`），审批卡不参与（105-1a、115-2）；档位只由本人在「空间配置 › 权限与放行」经 `settings.command_tier.set` 改 |
 | AI 工作能否联网 | 空间：`horizontal/permissions`；对话：会话记录 | 空间存成 `trust:agent-network` 的拒绝，对话存 `network_off`；`RoundNetwork`（`prologue-network.ts`）是唯一回答处，只由本人经 `/api/agent/network` 改（115-2）。能连哪些网站不在这里，归 SRV-9 |

@@ -31,6 +31,7 @@ export interface SessionsPortDeps {
   readonly conversationBoards: ConversationBoards;
   readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly recovery: ReturnType<typeof createPrologueRecovery>;
+  readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
 }
 
 const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
@@ -164,6 +165,8 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
   await cancelSessionWaits(deps, chainIds);
   // What the person wrote down as done stays theirs: the conversation goes on with it when it is taken up again.
   if (session.state === "active" && !goalOf(await session.objective())?.with_open_steps) await session.closeObjective();
+  // It has ended whether or not the person's hooks for that could be read.
+  await deps.folderChecks?.conversationEnded(ref.session_id).catch(() => undefined);
   return ended;
 }
 

@@ -97,7 +97,7 @@ export function installViews(page: InboxPage): void {
     if (!pager || !position) return;
     const shown = page.shownRows().map(keyOf);
     const at = state.selected ? shown.indexOf(state.selected) : -1;
-    pager.hidden = at < 0;
+    pager.hidden = at < 0 || shown.length < 2;
     if (at < 0) return;
     position.textContent = `${at + 1} / ${shown.length}`;
     pager.setAttribute("aria-label", uiText.text("inbox.pager.position", { index: at + 1, total: shown.length }));
@@ -149,25 +149,49 @@ export function installSelect(page: InboxPage): void {
   const { signal } = host.scope;
   const list = page.q("[data-inbox-rows]");
   if (!list) return;
+  const multi = page.q("[data-inbox-multi]");
+  let selecting = false;
+  const setSelecting = (on: boolean) => {
+    if (!multi) return;
+    selecting = on;
+    multi.setAttribute("aria-pressed", String(on));
+    multi.textContent = uiText.text(on ? "inbox.batch.cancel" : "inbox.batch.select");
+    list.dataset.selecting = String(on);
+    if (!on) state.picked.clear();
+    page.paintPicks();
+  };
+  multi?.addEventListener("click", () => setSelecting(!selecting), { signal });
+  page.root.addEventListener("keydown", event => {
+    if (selecting && event.key === "Escape" && !event.defaultPrevented && !event.isComposing &&
+        !targetOf(event)?.closest("input, textarea, dialog, :popover-open") && !state.selected) {
+      event.preventDefault(); setSelecting(false); multi?.focus();
+    }
+  }, { signal });
   const renderBatch = (rows: readonly HTMLElement[]) => {
     const bar = page.q("[data-inbox-batch]");
     if (!bar) return;
-    bar.hidden = state.picked.size === 0;
+    bar.hidden = !selecting && state.picked.size === 0;
     if (bar.hidden) return;
     const picked = rows.map(row => row.dataset.inboxStatus);
+    const visible = page.shownRows().length;
     const count = page.q("[data-inbox-batch-count]", bar);
     if (count) count.textContent = uiText.text("inbox.batch.count", { count: state.picked.size });
     // Handling applies to what still waits; opening again to what was handled or ignored.
     for (const button of page.all<HTMLButtonElement>("[data-inbox-batch-action]", bar)) {
       const action = button.dataset.inboxBatchAction;
-      button.hidden = action === "open" ? !picked.some(status => !isActive(status)) : action === "clear" ? false : !picked.some(isActive);
+      if (action === "all") button.hidden = rows.length >= visible;
+      else if (action === "clear") button.hidden = selecting ? rows.length < visible || !visible : !rows.length;
+      else button.hidden = action === "open" ? !picked.some(status => !isActive(status)) : !picked.some(isActive);
     }
   };
   const bar = page.q("[data-inbox-batch]");
   page.paintPicks = bindListboxSelection(list, {
-    signal, selected: state.picked, keyOf, action: DONE, bar,
+    signal, selected: state.picked, keyOf, action: DONE, checkbox: "[data-inbox-pick]", bar,
     clearSelector: '[data-inbox-batch-action="clear"]',
-    open: key => page.open(key, true),
+    open: key => {
+      if (selecting) page.rowOf(key)?.querySelector<HTMLInputElement>("[data-inbox-pick]")?.click();
+      else page.open(key, true);
+    },
     onChange: renderBatch,
   });
   list.addEventListener("click", event => {
@@ -177,6 +201,12 @@ export function installSelect(page: InboxPage): void {
   bar?.addEventListener("click", event => {
     const button = targetOf(event)?.closest<HTMLButtonElement>("[data-inbox-batch-action]");
     if (!button || button.dataset.inboxBatchAction === "clear") return;
+    if (button.dataset.inboxBatchAction === "all") {
+      for (const row of page.shownRows()) state.picked.add(keyOf(row));
+      page.paintPicks();
+      page.q('[data-inbox-batch-action="clear"]', bar)?.focus();
+      return;
+    }
     void page.batch(button.dataset.inboxBatchAction ?? "", button);
   }, { signal });
   installDragKeep(page, list);

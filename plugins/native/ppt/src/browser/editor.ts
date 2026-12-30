@@ -304,8 +304,9 @@ export function installEditor(page: PptPage): void {
     s.autosave = saveWatcher.watch();
   };
 
-  page.fillEditor = (record) => {
-    page.el.bench.removeAttribute("data-stage-new");
+  page.fillEditor = (record, createdVersion) => {
+    if (createdVersion !== undefined && record.version === createdVersion) page.el.bench.setAttribute("data-stage-new", "");
+    else page.el.bench.removeAttribute("data-stage-new");
     resetEditorState(page);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";

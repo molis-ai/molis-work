@@ -593,13 +593,17 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
     beforeMove.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null, intent: "restore" } }));
   })`), true);
   await frame.evaluate("pageHost.recordSelected('CORE', 'Edited core')");
-  const fold = `[data-side-block]:has(${side.replace("#side-panel ", "")}) [data-side-fold]`;
-  await browser.waitFor(`document.querySelector('${fold}').textContent === "Edited core"`);
+  const sideTitle = `[data-side-block]:has(${side.replace("#side-panel ", "")}) [data-side-label]`;
+  const returnToEditor = async () => {
+    await browser.click("[data-side-block]:not([hidden]) [data-side-switch]");
+    await browser.click("[data-side-panel] [data-choice='1']");
+  };
+  await browser.waitFor(`document.querySelector('${sideTitle}').textContent === "Edited core"`);
   assert.equal(await frame.evaluate("selected.includes(null)"), false);
-  await browser.click(fold);
+  await pressSideTool(browser, "files");
   await frame.waitFor("!pageHost.scope.visible");
   assert.equal(await browser.evaluate("beforeMove.isConnected && !beforeMove.checkVisibility()"), true);
-  await browser.click(fold);
+  await returnToEditor();
   await frame.waitFor("pageHost.scope.visible && pageHost === savedHost");
   // A visibility refresh must leave the unsaved edit alone while the form is still dirty.
   notifyPluginPage(browser, plugin);
@@ -611,10 +615,9 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await pressSideTool(browser, tool);
   await browser.waitFor(`document.querySelector('[data-side-body="${tool}"] iframe[data-side-frame]')?.contentDocument?.readyState === 'complete'`);
   await browser.evaluate(`window.toolPage = document.querySelector('[data-side-body="${tool}"] iframe').contentDocument`);
-  assert.equal(await frame.evaluate("pageHost.scope.visible"), true, "opening Shelf leaves the other block visible when both fit");
-  await browser.click(fold);
   await frame.waitFor("!pageHost.scope.visible");
-  await browser.click(fold);
+  assert.equal(await browser.evaluate("beforeMove.isConnected && !beforeMove.checkVisibility()"), true);
+  await returnToEditor();
   await frame.waitFor("pageHost.scope.visible");
   await browser.setViewport(700, 900);
   await browser.waitFor("innerWidth === 700 && beforeMove.getClientRects().length > 0");
@@ -638,7 +641,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   assert.equal(await browser.evaluate(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && beforeMove.dataset.pluginPage === grant`), true);
   assert.equal(await frame.evaluate("pageHost === savedHost && pageHost.placeKey === " + JSON.stringify(id)), true);
   await moveTabToSide(browser, id);
-  await browser.waitFor(`document.querySelector('${fold}')?.textContent === ${JSON.stringify(savedTitle)}`);
+  await browser.waitFor(`document.querySelector('${sideTitle}')?.textContent === ${JSON.stringify(savedTitle)}`);
   await frame.evaluate("pageHost.recordGone('CORE')");
   await browser.waitFor(`document.querySelector('${side} [data-tab-gone-stage="${id}"]') && !beforeMove.isConnected`);
   await browser.click(`${side} [data-tab-gone-stage] button`);

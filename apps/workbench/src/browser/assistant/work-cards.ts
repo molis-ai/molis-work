@@ -1,5 +1,5 @@
 import type { AssistantWork, AssistantWorkCard } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { HomeFiguresAnswer } from "@molis-ai/molis-work-design-system";
+import type { HomeFiguresAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WorkCardThing, WorkCardView } from "../home/work-card.js";
 import { el, keyed, workApiPath } from "./stage.js";
@@ -41,7 +41,12 @@ export function createWorkCards({ session, api, host, readText, renderCard, rend
         return title ? `<span class="mw-presentation__row-title" tabindex="0"><strong>${escapeHtml(title)}</strong></span>` : null;
       },
       look: (subject, trigger) => void objects.peek(subject, trigger),
-      figures: (figures, signal) => api<HomeFiguresAnswer>("", "POST", { figures }, inPartition(project, "/api/host/surface-home"), signal),
+      figures: async (figures, signal) => {
+        const answer = await api<HomeFiguresAnswer & { surface_text?: SurfaceHomeDisplay["surface_text"] }>("", "POST", { figures }, inPartition(project, "/api/host/surface-home"), signal);
+        const { surface_text, ...rest } = answer;
+        if (surface_text?.length) await globalThis.molisWorkSurfaceText?.keep(inPartition(project, "/api/ui/locales"), surface_text, signal).catch(() => undefined);
+        return rest;
+      },
       address: at => inPartition(project, at),
       stands({ id: action }) {
         const status = cardFor(action)?.status;

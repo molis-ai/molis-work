@@ -331,12 +331,12 @@ async function handleModelListGet(
 
 function parseModelProviderSave(providerId: string, body: Record<string, unknown>): ModelProviderSave {
   if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
-    || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
+    || typeof body.api_format !== "string" || !ALL_MODEL_API_FORMATS.includes(body.api_format as ModelApiFormat)
     || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
     || (body.expected_updated_at !== undefined && body.expected_updated_at !== null && typeof body.expected_updated_at !== "string")
     || (body.expected_connection_updated_at !== undefined && typeof body.expected_connection_updated_at !== "string")
-    || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
-    || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
+    || (body.prompt_cache !== undefined && (typeof body.prompt_cache !== "string" || !["off", "best-effort", "required"].includes(body.prompt_cache)))
+    || (body.auth_mode !== undefined && (typeof body.auth_mode !== "string" || !["key", "none"].includes(body.auth_mode)))
     || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
     || (body.connection_id !== undefined && typeof body.connection_id !== "string")
     || (body.check_connection !== undefined && typeof body.check_connection !== "boolean")

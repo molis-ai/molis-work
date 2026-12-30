@@ -160,7 +160,7 @@ export function bindAccountHost(host: HostPersonEntry, home: string, options?: A
       ...authentication!,
       create: (input, guard) => {
         // S-unified-account-borrowed-home: the installation entry owns login and switching; this Home only re-verifies.
-        if (!input || typeof input !== "object" || !("purpose" in input) || !["BIND", "REPLACE"].includes(String(input.purpose))) {
+        if (!input || typeof input !== "object" || !("purpose" in input) || typeof input.purpose !== "string" || !["BIND", "REPLACE"].includes(input.purpose)) {
           throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
         }
         return authentication!.create(input, guard);

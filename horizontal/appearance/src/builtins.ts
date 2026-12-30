@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiAppearanceSelection, UiAppearanceView, UiDefinitionRef, UiEnvironmentProblem, UiFileResult, UiResourceRow, UiSkinFile } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -66,7 +66,7 @@ function validateFontResources(resources: readonly string[], verified: Map<strin
     const row = BASELINE_REGISTRY.resources.find(candidate => candidate.id === resource);
     let valid = false;
     if (row?.kind === "font") {
-      try { valid = sha256Hex(readFileSync(baselinePackageFile(resource))) === row.sha256; }
+      try { valid = createHash("sha256").update(readFileSync(baselinePackageFile(resource))).digest("hex") === row.sha256; }
       catch { /* The installation has no usable file at the registered location. */ }
     }
     verified.set(resource, valid);

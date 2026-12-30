@@ -33,7 +33,7 @@ async function fixture(t: TestContext) {
   // 谁能用 is the permission service's: a plugin in this set is refused the memories of every space.
   const denied = new Set<string>();
   const access = { ...openAccess, mayUse: (_space: string, reader: { plugin_id?: string | null }) => !reader.plugin_id || !denied.has(reader.plugin_id) };
-  const owner: MemoryRuntimePolicyOwner = { alive: () => true,
+  const owner: MemoryRuntimePolicyOwner = { skipped: () => [], alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
     forgettingPhase: () => service.forgettingPhase(),

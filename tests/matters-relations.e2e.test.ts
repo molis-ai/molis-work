@@ -1,85 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
-import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
-import { readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
-import type { IssueModelBehavior } from "./fixtures/issue-model.js";
-import { foldConversation } from "./fixtures/workbench-bar.js";
+import test from "node:test";
+import { readWork, waitWork } from "./fixtures/assistant-send-journey.js";
+import { FACE, FRONT, KEPT_IN, LINK, type MatterThing, NOW, openedMatters, SCENE } from "./fixtures/matters-page.js";
 
 /**
  * How matters bear on each other, on their page (122-3, specs/work-mainline/contract-design.md §11), run by the real Host with a scripted model: conversations,
  * each in a matter of its own, change to-dos. The page draws the two together; pressed, both come to the front with what the person can do about it.
  */
-const FACE = ".mt-face", NOW = `document.querySelector('${FACE} [data-stop=now] .mt-title')?.textContent`, LINK = `${FACE} .mt-link[data-at=later]`, SCENE = ".mt-scene";
-type Thing = { kind: string; id: string };
-
-async function opened(t: TestContext) {
-  const behavior: IssueModelBehavior = { script: [] }, page = await sendBrowser(t, true, ["todo"], behavior);
-  if (!page) return null;
-  const { evaluate, waitFor, click, navigate, command, sessionId, projectId } = page;
-  const post = <T>(path: string, body: object) => evaluate<T>(`fetch("/projects/${projectId}/api/${path}", { method: "POST", headers: molisWorkControlHeaders(), body: ${JSON.stringify(JSON.stringify(body))} }).then(answer => answer.json())`);
-  await page.setViewport(1280, 860);
-  await navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + projectId + "/" }, sessionId));
-  return {
-    ...page, post,
-    shot: async (name: string) => {
-      if (!process.env.MATTERS_SHOTS) return;
-      await mkdir(process.env.MATTERS_SHOTS, { recursive: true });
-      await writeFile(join(process.env.MATTERS_SHOTS, name + ".png"), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
-    },
-    kinds: async () => (await post<RelationsFindResult>("mainline/relations/find", {})).relations.map(({ kind, state }) => `${kind} ${state}`),
-    said: (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent.trim())`),
-    matter: async (name: string) => (await post<{ item: { item_id: string } }>("mainline/items/create", { name })).item.item_id,
-    /** A to-do that is no matter of its own. */
-    todo: async (name: string): Promise<Thing> => {
-      const { item } = await post<{ item: { source: Thing; item_id: string } }>("mainline/items/create", { create_as: { kind: "todo_item", name }, request_id: name });
-      await post("mainline/items/remove", { item_id: item.item_id });
-      return item.source;
-    },
-    /** A conversation of the matter changes a to-do, then asks; with no question it ends there. */
-    talk: async (item: string, words: string, thing: Thing, notes: string, ask?: string, materials: object[] = []) => {
-      behavior.script!.push({ name: "change-capability", input: { capability_id: "todo.items.update", provider_id: TODO_PLUGIN_ID, input: { id: thing.id, notes } } },
-        ask === undefined ? { text: "改好了。" } : { name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: ask }] } });
-      const sent = await post<AssistantSendResult & { error?: string }>("assistant/send", { text: words, request_id: randomUUID(), scope: projectId, work_item_id: item, ...(materials.length ? { materials } : {}) });
-      assert.equal(sent.error, undefined, JSON.stringify(sent));
-      const { work_id } = sent.work, { reviews: [review] } = await waitWork(page, work_id, view => view.reviews.length > 0);
-      const decided = await post<{ error?: string }>(`assistant/works/${work_id}/reviews/${review!.review_id}`, { decision: "approve", version: review!.version });
-      assert.equal(decided.error, undefined, JSON.stringify(decided));
-      await waitWork(page, work_id, view => view.work.state === (ask === undefined ? "completed" : "waiting-input"));
-      return work_id;
-    },
-    /** The two faces. A notice of what waits may lie over the top of the page for a moment. */
-    show: (which: "all" | "line") => evaluate(`document.querySelector('[data-mt-face=${which}]').click()`),
-    /** Opens the page once that many things that wait have reached the window. */
-    open: async (waiting: number) => {
-      await waitFor(`molisWorkAttention.read()?.line?.table.tasks.filter(task => task.waiting).length === ${waiting}`);
-      await foldConversation(page);
-      await click("[data-bar-menu=projects]");
-      await click("[data-mainline-all]");
-      await waitFor(`!!document.querySelector('${FACE}')`);
-    },
-  };
-}
-
-/** What is at the front: the names from the top with what is said under each, what it is about, what the one looked at says, and what can be done. */
-const FRONT = `(() => { const scene = document.querySelector('.mt-scene'), text = selector => [...scene.querySelectorAll(selector)].map(one => one.textContent.replace(/\\d{2}:\\d{2}/gu, 'HH:MM'));
-  return scene.hidden ? null : { names: text('.mt-scene-name'), on: scene.querySelector('.mt-scene-name[aria-pressed=true]').getAttribute('aria-label').split(' · ')[0], about: text('.mt-scene-side>p,.mt-scene-thing'), says: text('.mt-scene-says>[data-on] p'), acts: text('.mt-scene-acts button') }; })()`;
-/** Nothing of it leaves the column the matters have, and no row between the two has a thread or the words over what it says. */
-const KEPT_IN = `(() => { const face = document.querySelector('.mt-face'), its = face.getBoundingClientRect(), pad = parseFloat(getComputedStyle(face).paddingRight), left = its.left + pad - 1, right = its.right - pad + 1;
-  const parts = [...document.querySelectorAll('.mt-link,.mt-threads path,.mt-scene:not([hidden]) *')].filter(one => one.checkVisibility()).map(one => one.getBoundingClientRect()).filter(one => one.width);
-  return parts.length > 2 && parts.every(one => one.left >= left && one.right <= right); })()`;
-
 test("122-3 two matters change one thing: drawn together, put in order side by side, still so after a reload, and the later one comes up when the first is done", { timeout: 240_000 }, async t => {
-  const f = await opened(t);
+  const f = await openedMatters(t);
   if (!f) return;
   const { evaluate, waitFor, click, said, show, shot, post } = f;
   const guide = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次"), thing = await f.todo("周六入场指引");
-  const first = await f.talk(guide, "把入口改到东门", thing, "从东门入场。", "引路牌放哪边？");
-  await f.talk(signup, "加上两个场次", thing, "从东门入场，18:30 开放。", "场次叫什么？");
+  // The first had ended when the second changed the thing, or that one would have stopped before it did; then both go on.
+  const first = await f.talk(guide, "把入口改到东门", thing, "从东门入场。"), second = await f.talk(signup, "加上两个场次", thing, "从东门入场，18:30 开放。");
+  await f.again(first, "再定一下引路牌", "引路牌放哪边？"); await f.again(second, "再定一下名字", "场次叫什么？");
   assert.deepEqual(await f.kinds(), ["contention open"]);
   await f.open(2);
   const theirs = () => evaluate<number>(`document.querySelectorAll('${FACE} [data-stop=now], ${FACE} [data-stop=next], ${FACE} [data-stop=far]').length`);
@@ -96,11 +32,15 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("link-1-line");
     // Reading them changes nothing, so once what opening the page set going is over, it is not done again.
-    await evaluate("(() => { const real = window.fetch.bind(window); window.__finds = 0; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (url.endsWith('/relations/find')) window.__finds += 1; return real(input, init); }; })()");
-    await new Promise(done => setTimeout(done, 2_000));
-    const once = await evaluate<number>("window.__finds");
-    await new Promise(done => setTimeout(done, 3_000));
-    assert.equal(await evaluate("window.__finds"), once);
+    await evaluate("(() => { const realFetch = window.fetch.bind(window), realSetTimeout = window.setTimeout.bind(window), realClearTimeout = window.clearTimeout.bind(window), pending = new Set(); window.__finds = { count: 0, inFlight: 0, settles: 0, pending: 0, restore() { window.fetch = realFetch; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout; } }; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (!url.endsWith('/relations/find')) return realFetch(input, init); window.__finds.count += 1; window.__finds.inFlight += 1; return realFetch(input, init).finally(() => { window.__finds.inFlight -= 1; }); }; window.setTimeout = (fn, ms, ...args) => { const tracked = ms === 700; if (tracked) { window.__finds.settles += 1; window.__finds.pending += 1; } const id = realSetTimeout((...rest) => { if (pending.delete(id)) window.__finds.pending -= 1; return typeof fn === 'function' ? fn(...rest) : fn; }, ms, ...args); if (tracked) pending.add(id); return id; }; window.clearTimeout = id => { if (pending.delete(id)) window.__finds.pending -= 1; return realClearTimeout(id); }; window.molisWorkMatters.relations.read(); })()");
+    try {
+      await waitFor("window.__finds.count >= 1 && window.__finds.inFlight === 0 && window.__finds.pending === 0");
+      const settled = await evaluate<{ count: number; settles: number; at: number }>("({ count: window.__finds.count, settles: window.__finds.settles, at: performance.now() })");
+      await waitFor(`performance.now() >= ${settled.at + 300}`);
+      assert.deepEqual(await evaluate("({ count: window.__finds.count, settles: window.__finds.settles })"), { count: settled.count, settles: settled.settles });
+    } finally {
+      await evaluate("window.__finds?.restore()");
+    }
     await show("all");
     await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
     assert.equal(await evaluate(KEPT_IN), true);
@@ -158,7 +98,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
   });
 
   await t.test("the later one first, though the other was chosen before: they change places, are turned round, and with no order are asked about again", async () => {
-    const { subject } = await evaluate<{ subject: Thing }>(`({ subject: molisWorkAttention.read().line.table.tasks.filter(task => task.waiting).map(task => task.subject).at(0) })`);
+    const { subject } = await evaluate<{ subject: MatterThing }>(`({ subject: molisWorkAttention.read().line.table.tasks.filter(task => task.waiting).map(task => task.subject).at(0) })`);
     await post("mainline/first", { subject });
     await click(LINK); await waitFor(stands);
     await click(`${SCENE} .mt-scene-name:nth-of-type(2)`);
@@ -252,7 +192,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
 });
 
 test("122-3 what a conversation worked from changes for another matter: the person is told, opens it beside the page, and once checked hears of it again only when it changes again", { timeout: 240_000 }, async t => {
-  const f = await opened(t);
+  const f = await openedMatters(t);
   if (!f) return;
   const { evaluate, waitFor, click, said, show, shot } = f, away = "document.querySelector('.mt-scene').hidden";
   const guide = await f.matter("改活动方案"), signup = await f.matter("报名页"), plan = await f.todo("活动方案"), draft = await f.todo("报名页草稿");
@@ -266,6 +206,14 @@ test("122-3 what a conversation worked from changes for another matter: the pers
   await change("改成周日。");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link')`);
   assert.deepEqual([await f.kinds(), await said(LINK)], [["affected open"], ["引用的「活动方案」已修改"]]);
+  // Whichever of the two stands lower says what is so of itself.
+  const { mainline: { groups: [group] } } = await f.post<{ mainline: { groups: { group_id: string }[] } }>("mainline/items/read", {}), place = (index: number) => f.post("mainline/items/move", { item_id: signup, group_id: group!.group_id, index });
+  await place(0);
+  await waitFor(`document.querySelector('[data-mt-item="${guide}"] .mt-link[data-at=later]')?.textContent === '引用「活动方案」的事项待核对'`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-mt-item="${signup}"] .mt-link')].map(one => one.textContent)`), ["引用的「活动方案」已修改"], "where there is no room at the end, it is under the first of the two");
+  await shot("link-10-turned");
+  await place(1);
+  await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
   await click(LINK); await waitFor(`!${away} && !document.querySelector('${SCENE}[data-calm]')`);
   assert.deepEqual(await evaluate(FRONT), { names: ["改活动方案今天 HH:MM 修改", "报名页今天 HH:MM 引用"], on: "报名页", about: ["「报名页」引用的内容已修改", "活动方案"],
     says: ["由对话「照方案改报名页」引用，用的是修改前的版本。", "请核对「报名页」是否需要跟着修改。"], acts: ["打开「活动方案」", "标为已核对"] });

@@ -3,7 +3,7 @@ import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent-host-memory.js";
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
 import type { AgentCreateSessionRequest, AgentSessionOwner, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
-import type { AgentToolActivity, AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
+import type { AgentToolActivity, AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput } from "./agent-host-run-view.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputDraft, AgentOriginalInputRef } from "./agent-inputs.js";
 
@@ -454,12 +454,12 @@ export interface AgentRuntimeAdapter {
   readonly conversationBoard?: import("./agent-host-runtime.js").AgentConversationBoardCapability;
   /** Each conversation's goal, step pause and sessions (agent-conversations); absent where the runtime keeps none. */
   readonly conversation?: import("./agent-conversations.js").AgentConversationCapability;
+  /** The person's checks and hooks by project folder (115-3); absent where the runtime runs none. */
+  readonly checks?: import("./agent-host-checks.js").AgentChecksCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
   control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer): Promise<void>;
-  /** Verified checks of the requested writes in this round. An unreadable receipt is omitted. */
-  readWriteChecks?(session: AgentSessionRef, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput(
     session: AgentSessionRef,
     ref: AgentCommandOutputRef,

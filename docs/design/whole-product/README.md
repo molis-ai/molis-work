@@ -87,9 +87,10 @@
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
 | 116-4 记忆用得更聪明（**已定稿**，用户 2026-12-27，[决定 130](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-130)；[怎么做](#memory-116-4)，[源码](b-memory.js)，[实现方案](../../../specs/memory-redesign/step-116-4.md)） | 对话里和工具一样只留一行小字，收着，点了才在原处展开：看了几条记忆、自己记了什么、搜了以前哪几段对话。记忆页把归纳的规律排在卡片最上面，整理记录、近期未使用、已停用各收成一行；以前的对话一起搜，点开在原处看前后几句；每晚调用模型默认不限、能设上限。日文写全 | `m4-round` `m4-one` `m4-long` `m4-noted` `m4-noted-n` `m4-code` `m4-skip` `m4-always` `m4-none` `m4-outside` `m4-ask-past` `m4-title` `m4-mem` `m4-pattern` `m4-reject` `m4-chain` `m4-idle` `m4-card` `m4-rename` `m4-named` `m4-tidy-bad` `m4-tidy-part` `m4-find` `m4-past` `m4-past-hit` `m4-past-miss` `m4-past-none` `m4-set` `m4-live` |
-| 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置两块：认识你、主动帮手（定时简报改到简报页，见 [117-4](#brief-117)），都有上限、能先停；安静准备只有一行虚线 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `helper` `helper-pause` `helper-full` `offers` `offer-start` |
+| 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置里有认识你（定时简报见 [117-4](#brief-117)，主动帮手见 [117-5](#helper-117)） | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` |
 | 117-2 助理团执行与交付（**已确认**，用户 2026-12-27，[决定 129](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129)；[怎么做](#team-117)，[源码](b-team-117.js)） | 对话始终由助理负责。@ 谁，助理就转交给谁，任务板写明这件由谁负责；对方有事在这段对话里问你，办完助理核对过再告诉你。想再改，接着跟助理说 | `t2-at` `t2-to` `t2-ask` `t2-page` `t2-done` `t2-cant` `t2-goal` |
 | 117-4 定时简报（**已确认**，用户 2026-12-29；[怎么做](#brief-117)，[源码](b-brief-117-4.js)） | 简报页打开就是最新一期，三句话是页面上最大的字。上面一行是节奏，点开就在原处改；下面是往期，没写成、错过、没变化都各占一行。首页只露最新一期，「自动」页能看能停 | `b4-off` `b4-wait` `b4-now` `b4-edit` `b4-add` `b4-two` `b4-week` `b4-write` `b4-ready` `b4-again` `b4-gap` `b4-make` `b4-quiet` `b4-miss` `b4-fail` `b4-model` `b4-raw` `b4-perm` `b4-me` `b4-meoff` `b4-dir` `b4-home` `b4-auto` `b4-tell` |
+| 117-5 主动帮手（待确认；[怎么做](#helper-117)，[源码](b-helper-117-5.js)） | 助理看到值得说的，在首页最后放一行虚线：一句话、「开始办」「不用」。点句子在原处看依据；没有要说的，首页和平时一样。设置一页：今天看过没有、五类各自能关、用量默认不设限、停一天。「自动」页列得出、停得了 | `p5-off` `p5-one` `p5-why` `p5-three` `p5-none` `p5-start` `p5-changed` `p5-gone` `p5-me` `p5-set` `p5-cap` `p5-pause` `p5-full` `p5-nous` `p5-nomodel` `p5-auto` `p5-run` `p5-skip` `p5-split` |
 | 117-10 助理里的终端（**已确认**，用户 2026-12-22，[决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111)；[怎么做](#terminal-117)，[源码](b-terminal-117.js)） | 对话右上角唤起一个普通终端，开在「任务」「信息」旁边，只有终端本身；你说话时助理才读，读了哪几行写在回话上；只有你能做的一步，助理给命令，你贴过去、按回车 | `term-from` `terminal` `term-ask` `term-pw` `term-done` `term-err` `term-hide` `term-busy` `term-split` `term-narrow` `term-nodir` |
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-source` `ob-model` `ob-preview` `ob-todos` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
@@ -220,14 +221,13 @@
 | 认识你：按数字就能选，每一问都能跳过，也能「以后再说」；答完后「每周一问一句近况」是另一个开关，默认关 | 117-6 要求访谈和重点更新分开设置 |
 | 定时简报（已由 [117-4](#brief-117) 取代）：分「这个项目／个人空间」两种范围；个人空间只读勾选项目的概况；没装的插件写「没装，不读」；写好以后要不要通知，默认关；去处去掉了「邮箱」 | 52-1 和 D-13 B；发到外面要逐次问，不适合定时；通知按 125-3 默认关 |
 | 简报没有变化时只写一句，不凑三句 | 「只报变化」 |
-| 主动帮手：初版的四样换成 117-5 定的五类（提前准备、等人的事、两边对不上、做完核一遍、可能用得上），各自能关；加三个上限：每天几件、没人回应时自己接着办几次、每天用多少模型；用完了停到明天，不补做；能「先停到今天结束」 | 117-5 的五类、每日预算和勿扰。120-1 的「自己接着办也有上限」说上限在这里定，初版这页里却没有 |
+| 主动帮手（已由 [117-5](#helper-117) 取代）：初版的四样换成 117-5 定的五类（提前准备、等人的事、两边对不上、做完核一遍、可能用得上），各自能关；加三个上限：每天几件、没人回应时自己接着办几次、每天用多少模型；用完了停到明天，不补做；能「先停到今天结束」 | 117-5 的五类、每日预算和勿扰。120-1 的「自己接着办也有上限」说上限在这里定，初版这页里却没有 |
 | 终端：2026-12-22 整组重画，见[117-10 怎么做](#terminal-117) | [决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111) |
 
 **定的时候顺便看**
 
 - 「每步先问我」和「一直办到完」都在对话右边「信息」里开（初版的位置），每条对话各管各的。
 - 在别处继续：没有能接的插件时，这个按钮不出现，不做假的成功。
-- 主动帮手备好的东西只放首页「接下来」那一行虚线，点「开始办」前先核对一遍现在的情况（`offer-start`），外发、付钱、删掉找不回的仍走待确认卡。
 
 <a id="team-117"></a>
 
@@ -295,6 +295,43 @@
 - `style.css` 末尾「117-4」一段；`index.html` 多加载一个脚本。
 
 **没有画的**：「别的重复」打开的是 125-1 已有的重复编辑器；主简报是现在的简报页，不改。「自动」页按产品现在的样子画，只有简报那两行和新建时的例子是新的。
+
+<a id="helper-117"></a>
+
+## 117-5 怎么做
+
+**待用户确认。** 方案见 [117-5 主动帮手方案](https://claude.ai/artifact/ReUx3Z2p2yviCzowXKptkR)，里面四件事用户 2026-12-30 已定：整条路做通、用量默认不设限、打开项目后看、没人看着的那一轮可以交首页这几句。画面都在 `b-helper-117-5.js`，中、英、日都写了。取代 117-1 一组里的「主动帮手」「安静准备」五屏，旧画法已删。
+
+**怎么摆**
+
+- **首页最后一行虚线。** 虚线表示还不算数。一件一句话，最多三件，排在同一块里，不多出框。没有要说的，首页和平时一样，也不写「一切正常」。
+- **点句子，在原处看为什么。** 两边的原话都能点开，下面写明点「开始办」会做什么。嫌这类烦，就在这里关掉，不用去设置里找。
+- **点「不用」就走。** 能撤销，之后不再提，除非它又变了。
+- **点「开始办」开一段普通对话。** 开头写明从首页哪一句来的，不替本人说话。助理先核对，再动手，改完能撤销；要往外发的另外问。你自己已经办了，它就不动。
+- **依据不在了就撤下。** 在原处说一句，不开对话。
+- **设置最上面写今天看过没有。** 平时不出声，所以要有一处看得到它在不在干活。「自动」页也写最近一次的时间和结果。
+- **用量默认不设限。** 写明今天用了多少、看一遍要多少；想设再设，能自己填。「到了上限」「算不出用量」两屏只有自己设过上限才会出现。
+- **没打开时只有一屏。** 先给看一句真的例子，再说会看什么、不做什么，最后才是按钮。
+
+**和 117-1 相比改了什么**
+
+| 改了什么 | 为什么 |
+| --- | --- |
+| 去掉「没人回应时，自己接着办几次」 | 这一步助理看完就停，没有次数可限；点了开始办以后用现有的上限 |
+| 「晚上十点以后不备」改成跟随通知里的安静时段 | 两处各设一遍容易对不上 |
+| 用量从「5 万」改成不设限，能自己填 | 用户 2026-12-30 定 |
+| 那一行不再写「先起了个稿」，只说看到了什么 | 提前写好草稿归 117-8 |
+| 加了「为什么说这个」和「这类别再提」 | 只有一句话时，看不出对不对，也不知道去哪关 |
+| 加了「这个项目不看」 | 「自动」页按项目列，在那里停的只能是这个项目 |
+| 从「接下来」挪到首页最后 | 121-3 定稿的首页没有「接下来」这一栏 |
+
+**共用的地方动了哪些**
+
+- `b-home-121.js`：这一组的屏也用 121-3 的首页。
+- `scenes.js`、`core.js`、`b-assistant-117.js`、`style.css`：删掉旧的虚线行、设置页和对应的屏。
+- `style.css` 末尾「117-5」一段；`index.html` 多加载一个脚本。
+
+**没有画的**：安静时段的设置就是 125-1 的通知设置；对话右边「信息」那一列照各批原样。
 
 <a id="terminal-117"></a>
 

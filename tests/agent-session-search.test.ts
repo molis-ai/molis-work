@@ -67,7 +67,7 @@ test("a supplement is the person's too, once, and not after they took it back", 
   const dropped = await c.adapter.inputs!.send(run, { text: "音箱放楼上", key: "s.2" });
   await c.adapter.inputs!.send(run, { text: "平台写的音箱提示", key: "s.3", source: "host" });
   // Too long for the model's text: the round is given a reference to it, and its words are in its receipt alone.
-  const long = "座位表".repeat(8_000) + "聚光灯对着门口", whole = await c.adapter.inputs!.send(run, trustedSupplementInput({ text: long, key: "send.in-long" }, { use: "supplement", install_id: owner.install_id, written_by: "person", input_id: "in-long", text: long }, owner.install_id, true));
+  const long = "座位表".repeat(8_000) + "聚光灯对着门口", whole = await c.adapter.inputs!.send(run, trustedSupplementInput({ text: long, key: "send.in-long" }, { use: "supplement", install_id: owner.install_id, written_by: "person", input_id: "in-long", text: long, occurred_at: AT, action: { capability_id: "fixture.say" } }, owner.install_id, true));
   await c.adapter.inputs!.withdraw!(run, dropped.input_id);
   sent.resolve();
   assert.equal((await c.ended(run)).phase, "completed");

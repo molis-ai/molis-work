@@ -545,8 +545,9 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     : filled || isOwn ? drawn + (filled ? "" : startSection(view)) : head + startSection(view);
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.
   const customizable = view.cells.editing || filled || isOwn || Boolean(view.layout);
-  // Where the page's facts were read from is said once there are facts; an empty page has none to account for.
-  const margin = over || filled || isOwn ? marginHtml(data, shown, view, controls, numbers, Boolean(lede)) : "";
+  // Where the page's facts were read from is said once there are facts: a project's empty start has none to account for. The personal space
+  // is never that start (its own lines stand on it from the first day), so its foot always says it.
+  const margin = over || filled || isOwn || view.personal ? marginHtml(data, shown, view, controls, numbers, Boolean(lede)) : "";
   const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls, lede.lede.subject))}">${
     say(lede.lede.label)}${icon("chevron-down")}</button>` : "";
   /** Everything that can stand on the page as it is called now, what was put away too, for whoever is asked to arrange it. */

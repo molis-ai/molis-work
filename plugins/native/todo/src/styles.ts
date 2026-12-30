@@ -407,7 +407,7 @@ export const TODO_STYLES = `
     .todo-rail { order: 3; grid-template-columns: minmax(0, 1fr); align-self: stretch; margin: 0; }
     .todo-section, .todo-hist { order: 4; }
     .todo-acts { margin-top: 6px; }
-    .todo-acts > .mw-btn { flex: 1; min-height: 44px; justify-content: center; }
+    .todo-acts > .mw-btn { flex: 1; justify-content: center; }
     .todo-detail .todo-more { position: static; }
     .todo-more > summary { position: absolute; top: 8px; right: 8px; }
     .todo-more-menu, .todo-pop { position: absolute; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; z-index: 41; width: auto !important; min-width: 0; animation-name: mw-toast-in; }
@@ -418,7 +418,7 @@ export const TODO_STYLES = `
     .todo-rail-group + .todo-rail-group { margin-top: 4px; padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--line); }
     .todo-prop, .todo-link, .todo-pop .mw-menu__item, .todo-more-menu .mw-menu__item { min-height: 44px; }
     .todo-wait { grid-template-columns: minmax(0, 1fr); }
-    .todo-wait > .mw-input, .todo-wait-days > .mw-btn { min-height: 44px; font-size: 16px; }
+    .todo-wait > .mw-input { min-height: 44px; font-size: 16px; }
     .todo-history li { grid-template-columns: minmax(0, 1fr) auto; }
     .todo-history li time { grid-column: 1 / -1; margin-bottom: -4px; }
     .todo-hist > summary { white-space: normal; }

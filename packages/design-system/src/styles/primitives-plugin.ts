@@ -548,8 +548,8 @@ export function layoutShellStyles(scope: string): string {
     padding: 0 8px; overflow: hidden;
   }
   ${scope} .mw-sidebar--rail .mw-btn {
-    width: 36px; min-width: 36px; height: 32px; min-height: 32px; padding: 0;
-    border: 0; border-radius: 8px; background: transparent; color: var(--faint);
+    width: var(--compact-h); height: var(--compact-h); padding: 0;
+    border-color: transparent; border-radius: 8px; background: transparent; color: var(--faint);
     box-shadow: none;
   }
   ${scope} .mw-sidebar--rail .mw-btn svg { width: 20px; height: 20px; color: inherit; stroke-width: 1.6; }

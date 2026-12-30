@@ -70,7 +70,6 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-side { display: grid; gap: 12px; min-width: 0; }
   .ob-side > h2 { color: var(--muted); font-size: 13px; font-weight: var(--weight-control, 500); }
   .ob-packs { display: grid; gap: 10px; }
-  .ob-packs > .mw-btn { min-height: 44px; border-radius: var(--r-card, 12px); }
   .ob-pack { display: grid; grid-template-columns: 38px minmax(0, 1fr) 16px; align-items: center; gap: 14px; min-height: 68px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--lift-1); font: inherit; text-align: start; cursor: pointer; }
   .ob-pack:hover { background: var(--surface-soft); }
   .ob-pack > svg { width: 16px; height: 16px; color: var(--faint); }
@@ -164,9 +163,6 @@ export const ARRIVAL_STYLES = String.raw`
   @media (max-width: 760px) { body.arrival-page { --side-sheet-h: min(52dvh, 420px); --side-top: auto; } body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: 0; } }
   .stage-single { height: 100%; padding: 0 var(--sheet-inset, 14px); }
   .stage-single > .stage-sheet { height: 100%; }
-  @media (max-width: 760px), (pointer: coarse) {
-    .arrival[data-screen="unavailable"] .mw-btn { min-width: 44px; min-height: 44px; }
-  }
   .stage-sheet { position: relative; min-width: 0; min-height: 0; overflow: auto; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow); }
   /* A sheet or pane that scrolls takes the keyboard's focus when it has nothing to focus inside; its ring sits inside, where the stage's edge cannot cut it. */
   body.arrival-page .stage-sheet[tabindex="0"]:focus-visible { outline-offset: -2px; }
@@ -208,7 +204,6 @@ export const ARRIVAL_STYLES = String.raw`
   @media (min-width: 601px) {
     html body.immersive-workbench.arrival-page .arrival-bar:not([data-bar="chooser"]) { grid-template-columns: auto minmax(0, 1fr) auto; }
   }
-  .arrival-bar .mw-btn--lg { min-height: 38px; padding-inline: 16px; border-radius: var(--r-control, 8px); }
   .arrival-bar .mw-btn--ghost.arrival-back { padding-inline: 12px 14px; color: var(--ink-soft); }
   .arrival-bar .mw-btn--ghost.arrival-back:hover:not(:disabled) { color: var(--ink); }
   .arrival-bar .bar-end .mw-btn--lg[hidden] { display: none; }
@@ -352,10 +347,9 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-quiet { color: var(--muted); font-size: 13px; }
   /* A source is a choice with its explanation, like an option card: its words stay under its name. */
   @media (pointer: coarse) {
-    .arrival .mw-choice, .arrival .arrival-tools .mw-btn, .credits-line .mt-row, .credits-say .mw-btn { min-height: 44px; }
+    .arrival .mw-choice, .credits-line .mt-row, .credits-say .mw-btn--link { min-height: 44px; }
     .credits-line .mt-row { padding-block: 10px; }
     .credits-line .mt-stop:is([data-stop="next"], [data-stop="running"], [data-stop="ahead"]) { --at: 22px; }
-    .arrival .arrival-bar .mw-btn { min-height: 44px; min-width: 44px; }
   }
   .ob-picks{display:grid;grid-template-columns:1fr;gap:8px}
   .ob-left .mw-collapsible { font-size: 13px; }
@@ -375,7 +369,7 @@ export const ARRIVAL_STYLES = String.raw`
 
   /* ───────── The round (118-2): the Assistant speaks on the left, what it makes of the answers is on the right ───────── */
   .arrival-skip__short { display: none; }
-  .arrival .arrival-skip { min-height: 36px; padding-inline: 14px; }
+  .arrival .arrival-skip { padding-inline: 14px; }
   /* The guide is one whole window (118-1): nothing frames a step, and the name, the way past it, the words and the buttons keep to the same two edges. */
   body[data-onboarding-mode] { --guide-edge: max(clamp(28px, 5.4vw, 84px), (100vw - 1180px) / 2); --arrival-titlebar-h: 76px; --dock-min: 104px; }
   body[data-onboarding-mode] .arrival { isolation: isolate; background: var(--paper); }
@@ -388,9 +382,8 @@ export const ARRIVAL_STYLES = String.raw`
   body[data-onboarding-mode] .welcome:not(.onboard) .welcome-q { padding-inline: 0; }
   @media (min-width: 901px) {
     body[data-onboarding-mode] .arrival-bar { align-items: center; padding-block: 0 14px; }
-    body[data-onboarding-mode] .arrival-bar .mw-btn--lg { min-height: 50px; padding-inline: 20px; border-radius: var(--r-card, 12px); font-size: 15px; }
     body[data-onboarding-mode] .arrival-bar .bar-start:not(:empty) { gap: 12px; min-height: 54px; padding-inline: 14px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 5%, var(--paper)); box-shadow: inset 0 0 0 1px var(--line); }
-    body[data-onboarding-mode] .arrival-bar .arrival-back { min-height: 38px; padding-inline: 10px; border-color: transparent; background: none; box-shadow: none; }
+    body[data-onboarding-mode] .arrival-bar .arrival-back { padding-inline: 10px; border-color: transparent; background: none; box-shadow: none; }
     body[data-onboarding-mode] .arrival-bar .arrival-back svg { display: none; }
   }
   .is-deco .ob-right { justify-items: center; overflow: visible; }
@@ -485,7 +478,7 @@ export const ARRIVAL_STYLES = String.raw`
   @media (max-width: 420px) {
     .arrival-titlebar { gap: 2px; padding-inline: 8px; }
     .arrival-brand .mw-wordmark { display: none; }
-    .arrival-tools .mw-btn:not(.arrival-skip) { width: 44px; height: 44px; padding-inline: 0; }
+    .arrival-tools .mw-btn:not(.arrival-skip) { width: var(--compact-h); padding-inline: 0; }
   }
 `;
 
@@ -553,7 +546,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .mw-field > span { color: var(--ink-soft); font-size: 13px; }
 .login-sheet .mw-field .mw-input { height: 44px; width: 100%; font-size: 14px; padding-inline: 14px; }
 .login-sheet .account-form > button[type=submit] {
-  min-height: 44px; margin-top: 6px; gap: 8px; border-radius: 9px;
+  margin-top: 6px; gap: 8px;
   font-size: 14px; font-weight: var(--weight-control); background: var(--action); color: var(--action-ink);
   border-color: transparent; box-shadow: var(--lift-1);
 }
@@ -590,7 +583,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-methods > span::before, .login-methods > span::after { content: ""; height: 1px; background: var(--control-border); opacity: .8; flex: 1; }
 .login-methods .mw-btn:not([hidden], [aria-pressed="true"]) { display: flex; }
 .login-methods .mw-btn, .login-methods .mw-btn--secondary:hover:not(:disabled) {
-  align-items: center; justify-content: center; width: 46px; height: 46px; min-width: 0; padding: 0; gap: 0;
+  align-items: center; justify-content: center; width: var(--compact-h); height: var(--compact-h); padding: 0; gap: 0;
   font-size: 0; line-height: 0; color: var(--ink); border-radius: 50%; background: transparent; border: 1px solid var(--control-border); box-shadow: none;
 }
 .login-methods .mw-btn:is(:hover, :focus-visible):not(:disabled) { background: var(--surface-soft); border-color: var(--muted); }

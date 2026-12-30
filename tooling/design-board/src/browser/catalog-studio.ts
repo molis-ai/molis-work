@@ -66,9 +66,15 @@ function wireSamples(root: HTMLElement): void {
     if (!root.hasAttribute("data-annotated")) return;
     for (const output of root.querySelectorAll<HTMLElement>("[data-measure]")) {
       const target = output.parentElement!.querySelector<HTMLElement>(output.dataset.measure!);
-      output.textContent = target
-        ? `${output.dataset.measure} · ${target.offsetWidth} × ${target.offsetHeight} px · R ${getComputedStyle(target).borderTopLeftRadius}`
-        : "";
+      if (target?.matches(".mw-btn") && matchMedia("(pointer: coarse)").matches) {
+        output.textContent = say("workbench.catalog-board.studio.button-measure", {
+          face: target.clientHeight, width: target.offsetWidth, height: target.offsetHeight,
+        });
+      } else {
+        output.textContent = target
+          ? `${output.dataset.measure} · ${target.offsetWidth} × ${target.offsetHeight} px · R ${getComputedStyle(target).borderTopLeftRadius}`
+          : "";
+      }
     }
   };
   const resize = new ResizeObserver(readSizes);
@@ -491,6 +497,13 @@ function wireStyle(root: HTMLElement): void {
     const property = group.dataset.tuning!;
     for (const other of all(group, "[data-choice]")) press(other, other === choice);
     canvas.dataset[property] = value;
+    if (property === "size") {
+      const size = value === "small" ? "sm" : value === "large" ? "lg" : "md";
+      for (const button of buttons) {
+        button.classList.remove("mw-btn--sm", "mw-btn--md", "mw-btn--lg");
+        button.classList.add("mw-btn--" + size);
+      }
+    }
     if (property === "corner") canvas.style.setProperty("--curve", value + "px");
     if (property === "emphasis") canvas.style.setProperty("--category", choice.style.getPropertyValue("--category"));
   };

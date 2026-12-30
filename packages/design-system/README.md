@@ -53,7 +53,7 @@ Public entry: [src/index.ts](src/index.ts) (plus subpath `@molis-ai/molis-work-d
 - **No drawn scrollbars:** `HIDDEN_SCROLLBAR_STYLES` (`src/styles/interaction.ts`) hides scrollbars everywhere except forced colors; never add `scrollbar-width`, `scrollbar-color`, or `::-webkit-scrollbar` elsewhere.
 - **Escaping:** Server-side HTML uses `escapeHtml` (`&`, `'`, `"`).
 - **Focus & menus:** `roving-focus` observes only affected focus groups on DOM updates (VUX-28/36). `details` menus use shared opacity/transform transitions in `styles/motion-finish.ts` (250ms enter, 130ms exit) without `:has()` on `::details-content`.
-- **Touch targets:** `styles/motion-finish.ts` enforces 44px targets under phone-width / `pointer: coarse`.
+- **Buttons and touch targets.** [Shared controls](src/styles/controls.ts) draw the compact face inside the native button. Follow the [design guide](../../docs/design/DESIGN.md#focus-and-accessibility) for sizing. Test fine and coarse pointers separately at the same width.
 - **No business state:** This package owns no routing, data, or Goal state. Test real pages in light/dark, compact density, and narrow screens.
 
 ## Local development

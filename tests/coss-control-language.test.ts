@@ -3,7 +3,7 @@ import test from "node:test";
 import { join } from "node:path";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { COSS_CONTROL_STYLES, INTERACTION_QUESTION_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
+import { COSS_CONTROL_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { FEED_STYLES } from "@molis-ai/molis-work-plugin-feed";
 import {
   renderMolisWorkArrivalStylesheet,
@@ -184,10 +184,4 @@ test("product HTML no longer uses retired control class names", () => {
   };
   for (const root of roots) walk(join(process.cwd(), root));
   assert.deepEqual(hits, []);
-});
-
-
-// The browser fixture measures the shell at both pointer sizes.
-test("question options and card actions have 44px touch targets", () => {
-  assert.match(INTERACTION_QUESTION_STYLES, /@media \(max-width: 760px\), \(pointer: coarse\) \{\s*:is\(\.mw-ix-option, \.mw-ix-choices \.mw-choice\) \{ min-height: 44px; \}\s*\.mw-ix-card \.mw-btn \{ min-height: 44px; \}/, "a question's options and a card's buttons are 44px");
 });

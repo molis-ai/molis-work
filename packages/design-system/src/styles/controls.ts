@@ -5,7 +5,7 @@ export const FIELD_FOCUS = "outline: none; border-color: var(--control-ring); bo
 export const FIELD_FOCUS_FORCED_COLORS = "outline: 2px solid Highlight; outline-offset: 1px";
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = /* @__PURE__ */ (() => `
-  /* Keep compact actions the same size across panes. Touch needs a larger target. */
+  /* The row follows the hit target. The painted action stays compact on both inputs. */
   :root { --compact-h: 28px; }
   @media (pointer: coarse) { :root { --compact-h: 44px; } }
   .mw-failure-actions {
@@ -74,8 +74,7 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   }
   body .mw-btn:active { filter: none; }
   .mw-btn--sm { --control-pad-x: 9px; gap: 5px; }
-  .mw-input-group > .mw-btn { --control-h: inherit; }
-  .mw-btn--lg { min-height: max(36px, var(--compact-h)); padding-inline: 16px; svg { width: 16px; height: 16px; } }
+  .mw-btn--lg { padding-inline: 16px; svg { width: 16px; height: 16px; } }
   .mw-btn--icon, .mw-btn--icon-only {
     width: var(--control-h);
     min-width: var(--control-h);
@@ -153,12 +152,20 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
-  /* Transparent borders leave the whole key hittable and keep native hover, pressed and disabled fills. */
-  @media (pointer: coarse) and (forced-colors: none) {
-    .mw-btn:is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger):not(.mw-btn--icon-only, .mw-btn--icon, .mw-btn--lg) {
-      min-height: 44px; padding-block: 0; border: solid transparent; border-width: 8px 0;
-      background-clip: padding-box; border-radius: 8px / 16px; box-shadow: none;
-      &.mw-btn--secondary::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--control-border); border-radius: 8px; }
+  /* Reserve 8px inside each end of the 44px target, without reaching into the next row.
+     The transparent border image leaves the variant's actual border color available to
+     the inner edge through every state. The composer foot owns its joined send control. */
+  @media (pointer: coarse) {
+    :root body .mw-btn:not(.mw-btn--link, .mw-composer__foot .mw-btn) {
+      min-width: 44px; min-height: 44px; padding-block: 0;
+      border-width: 8px 0; border-image: linear-gradient(transparent, transparent) 1;
+      background-clip: padding-box; border-radius: var(--button-radius, 8px) / calc(var(--button-radius, 8px) + 8px); box-shadow: none;
+      &:is(.mw-btn--icon-only, .mw-btn--icon) { border-inline-width: 8px; border-radius: 16px; }
+      &::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-width: 1px; border-style: inherit; border-color: inherit; border-radius: var(--button-radius, 8px); }
+      @media (forced-colors: active) {
+        border-color: transparent;
+        &::before { border-color: ButtonText; }
+      }
     }
   }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
@@ -667,12 +674,12 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   .mw-composer-requirement > svg { flex: none; width: 16px; height: 16px; color: var(--amber); }
   .mw-composer-requirement > span { min-width: 0; overflow-wrap: anywhere; }
   .mw-composer-requirement > .mw-btn {
-    flex: none; flex-direction: row-reverse; gap: 6px; margin-inline-start: auto; max-width: 54%; min-height: 32px;
-    padding: 4px 13px; border-radius: 22px; font-size: 12px; white-space: normal; overflow-wrap: anywhere;
+    flex: none; flex-direction: row-reverse; gap: 6px; margin-inline-start: auto; max-width: 54%;
+    padding: 0 13px; border-radius: 22px; font-size: 12px; white-space: normal; overflow-wrap: anywhere;
   }
   @media (max-width: 760px), (pointer: coarse) {
     .mw-composer-requirement { padding: 5px 5px 5px 14px; border-radius: 28px; gap: 8px; }
-    .mw-composer-requirement > .mw-btn { min-height: 44px; padding-inline: 12px; }
+    .mw-composer-requirement > .mw-btn { padding-inline: 12px; }
   }
   @container work-input (max-width: 340px) {
     .mw-composer-requirement { gap: 6px; font-size: 12px; }
@@ -706,7 +713,7 @@ ${composerFoldRules("")}
     .mw-composer__text > .mw-composer__input:not(#mw-composer) { font-size: 16px; line-height: 22px; }
     .mw-composer__foot .mw-btn--sm, .mw-composer__foot .mw-btn--icon { min-height: 44px; }
     .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
-    .mw-composer__status > .mw-btn, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn { min-height: 44px; min-width: 44px; }
+    .mw-composer__status > .mw-btn--link, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn--link { min-height: 44px; min-width: 44px; }
     .mw-composer__to { gap: 12px; }
     .mw-composer__to .mw-tag:has([data-composer-receiver]) { height: 44px; padding: 0; gap: 0; }
     .mw-composer__to [data-composer-receiver] { min-height: 44px; min-width: 44px; padding-inline: 8px; }

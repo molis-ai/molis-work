@@ -40,7 +40,7 @@ async function checkActions(b: Browser, page: Page, hints: string[]) {
         }
         return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
       })()`);
-      const m = await page.evaluate<{ gap: number; left: number; height: number; fits: boolean; offset: number }>(`(() => {
+      const m = await page.evaluate<{ gap: number; left: number; width: number; height: number; fits: boolean; offset: number }>(`(() => {
         const hint = ${root}, a = hint.querySelector("a, button"), box = a.getBoundingClientRect();
         const text = document.createTreeWalker(hint, NodeFilter.SHOW_TEXT), range = document.createRange(), lines = [];
         while (text.nextNode()) {
@@ -52,13 +52,13 @@ async function checkActions(b: Browser, page: Page, hints: string[]) {
         const first = lines[0], last = lines.at(-1), icon = hint.querySelector("svg")?.getBoundingClientRect();
         range.selectNodeContents(a);
         const label = range.getBoundingClientRect();
-        return { gap: box.top - last.bottom, left: box.left - first.left, height: box.height,
+        return { gap: box.top - last.bottom, left: box.left - first.left, width: box.width, height: box.height,
           fits: box.right <= innerWidth && box.left >= 0 && box.width - label.width <= 40,
           offset: icon ? icon.top + icon.height / 2 - first.top - first.height / 2 : 0 };
       })()`);
       const context = `${hint} at ${width}px with ${touch ? "touch" : "mouse"}: ${JSON.stringify(m)}`;
       assert.ok(m.gap >= 10 && m.gap <= 18 && Math.abs(m.left) < 1, context);
-      assert.ok(m.fits && m.height >= (touch ? 44 : 28), context);
+      assert.ok(m.fits && (touch ? Math.min(m.width, m.height) >= 44 : m.height >= 28), context);
       if (!touch && width === 320) assert.equal(m.height, 28, context);
       assert.ok(Math.abs(m.offset) <= 1, context);
     }

@@ -399,7 +399,7 @@ test("DRT-20 the return slides in and out within the original line, keeping Send
 });
 
 async function checkInputWidths(browser: Browser, language: "zh" | "en") {
-  const dimensions = () => browser.evaluate<{ aligned: boolean; back: number; stay: number; input: number; misses: string[] }>(`(() => {
+  const dimensions = () => browser.evaluate<{ aligned: boolean; back: [number, number]; stay: [number, number]; input: number; misses: string[] }>(`(() => {
     const root = document.querySelector('[data-work-line-slot]');
     const box = s => root.querySelector(s).getBoundingClientRect();
     const holder = root.getBoundingClientRect(), bar = box('[data-settings-return-bar]'), composer = box('[data-assistant-island]');
@@ -411,7 +411,7 @@ async function checkInputWidths(browser: Browser, language: "zh" | "en") {
       return b.left < holder.left-1 || b.right > holder.right+1 || !root.querySelector(s).contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
     });
     return { aligned: Math.abs(holder.left-bar.left)<1 && Math.abs(holder.right-composer.right)<1 && (back.right<=stay.left+1 || back.bottom<=stay.top+1) && stay.right<=bar.right+1 && bar.right<composer.left,
-      back: Math.min(back.width, back.height), stay: Math.min(stay.width, stay.height), input: box('.assistant-composer .mw-composer__input').width, misses };
+      back: [back.width, back.height], stay: [stay.width, stay.height], input: box('.assistant-composer .mw-composer__input').width, misses };
   })()`);
   // A narrow desktop and a touch screen can have the same viewport. Check both at each width.
   for (const theme of ["light", "dark"] as const) for (const touch of [true, false]) {
@@ -426,8 +426,8 @@ async function checkInputWidths(browser: Browser, language: "zh" | "en") {
       const context = `${language}-${theme}-${width}-${touch ? "touch" : "mouse"}`;
       await shoot(browser, `return-input-${context}`);
       assert.ok(m.aligned && !m.misses.length && m.input >= 44, `fit and hit targets at ${context}: ${JSON.stringify(m)}`);
-      if (touch) assert.ok(m.back >= 44 && m.stay >= 44, `both touch targets are independent at ${context}: ${JSON.stringify(m)}`);
-      else assert.equal(m.stay, 28, `dismiss stays compact at ${context}`);
+      if (touch) assert.ok(Math.min(...m.back, ...m.stay) >= 44, `both touch targets are independent at ${context}: ${JSON.stringify(m)}`);
+      else assert.deepEqual(m.stay, [28, 28], `dismiss stays compact at ${context}`);
     }
   }
 }

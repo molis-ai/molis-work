@@ -127,7 +127,7 @@ async function saveScheduleDraft(
     if (!draft.id) { await added(await create(built.input)); return; }
     const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input });
     recordLatest(item.id, item);
-    if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
+    if (state.draft === draft) { Object.assign(state, { draft: null, open: item.id, detail: item }); paintPanel(); }
     await load();
   } catch (error) {
     hold(false);
@@ -141,7 +141,6 @@ async function saveScheduleDraft(
 /** Sentence intake, recurrence form editing, draft leave guards, and task save/create flows for Schedule. */
 export function createScheduleEditor(
   host: ScheduleHost,
-  main: HTMLElement,
   panel: HTMLElement,
   state: ScheduleState,
   run: (task: () => Promise<unknown> | unknown) => void,
@@ -170,7 +169,7 @@ export function createScheduleEditor(
   const readForm = () => syncFormToState(panel, state, text => { unfinished = text; });
   /** True when nothing written would be lost, or the person says it may be. A sentence is kept for the next time the line is opened. */
   async function leaveForm(): Promise<boolean> {
-    if (state.draft?.busy) return false;
+    if (state.draft?.busy || state.sentence?.busy) return false;
     readForm();
     if (!state.draft || written(state.draft) === state.draft.opened) return true;
     return host.confirm({
@@ -179,9 +178,11 @@ export function createScheduleEditor(
     });
   }
   async function write(item: ScheduleItem | null, draft = draftOf(item)): Promise<void> {
+    const origin = state.sentence, open = state.open;
     if (item && !await leaveForm()) return;
     // Whether a sentence can be read decides if its line is drawn, so it is known before the form opens.
     readable = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
+    if (origin !== state.sentence || open !== state.open || state.draft) return;
     Object.assign(state, { draft, sentence: null }, item ? {} : { open: null, detail: null });
     paint();
     panel.querySelector<HTMLElement>("[name=instructions]")?.focus();
@@ -193,7 +194,6 @@ export function createScheduleEditor(
     if (!state.modelReady) return write(null);
     Object.assign(state, { draft: null, open: null, detail: null, sentence: { text: unfinished, read: null, busy: false, error: null } });
     paint();
-    main.scrollTop = 0;
     panel.querySelector<HTMLElement>("[name=sentence]")?.focus();
   }
   async function readSentence(): Promise<void> {
@@ -225,7 +225,8 @@ export function createScheduleEditor(
   async function added(item: ScheduleItem): Promise<void> {
     recordLatest(item.id, item);
     unfinished = "";
-    Object.assign(state, { draft: null, sentence: null, open: item.id, detail: item });
+    Object.assign(state, { draft: null, sentence: null, open: item.id, detail: item, selected: item.id, history: false, expanded: null });
+    paint();
     host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
       await call("schedule.tasks.delete", { id: item.id });
       recordLatest(item.id, null);
@@ -236,11 +237,13 @@ export function createScheduleEditor(
   }
   async function agree(): Promise<void> {
     const { sentence } = state, answer = sentence?.read;
-    if (!sentence || !answer) return;
+    if (!sentence || !answer || sentence.busy) return;
     // Changed since it was read: what is said yes to is read first.
     const { text } = sentence;
     readForm();
     if (sentence.text !== text) return readSentence();
+    sentence.busy = true;
+    panel.inert = true;
     try {
       await added(await create({
         title: answer.title, instructions: answer.instructions,
@@ -248,6 +251,8 @@ export function createScheduleEditor(
       }));
     } catch (error) {
       if (isAbort(error)) return;
+      sentence.busy = false;
+      if (state.sentence === sentence) panel.inert = false;
       sentence.error = error;
       if (state.sentence === sentence) showError(panel.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.save"), () => run(agree));
     }

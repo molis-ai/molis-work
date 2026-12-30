@@ -26,6 +26,7 @@ import { deferred } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 // Coding reads what it used to be handed by the Host through the platform instead (W5-01 C2; specs/coding-plugin §4 H): the models
 // from `services.model` (PG-047, V-13), the Goal titles from Goals' public read action (PG-091), the Characters from Characters' two
@@ -208,7 +209,7 @@ async function consumers() {
   // The Host's permission service as it answers inside one space: same-space reads pass (113 P 0a PW-6), what the person denied is refused (PW-4).
   const actions = pluginActions(store, DEMO_PROJECT_ID, undefined, (caller, definition) => !denied.has(`${caller.host_plugin?.plugin_id}|${definition.capability_id}`));
   actions.registry.registerProvider({ provider: { provider_id: "characters-fixture", title: "角色", kind: "system" },
-    definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.content, characterRoleActions.memberSave, charactersActions.execution, charactersActions.subject, charactersActions.create, characterRoleActions.defaults],
+    definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.content, characterRoleActions.memberSave, charactersActions.execution, charactersActions.subject, charactersActions.create, characterRoleActions.defaults].map(withoutUndo),
     handlers: [
       { ...characterRoleActions.list, handle: () => { reached.push("list"); return EMPTY_CATALOG; } },
       { ...characterRoleActions.resolve, handle: () => { reached.push("resolve"); return RESOLVED; } },

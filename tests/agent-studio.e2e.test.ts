@@ -550,12 +550,13 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   const { draft } = await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "Pocket Ledger" }) as { draft: StudioDraft };
   // The records of a draft whose assistant handed a part out and ended its turn; what the members are at is told by the conversation's wait alone.
   const run = { session_id: "s", run_id: "r" };
+  const over = { ref: run, frozen: { text_materials: [], image_materials: [] }, phase: "completed", ended_at: "2026-12-30T00:00:00Z", awaiting_input: [], turns: [], activity: [] };
   let atWork = true, again = ["november.csv"];
   const asked: { action: string; input: Record<string, unknown> }[] = [];
   const answers: Record<string, (input: Record<string, unknown>) => unknown> = {
-    "plugin_builder.session.get": () => ({ session: { session: { runtime_id: "prologue", session_id: "s" }, title: "", runs: [run], latest_run: { ref: run, phase: "completed", ended_at: "2026-12-30T00:00:00Z", awaiting_input: [], turns: [], activity: [] } },
+    "plugin_builder.session.get": () => ({ session: { session: { runtime_id: "prologue", session_id: "s" }, title: "", runs: [run], latest_run: over },
       waits: atWork ? { session_id: "s", wait: { wait_id: "w", session_id: "s", run_id: "r", for_rounds: ["r"], state: "waiting" }, continuation: { session_id: "s", state: "armed", auto: true } } : null, resting: false, stopped: !atWork }),
-    "plugin_builder.session.round": () => ({ round: { ref: run, phase: "completed", ended_at: "2026-12-30T00:00:00Z", awaiting_input: [], turns: [], activity: [] } }),
+    "plugin_builder.session.round": () => ({ round: over }),
     "plugin_builder.session.control": () => { atWork = false; return { ok: true }; },
     "plugin_builder.drafts.get": () => ({ draft, installed: { trial: true, content: "one", current: true, renewal: null, tables_waiting: 0, tables_replacing: again, tables_untaken: [] } }),
     "plugin_builder.tables.move": () => { again = []; return { sheets: [], left_in: ["October"] }; },

@@ -23,7 +23,7 @@ export { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } f
 export { drawnIn, type StudioDrawn } from "./drawn.js";
 export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
-export { importIdOf, inPlaceOf, placeOneMore, placeSheet, type StudioEarlier, type StudioImport, type StudioImportActions, type StudioImported, StudioImports, type StudioTable } from './tables.js';
+export { importIdOf, inPlaceOf, placeOneMore, placeSheet, type StudioImport, type StudioImportActions, type StudioImported, StudioImports, type StudioTable } from './tables.js';
 export { studioUses, type StudioCapability, type StudioCatalogPort, type StudioMade, type StudioOffer, type StudioUse, type StudioUses } from './uses.js';
 export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
 export {

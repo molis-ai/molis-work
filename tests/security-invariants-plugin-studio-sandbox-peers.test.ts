@@ -394,7 +394,7 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
       left: async (...replace: string[]) => (await h.studio<{ left_in?: string[] }>("tables.move", { build_uuid, replace })).left_in,
       outside: async () => { const { installed } = await h.studio<{ installed: { tables_waiting: number; tables_replacing: string[] } }>("drafts.get", { build_uuid }); return [installed.tables_waiting, installed.tables_replacing]; },
       untaken: async () => (await h.studio<{ installed: { tables_untaken: string[] } }>("drafts.get", { build_uuid })).installed.tables_untaken,
-      tried: async () => ((await h.run(draft, "expenses.list")).output as { amounts: string[] }).amounts.toSorted(), used: async () => (await h.installed(draft.plugin_uuid, "expenses.list") as { amounts: string[] }).amounts.toSorted(),
+      tried: async (kind = "expenses") => ((await h.run(draft, `${kind}.list`)).output as { amounts: string[] }).amounts.toSorted(), used: async () => (await h.installed(draft.plugin_uuid, "expenses.list") as { amounts: string[] }).amounts.toSorted(),
       build: async (...next: Parameters<typeof kinds>) => { const { code, manifest } = kinds(...next); await h.built(title, code, manifest, {}, draft); await h.studio("sandbox.reset", { build_uuid }, true); },
       install: async () => h.install((await h.drafts.package(build_uuid)).bundle),
     };
@@ -501,6 +501,24 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
     await gone.install();
     assert.deepEqual([await gone.outside(), await gone.move(), await gone.used()], [[0, ["book.xlsx"]], [], ["11"]]);
     assert.deepEqual([await gone.left("book.xlsx"), await gone.used(), await gone.outside()], [["Trips"], ["12", "7"], [0, []]]);
+    // Another sheet goes in beside it without a word. Once it is wanted again, with other figures, it is what those take the place of.
+    await gone.build(["expenses", "trips"]);
+    const again = (far: string) => gone.attach("book.xlsx", workbook({ Expenses: [["Train", "12"], ["Bus", "7"]], Walks: [["Park", "3"]], Trips: [["Beijing", far]] }));
+    await again("1250");
+    await gone.place("book.xlsx", "trips", { sheet: "Walks" });
+    await gone.install();
+    assert.deepEqual([await gone.outside(), await gone.left(), await listed("trips", gone)], [[1, []], undefined, ["1200", "3"]]);
+    await gone.place("book.xlsx", "trips", { sheet: "Trips" });
+    assert.deepEqual([await gone.outside(), await gone.move(), await listed("trips", gone)], [[0, ["book.xlsx"]], [], ["1200", "3"]]);
+    assert.deepEqual([await gone.left("book.xlsx"), await listed("trips", gone), await gone.used(), await gone.outside()], [undefined, ["3", "1250"], ["12", "7"], [0, []]]);
+    // Gone from the file and back in it before they said a word, it was never to go.
+    await gone.attach("book.xlsx", workbook({ Expenses: [["Train", "13"]], Walks: [["Park", "3"]] }));
+    await gone.place("book.xlsx", "expenses", { sheet: "Expenses" });
+    await again("1250");
+    for (const sheet of order.toReversed()) await gone.place("book.xlsx", sheet.toLowerCase(), { sheet });
+    assert.deepEqual([await gone.outside(), await listed("trips", gone), await gone.tried("trips")], [[0, []], ["3", "1250"], ["1250", "3"]], "all is as it was");
+    await gone.move("book.xlsx");
+    assert.deepEqual([await gone.used(), await listed("trips", gone)], [["12", "7"], ["3", "1250"]]);
   }
 });
 

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
@@ -22,6 +23,12 @@ import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
 /** How long a page has to draw itself: a sandboxed plugin's first load compiles nothing, but starts its worker. */
 const DRAWS_WITHIN_MS = 30_000;
+
+/**
+ * Outside every call. The first look starts the listener and the browser, and whatever Node starts in a call belongs to it from then on: each
+ * page they answer would be taken for a part of that one look, and be refused what it asks in the person's name.
+ */
+const outsideCalls = AsyncLocalStorage.snapshot();
 
 /** Signs the addresses the person watches a page at; of this process, never written down. */
 const VIEW_SECRET = randomBytes(32);
@@ -67,7 +74,7 @@ class PreviewListener {
   origin(): Promise<string> { return this.#open().then(({ origin }) => origin); }
 
   #open() {
-    return this.#listening ??= new Promise<{ server: http.Server; origin: string }>((resolveOrigin, reject) => {
+    return this.#listening ??= outsideCalls(() => new Promise<{ server: http.Server; origin: string }>((resolveOrigin, reject) => {
       const asset = createFrameAssets();
       const server = trackHostListener(http.createServer((request, response) => {
         const refuse = () => { response.writeHead(404, { "cache-control": "no-store" }); response.end(); };
@@ -90,7 +97,7 @@ class PreviewListener {
         server.unref();
         resolveOrigin({ server, origin });
       });
-    }).catch(error => { this.#listening = undefined; throw error; });
+    })).catch(error => { this.#listening = undefined; throw error; });
   }
 
   async close(): Promise<void> {
@@ -222,12 +229,12 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       assertCurrent();
       let pending = this.#browser;
       if (!pending) {
-        const created = this.#preview.origin().then(origin => {
+        const created = outsideCalls(() => this.#preview.origin().then(origin => {
           if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
           this.options.opened?.(origin);
           const folder = qaBrowserFolder(this.home);
           return { folder, host: new BrowserHost({ homeDirectory: folder, locate: this.options.locate ?? (() => homeBrowser(this.home)), onlyOrigins: () => [origin] }) };
-        });
+        }));
         pending = created.catch(error => { if (this.#browser === pending) this.#browser = undefined; throw error; });
         this.#browser = pending;
       }

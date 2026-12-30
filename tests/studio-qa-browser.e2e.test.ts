@@ -1,6 +1,6 @@
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,10 +9,12 @@ import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, pluginStudioSandboxFor, StudioQaBrowser,
 } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PLUGIN_STUDIO_HOME_TABLES, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { writeHandbookPlugin } from "./fixtures/handbook-plugin.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 // S-studio-qa-browser with a real browser: QA reads and uses a page drawn in the preview's sandboxed frame, and nothing but that preview loads.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -35,13 +37,23 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   });
   const draft = await drafts.create("Reading list"), folders = drafts.folders(draft.build_uuid), other = loopbackOrigin((elsewhere.address() as { port: number }).port);
   writeHandbookPlugin(folders.draft, draft.plugin_uuid);
+  // It also works with other plugins for the person, so its page is answered in the person's name.
+  const manifest = join(folders.draft, "manifest.json"), written = JSON.parse(readFileSync(manifest, "utf8"));
+  writeFileSync(manifest, JSON.stringify({ ...written, permissions: [...written.permissions, { permission: "actions:delegate", reason: "Work with your other plugins", reason_text: { key: "reading.keep" } }] }));
   assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
   const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en", conversation: "qa" }, call = { locale: "en" };
   const preview = await sandbox.preview(of);
   assert.equal(preview.ok, true, JSON.stringify(preview.problems));
   const node = (page: string, name: string) => { const found = new RegExp(`node=(node_\\w+) \\S+ "${name}"`, "u").exec(page); assert.ok(found, `${name} in:\n${page}`); return found[1]!; };
 
-  const first = await qa.look(of, preview.preview_url!, call);
+  // As QA asks for it: the look is an action, and what its browser then loads is no part of that action.
+  const actions = new ActionService(), looking = { capability_id: "probe.look", provider_id: "probe" };
+  t.after(actions.registerProvider({
+    provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: null },
+    definitions: [{ capability_id: "probe.look", operation: "query", action: { title: "Look", description: "Look at the page.", kind: "query", effect: "read", scope: "home", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } }],
+    handlers: [{ capability_id: "probe.look", handle: async () => ({ page: await qa.look(of, preview.preview_url!, call) }) }],
+  }));
+  const { page: first } = await actions.invoke({ actor_id: "qa", project_id: null, audience: "agent", principal: simulatedPrincipal("agent"), permissions: [] }, looking, {}) as { page: string };
   // The person can watch it: the frames as the browser draws them, at an address signed for this one page.
   const signed = new URL(qa.viewOf(draft.build_uuid)!, origin).searchParams, view = signed.get("v"), key = signed.get("k"), frames: Buffer[] = [];
   let over = 0;

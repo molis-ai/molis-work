@@ -1,5 +1,5 @@
 import { defineSearchEntriesAction, defineSubjectContextAction, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PartitionPluginDatabaseDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PartitionPluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantScheduledActions, type AssistantScheduledTaker } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -334,6 +334,7 @@ export const scheduleManifest: PluginManifest = {
       adapter: { projection: "owner", conflict: "keep-both", location: { surface: SCHEDULE_PLUGIN_ID, project: true, record: 2 } },
       tracking: scheduleTracking, title: "定时", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
+  events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   notifications: { channels: [
     { channel_id: "done", name: "跑完了", name_text: { key: "schedule.notification.kind-done" }, description: "定时办的事办完了", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
     { channel_id: "failed", name: "没跑成", name_text: { key: "schedule.notification.kind-failed" }, description: "到点没办成，或者错过了时间", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
@@ -355,7 +356,7 @@ export const scheduleManifest: PluginManifest = {
     search_row: { selector: "[data-schedule-row]", id_dataset: "scheduleRow" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "Schedule", title_text: { key: "schedule.directory.name" }, contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", order: 35, group: "advance", stage_data: { action: scheduleActions.list.capability_id, read_input: ["cursor"] }, refresh: { revalidate_on_visible: true } },
+      { view_id: "directory", slot: "navigator", title: "Schedule", title_text: { key: "schedule.directory.name" }, contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", order: 35, group: "advance", stage_data: { action: scheduleActions.list.capability_id, read_input: ["cursor"] }, refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] } },
     ],
   },
 };

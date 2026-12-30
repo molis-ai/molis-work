@@ -417,7 +417,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
         setPanel(true); if (listing.problem()) { setWorks(true, false); return; }
         if (!session.works.some(work => work.work_id === requested.id)) { void switchTo(null); showError(new Error(readText("workbench.assistant-stream.closed"))); return; }
         if (requested.alongside) layout.pairWithPage(true);
-        composer.askAssistant(); if (initial !== requested.id) return switchTo(requested.id);
+        composer.askAssistant();
+        const { id, round } = requested, show = () => { if (round && session.curId === id) reading.at(round); };
+        return (initial !== id ? switchTo(id) : reload().then(poll)).then(show);
       }
       if (session.curId) return reload().then(poll);
     }).finally(() => { effects.start(); });

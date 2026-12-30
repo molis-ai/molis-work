@@ -185,7 +185,7 @@ export interface TabHost {
 export interface DeferredHost extends Omit<FrameHost, "openBehind" | "openItem" | "openBeside" | "openPlugin"> {
   openView(root: HTMLElement, selection: UiViewSelection): void;
   openBehind(plugin: string, itemId: string, title?: string): void;
-  openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string }): void;
+  openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string; focus?: boolean; at?: string }): void;
   openBeside(plugin: string, itemId?: string, title?: string): void;
   openPlugin(plugin: string, view?: string, panel?: string, file?: unknown, directory?: DirectoryPageQuery): void;
   interaction: AssistantHost["interaction"];
@@ -442,6 +442,8 @@ export interface Workspace {
   readonly MAC: boolean;
   readonly safeQueryAll: (scope: ParentNode, selector: string) => HTMLElement[];
   readonly recordRowOf: (plugin: string) => string[] | null;
+  /** What was asked to be shown of an item as it opens (a round of a conversation), told to its page once. */
+  readonly askedAt: Map<string, string>;
   readonly lastSelection: WeakMap<HTMLElement, { paneTab?: string; itemId?: string | null; view?: string; at: number }>;
   readonly shellCollapse: Set<string>;
   readonly collapsePluginStage: (plugin: string) => void;

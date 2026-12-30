@@ -15174,6 +15174,46 @@
     "workbench.capability-library.system-conversations--conversations-read.description": "Read what you and the AI said around one place in a conversation that was found.",
     "workbench.provider.conversations": "Earlier conversations",
     "workbench.conversations.outside-tools": "Outside tools",
+    "workbench.past.title": "Past conversations",
+    "workbench.past.find": "Search what was said",
+    "workbench.past.where": "Where to look",
+    "workbench.past.all": "All",
+    "workbench.past.molis": "Molis",
+    "workbench.past.recent": "Recent conversations",
+    "workbench.past.searching": "Searching {place}",
+    "workbench.past.none": "Nothing found for “{query}”.",
+    "workbench.past.none-hint": "It searches the exact words, so try one you used at the time.",
+    "workbench.past.empty": "No past conversations yet.",
+    "workbench.past.found-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} conversation found",
+        "other": "{count} conversations found"
+      }
+    },
+    "workbench.past.more-n": "{count} more",
+    "workbench.past.you": "You",
+    "workbench.past.untitled": "Untitled conversation",
+    "workbench.past.open": "Open conversation",
+    "workbench.past.next": "Next match ({at}/{count})",
+    "workbench.past.no-words": "There are no words in these rounds.",
+    "workbench.past.earlier": "There are earlier conversations",
+    "workbench.past.show-earlier": "Show earlier",
+    "workbench.past.earlier-unsearched": "Earlier conversations have not been searched yet",
+    "workbench.past.go-on": "Keep searching",
+    "workbench.past.left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} conversation in {names} not searched yet",
+        "other": "{count} conversations in {names} not searched yet"
+      }
+    },
+    "workbench.past.unread": "Can’t read {names} right now",
+    "workbench.past.not-allowed": "Reading {names} isn’t allowed",
+    "workbench.past.to-settings": "Open settings",
+    "workbench.past.names-more": "{names} and others ({count} tools)",
+    "workbench.past.none-here": "No {names} conversations on this computer",
+    "workbench.past.look-there": "Look in past conversations",
     "workbench.conversations.error.nothing-earlier": "You chose not to use anything from before in this conversation, so the Assistant won’t search earlier ones.",
     "workbench.conversations.error.missing": "That conversation wasn’t found. It may have been deleted, or it can’t be viewed here.",
     "workbench.provider.mainline": "Work line and background tasks",

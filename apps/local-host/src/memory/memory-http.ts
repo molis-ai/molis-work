@@ -300,7 +300,7 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
 }
 
 /** 「以前的对话」: what was said before, in every project of the person's, for the page beside their memories. */
-async function handleConversationsGet({ searchParams }: URL, parts: readonly string[], ask: (action: ActionDefinition<never, unknown>, input: object) => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
+async function handleConversationsGet({ searchParams }: URL, parts: readonly string[], ask: (action: { capability_id: string }, input: object) => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
   const given = (...names: string[]) => Object.fromEntries(names.flatMap(name => { const value = searchParams.get(name); return value ? [[name, value]] : []; })), marks = (...names: string[]) => Object.fromEntries(names.flatMap(name => searchParams.has(name) ? [[name, true]] : []));
   const limit = searchParams.has("limit") ? { limit: Number(searchParams.get("limit")) } : {};
   if (parts.length === 1) return { status: 200, body: await ask(conversationActions.search, { ...given("query", "cursor", "from"), ...limit, all: true }) };

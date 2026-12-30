@@ -32,8 +32,9 @@ export interface ConversationFound {
   /** The latest of what was found, and how many more messages hold it. */
   passages: ConversationPassage[];
   more: number;
-  /** The object to open it as, where there is one. */
+  /** The object to open it as, where there is one, and the page it opens on where that is a plugin's. */
   subject?: ActionSubject;
+  surface?: string;
 }
 /**
  * How far each place was looked through: `partly`, some of it could not be read, time ran out or there is more of it than was asked for; `not`, none of it, for `reason`.
@@ -69,7 +70,7 @@ export const conversationActions = {
     result_items: { list: "conversations", id: "conversation", title: "title" },
     input_schema: inputSchemaFor<ConversationSearchRequest>()({ type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 500, pattern: "\\S" }, cursor: { type: "string", minLength: 1 }, limit: { type: "integer", minimum: 1, maximum: CONVERSATIONS_FOUND_MAX }, from: { enum: ["molis", "outside"] }, all: { const: true } } } as const),
     output_schema: { type: "object", properties: { conversations: { type: "array", items: { type: "object", properties: { conversation: text, outside: { const: true }, discussion: { const: true }, title: text, with: text, project_id: text, project_title: text, last_activity_at: text, archived: { const: true },
-      passages: { type: "array", items: passage }, more: { type: "integer" }, subject: { type: "object", properties: { kind: text, id: text }, required: ["kind", "id"] } },
+      passages: { type: "array", items: passage }, more: { type: "integer" }, subject: { type: "object", properties: { kind: text, id: text }, required: ["kind", "id"] }, surface: text },
       required: ["conversation", "title", "with", "project_id", "project_title", "last_activity_at", "passages", "more"] } }, next_cursor: { type: ["string", "null"] },
       sources: { type: "array", items: { type: "object", properties: { name: text, looked: { enum: ["all", "partly", "not"] }, reason: { enum: ["time", "unreadable", "not_allowed"] }, outside: text, left: { type: "integer" }, empty: { const: true } }, required: ["name", "looked"] } }, trust: untrusted }, required: ["conversations", "next_cursor", "sources", "trust"] },
   } } as ActionDefinition<ConversationSearchRequest, ConversationSearchResult>,

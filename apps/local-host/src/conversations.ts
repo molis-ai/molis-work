@@ -41,7 +41,7 @@ const LOOK_MS = 4_000, FOUND_DEFAULT = 10, PASSAGES = 3, EXCERPT_CHARS = 160, TI
 
 interface Place { readonly name: string; readonly owner: AgentSessionOwner; unread: number }
 /** `work`: the Assistant's work it is, or is carried for. */
-interface Row { readonly talk?: DiscussionTalk; readonly session_id: string; readonly title: string; readonly at: string; readonly archived?: true; readonly subject?: ActionSubject; readonly work?: string; readonly place: Place; readonly project: { readonly id: string; readonly title: string } }
+interface Row { readonly talk?: DiscussionTalk; readonly session_id: string; readonly title: string; readonly at: string; readonly archived?: true; readonly subject?: ActionSubject; readonly surface?: string; readonly work?: string; readonly place: Place; readonly project: { readonly id: string; readonly title: string } }
 type Reader = "person" | "assistant";
 type Said = Pick<AgentFoundPassage, "session_id" | "at" | "inputs">;
 
@@ -115,7 +115,7 @@ async function conversationsIn(ports: ConversationPorts, projects: ReadonlySet<s
     if (!places.includes(place)) places.push(place);
     if ("unreadable" in one) { place.unread += 1; continue; }
     const item = kind && (kind.by_session ? session_id : agents.conversation(session_id)?.item_id), work = carried.get(session_id);
-    rows.push({ session_id, title: one.title, at: one.changed_at, ...(one.archived ? { archived: true as const } : {}), ...(item ? { subject: { kind: kind.kind, id: item } } : {}), ...(work ? { work } : {}), place, project: projectOf(place.owner.project_id) });
+    rows.push({ session_id, title: one.title, at: one.changed_at, ...(one.archived ? { archived: true as const } : {}), ...(item ? { subject: { kind: kind.kind, id: item }, surface: place.owner.plugin_id } : {}), ...(work ? { work } : {}), place, project: projectOf(place.owner.project_id) });
   }
   if (damaged) for (const { place } of plugins.values()) if (!places.includes(place)) places.push(place);
   return { places, rows };
@@ -212,7 +212,7 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
       .flatMap((one): ConversationPassage[] => { const words = excerpt(seen.words(one.text), query!); return words ? [{ who: one.who, at: one.at, ...words, round: one.run_id }] : []; });
     if (query && !shown.length) return [];
     return [{ conversation: row.session_id, title: seen.titleOf(row, whole.get(row)!), with: row.place.name, project_id: row.project.id, project_title: row.project.title, last_activity_at: row.at, ...(row.archived ? { archived: true as const } : {}),
-      passages: shown.slice(0, PASSAGES), more: Math.max(0, shown.length - PASSAGES), ...(row.subject ? { subject: row.subject } : {}) }];
+      passages: shown.slice(0, PASSAGES), more: Math.max(0, shown.length - PASSAGES), ...(row.subject ? { subject: row.subject } : {}), ...(row.surface ? { surface: row.surface } : {}) }];
   });
   const last = rows[next - 1], places = [...all.places.filter(place => joined.has(place.owner.project_id)), ...people.places];
   return { conversations: [...conversations, ...outside?.found ?? []].sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0),

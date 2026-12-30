@@ -4,7 +4,7 @@ import { mountMemorySide } from "./side.js";
 import type { SideTarget } from "./open.js";
 import { watchElsewhere } from "./store.js";
 
-interface MemoryHost { readonly root: HTMLElement; readonly mountPluginClient?: (root: HTMLElement) => { signal: AbortSignal } | null }
+interface MemoryHost { readonly root: HTMLElement; readonly openItem?: import("./open-said.js").OpenItem; readonly mountPluginClient?: (root: HTMLElement) => { signal: AbortSignal } | null }
 declare global {
   /** Draws the block on the right; the shell's loader brings this program when it is first asked for (`memory/loader.ts`). */
   var molisMemoryLooked: MountLooked | undefined;
@@ -16,7 +16,7 @@ if (!globalThis.molisMemorySide) {
   globalThis.molisWorkbenchPluginFactories ||= {};
   globalThis.molisWorkbenchPluginFactories.memory = (host: MemoryHost) => {
     const page = host.root.querySelector<HTMLElement>("[data-memory-page]");
-    if (page) mountMemoryPage(page, host.mountPluginClient?.(host.root)?.signal);
+    if (page) mountMemoryPage(page, (...asked) => host.openItem?.(...asked), host.mountPluginClient?.(host.root)?.signal);
   };
   globalThis.molisMemorySide = mountMemorySide;
   globalThis.molisMemoryLooked = mountLooked;

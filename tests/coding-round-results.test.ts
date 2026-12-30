@@ -230,11 +230,14 @@ test("the person's checks read by their newest run: what did not pass is a row o
   assert.deepEqual(said({ runs: [ran("failed", { exit_code: 2 }), ran("not-run", { check_id: "lint", display_name: "规范", reason: "timed-out" }), ran("passed", { check_id: "fmt", display_name: "格式化" })] }),
     [["类型检查没过", "退出码 2", "failed", true], ["规范没跑成", "超时了，已停下", "verify", true], ["格式化通过", "", "done", false]]);
   // One that looks at each file by itself passes only when its newest run over each did.
-  const each = (file: string, state: string, run_id: string) => ran(state, { run_id, files: [file], check_id: "each", display_name: "逐个" });
+  const each = (file: string, state: string, run_id: string) => ran(state, { run_id, pace: "file", files: [file], check_id: "each", display_name: "逐个" });
   assert.deepEqual(said({ runs: [each("a.ts", "failed", "1"), each("b.ts", "passed", "2")] }).map(([name]) => name), ["逐个没过"]);
   assert.deepEqual(said({ runs: [each("a.ts", "failed", "1"), each("b.ts", "passed", "2"), each("a.ts", "passed", "3")] }).map(([name]) => name), ["检查都过了"]);
-  assert.deepEqual(said({ runs: [ran("passed", { loosened_by: ["package.json"] })] }), [["检查都过了", "类型检查 · AI 这一轮改过 package.json，这个「通过」要打折扣", "done", false]]);
-  assert.deepEqual(said({ runs: [], unseen: 3, blind: true }), [["仓库的 3 条检查没跑", "等你看过", "idle", false], ["命令改的文件没查", "文件夹不是 Git 仓库，认不出改了哪些", "idle", false]]);
+  assert.deepEqual(said({ runs: [ran("passed", { loosened_by: ["package.json"] })] }), [["检查都过了", "类型检查 · package.json 在这一轮里有改动，这条命令做的事可能变了", "done", false]]);
+  assert.deepEqual(said({ runs: [], unseen: 3, blind: "no-git" }), [["仓库的 3 条检查没跑", "这一轮时还没开启", "idle", false], ["命令改的文件没查", "文件夹不是 Git 仓库，认不出改了哪些", "idle", false]]);
+  assert.deepEqual(said({ runs: [], blind: "unknown" }), [["命令改的文件没查", "没能认出命令改了哪些文件", "idle", false]]);
+  // One of the whole batch stands for the whole, also when a single file set it off: put right in one file, or in another, it passes.
+  for (const files of [["a.ts", "b.ts"], ["a.ts"]]) for (const fixed of ["a.ts", "b.ts"]) assert.deepEqual(said({ runs: [ran("failed", { run_id: "1", pace: "batch", files, exit_code: 2 }), ran("passed", { run_id: "2", pace: "batch", files: [fixed] })] }).map(([name]) => name), ["检查都过了"]);
   const stale = ended([wrote("w"), wrote("w2")], { checks: { runs: [ran("passed", { call_id: "w" })] } });
   assert.deepEqual(readRound(stale).results.filter(row => row.mark === "stale").map(row => [row.name, row.meta]), [["类型检查", "已通过，之后文件有改动"]]);
 });

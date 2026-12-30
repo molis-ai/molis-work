@@ -367,7 +367,8 @@ function placeChecks(page: Page, block: HTMLElement, run: RunView, all: readonly
     held.remove();
     if (s.current !== id) return;
     s.checksAnswered = run.ref.run_id;
-    if (decided === "on") await readCurrent(page);
+    // None: it was settled elsewhere meanwhile, and what came of it is not in what this page last read.
+    if (decided === "on" || decided === "none") await readCurrent(page);
     else if (decided === "go-on") await sendBeside(page, id, uiText.text("coding.checks.go-on-prompt"), () => undefined);
   }).catch(error => { held.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
 }

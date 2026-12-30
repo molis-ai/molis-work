@@ -1,4 +1,4 @@
-import type { AgentCheckInput, AgentCheckLast, AgentCheckMoment, AgentCheckProblemCode, AgentCheckRow, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCheckInput, AgentHeldCheck, AgentCheckLast, AgentCheckMoment, AgentCheckProblemCode, AgentCheckRow, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { checkReasonText, escapeHtml, format, icon, renderButton, renderCheckbox, renderChoice, renderEmpty, renderInput, renderNote, renderObjectRow, renderSelect, renderSettingRow, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -38,17 +38,18 @@ export function checkLastWords(row: Pick<AgentCheckRow, "on" | "when" | "last" |
   return { label: word("workbench.checks.last.when", { result: word(result, { count: changed?.length ?? 0 }), time }), tone: state === "failed" ? "danger" : state === "passed" ? "success" : "neutral" };
 }
 
-export type CheckForm = { display_name: string; when: AgentCheckMoment; command: string; pace: "batch" | "file"; files: string; steps: "edit" | "command" | "all"; shared: boolean; timeout_ms?: number; matcher?: string; edge?: "start" | "end" };
+export type CheckForm = { display_name: string; when: AgentCheckMoment; command: string; pace: "batch" | "file"; files: string; steps: "edit" | "command" | "all"; shared: boolean; timeout_ms?: number; matcher?: string; /** The moment and steps the matcher was written for. */ matches?: string; edge?: "start" | "end" };
+const matchedBy = ({ when, steps }: Pick<CheckForm, "when" | "steps">) => when === "before-step" ? `${when}/${steps}` : when;
 export const blankForm = (): CheckForm => ({ display_name: "", when: "after-changes", command: "", pace: "batch", files: "", steps: "edit", shared: false });
 export const formOf = (row: AgentCheckRow): CheckForm => ({ display_name: row.display_name === row.command ? "" : row.display_name, when: row.when, command: row.command, pace: row.pace ?? "batch", files: (row.files ?? []).join(" "), steps: row.steps ?? "edit",
-  shared: row.origin === "repository", ...(row.timeout_ms === undefined ? {} : { timeout_ms: row.timeout_ms }), ...(row.matcher ? { matcher: row.matcher } : {}), ...(row.edge ? { edge: row.edge } : {}) });
+  shared: row.origin === "repository", ...(row.timeout_ms === undefined ? {} : { timeout_ms: row.timeout_ms }), ...(row.matcher ? { matcher: row.matcher, matches: matchedBy({ when: row.when, steps: row.steps ?? "edit" }) } : {}), ...(row.edge ? { edge: row.edge } : {}) });
 /** What the form asks to keep. An ending typed without its dot gets one; what a moment has no use for is left out. */
 export function checkFromForm(form: CheckForm): AgentCheckInput {
   const files = [...new Set(form.files.split(/[\s,，、]+/u).filter(Boolean).map(ending => ending.replace(/^\*/u, "")).map(ending => ending.startsWith(".") ? ending : `.${ending}`))];
   return { display_name: form.display_name.trim(), when: form.when, command: form.command.trim(), ...(form.when === "after-changes" ? { pace: form.pace, ...(files.length ? { files } : {}) } : {}), ...(form.when === "before-step" ? { steps: form.steps } : {}),
     ...(form.timeout_ms === undefined ? {} : { timeout_ms: form.timeout_ms }), ...(form.edge && form.when === "conversation" ? { edge: form.edge } : {}),
-    // A hook taken from a file keeps the tools it names for as long as its moment stays.
-    ...(form.matcher && (form.when === "before-step" || form.when === "after-changes" || form.when === "step-failed") ? { matcher: form.matcher } : {}) };
+    // A hook taken from a file keeps the tools it names for as long as it is about the same steps: kept past that, it could match none of the new ones and never run.
+    ...(form.matcher && form.matches === matchedBy(form) ? { matcher: form.matcher } : {}) };
 }
 
 export interface ChecksScreen {
@@ -69,7 +70,7 @@ export interface ChecksScreen {
 
 const act = (name: string, value = "") => ({ "data-checks-act": name, ...(value ? { "data-checks-of": value } : {}) });
 const command = (value: string, attrs = "") => `<code class="checks-code" translate="no"${attrs}>${escapeHtml(value)}</code>`;
-const scriptsOf = (row: AgentCheckRow) => (row.scripts ?? []).map(script => `<figure class="checks-script"><figcaption translate="no">${escapeHtml(script.path)}</figcaption><pre translate="no">${escapeHtml(script.text)}</pre></figure>`).join("");
+const scriptsOf = (row: AgentCheckRow) => (row.scripts ?? []).map(script => `<figure class="checks-script"><figcaption translate="no">${escapeHtml(script.path)}</figcaption><pre translate="no">${escapeHtml(script.text)}</pre>${script.omitted ? `<p>${text("workbench.checks.script-omitted", { count: script.omitted })}</p>` : ""}</figure>`).join("");
 const seeScripts = (row: AgentCheckRow, shown: boolean) => row.scripts?.length ? renderButton({ label: word(shown ? "workbench.checks.hide-script" : "workbench.checks.see-script"), variant: "ghost", attrs: { ...act("scripts", row.check_id), "data-framed-control": `scripts:${row.check_id}`, "aria-expanded": shown } }) : "";
 
 function triedWords(tried: ChecksScreen["tried"], of: string): string {
@@ -148,9 +149,9 @@ export function renderRepositoryAsk(input: { readonly rows: readonly AgentCheckR
 }
 
 /** A step one of the person's own checks could not judge, in a conversation: it stays undone until they say how to go on. */
-export function renderHeldStep(row: AgentCheckRow, { busy, refused }: { readonly busy: boolean; readonly refused?: string }): string {
-  return `<section class="checks-ask" aria-labelledby="checks-ask-title"><header data-framed-area-head><h3 id="checks-ask-title">${text("workbench.checks.held.title", { name: row.display_name })}</h3><p>${text("workbench.checks.held.note", { reason: checkReasonText(row.last?.reason) })}</p></header>
-    <div data-framed-scroll>${row.last?.output ? command(row.last.output) : command(row.command)}</div>${refused ? `<p class="mw-field__error" role="alert">${escapeHtml(refused)}</p>` : ""}
+export function renderHeldStep(row: AgentHeldCheck, { busy, refused }: { readonly busy: boolean; readonly refused?: string }): string {
+  return `<section class="checks-ask" aria-labelledby="checks-ask-title"><header data-framed-area-head><h3 id="checks-ask-title">${text("workbench.checks.held.title", { name: row.display_name })}</h3><p>${text("workbench.checks.held.note", { reason: checkReasonText(row.reason) })}</p></header>
+    <div data-framed-scroll>${command(row.output ?? row.command)}</div>${refused ? `<p class="mw-field__error" role="alert">${escapeHtml(refused)}</p>` : ""}
     <div class="checks-actions" data-framed-area-foot>${renderButton({ label: word("workbench.checks.held.again"), variant: "primary", disabled: busy, attrs: { "data-framed-control": "again" } })}${renderButton({ label: word("workbench.checks.held.turn-off"), variant: "secondary", disabled: busy, attrs: { "data-framed-control": "skip" } })}</div></section>`;
 }
 
@@ -184,7 +185,7 @@ export function renderChecksList(screen: ChecksScreen): string {
 export const checksAddButton = (hidden: boolean) => hidden ? "" : `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-checks-act="new">${icon("plus")}<span data-slot="button-label">${text("workbench.checks.new")}</span></button>`;
 
 /** What the settings page holds until the list is read; the program fills it. */
-export function renderChecksSection(projectPrefix: string): string {
-  return `<section class="mw-settings-section checks" data-checks data-prefix="${escapeHtml(projectPrefix)}" aria-labelledby="checks-title"><header class="mw-settings-section__head"><h2 id="checks-title">${text("workbench.checks.title")}</h2><span data-checks-new></span></header>
+export function renderChecksSection(projectPrefix: string, folder?: string): string {
+  return `<section class="mw-settings-section checks" data-checks data-prefix="${escapeHtml(projectPrefix)}"${folder ? ` data-folder="${escapeHtml(folder)}"` : ""} aria-labelledby="checks-title"><header class="mw-settings-section__head"><h2 id="checks-title">${text("workbench.checks.title")}</h2><span data-checks-new></span></header>
     <p class="mw-settings-section__note">${text("workbench.checks.note")}</p><div class="mw-settings-section__rows" data-checks-list><p role="status">${text("workbench.checks.loading")}</p></div></section>`;
 }

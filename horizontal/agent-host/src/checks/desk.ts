@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRoundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors, notThePerson } from "../errors.js";
 import type { RoundChecks } from "../adapters/prologue-checks.js";
 import { checkIsOn, checkRows, claudeHooks, rememberSeen, repositoryChecks, turnChecks, unseenHooks, type RepositoryChecks } from "./folder-checks.js";
@@ -19,9 +19,9 @@ export interface ChecksDeskDeps {
   readonly checks: RoundChecks;
   readonly permissions: UnifiedPermissionService;
   readonly sandboxed: () => boolean;
-  readonly folderState?: (folder: string) => Promise<ReadonlyMap<string, string> | undefined>;
-  /** The files a round changed, from its own receipts, and where it worked. */
-  readonly changedBy: (run: { readonly session_id: string; readonly run_id: string }) => Promise<readonly string[]>;
+  readonly folderState?: (folder: string) => Promise<ReadonlyMap<string, string> | "no-git" | undefined>;
+  /** What a round's own record says: the files its tools changed, by their receipts, and its checks. */
+  readonly roundOf: (run: { readonly session_id: string; readonly run_id: string }) => Promise<{ readonly files: readonly string[]; readonly checks?: AgentRoundChecks }>;
 }
 
 /** What the person wrote, held to what can be kept. A refusal names the field, so the form can say it there. */
@@ -57,19 +57,19 @@ async function commandsOf(folder: string): Promise<NonNullable<AgentChecksView["
   return projectCommands(file => there.has(file), manifest)?.commands ?? [];
 }
 
-export function createChecksDesk({ checks, permissions, sandboxed, folderState, changedBy }: ChecksDeskDeps): AgentChecksCapability {
+export function createChecksDesk({ checks, permissions, sandboxed, folderState, roundOf }: ChecksDeskDeps): AgentChecksCapability {
   const { store } = checks;
   const isOn = (at: AgentChecksAt) => (id: string) => checkIsOn(permissions, at.project_id, at.workspace_id, id);
   const turn = (at: AgentChecksAt, caller: ActionExecutionContext, list: readonly AgentCheck[], on: boolean) =>
     turnChecks(permissions, caller, { projectId: at.project_id, workspaceId: at.workspace_id, folder: at.folder }, list, on);
   const keep = async (at: AgentChecksAt, change: Parameters<typeof store.change>[2]) => {
     const kept = await store.change(at.project_id, at.workspace_id, change);
-    checks.changed(at.project_id, at.workspace_id, kept.own);
+    checks.changed(at.project_id, at.workspace_id, kept);
     return kept;
   };
   const missing = () => agentErrors.check_invalid("The check is not there any more", { key: "workbench.checks.refusal.gone" });
   const writable = (at: AgentChecksAt) => { if (at.read_only) throw agentErrors.check_invalid("The folder is read-only", { key: "workbench.checks.refusal.read-only" }); };
-  const edited = (work: () => string): string => {
+  const edited = <T>(work: () => T): T => {
     try { return work(); }
     catch (error) { if (error instanceof HooksFileBroken) throw agentErrors.check_invalid("The hooks file cannot be read", { key: "workbench.checks.refusal.broken" }); throw error; }
   };
@@ -119,9 +119,11 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       writable(at);
       const places = before?.origin === "repository" ? placesOf(repository, before.check_id) : [];
       await caller.beforeEffect();
-      await writeHooks(at.folder, edited(() => places.length ? replaceHook(repository.source!, places, check) : addHook(repository.source, check)));
+      const wrote = edited(() => places.length ? replaceHook(repository.source!, places, check) : addHook(repository.source, check));
+      await writeHooks(at.folder, wrote.source);
       if (before?.origin === "own") await keep(at, held => ({ ...held, own: held.own.filter(one => one.check_id !== before.check_id) }));
-      const now = await repositoryChecks(at.folder), theirs = now.hooks.filter(hook => sameAsWritten(hook.check, check));
+      // By where it was just written: another hook of the same command there is one the person has not looked at.
+      const now = await repositoryChecks(at.folder), theirs = now.hooks.filter(({ place }) => wrote.places.some(at => at.event === place.event && at.group === place.group && at.hook === place.hook));
       if (before && !theirs.some(hook => hook.check.check_id === before.check_id)) await turn(at, caller, [before], false);
       await keep(at, held => rememberSeen(held, theirs));
       await turn(at, caller, theirs.map(hook => hook.check), on);
@@ -163,7 +165,9 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
         await keep(at, held => rememberSeen(held, shown));
         return turn(at, caller, shown.map(hook => hook.check).filter(check => change.decide.includes(check.check_id)), true);
       }
-      const hook = repository.hooks.find(one => one.check.check_id === change.turn), check = kept.own.find(one => one.check_id === change.turn) ?? hook?.check;
+      const hook = repository.hooks.find(one => one.check.check_id === change.turn), seen = change.on ? undefined : kept.seen.find(one => one.check_id === change.turn);
+      // One that is on and cannot be read right now can still be turned off, by what the person saw of it.
+      const check = kept.own.find(one => one.check_id === change.turn) ?? hook?.check ?? (seen && { check_id: seen.check_id, display_name: seen.display_name, command: seen.command, when: "before-step" as const, origin: "repository" as const });
       if (!check || hook?.problem && check === hook.check) throw missing();
       if (hook) await keep(at, held => rememberSeen(held, [hook]));
       return turn(at, caller, [check], change.on);
@@ -173,15 +177,21 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       let files: string[] = [];
       if (check.when === "after-changes") {
         // The file changed last stands for what an AI would have changed.
-        const state = await folderState?.(at.folder), written = (mark: string) => BigInt(mark.split(":")[1] ?? 0);
+        const listed = await folderState?.(at.folder), state = listed === "no-git" ? undefined : listed, written = (mark: string) => BigInt(mark.split(":")[1] ?? 0);
         files = [...state ?? []].filter(([file]) => !check.files?.length || check.files.some(ending => file.endsWith(ending))).sort(([, a], [, b]) => written(b) > written(a) ? 1 : -1).slice(0, 1).map(([file]) => file);
       }
       return checks.tryOnce({ project: at.project_id, workspace: at.workspace_id, folder: at.folder }, check, files);
     },
-    async catchUp(run) { await checks.catchUp(run.session_id, run.run_id, await changedBy(run)); },
+    async round(at, run) {
+      const { checks: record } = await roundOf(run), last = record?.runs.filter(one => one.when === "before-step").at(-1);
+      const held = last?.state === "not-run" && isOn(at)(last.check_id) ? last : undefined;
+      const [kept, repository] = held ? await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]) : [];
+      const command = held && (kept!.own.find(one => one.check_id === held.check_id) ?? repository!.hooks.find(hook => hook.check.check_id === held.check_id)?.check ?? kept!.seen.find(one => one.check_id === held.check_id))?.command;
+      return { ...(held ? { held: { check_id: held.check_id, display_name: held.display_name, command: command ?? "", ...(held.reason ? { reason: held.reason } : {}), ...(held.output ? { output: held.output } : {}) } } : {}), ...(checks.catching(run.run_id) ? { catching_up: true as const } : {}) };
+    },
+    async catchUp(run, ids) {
+      const { files, checks: record } = await roundOf(run);
+      await checks.catchUp(run.session_id, run.run_id, [...new Set([...files, ...record?.by_commands ?? []])], ids);
+    },
   };
 }
-
-/** The same check once it has been through the file: what the file cannot say the same way (one hook for a conversation's start and its end) reads back as two. */
-const sameAsWritten = (read: AgentCheck, written: AgentCheck) => read.command === written.command && read.when === written.when && read.display_name === written.display_name
-  && (read.pace ?? "") === (written.pace ?? "") && (written.edge === undefined || read.edge === written.edge) && [...read.files ?? []].sort().join() === [...written.files ?? []].sort().join();

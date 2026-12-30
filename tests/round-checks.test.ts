@@ -42,7 +42,7 @@ test("what a command changed is checked as well, and a folder that is no Git rep
       turns: [run("echo '2;' > src/a.ts; echo '3;' > src/b.ts", "c1"), say("done")] });
     const view = await round.written((await round.start(["read-file", "write", "run-command"])).ref);
     assert.deepEqual(view.checks?.runs.map(one => [...one.files].sort()), git ? [["src/a.ts", "src/b.ts"]] : [], JSON.stringify(view.activity.map(item => [item.name, item.state, item.output])));
-    assert.equal(view.checks?.blind, git ? undefined : true);
+    assert.equal(view.checks?.blind, git ? undefined : "no-git");
   });
 });
 
@@ -85,4 +85,18 @@ test("a write that failed, and a file no check looks at, set off nothing", LIMIT
   const round = await afterWriteRound(t, { tier: "efficient", files: { "kept.ts": "1;\n" }, checks: [batch("echo ran >> ran.log", { files: [".ts"] })], turns: [write("kept.ts", "2;\n", "unread"), write("note.md", "x\n", "w1"), say("done")] });
   const view = await round.written((await round.start(["read-file", "write"])).ref);
   assert.deepEqual([view.checks?.runs ?? [], await exists(join(round.project, "ran.log"))], [[], false]);
+});
+
+test("a script that says in its answer that it did not pass did not, whatever number it ends with", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ display_name: "Types", when: "after-changes", pace: "batch", command: `echo '{"decision":"block","reason":"types are wrong"}'` }], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(["read-file", "write"]);
+  await round.written(ref);
+  assert.deepEqual((await round.ran(ref)).map(one => [one.state, one.exit_code, one.output]), [["failed", undefined, "types are wrong"]]);
+  assert.match(round.result("w1") ?? "", /exit(ed)?[^\n]*2/i, "the model is not told it passed");
+});
+
+test("the file reaches a script by the variable older hooks of Claude Code read too", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ display_name: "Old", when: "after-changes", pace: "file", command: "printf '%s\\n' \"$CLAUDE_FILE_PATHS\" >> old.log" }], turns: [write("a b.ts", "1;\n", "w1"), say("done")] });
+  await round.written((await round.start(["read-file", "write"])).ref);
+  assert.equal(await readFile(join(round.project, "old.log"), "utf8"), "a b.ts\n");
 });

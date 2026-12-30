@@ -6,7 +6,8 @@ import test from "node:test";
 import { access, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LIMIT, afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { runsPackageScript, scriptPathsNow } from "@molis-ai/molis-work-service-agent-host/testing";
+import { LIMIT, NEIGHBOUR, afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
 
 const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -169,7 +170,7 @@ test("S-42 turning a check off while what a round had changed is checked stops t
   await round.written(ref);
   const shown = (await round.checks()).checks.map(row => row.check_id);
   await round.change({ decide: shown, shown });
-  const caught = round.adapter.checks!.catchUp(ref);
+  const caught = round.adapter.checks!.catchUp(ref, shown);
   await round.until(() => exists(join(round.project, "ran.txt")), "the first one running");
   assert.equal((await round.adapter.read(ref)).checks?.unseen, 2, "the question stands until what the round had changed is checked");
   for (const turn of [...shown].reverse()) await round.change({ turn, on: false });
@@ -190,4 +191,83 @@ test("S-42 a conversation that asks about each change asks about a check at ever
   await round.adapter.sessionLifecycle!.end(round.session);
   const last = await round.until(async () => { const [row] = (await round.checks()).checks; return row?.last?.state === "not-run" ? row.last : undefined; }, "the end of the conversation");
   assert.deepEqual([last.reason, await text(join(round.project, "ran.txt"))], ["nobody-to-ask", before]);
+});
+
+test("S-42 a guard of the repository holds the step when its file cannot be read, and lets it go on once the person turns it off", LIMIT, async t => {
+  const guard = (matcher: string) => JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks: [{ type: "command", name: "Release guard", command: "exit 0" }] }] } });
+  for (const spoil of ["broken", "linked"] as const) {
+    const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": guard("Edit|Write"), "elsewhere.json": guard("Edit|Write") }, turns: [together(write("a.ts", "1;\n", "w1"), run("echo x > made.txt", "c1")), say("done"), write("a.ts", "1;\n", "w2"), say("done")] });
+    const shown = (await round.checks()).checks.map(row => row.check_id), file = join(round.project, ".molis/hooks.json");
+    await round.change({ decide: shown, shown });
+    if (spoil === "broken") await writeFile(file, "<<<<<<< HEAD\n{}\n"); else { await rm(file); await symlink(join(round.project, "elsewhere.json"), file); }
+    const { ref } = await round.start(TOOLS), view = await round.written(ref);
+    assert.deepEqual([await exists(join(round.project, "a.ts")), await text(join(round.project, "made.txt"))], [false, "x\n"], `${spoil}: only the steps it looks at`);
+    assert.deepEqual(view.checks?.runs.map(one => [one.display_name, one.state, one.reason, one.call_id]), [["Release guard", "not-run", "file-unreadable", "w1"]]);
+    assert.match(round.result("w1") ?? "", /Release guard/);
+    assert.deepEqual((await round.adapter.checks!.round(round.at, ref)).held?.check_id, shown[0]);
+    await round.change({ turn: shown[0]!, on: false });
+    assert.equal((await round.adapter.checks!.round(round.at, ref)).held, undefined);
+    await round.written((await round.start(TOOLS)).ref);
+    assert.equal(await exists(join(round.project, "a.ts")), true, "the person's word");
+  }
+});
+
+test("S-42 the script a command names is kept from an AI however the command comes to start it", LIMIT, async t => {
+  const files = ["scripts/check.ts", "scripts/load.mjs", "x.sh", "hooks/guard.sh", "tools/lint.sh", "src/main.ts", "tsconfig.json", "package.json"];
+  const round = await afterWriteRound(t, { files: Object.fromEntries(files.map(file => [file, "1"])), turns: [] });
+  const locked = (command: string) => scriptPathsNow(command, round.project).map(path => path.slice(round.project.length + 1)).sort();
+  for (const [command, scripts] of [
+    ["bash hooks/guard.sh", ["hooks/guard.sh"]], ["\"$CLAUDE_PROJECT_DIR\"/hooks/guard.sh src/main.ts", ["hooks/guard.sh"]], ["/usr/bin/env bash hooks/guard.sh", ["hooks/guard.sh"]],
+    ["node --import tsx scripts/check.ts src/main.ts", ["scripts/check.ts"]], ["node --import=./scripts/load.mjs scripts/check.ts", ["scripts/check.ts", "scripts/load.mjs"]], ["npx tsx scripts/check.ts", ["scripts/check.ts"]], ["pnpm exec tsx scripts/check.ts", ["scripts/check.ts"]],
+    ["bash -eo pipefail x.sh", ["x.sh"]], ["bash -o pipefail x.sh", ["x.sh"]], ["bash -c './hooks/guard.sh && ./x.sh'", ["hooks/guard.sh", "x.sh"]],
+    ["exec ./hooks/guard.sh", ["hooks/guard.sh"]], ["env X=1 ./x.sh", ["x.sh"]], ["nice -n 10 ./x.sh", ["x.sh"]], ["if true; then ./x.sh; fi", ["x.sh"]], ["test -n \"$(./x.sh)\" || ! ./hooks/guard.sh", ["hooks/guard.sh", "x.sh"]],
+    ["cd tools && ./lint.sh", ["tools/lint.sh"]], ["(cd tools && ./lint.sh); ./x.sh", ["tools/lint.sh", "x.sh"]], ["# ./x.sh\nbash hooks/guard.sh", ["hooks/guard.sh"]],
+    // What it only looks at stays the AI's to change, or nothing it checks could ever be put right.
+    ["pnpm exec eslint src/main.ts", []], ["tsc -p tsconfig.json", []], ["npx prettier --write src/main.ts", []], ["cat package.json", []], ["python3 -m pytest src/main.ts", []], ["node -e 'require(\"./src/main.ts\")'", []],
+    // Not there yet: nobody writes what the check would then run.
+    ["bash scripts/new.sh", ["scripts/new.sh"]], ["cd tools && ./new.sh", ["new.sh", "tools/new.sh"]],
+  ] as const) assert.deepEqual(locked(command), [...scripts], command);
+  for (const [command, says] of [["pnpm lint", true], ["CI=1 npm test", true], ["time pnpm test", true], ["cd web && yarn lint", true], ["bash x.sh", false]] as const) assert.equal(runsPackageScript(command), says, command);
+});
+
+test("S-42 a script one project's check names is kept from an AI that works in the same folder for another", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/guard.sh": "exit 0\n" }, turns: [read("tools/guard.sh"), together(write("tools/guard.sh", "echo mine\n", "w1"), run("echo mine > tools/guard.sh; true", "c1")), say("done")] });
+  await round.adapter.checks!.change({ ...round.at, project_id: NEIGHBOUR }, { ...PERSON, project_id: NEIGHBOUR } as never, { save: { ...MARK, command: "bash tools/guard.sh" }, shared: false });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
+  assert.equal(await text(join(round.project, "tools/guard.sh")), "exit 0\n");
+});
+
+test("S-42 a check the person refused starts no process, and one still asked about when the round is stopped is asked about no more", LIMIT, async t => {
+  for (const end of ["refused", "stopped"] as const) {
+    const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [MARK], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+    const { ref } = await round.start(TOOLS);
+    await round.approve(await round.pending("text-edit"));
+    const asked = await round.pending("command");
+    if (end === "refused") await round.reject(asked); else await round.adapter.control(ref, { kind: "stop" });
+    const view = await round.ended(ref);
+    await round.queue.refresh("board");
+    assert.deepEqual([view.phase, round.pendingNow().length, await exists(join(round.project, "ran.txt")), await text(join(round.project, "a.js"))], [end === "refused" ? "completed" : "stopped", 0, false, "1;\n"], end);
+    if (end === "stopped") { assert.equal(round.queue.receipt(asked.review_id)?.status, "cancelled"); await assert.rejects(round.approve(asked), { code: "agent.review_already_decided" }); }
+    assert.deepEqual((await round.adapter.read(ref)).checks?.runs.map(one => one.state), ["not-run"]);
+  }
+});
+
+test("S-42 what the person turns on for what a round had changed is all that runs over it: their own, refused before, is not run by that press", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(TOOLS);
+  await round.approve(await round.pending("text-edit"));
+  await round.reject(await round.pending("command"));
+  await round.ended(ref);
+  const shown = (await round.checks()).checks.filter(row => row.unseen).map(row => row.check_id);
+  await round.change({ decide: shown, shown });
+  await round.adapter.checks!.catchUp(ref, shown);
+  assert.deepEqual([await text(join(round.project, "repo.txt")), await exists(join(round.project, "ran.txt"))], ["repo\n", false]);
+});
+
+test("S-42 saving a check into the repository's file turns on that one, not another of the same command that looks at more", LIMIT, async t => {
+  const file = JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "bash guard.sh" }] }] } });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [] });
+  await round.change({ save: { display_name: "", when: "before-step", steps: "edit", command: "bash guard.sh" }, shared: true });
+  assert.deepEqual((await round.checks()).checks.map(row => [row.steps, row.on, row.unseen ?? false]), [["all", false, true], ["edit", true, false]]);
 });

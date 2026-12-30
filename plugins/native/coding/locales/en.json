@@ -11,7 +11,7 @@
     "coding.checks.not-run": "{name} did not run",
     "coding.checks.all-passed": "All checks passed",
     "coding.checks.stale": "Changed again since, so this is out of date",
-    "coding.checks.loosened": "The AI changed {files} in this turn, so a pass says less than it seems",
+    "coding.checks.loosened": "{files} changed during this turn, so the command may do something else now",
     "coding.checks.tally": {
       "plural_arg": "count",
       "forms": {
@@ -26,9 +26,10 @@
         "other": "{count} repository checks did not run"
       }
     },
-    "coding.checks.unseen-why": "Waiting for you to look",
+    "coding.checks.unseen-why": "They were not on during this turn",
     "coding.checks.blind": "Files changed by commands were not checked",
     "coding.checks.blind-why": "The folder is not a Git repository, so what changed can't be told",
+    "coding.checks.blind-unknown": "What the commands changed could not be told",
     "coding.checks.stopped-step": "Stopped by “{name}”: {said}",
     "coding.checks.held-step": "“{name}” could not run, so this step is on hold: {reason}",
     "coding.checks.see-setting": "See settings",

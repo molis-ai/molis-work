@@ -7,7 +7,7 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { WORKSPACE_COMMAND_KIND, type BatchCheckContext, type CheckCommand, type ExactRef, type HookContext, type HookVerdict, type ModelEvent, type ResolveBatchChecks, type Runtime } from "@prologue/sdk";
 import { checkInput, checkProgram, runsPackageScript, scriptPathsNow } from "../checks/command-line.js";
-import { checkIsOn, checkOfRevoked, checkPermission, createFolderChecksStore, repositoryChecks, repositoryChecksNow, unseenHooks, type FolderChecksStore } from "../checks/folder-checks.js";
+import { checkIsOn, checkOfRevoked, checkPermission, createFolderChecksStore, repositoryChecks, repositoryChecksNow, seenAndOn, unseenHooks, type FolderChecksStore, type KeptChecks, type SeenCheck } from "../checks/folder-checks.js";
 import { hookToolName, looksAtStep } from "../checks/hooks-file.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { ReviewPermission } from "../review-decisions.js";
@@ -67,9 +67,9 @@ interface Held {
 /** The checks of one reply, which run one after another. */
 interface Batch { readonly place: Place; readonly held: Held[]; readonly before: Map<string, string | undefined>; closed: boolean }
 
-/** What a round keeps between its replies. */
+/** What a round keeps between its replies. `by_commands`: of what was touched, what only the folder told; `unread`: said once that the hooks file cannot be read. */
 interface RoundMemory {
-  state?: Promise<FolderState | undefined>; stale: boolean; batch?: Batch; readonly touched: Set<string>;
+  state?: Promise<FolderState | "no-git" | undefined>; stale: boolean; batch?: Batch; readonly touched: Set<string>; readonly by_commands: Set<string>; unread?: true;
   /** The steps of the reply under way as the model asked for them, by call; those a check held back; and the commands that were checks. */
   readonly calls: Map<string, { readonly name: string; readonly input: unknown }>; readonly held: Set<string>; readonly commands: Set<string>;
 }
@@ -123,7 +123,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const kept = () => store ??= createFolderChecksStore(deps.runtime());
   let closed = false;
   const waiting = new Map<string, Held>(), rounds = new Map<string, RoundMemory>(), folders = createKeyedQueue();
-  const memory = (run: string) => { let held = rounds.get(run); if (!held) rounds.set(run, held = { stale: false, touched: new Set(), calls: new Map(), held: new Set(), commands: new Set() }); return held; };
+  const memory = (run: string) => { let held = rounds.get(run); if (!held) rounds.set(run, held = { stale: false, touched: new Set(), by_commands: new Set(), calls: new Map(), held: new Set(), commands: new Set() }); return held; };
   const isOn = (place: Pick<Place, "project" | "workspace">, id: string) => checkIsOn(permissions, place.project, place.workspace, id);
 
   /** Asked again every time: a folder taken back from the project is checked by nothing any more. */
@@ -134,11 +134,15 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     return workspace ? { project: project!, workspace, folder: folder!, session, run, ...(attempt!.frozen.directories?.review_each_change ? { each: true as const } : {}) } : undefined;
   };
 
-  const activeChecks = async (place: Place, when: AgentCheck["when"]): Promise<AgentCheck[]> => {
-    const [{ own }, repository] = await Promise.all([kept().read(place.project, place.workspace), repositoryChecks(place.folder)]);
-    const all = new Map([...own, ...repository.hooks.flatMap(({ check, problem }) => problem ? [] : [check])].map(check => [check.check_id, check]));
-    return [...all.values()].filter(check => check.when === when && isOn(place, check.check_id));
+  /** The folder's checks as they stand now: those that are on by their moment, and how many of the repository's around a step or a change wait for the person. */
+  const checksOf = async (place: Place) => {
+    const [known, repository] = await Promise.all([kept().read(place.project, place.workspace), repositoryChecks(place.folder)]);
+    const all = new Map([...known.own, ...repository.hooks.flatMap(({ check, problem }) => problem ? [] : [check])].map(check => [check.check_id, check]));
+    const on = (when: AgentCheck["when"]): AgentCheck[] => [...all.values()].filter(check => check.when === when && isOn(place, check.check_id));
+    return { known, repository, on, waits: unseenHooks(repository, known, id => isOn(place, id)).filter(({ check }) => check.when === "before-step" || check.when === "after-changes").length };
   };
+  /** A check of the repository by what the person saw of it, while its file cannot be read. */
+  const seenCheck = ({ place: _place, ...seen }: SeenCheck, when: AgentCheck["when"]): AgentCheck => ({ ...seen, when, origin: "repository" });
 
   const factsOf = (held: Pick<Held, "id" | "place" | "check">, more: Readonly<Record<string, unknown>>) => ({
     session_id: held.place.session, cwd: held.place.folder, hook_event_name: EVENT[held.check.when], permission_mode: "default", ...more, molis: { [MARK]: held.id, check: held.check.display_name } });
@@ -163,7 +167,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 
   const recordOf = (held: Held, over: Pick<AgentCheckRun, "state"> & Partial<AgentCheckRun>): AgentCheckRun => ({
-    run_id: held.id, check_id: held.check.check_id, display_name: held.check.display_name, when: held.check.when, origin: held.check.origin, files: held.files.slice(0, FILES_NAMED),
+    run_id: held.id, check_id: held.check.check_id, display_name: held.check.display_name, when: held.check.when, origin: held.check.origin, ...(held.check.when === "after-changes" ? { pace: held.check.pace ?? "batch" } : {}), files: held.files.slice(0, FILES_NAMED),
     ...(held.call_id ? { call_id: held.call_id } : {}), ...(held.loosened_by?.length ? { loosened_by: held.loosened_by } : {}), at: held.at, ...over });
 
   const finish = async (held: Held, over: Pick<AgentCheckRun, "state"> & Partial<AgentCheckRun>) => {
@@ -180,8 +184,10 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     if (receipt.cancelled) return { state: "not-run", reason: "cancelled", ...said };
     if (receipt.exitCode === undefined) return { state: "not-run", reason: "not-started", ...said };
     if (receipt.exitCode === NOT_FOUND || receipt.exitCode === CANNOT_RUN) return { state: "not-run", reason: "program-missing", ...said };
+    const answer = receipt.exitCode === 0 && (held.check.when === "before-step" || held.check.when === "after-changes") ? saidByHook(receipt.stdout) : {};
+    // Claude Code's scripts may end with 0 and say in their answer that it did not pass: then the number says nothing.
+    if (held.check.when === "after-changes" && answer.stops !== undefined) return { state: "failed", ...(answer.stops || output ? { output: tail(answer.stops || output) } : {}) };
     if (held.check.when !== "before-step") return { state: receipt.exitCode === 0 ? "passed" : "failed", ...said };
-    const answer = receipt.exitCode === 0 ? saidByHook(receipt.stdout) : {};
     if (answer.rewrites) return { state: "not-run", reason: "asks-to-rewrite", ...said };
     if (answer.asks !== undefined) held.asks = answer.asks;
     if (answer.stops !== undefined) return { state: "stopped-step", ...said, ...(answer.stops ? { output: tail(answer.stops) } : {}) };
@@ -220,7 +226,10 @@ export function createRoundChecks(deps: RoundCheckDeps) {
         const now = await digestOf(held.place.folder, file);
         if (now !== digest) { held.batch.before.set(file, now); changed.push(file); }
       }
-      await finish(held, { ...resultOf(held, ended), ...(changed.length ? { changed } : {}), ms: Date.now() - from });
+      const result = resultOf(held, ended);
+      await finish(held, { ...result, ...(changed.length ? { changed } : {}), ms: Date.now() - from });
+      // The runtime goes by the number alone, and what goes back to the model has to say the same as the record.
+      if (result.state === "failed" && receipt.exitCode === 0) return { ...receipt, exitCode: STOPS };
       // The model reads the limit as the check's own; the runtime's words for its own limit would name another number.
       return late && !held.stopped ? { ...receipt, exitCode: TIMED_OUT, cancelled: false, timedOut: false,
         stderr: [receipt.stderr, fillPrompt(TOOL_PROMPTS.checksLate.body, { seconds: Math.round(limit! / 100) / 10 })].filter(Boolean).join("\n") } : receipt;
@@ -248,13 +257,15 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     await active.steer(hostNote(CHECKS_CHANGED_FILES, { source: "checks", files }), CHECKS_CHANGED_FILES, { note: { notice: "host-note" } }).catch(() => undefined);
   };
 
+  const loosened = (check: AgentCheck, manifests: readonly string[]) => manifests.length && runsPackageScript(check.command) ? { loosened_by: manifests } : {};
   const matches = (check: AgentCheck, file: string) => !check.files?.length || check.files.some(ending => file.endsWith(ending));
 
-  /** What commands of this reply changed, by the folder before and after them. `undefined`: this folder cannot be compared. */
-  const changedByCommands = async (place: Place, memo: RoundMemory): Promise<string[] | undefined> => {
-    const before = await memo.state, now = await ports?.folderState?.(place.folder);
+  /** What commands of this reply changed, by the folder before and after them, or why this folder cannot be compared. */
+  const changedByCommands = async (place: Place, memo: RoundMemory): Promise<readonly string[] | "no-git" | "unknown"> => {
+    const before = await memo.state, now = before === "no-git" ? before : await ports?.folderState?.(place.folder).catch(() => undefined);
     memo.state = Promise.resolve(now); memo.stale = true;
-    if (!before || !now) return undefined;
+    if (now === "no-git") return "no-git";
+    if (!before || before === "no-git" || !now) return "unknown";
     return [...new Set([...before.keys(), ...now.keys()])].filter(file => before.get(file) !== now.get(file));
   };
 
@@ -266,21 +277,25 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     try { await given.beforeDispatch?.(); } catch { return { unchecked: toolReply(TOOL_PROMPTS.checksRound, select) }; }
     const place = await placeOf(session, run);
     if (!place) return await hadChecks(session) ? { unchecked: toolReply(TOOL_PROMPTS.checksWorkspace, select) } : [];
-    const byCommands = about.commands ? await changedByCommands(place, memo) : [];
-    const files = [...new Set([...about.changes.map(change => posix.normalize(change.path)), ...byCommands ?? []])];
+    const { on, waits, repository, known } = await checksOf(place), checks = on("after-changes");
+    // The folder is gone through only where something looks at it, or waits for the person to say it may.
+    const told = !about.commands || !checks.length && !waits ? [] : await changedByCommands(place, memo), byCommands = typeof told === "string" ? [] : told, blind = typeof told === "string" ? told : undefined;
+    const files = [...new Set([...about.changes.map(change => posix.normalize(change.path)), ...byCommands])];
     for (const file of files) memo.touched.add(file);
-    const [{ own: _own, ...rest }, repository] = await Promise.all([kept().read(place.project, place.workspace), repositoryChecks(place.folder)]);
-    const unseen = unseenHooks(repository, { own: _own, ...rest }, id => isOn(place, id)).filter(({ check }) => check.when === "before-step" || check.when === "after-changes").length;
-    const checks = await activeChecks(place, "after-changes");
-    // Asked for as long as the round has changed anything, not only by the reply that did.
-    await mark(place, { unseen: memo.touched.size ? unseen : 0, blind: byCommands === undefined && checks.length > 0 });
+    for (const file of byCommands) memo.by_commands.add(file);
+    // Asked for as long as the round has changed anything, or may have, and not only by the reply that did.
+    await mark(place, { unseen: memo.touched.size || blind ? waits : 0, blind, by_commands: [...memo.by_commands] });
+    if (repository.broken && !memo.unread && files.length) {
+      memo.unread = true;
+      for (const one of seenAndOn(known, "PostToolUse", id => isOn(place, id))) await finish(hold(place, seenCheck(one, "after-changes"), { files }), { state: "not-run", reason: "file-unreadable" });
+    }
     if (!files.length || !checks.length) return [];
     about.signal.throwIfAborted();
     const batch: Batch = { place, held: [], before: new Map(await Promise.all(files.map(async file => [file, await digestOf(place.folder, file)] as const))), closed: false };
     memo.batch = batch;
     const manifests = [...memo.touched].filter(file => posix.basename(file) === "package.json"), commands: CheckCommand[] = [];
     const add = (check: AgentCheck, looked: readonly string[], file?: string) => {
-      const held = hold(place, check, { files: looked, batch, ...(runsPackageScript(check.command) && manifests.length ? { loosened_by: manifests } : {}) });
+      const held = hold(place, check, { files: looked, batch, ...loosened(check, manifests) });
       const command = commandOf(held, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: looked.map(one => join(place.folder, one)) }, file);
       batch.held.push(Object.assign(held, { call_id: about.receiptKeyOf(commands.length).replace(/:checks:\d+$/u, "") }));
       commands.push(command);
@@ -297,15 +312,17 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   /** Whether a round that has lost its folder had anything looking at it: only then is there something to tell the model. */
   const hadChecks = async (session: string) => Boolean((await index.read(session))?.attempts.at(-1)?.checks?.runs.length);
 
-  const mark = async (place: Place, { unseen, blind }: { readonly unseen: number; readonly blind: boolean }) => {
+  const mark = async (place: Place, said: { readonly unseen: number; readonly blind?: "no-git" | "unknown" | undefined; readonly by_commands: readonly string[] }) => {
     if (!place.run) return;
+    // Kept only while there is something to make up for. More than can be named is said to be unknown, never left out in silence.
+    const { unseen } = said, by_commands = unseen ? said.by_commands.slice(0, COMMAND_FILES_KEPT) : [], blind = said.blind ?? (unseen && said.by_commands.length > COMMAND_FILES_KEPT ? "unknown" : undefined);
     let now: AgentRoundChecks | undefined;
     await index.update(place.session, saved => {
       const attempt = saved.attempts.find(item => item.run_id === place.run), checks = attempt?.checks;
-      if (!attempt || (checks?.unseen ?? 0) === unseen && (!blind || checks?.blind)) return;
+      if (!attempt || (checks?.unseen ?? 0) === unseen && (!blind || checks?.blind) && (checks?.by_commands?.length ?? 0) === by_commands.length) return;
       // The same record says both what ran and what did not, so it is written only when it says something else.
-      const { unseen: _was, ...held } = checks ?? { runs: [] };
-      attempt.checks = { ...held, ...(unseen ? { unseen } : {}), ...(blind ? { blind: true as const } : {}) };
+      const { unseen: _was, by_commands: _files, ...held } = checks ?? { runs: [] };
+      attempt.checks = { ...held, ...(unseen ? { unseen } : {}), ...(blind && !held.blind ? { blind } : {}), ...(by_commands.length ? { by_commands } : {}) };
       now = structuredClone(attempt.checks);
     });
     if (now) for (const listen of state.checkListeners) listen(place.run, now);
@@ -363,19 +380,31 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     await closeBatch(memo);
     const place = await placeOf(origin.session, origin.run), root = state.runRoots.get(origin.run);
     if (!place || !root) return allow;
-    if (hookToolName(toolName) === "Bash" && ports?.folderState && (memo.stale || !memo.state) && (await activeChecks(place, "after-changes")).length) {
+    const { on, waits, repository, known } = await checksOf(place);
+    if (hookToolName(toolName) === "Bash" && ports?.folderState && (memo.stale || !memo.state) && (waits || on("after-changes").length)) {
       // What this command changes is read off the folder as it stands before it.
       memo.stale = false;
       await (memo.state = ports.folderState(place.folder).catch(() => undefined));
     }
     const { facts, files, file } = stepFacts(place, toolName!, input), select = state.activeRuns.get(origin.run)?.selectPrompt;
+    const about = { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }, holds = ({ display_name }: Pick<AgentCheck, "display_name">, reason: AgentCheckReason): HookVerdict => {
+      if (origin.toolCall) memo.held.add(origin.toolCall);
+      return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: display_name, reason }) };
+    };
+    // A guard the person turned on does not stop guarding because its file cannot be read: whether the step may go on is what nobody can say now (S-42).
+    if (repository.broken) for (const one of seenAndOn(known, "PreToolUse", id => isOn(place, id))) {
+      if (!looksAtStep(one, toolName!)) continue;
+      const guard = seenCheck(one, "before-step");
+      await finish(hold(place, guard, about), { state: "not-run", reason: "file-unreadable" });
+      return holds(guard, "file-unreadable");
+    }
     let asks: string | undefined;
-    for (const check of await activeChecks(place, "before-step")) {
+    for (const check of on("before-step")) {
       if (!looksAtStep(check, toolName!)) continue;
-      const held = hold(place, check, { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }), run = await runAlone(held, root, facts, file);
-      if (origin.toolCall && (run.state === "stopped-step" || run.state === "not-run")) memo.held.add(origin.toolCall);
+      const held = hold(place, check, about), run = await runAlone(held, root, facts, file);
+      if (origin.toolCall && run.state === "stopped-step") memo.held.add(origin.toolCall);
       if (run.state === "stopped-step") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksStopped, select), { name: check.display_name, said: run.output ?? "" }) };
-      if (run.state === "not-run") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: check.display_name, reason: run.reason ?? "not-started" }) };
+      if (run.state === "not-run") return holds(check, run.reason ?? "not-started");
       if (held.asks !== undefined) asks ??= held.asks || check.display_name;
     }
     if (asks === undefined) return allow;
@@ -384,16 +413,25 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     return { kind: "ask", why: asks };
   };
 
+  /** Roots taken for checks outside a round's own, and whom what runs there answers to: the network asks by the root. */
+  const roots = new Map<string, Place>();
+  const atOwnRoot = async <T>(place: Place, work: (root: ExactRef<"authorized-root">) => Promise<T>): Promise<T> => {
+    const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
+    roots.set(root.id, place);
+    try { return await work(root); } finally { roots.delete(root.id); }
+  };
+
   /** Runs what the person has at a moment the AI is not held to; nothing waits for it and nothing comes of it for the model. */
   const onlyRun = async (place: Place, root: ExactRef<"authorized-root"> | undefined, when: "step-failed" | "conversation" | "stopped", facts: Readonly<Record<string, unknown>>, fits: (check: AgentCheck) => boolean = () => true) => {
-    const checks = (await activeChecks(place, when)).filter(fits);
+    const checks = (await checksOf(place)).on(when).filter(fits);
     if (!checks.length) return;
-    const at = root ?? (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
-    for (const check of checks) { if (closed) return; await runAlone(hold(place, check, { files: [], apart: true }), at, facts); }
+    const work = async (at: ExactRef<"authorized-root">) => { for (const check of checks) { if (closed) return; await runAlone(hold(place, check, { files: [], apart: true }), at, facts); } };
+    await (root ? work(root) : atOwnRoot(place, work));
   };
-  /** The folders of live rounds, and the person's own checks of each as they are kept now: what may not change is asked for in one tick. */
-  const guards = new Map<string, Place>(), ownNow = new Map<string, readonly AgentCheck[]>();
-  const keyOf = ({ project, workspace }: Pick<Place, "project" | "workspace">) => `${project}\0${workspace}`;
+  /** The folders of live rounds, and what every project keeps of each as it is now: what may not change is asked for in one tick. */
+  const guards = new Map<string, Place>(), keptNow = new Map<string, Map<string, KeptChecks>>();
+  /** Runs under way that make up for what a round had changed before the person turned its checks on. */
+  const catching = new Map<string, { readonly checks: ReadonlySet<string>; readonly done: Promise<void> }>();
   const alone = new Set<Promise<unknown>>();
   const aside = (work: Promise<unknown>) => { const done = work.catch(() => undefined).finally(() => alone.delete(done)); alone.add(done); };
 
@@ -462,18 +500,21 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     /** What no tool and no command of an AI may change: every live round's `hooks.json`, and the scripts the checks that are on name. */
     readOnlyPaths(): readonly string[] {
       const paths = new Set<string>();
-      for (const place of new Map([...guards.values()].map(one => [one.folder, one])).values()) {
-        paths.add(join(place.folder, MOLIS_HOOKS_FILE));
-        for (const check of [...ownNow.get(keyOf(place)) ?? [], ...repositoryChecksNow(place.folder).hooks.map(hook => hook.check)]) {
-          if (isOn(place, check.check_id)) for (const script of scriptPathsNow(check.command, place.folder)) paths.add(script);
+      for (const { folder, workspace } of new Map([...guards.values()].map(one => [one.folder, one])).values()) {
+        paths.add(join(folder, MOLIS_HOOKS_FILE));
+        const there = repositoryChecksNow(folder).hooks.map(hook => hook.check);
+        // The allow is each project's own, and the script is the same file for all of them. What was seen counts too: its file may be broken right now.
+        for (const [project, { own, seen }] of keptNow.get(workspace) ?? []) for (const check of [...own, ...seen, ...there]) {
+          if (isOn({ project, workspace }, check.check_id)) for (const script of scriptPathsNow(check.command, folder)) paths.add(script);
         }
       }
       return [...paths];
     },
-    /** The person's own checks of a folder changed: the rounds working there go by them from now on. */
-    changed(project: string, workspace: string, own: readonly AgentCheck[]) {
-      if (ownNow.has(keyOf({ project, workspace }))) ownNow.set(keyOf({ project, workspace }), own);
-    },
+    /** What a project keeps of a folder changed: the rounds working there go by it from now on. */
+    changed(project: string, workspace: string, now: KeptChecks) { keptNow.get(workspace)?.set(project, now); },
+    /** Whom what runs at a root taken for a check answers to. */
+    rootFor: (rootId: string): Pick<Place, "project" | "session"> | undefined => roots.get(rootId),
+    catching: (run: string): boolean => catching.has(run),
     /** Whom a check's own command answers to: its conversation, or, run by hand, only the project. */
     startedFor(commandId: string | undefined): Pick<Place, "project" | "session"> | undefined {
       for (const held of waiting.values()) if (commandId !== undefined && held.command === commandId) return held.place;
@@ -486,8 +527,11 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       const saved = await index.read(session), first = saved?.attempts.length === 1 && !saved.parent_run && !saved.continues && !saved.forked_from;
       const place = await placeOf(session, run);
       if (!place) return;
-      ownNow.set(keyOf(place), (await kept().read(place.project, place.workspace)).own);
-      guards.set(run, place);
+      const now = keptNow.get(place.workspace) ?? new Map<string, KeptChecks>();
+      // Placed first: what is changed while the rest is read finds its place, and is not read over.
+      guards.set(run, place); keptNow.set(place.workspace, now);
+      for (const [project, held] of await kept().everywhere(place.workspace)) if (!now.has(project)) now.set(project, held);
+      if (!now.has(place.project)) now.set(place.project, { own: [], seen: [] });
       if (first) aside(onlyRun(place, state.runRoots.get(run), "conversation", { source: "startup" }, check => check.edge !== "end"));
     },
     async roundEnded(run: string) {
@@ -497,7 +541,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       if (memo) await closeBatch(memo);
       const place = guards.get(run);
       guards.delete(run);
-      if (place && ![...guards.values()].some(one => keyOf(one) === keyOf(place))) ownNow.delete(keyOf(place));
+      if (place && ![...guards.values()].some(one => one.workspace === place.workspace)) keptNow.delete(place.workspace);
     },
     /** A conversation ended: its last tab was closed, or it was archived or deleted. Said once, until it is taken up again. */
     async conversationEnded(session: string) {
@@ -510,28 +554,39 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     },
     /** The person runs one now, on or not: their press is the yes for this one run. */
     async tryOnce(place: Omit<Place, "session" | "run">, check: AgentCheck, files: readonly string[]): Promise<AgentCheckRun> {
-      const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref, file = files[0], looked = check.pace === "file" ? files.slice(0, 1) : files;
+      const file = files[0], looked = check.pace === "file" ? files.slice(0, 1) : files, at: Place = { ...place, session: "" };
       const facts = check.when === "before-step" ? { tool_name: "Write", tool_input: { file_path: join(place.folder, file ?? "README.md"), content: "" } }
         : check.when === "after-changes" ? { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: looked.map(one => join(place.folder, one)) } : {};
-      return runAlone(hold({ ...place, session: "" }, check, { files: looked, asked: true }), root, facts, check.pace === "file" ? file : undefined);
+      return atOwnRoot(at, root => runAlone(hold(at, check, { files: looked, asked: true }), root, facts, check.pace === "file" ? file : undefined));
     },
-    /** What a finished round changed, checked now that the person turned the checks on. Written to that round. */
-    async catchUp(session: string, run: string, files: readonly string[]): Promise<void> {
-      const place = await placeOf(session, run);
-      if (!place) return;
-      if (files.length) {
-        const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
-        for (const check of await activeChecks(place, "after-changes")) {
-          const looked = files.filter(file => matches(check, file));
-          for (const some of check.pace === "file" ? looked.map(file => [file]) : looked.length ? [looked] : []) {
-            if (closed) return;
-            const file = check.pace === "file" ? some[0] : undefined;
-            await runAlone(hold(place, check, { files: some, pressed: true }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
+    /**
+     * What a finished round changed, looked at by the checks the person just turned on. Written to that round. Their press answers for these and no
+     * others: one of their own that is asked each time, or that they refused, is not run by it. A second ask waits for the first.
+     */
+    async catchUp(session: string, run: string, files: readonly string[], turnedOn: readonly string[]): Promise<void> {
+      let ids = turnedOn;
+      for (let going = catching.get(run); going; going = catching.get(run)) { const { checks, done } = going; await done.catch(() => undefined); ids = ids.filter(id => !checks.has(id)); }
+      if (!ids.length) return;
+      const work = async () => {
+        const place = await placeOf(session, run);
+        if (!place) return;
+        const manifests = files.filter(file => posix.basename(file) === "package.json"), checks = files.length ? (await checksOf(place)).on("after-changes").filter(check => ids.includes(check.check_id)) : [];
+        if (checks.length) await atOwnRoot(place, async root => {
+          for (const check of checks) {
+            const looked = files.filter(file => matches(check, file)), there = check.pace === "file" ? (await Promise.all(looked.map(async file => await digestOf(place.folder, file) === undefined ? [] : [[file]]))).flat() : looked.length ? [looked] : [];
+            for (const some of there) {
+              if (closed) return;
+              const file = check.pace === "file" ? some[0] : undefined;
+              await runAlone(hold(place, check, { files: some, pressed: true, ...loosened(check, manifests) }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
+            }
           }
-        }
-      }
-      // Said last: a page that reads the round meanwhile would take the question for answered and look no further for what came of it.
-      await mark(place, { unseen: 0, blind: false });
+        });
+        // Said last: a page that reads the round meanwhile would take the question for answered and look no further for what came of it.
+        if (!closed) await mark(place, { unseen: 0, by_commands: [] });
+      };
+      const done = work().finally(() => catching.delete(run));
+      catching.set(run, { checks: new Set(ids), done });
+      await done;
     },
     async close() {
       closed = true;
@@ -542,6 +597,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 }
 
+/** The most files changed by commands a round's record names, against one that grows without end (L5). */
+const COMMAND_FILES_KEPT = 500;
 /** How many of a check's files its record names; the count is the whole. */
 const FILES_NAMED = 50;
 const lastOf = ({ state, reason, exit_code, output, changed, at, ms, files }: AgentCheckRun): AgentCheckLast => ({ state, ...(reason ? { reason } : {}), ...(exit_code === undefined ? {} : { exit_code }), ...(output ? { output } : {}), ...(changed ? { changed } : {}), at, ...(ms === undefined ? {} : { ms }), files: files.length });

@@ -31,13 +31,15 @@ function withFileVariable(command: string): string {
   return out;
 }
 
-const namesFile = (check: Pick<AgentCheck, "command" | "pace" | "when">) => check.when === "after-changes" && check.pace === "file" && check.command.includes(FILE_PLACEHOLDER);
+/** The variable older hooks of Claude Code read the file from. */
+const OLD_VARIABLE = /\$\{?CLAUDE_FILE_PATHS\b/u;
+const namesFile = (check: Pick<AgentCheck, "command" | "pace" | "when">) => check.when === "after-changes" && check.pace === "file" && (check.command.includes(FILE_PLACEHOLDER) || OLD_VARIABLE.test(check.command));
 
 /** The program and arguments of one check. The same for every file and every round, so what the person allowed is this and nothing near it. */
 export function checkProgram(check: Pick<AgentCheck, "command" | "pace" | "when">): { readonly executable: "bash"; readonly argv: readonly string[] } {
   const root = `export CLAUDE_PROJECT_DIR="$PWD"`;
   return { executable: "bash", argv: ["-c", namesFile(check)
-    ? `${root}\nIFS= read -r -d '' MOLIS_FILE\n${withFileVariable(check.command)}`
+    ? `${root}\nIFS= read -r -d '' MOLIS_FILE\n${OLD_VARIABLE.test(check.command) ? "export CLAUDE_FILE_PATHS=\"$MOLIS_FILE\"\n" : ""}${withFileVariable(check.command)}`
     : `${root}\n${check.command}`] };
 }
 
@@ -47,54 +49,115 @@ export function checkInput(check: Pick<AgentCheck, "command" | "pace" | "when">,
   return `${namesFile(check) ? `${name}\0` : ""}${JSON.stringify(facts)}\n`;
 }
 
-/** Programs whose first plain argument is the script they run. Only ever makes more read-only. */
-const INTERPRETERS: ReadonlySet<string> = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish", "node", "bun", "deno", "tsx", "ts-node", "python", "python3", "ruby", "perl", "php", "source", "."]);
-/** Words of an interpreter's own that come before the script. */
-const RUN_WORDS: ReadonlySet<string> = new Set(["run"]);
+/**
+ * The command lines of programs that run a script, as those programs define them: which options take the next word, and which of these name code
+ * that runs too. Only ever makes more read-only.
+ */
+const INTERPRETERS: Readonly<Record<string, { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[] }>> = (() => {
+  const shell = { takes: ["-o", "+o", "-O", "+O"], loads: ["--rcfile", "--init-file"], inline: ["-c"] };
+  const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["-e", "--eval", "-p", "--print"] };
+  const python = { takes: ["-W", "-X"], inline: ["-c", "-m"] }, perl = { takes: ["-I", "-M"], inline: ["-e", "-E"] };
+  return { bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { inline: ["-c"] }, node, tsx: node, "ts-node": node, bun: node, deno: { takes: ["-c", "--config"], inline: ["eval"] },
+    python, python3: python, ruby: { takes: ["-I"], loads: ["-r"], inline: ["-e"] }, perl, php: { takes: ["-c", "-d"], inline: ["-r"] }, source: {}, ".": {} };
+})();
+/** Words that stand before a command and run it. */
+const KEYWORDS: ReadonlySet<string> = new Set(["then", "do", "else", "elif", "if", "while", "until", "!", "{"]);
+const WRAPPERS: ReadonlySet<string> = new Set(["exec", "command", "env", "time", "nohup", "nice", "sudo", "xargs", "eval", "npx", "bunx"]);
+const RUNNER_WORDS: Readonly<Record<string, readonly string[]>> = { pnpm: ["exec", "dlx"], npm: ["exec"], yarn: ["exec", "dlx"], uv: ["run"], poetry: ["run"], bundle: ["exec"] };
 const PACKAGE_RUNNERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun", "npx", "bunx"]);
+const ASSIGNS = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 
-/** A shell line as simple commands of plain words: quotes taken off, the project's folder resolved, anything computed left out as an unknown word. */
+/** A shell line as simple commands of plain words: quotes taken off, the project's folder resolved, what is substituted a command of its own. */
 function simpleCommands(command: string): string[][] {
-  const lines: string[][] = [[]];
+  const lines: string[][] = [[]], around: (string | undefined)[] = [];
   let word: string | undefined, quote: string | undefined;
   const source = command.replace(/\$\{?(?:CLAUDE_PROJECT_DIR|PWD)\}?/gu, ".");
-  const push = () => { if (word !== undefined) lines.at(-1)!.push(word); word = undefined; };
+  const push = () => { if (word !== undefined) lines.at(-1)!.push(word); word = undefined; }, next = () => { push(); lines.push([]); };
   for (let at = 0; at < source.length; at += 1) {
     const char = source[at]!;
-    if (quote) { if (char === quote) quote = undefined; else word = (word ?? "") + char; continue; }
+    if (quote === "\"" && char === "$" && source[at + 1] === "(") { around.push(quote); quote = undefined; next(); at += 1; continue; }
+    if (quote) { if (char === quote) quote = undefined; else if (char === "\\" && quote === "\"") { word = (word ?? "") + (source[at + 1] ?? ""); at += 1; } else word = (word ?? "") + char; continue; }
     if (char === "'" || char === "\"") { quote = char; word ??= ""; }
     else if (char === "\\") { word = (word ?? "") + (source[at + 1] ?? ""); at += 1; }
-    else if (/\s/u.test(char)) { push(); if (char === "\n") lines.push([]); }
-    else if (";|&()".includes(char)) { push(); lines.push([]); }
+    else if (char === "#" && word === undefined) { const end = source.indexOf("\n", at); next(); if (end < 0) break; at = end; }
+    else if (/\s/u.test(char)) { if (char === "\n") next(); else push(); }
+    else if (char === "(") { around.push(undefined); next(); }
+    else if (char === ")") { next(); quote = around.pop(); }
+    else if (";|&`".includes(char)) next();
     else word = (word ?? "") + char;
   }
   push();
   return lines.filter(words => words.length);
 }
 
-/** The words of a command that name the script it runs: the program itself where it is a path, or what an interpreter is given first. */
-function scriptWords(command: string): string[] {
-  return simpleCommands(command).flatMap(words => {
-    const at = words.findIndex(word => !/^[A-Za-z_][A-Za-z0-9_]*=/u.test(word));
-    const program = words[at];
-    if (program === undefined) return [];
-    if (program.includes("/") && !INTERPRETERS.has(basename(program))) return [program];
-    if (!INTERPRETERS.has(basename(program))) return [];
-    const script = words.slice(at + 1).find(word => !word.startsWith("-") && !RUN_WORDS.has(word));
-    return script === undefined ? [] : [script];
-  });
+/** What a simple command really starts, past the words that only stand before it. */
+function started(words: readonly string[]): readonly string[] {
+  let rest = words;
+  for (;;) {
+    const at = rest.findIndex(word => !ASSIGNS.test(word));
+    if (at < 0) return [];
+    rest = rest.slice(at);
+    const program = basename(rest[0]!), runs = Object.hasOwn(RUNNER_WORDS, program) && RUNNER_WORDS[program]!.includes(rest[1] ?? "");
+    if (KEYWORDS.has(rest[0]!)) { rest = rest.slice(1); continue; }
+    if (!runs && !WRAPPERS.has(program)) return rest;
+    // Its own options, and a number one of them takes, are no command.
+    const own = rest.slice(runs ? 2 : 1), first = own.findIndex(word => !word.startsWith("-") && !/^\d+$/u.test(word));
+    if (first < 0) return [];
+    rest = own.slice(first);
+  }
+}
+
+/** Reads as the place of a file, not as a program's or an option's name. */
+const isPlace = (word: string) => word.includes("/") || /\.[A-Za-z0-9]+$/u.test(word);
+
+/** The words of a command that name the scripts it runs, each with the folders it may be meant from. `there`: whether a word is a file from one of those. */
+function scriptWords(command: string, there: (word: string, from: readonly string[]) => boolean): { readonly word: string; readonly from: readonly string[] }[] {
+  const found: { word: string; from: readonly string[] }[] = [];
+  // Where a `cd` leads, and the folder it started in: a group of its own ends where it began, and which one holds is not worked out here.
+  let from: readonly string[] = ["."];
+  for (const words of simpleCommands(command)) {
+    const [program, ...args] = started(words);
+    if (program === undefined) continue;
+    const name = basename(program);
+    if (name === "cd" || name === "pushd") { const to = args.find(word => !word.startsWith("-")); if (to) from = [...new Set([...from.map(one => isAbsolute(to) ? to : join(one, to)), "."])]; continue; }
+    if (!Object.hasOwn(INTERPRETERS, name)) { if (program.includes("/")) found.push({ word: program, from }); continue; }
+    const { takes = [], loads = [], inline = [] } = INTERPRETERS[name]!;
+    for (let at = 0; at < args.length; at += 1) {
+      const word = args[at]!, cut = word.indexOf("="), option = word.startsWith("--") && cut > 0 ? word.slice(0, cut) : word;
+      if (inline.includes(option)) { if (option === "-c" && name.endsWith("sh") && args[at + 1] !== undefined) found.push(...scriptWords(args[at + 1]!, there)); break; }
+      if (loads.includes(option)) { const code = option === word ? args[at += 1] : word.slice(cut + 1); if (code !== undefined && isPlace(code)) found.push({ word: code, from }); continue; }
+      if (takes.includes(option)) { if (option === word) at += 1; continue; }
+      if (word.startsWith("-") || word.startsWith("+")) continue;
+      // An option nobody here knows may take the word after it: only one that is a file, or reads as one, is the script.
+      if (!there(word, from) && !isPlace(word)) continue;
+      found.push({ word, from });
+      break;
+    }
+  }
+  return found;
 }
 
 const insideOf = (root: string, real: string) => { const path = relative(root, real); return path && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) ? path.split(sep).join("/") : undefined; };
+
+const isFile = (path: string) => { try { return statSync(path).isFile(); } catch { return false; } };
+/** Each script the command names, as the places it may be at: where it is a file, that; where it is none, all of them. */
+function scriptPlaces(command: string, root: string): { readonly word: string; readonly at: readonly string[]; readonly there: boolean }[] {
+  const places = (word: string, from: readonly string[]) => [...new Set(from.map(one => resolve(root, one, word)))];
+  return scriptWords(command, (word, from) => places(word, from).some(isFile)).map(({ word, from }) => {
+    const all = places(word, from), files = all.filter(isFile);
+    return files.length ? { word, at: files, there: true } : { word, at: all, there: false };
+  });
+}
 
 /** The folder's own files the command names as scripts, by their real place in it. */
 export async function namedScripts(command: string, folder: string, limit: number): Promise<AgentCheckScript[]> {
   const root = await realpath(folder).catch(() => undefined), found = new Map<string, AgentCheckScript>();
   if (!root) return [];
-  for (const word of scriptWords(command)) {
-    const real = await realpath(resolve(root, word)).catch(() => undefined), path = real && insideOf(root, real);
+  for (const { at } of scriptPlaces(command, root)) for (const place of at) {
+    const real = await realpath(place).catch(() => undefined), path = real && insideOf(root, real);
     if (!real || !path || found.has(path) || !(await stat(real)).isFile()) continue;
-    found.set(path, { path, text: (await readFile(real, "utf8")).slice(0, limit) });
+    const text = await readFile(real, "utf8");
+    found.set(path, { path, text: text.slice(0, limit), ...(text.length > limit ? { omitted: text.length - limit } : {}) });
   }
   return [...found.values()];
 }
@@ -112,13 +175,11 @@ function placeToBe(path: string): string {
 export function scriptPathsNow(command: string, folder: string): string[] {
   let root: string;
   try { root = realpathSync(folder); } catch { return []; }
-  return scriptWords(command).flatMap(word => {
-    const wanted = resolve(root, word);
-    let real: string | undefined;
-    try { real = realpathSync(wanted); if (!statSync(real).isFile()) return []; } catch { real = PLAIN_PATH.test(word) ? placeToBe(wanted) : undefined; }
+  return [...new Set(scriptPlaces(command, root).flatMap(({ word, at, there }) => at.flatMap(place => {
+    const real = there ? realpathSync(place) : PLAIN_PATH.test(word) ? placeToBe(place) : undefined;
     return real && insideOf(root, real) ? [real] : [];
-  });
+  })))];
 }
 
 /** Whether what the command does is written in the folder's `package.json`, which a round may change. */
-export const runsPackageScript = (command: string): boolean => simpleCommands(command).some(words => PACKAGE_RUNNERS.has(basename(words.find(word => !/^[A-Za-z_][A-Za-z0-9_]*=/u.test(word)) ?? "")));
+export const runsPackageScript = (command: string): boolean => simpleCommands(command).some(words => { const at = words.findIndex(word => !ASSIGNS.test(word) && !KEYWORDS.has(word)); return [words[at], started(words)[0]].some(word => word !== undefined && PACKAGE_RUNNERS.has(basename(word))); });

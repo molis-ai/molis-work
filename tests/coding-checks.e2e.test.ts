@@ -14,9 +14,10 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 
-// It takes a moment, so the page reads the conversation again while it runs.
-const LINT = "sleep 3; file=$(node -p 'JSON.parse(require(\"fs\").readFileSync(0)).tool_input.file_path'); grep -q TODO \"$file\" && { echo \"$file: leaves a TODO\" >&2; exit 1; }; exit 0";
+// It goes on once the test lets it, so what the page does meanwhile is seen.
+const LINT = "until [ -f .go ]; do sleep 0.1; done; file=$(node -p 'JSON.parse(require(\"fs\").readFileSync(0)).tool_input.file_path'); grep -q TODO \"$file\" && { echo \"$file: leaves a TODO\" >&2; exit 1; }; exit 0";
 const hooks = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", name: "Page rules", command: LINT }] }] } });
 
 // 115-3: what a conversation says of the person's checks. The card that asks about the repository's is the shell's own, over a place Coding keeps:
@@ -62,11 +63,13 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     const host = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID), lang = process.env.MOLIS_WORK_SHOT_LANG ?? "en";
-    await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent("/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID) });
-    const link = '[data-coding-session="' + session.session_id + '"]';
-    await frame.waitFor(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`, 90_000);
-    await frame.click(link);
-    await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+    const link = '[data-coding-session="' + session.session_id + '"]', open = async () => {
+      await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent("/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID) });
+      await frame.waitFor(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`, 90_000);
+      await frame.click(link);
+      await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+    };
+    await open();
 
     // Nothing of the repository's ran, the round says so, and the platform asks under it with the whole command.
     const area = ".checks-area", control = (name: string) => `${area} [data-framed-control="${name}"]`;
@@ -79,8 +82,14 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await page.evaluate(`document.querySelector('${control("decide:all")}').click()`);
     assert.deepEqual((await list()).checks.map(row => row.on), [false]);
     await page.wait(`!document.querySelector('${control("decide:all")}').matches('[aria-disabled=true]')`);
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await new Promise(resolve => setTimeout(resolve, STEADY_MS + 200));
     await page.click(control("decide:all"));
+    // The page is opened again while the check runs: it goes on waiting for it, and what came of it is there.
+    const waiting = `document.querySelector('${area} [role=status]')?.checkVisibility()`;
+    await page.wait(waiting, { timeoutMs: 30_000 });
+    await open();
+    await page.wait(waiting, { timeoutMs: 30_000 });
+    await writeFile(join(home.directory, ".go"), "");
     await frame.waitFor("!document.querySelector('[data-coding-checks]') && /Page rules/.test(document.querySelector('[data-reading-key^=\"own-check:\"]')?.textContent ?? '')", 60_000)
       // The frame's own words say nothing of the shell's card or of what the Host did, and one of the two is where this went wrong.
       .catch(async cause => { throw new Error(JSON.stringify({ card: await page.evaluate(`document.querySelector('${area}')?.innerText ?? null`), round: (await adapter.read(first)).checks, on: (await list()).checks.map(row => row.on) }), { cause }); });
@@ -96,7 +105,7 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await round("Ship it.");
     await page.wait(`!!document.querySelector('${control("skip")}')?.checkVisibility()`, { timeoutMs: 60_000 });
     await shot("held");
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await new Promise(resolve => setTimeout(resolve, STEADY_MS + 200));
     await page.click(control("skip"));
     const written = async () => (await readFile(join(home.directory, "deploy/prod.yml"), "utf8").catch(() => "")) === "version: 2\n";
     for (let wait = 0; !(await written()); wait += 1) { assert.ok(wait < 300, "the step went on"); await new Promise(resolve => setTimeout(resolve, 100)); }

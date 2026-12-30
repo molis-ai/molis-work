@@ -194,9 +194,8 @@ function ownChecks(run: WriteRun, wrote: number): OwnCheck[] {
   for (const one of run.checks?.runs ?? []) {
     if (one.when !== "after-changes") continue;
     const kept = newest.get(one.check_id) ?? new Map<string, AgentCheckRun>();
-    // A check of all of them stands for all of them; one of each file, for that file.
-    kept.set(one.files.length === 1 ? one.files[0]! : "", one);
-    if (one.files.length !== 1) for (const key of kept.keys()) if (key !== "") kept.delete(key);
+    // A run of the whole batch stands for the whole, however few files set it off; one of each file, for that file.
+    kept.set(one.pace === "file" ? one.files[0] ?? "" : "", one);
     newest.set(one.check_id, kept);
   }
   return [...newest].map(([check_id, runs]) => {
@@ -242,4 +241,4 @@ export function ownCheckLines(own: readonly OwnCheck[]): readonly { readonly key
 /** What of the round's changes nothing of the person's looked at, and why. */
 export const uncheckedLines = (checks: AgentRoundChecks | undefined): readonly { readonly key: string; readonly name: string; readonly meta: string }[] => [
   ...(checks?.unseen ? [{ key: "unseen", name: uiText.text("coding.checks.unseen", { count: checks.unseen }), meta: uiText.text("coding.checks.unseen-why") }] : []),
-  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text("coding.checks.blind-why") }] : [])];
+  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text(checks.blind === "no-git" ? "coding.checks.blind-why" : "coding.checks.blind-unknown") }] : [])];

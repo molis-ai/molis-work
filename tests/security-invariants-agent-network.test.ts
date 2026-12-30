@@ -92,7 +92,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
     startBackgroundCommand: async ({ commandId }: { commandId: string }) => ({ commandId }), waitBackgroundCommand: () => new Promise(() => {}),
     cancelCommand: async (id: string) => { cancelled.push(id); ending.get(id)?.(); return true; } };
   const commands = followNetworkCommands(node as never, () => sandboxed, state);
-  const network = createRoundNetwork({ permissions, state, commands, sandboxed: () => sandboxed, conversationOf: board => board === "board-talk" ? "talk" : undefined,
+  const network = createRoundNetwork({ permissions, state, commands, sandboxed: () => sandboxed, checkAt: rootId => rootId === "root-by-hand" ? { project: PROJECT, session: "" } : rootId === "root-of-talk" ? { project: PROJECT, session: "talk" } : undefined, conversationOf: board => board === "board-talk" ? "talk" : undefined,
     index: { peek: (id: string) => saved.get(id), read: async (id: string) => saved.get(id), update: async (id: string, change: (value: any) => void) => { change(saved.get(id)); } } as never });
   const run = (id: string, commandId: string, network?: boolean) => commands.host.runCommand({ commandId, rootRef: root(`root-${id}`), ...(network ? { grants: { network } } : {}) } as never);
   const tool = (session: string, toolName: string, input: unknown = {}) => network.toolVerdict({ event: "tool-before", toolName, input, origin: { session, run: `run-${session}` } } as never).kind;
@@ -144,6 +144,9 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   // A person's check answers to the conversation it runs for as well; only one they run by hand, outside any, goes by the project's switch alone.
   for (const rootRef of [root("root-talk"), null]) assert.throws(() => network.starting({ rootRef }, { project: PROJECT, session: "talk" }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
   network.starting({ rootRef: null }, { project: PROJECT, session: "" });
+  // What such a check may reach follows the same switch: its own root is no round's, and it is not taken for one that has none.
+  assert.deepEqual([network.commandHosts(root("root-of-talk")), network.localPorts(root("root-of-talk"))], [[], false]);
+  assert.deepEqual([network.commandHosts(root("root-by-hand")), network.localPorts(root("root-by-hand"))], [DEVELOPMENT_PACKAGE_HOSTS, true]);
   sandboxed = true;
   network.starting({ rootRef: root("root-talk") });
   network.starting({ rootRef: null });

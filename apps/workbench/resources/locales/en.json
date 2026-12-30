@@ -6399,6 +6399,11 @@
     "workbench.assistant-view-html.turn-s-outcome-needs-checking": "This turn’s outcome needs verification",
     "workbench.assistant-view-html.waiting": "Waiting on you: ",
     "workbench.assistant-work-reads.check-executor-s-page": "Check the result on the page that ran the task",
+    "workbench.attention.in-progress": "In progress",
+    "workbench.attention.view-request": "View request",
+    "workbench.attention.view-task": "View task",
+    "workbench.attention.view-progress": "View progress",
+    "workbench.attention.needs-action": "Needs attention",
     "workbench.attention.background-command": "Background command",
     "workbench.attention.background-job": "Background job",
     "workbench.attention.n-background-n-not-finished": {

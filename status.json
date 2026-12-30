@@ -1,6 +1,6 @@
 {
-  "revision": "eee40febcc41655abe41b580aa598eaece7cb3e8",
-  "generatedAt": "2026-12-30T12:28:16Z",
+  "revision": "287429f8df831ae4d928f558fa92df163b1c9d7e",
+  "generatedAt": "2026-12-30T12:40:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9135,7 +9135,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/eee40febcc41655abe41b580aa598eaece7cb3e8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/287429f8df831ae4d928f558fa92df163b1c9d7e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10147,10 +10147,6 @@
     {
       "number": 4706,
       "title": "并发请求同一语言工具时只安装一次"
-    },
-    {
-      "number": 4711,
-      "title": "让 main 上先红的测试回绿：记忆删除声明、五条 :has() 选择器、英文单复数，其余用例跟上已合改动"
     },
     {
       "number": 4713,

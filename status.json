@@ -1,6 +1,6 @@
 {
-  "revision": "8e67a7c409b84b40477b09abd75c836475a26c1b",
-  "generatedAt": "2026-12-30T04:17:54Z",
+  "revision": "6365c2d1afb9373039fa7ae77299d6f12ff5f08e",
+  "generatedAt": "2026-12-30T04:30:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9103,7 +9103,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8e67a7c409b84b40477b09abd75c836475a26c1b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6365c2d1afb9373039fa7ae77299d6f12ff5f08e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10175,18 +10175,6 @@
     {
       "number": 4667,
       "title": "Coding：整理起稿和执行信息，支持逐轮审查、退回与验收"
-    },
-    {
-      "number": 4673,
-      "title": "恢复 SDK 中号按钮的共享高度规则，覆盖六处页面的鼠标和触屏操作"
-    },
-    {
-      "number": 4682,
-      "title": "问题记录测试覆盖从右栏回到主区后的列表刷新"
-    },
-    {
-      "number": 4683,
-      "title": "Coding 输入回归覆盖主页面选文件和独立问卷里的触控尺寸"
     },
     {
       "number": 4684,

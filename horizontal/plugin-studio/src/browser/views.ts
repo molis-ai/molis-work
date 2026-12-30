@@ -1,11 +1,12 @@
-import { renderCollapsible, renderSkeleton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, renderCollapsible, renderSkeleton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioDraft } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
-import type { StudioUse, StudioUses } from "../uses.js";
+import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
 import { connected, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt } from "./facts.js";
 import { esc, glyph, key, press, t } from "./page.js";
+import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** What the person is choosing before they start: kept on the page until they do, so nothing of it is decided by a press they take back. */
 export interface Picking { option?: string; readonly later: Set<string>; readonly rules: Record<string, string>; word?: string }
@@ -13,6 +14,7 @@ export interface Picking { option?: string; readonly later: Set<string>; readonl
 /** A line with a mark before it. */
 const line = (name: string, mark: string, body: string, end = ""): string => `<li ${key(name)}><span class="as-mark">${mark}</span><span class="as-line">${body}</span>${end ? `<span class="as-end">${end}</span>` : ""}</li>`;
 const DOT = "<i></i>";
+const linkTo = (href: string, label: string): string => `<a class="mw-btn mw-btn--ghost mw-btn--sm" href="${esc(href)}">${esc(label)}</a>`;
 const heading = (text: string, note = ""): string => `<div class="as-group"><span>${esc(text)}</span>${note ? `<span class="mw-num">${esc(note)}</span>` : ""}</div>`;
 const lead = (text: string, note?: string): string => `<h2 class="as-lead">${esc(text)}</h2>${note ? `<p class="as-note">${esc(note)}</p>` : ""}`;
 
@@ -55,8 +57,16 @@ function useLine(use: StudioUse, from: StudioUses["from"], asking: boolean): str
   const whose = use.reason === undefined ? use.provider : use.provider ?? use.title;
   const mark = lacks ? glyph("circle-alert") : on ? `<span class="as-pop">${glyph("check")}</span>` : DOT;
   return line(`use:${use.kind}:${use.id}`, mark, `${esc(use.reason ?? use.title ?? use.id)}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : ""}`,
-    asking && use.asked && from !== "installed" ? esc(t("plugin-builder.page.uses.asks")) : "");
+    lacks && use.settings ? linkTo(use.settings, t("plugin-builder.page.uses.connect")) : asking && use.asked && from !== "installed" ? esc(t("plugin-builder.page.uses.asks")) : "");
 }
+
+const OFFERS: Readonly<Record<StudioOffer["at"], readonly [icon: PluginIconName, words: string]>> = {
+  assistant: ["sparkles", "plugin-builder.page.offers.assistant"], file: ["paperclip", "plugin-builder.page.offers.file"], words: ["edit", "plugin-builder.page.offers.words"],
+  workflow: ["workflow", "plugin-builder.page.offers.workflow"], reminder: ["bell", "plugin-builder.page.offers.reminder"], search: ["search", "plugin-builder.page.offers.search"],
+};
+/** Where else in the workbench the person meets it from now on: what its own package offers there. */
+const offersView = (list: StudioUses | null): string => !list?.offers?.length ? "" : `<div ${key("offers")}>${heading(t("plugin-builder.page.offers"))}<ul class="as-lines">${list.offers.map(({ at, names }) =>
+  line(`offer:${at}`, glyph(OFFERS[at][0]), esc(t(OFFERS[at][1], { names: listArg(names.slice(0, 3)) })))).join("")}</ul></div>`;
 
 /** The one list of what it uses of the workbench, from choosing a way to the plugin in use. */
 export function usesView(list: StudioUses | null, { counting = false, asking = false }: { readonly counting?: boolean; readonly asking?: boolean } = {}): string {
@@ -94,7 +104,7 @@ function waitingView({ installed }: StudioFacts, { working, busy }: PanelState):
 function detailsView(facts: StudioFacts, stage: StudioStage): string {
   const { plan, qa, builds, uses } = facts, option = plan.plan?.options.find(one => one.id === plan.chosen.option), earlier = builds.slice(1);
   const body = (option ? `${heading(t("plugin-builder.page.details.way"))}<p class="as-line">${esc(option.title)}<span class="as-why">${esc(option.why)}</span></p>` : "")
-    + (stage === "make" || stage === "pick" || uses?.from === "plan" ? "" : usesView(uses))
+    + (stage === "make" || stage === "pick" || uses?.from === "plan" ? "" : usesView(uses) + (facts.installed ? `<div class="as-foot">${linkTo(`/settings/plugins?plugin=${facts.draft.plugin_uuid}`, t("plugin-builder.page.uses.manage"))}</div>` : ""))
     + (qa.requirements.length ? `${heading(t("plugin-builder.page.details.checks"))}<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, qa.version)).join("")}</ul>` : "")
     + (earlier.length ? `${heading(t("plugin-builder.page.details.earlier"))}<ul class="as-lines">${earlier.map(build => line(`build:${build.kept_id}`, glyph("history"), `${esc(build.words ?? t("plugin-builder.page.details.no-words"))}<span class="as-whose">${esc(format.date(build.created_at, "month-day-time"))}</span>`, press("back-to", t("plugin-builder.page.details.back-to"), { value: build.version }))).join("")}</ul>` : "")
     + `<div class="as-foot">${builds.length ? press("code", t("plugin-builder.page.code"), { icon: "code" }) : ""}${press("settings", t("plugin-builder.page.settings"))}${press("delete", t("plugin-builder.page.delete"))}</div>`;
@@ -128,7 +138,7 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
       + (busy === "sheet" ? "" : `<div class="as-buttons">${press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })}</div>`) + detailsView(facts, stage);
     case "trial": return now + waitingView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + wrong + `<div data-sheet ${key("sheet")}></div>`
       + (busy === "sheet" ? "" : `<div class="as-buttons">${press("keep", t("plugin-builder.page.trial.keep"), { variant: "primary", size: "md", loading: busy === "keep" })}${press("open-plugin", t("plugin-builder.page.open-plugin"))}</div>`) + lookAtView(facts) + detailsView(facts, stage);
-    case "kept": return now + waitingView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + `<div data-sheet ${key("sheet")}></div>` + `<div class="as-buttons">${press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" })}</div>` + detailsView(facts, stage);
+    case "kept": return now + waitingView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + `<div data-sheet ${key("sheet")}></div>` + `<div class="as-buttons">${press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" })}</div>` + offersView(facts.uses) + detailsView(facts, stage);
   }
 }
 

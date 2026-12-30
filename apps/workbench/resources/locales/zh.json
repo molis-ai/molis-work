@@ -11152,6 +11152,7 @@
     "workbench.tab-workspace-menus.split-down": "向下分屏",
     "workbench.tab-workspace-menus.split-right": "向右分屏",
     "workbench.tab-workspace-menus.tab-actions": "标签操作",
+    "workbench.tab-workspace-menus.what-it-uses": "用到什么",
     "workbench.tab-workspace-menus.ungroup": "取消分组",
     "workbench.tab-workspace-menus.unpin-tab": "取消固定标签",
     "workbench.tab-workspace-menus.value-1-tab": "1 张",

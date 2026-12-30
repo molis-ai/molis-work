@@ -2,7 +2,6 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,7 +13,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SandboxDraftRef, StudioRehearsal, StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxRef, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
-import { describeSqliteBaseline, describeSqliteSchema, readSnapshotFile } from "@molis-ai/molis-work-storage";
+import { describeSqliteBaseline, describeSqliteSchema, readSnapshotFile, readSqliteStore } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
@@ -284,15 +283,14 @@ function installedCopy(home: string, pluginUuid: string): InstalledRelease | und
 function schemaLeftUndone(library: string, manifest: PluginManifest): string[] {
   const declared = manifest.databases?.partition;
   if (!declared || !existsSync(library)) return [];
-  const db = new DatabaseSync(library, { readOnly: true });
-  try {
+  return readSqliteStore(library, db => {
     const { tables: has } = describeSqliteSchema(db), wants = describeSqliteBaseline(declared).tables;
     return Object.entries(wants).flatMap(([table, { columns }]) => {
       const here = has[table]?.columns ?? [], named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
       return [...columns.filter(({ name }) => !named.has(name)).map(({ name }) => `${table}.${name} is not there`),
         ...here.filter(({ name, notnull, default: fallback, pk }) => !wanted.has(name) && notnull && fallback === null && !pk).map(({ name }) => `${table}.${name} must still be filled`)];
     });
-  } finally { db.close(); }
+  });
 }
 
 /** What anyone can read of the plugin without giving anything, and without asking a model. */

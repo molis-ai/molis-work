@@ -64,12 +64,12 @@ export function threadView(rounds: readonly AgentRunView[]): string {
   return rounds.map(round => {
     const messages = everything.filter(({ run }) => run.run_id === round.ref.run_id), last = messages.filter(({ kind }) => kind === "assistant").at(-1)?.turn_id;
     let files = filesOf(round);
-    const said = messages.flatMap(({ kind, turn_id, sequence = 0, text }) => {
+    const said = messages.flatMap(({ kind, turn_id, sequence = 0, text, steer }) => {
       if (kind !== "user") return turn_id === last ? [{ sequence, html: `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>` }] : [];
       const html = saidView(text, turn_id, files);
       // The files came with what opened the turn.
       files = [];
-      return [{ sequence, html }];
+      return [{ sequence, html: steer ? `${html}<div class="as-receipt" data-receipt="${esc(turn_id)}" ${key(`${turn_id}:receipt`)}></div>` : html }];
     });
     for (const { call_id, sequence, text } of answersOf(round)) {
       const at = said.findIndex(one => one.sequence > sequence);
@@ -78,7 +78,19 @@ export function threadView(rounds: readonly AgentRunView[]): string {
     return said.map(one => one.html).join("");
   }).join("");
 }
-export const paintThread = (root: HTMLElement, rounds: readonly AgentRunView[]): boolean => paintReading(root, threadView(rounds));
+/** The workbench's one receipt for words said while a turn is on (`host.receipts`, 120-3), as the Assistant and Coding draw it: whether they were read, by the runtime's own record. */
+interface Receipts {
+  line(owner: Element, turn: AgentRunView["turns"][number], round: { readonly run_id: string; readonly awaiting_input?: readonly unknown[] }): HTMLElement | null;
+  release(owner: Element): void;
+}
+export const receiptsOf = (host: StudioHost): Receipts => (host as unknown as { readonly receipts: Receipts }).receipts;
+export function paintThread(root: HTMLElement, rounds: readonly AgentRunView[], receipts: Receipts): void {
+  paintReading(root, threadView(rounds));
+  for (const place of root.querySelectorAll<HTMLElement>("[data-receipt]")) for (const { ref: { run_id }, turns, awaiting_input } of rounds) {
+    const turn = turns.find(one => `${run_id}:${one.turn_id}` === place.dataset.receipt), line = turn && receipts.line(root, turn, { run_id, ...(awaiting_input ? { awaiting_input } : {}) });
+    if (line && line.parentElement !== place) place.replaceChildren(line);
+  }
+}
 
 /** The questions that wait for the person, each the platform's own card. */
 export function questionCards(host: StudioHost, root: HTMLElement, answer: (question: AskedQuestion, given: { readonly text?: string; readonly answers?: unknown }) => Promise<string | null>) {

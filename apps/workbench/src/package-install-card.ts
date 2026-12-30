@@ -159,7 +159,7 @@ const TILE = { wide: 52, narrow: 48 }, STRIP = { wide: 28, narrow: 22 };
 /** A tile with addresses: its name and note in a 36px row, then one 16px line per address (styles/package-install-area.ts `[data-addresses]`). */
 const LISTED = { wide: 56, narrow: 52 }, ADDRESS = 16;
 /** The folded line, and the tallest the sheet grows before its middle scrolls. */
-export const PACKAGE_INSTALL_HEIGHTS = { line: 48, loading: 168, max: { wide: 580, narrow: 640 } } as const;
+export const PACKAGE_INSTALL_HEIGHTS = { line: 48, loading: 168, max: { wide: 580, narrow: 620 } } as const;
 
 /** The author the package names; empty when it names none. */
 function packageAuthor(sheet: PackageInstallSheet): string {

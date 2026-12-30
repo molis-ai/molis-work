@@ -218,7 +218,7 @@ export function buildHostPlatformProviders(parts: {
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {
-    const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
+    const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
       lettersProvider(home, localHost, callerClient, resolveProject),

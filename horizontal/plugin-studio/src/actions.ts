@@ -306,7 +306,8 @@ export const pluginStudioActions = {
     "List what the plugin uses of the platform and of other plugins, with why, whether the person is asked for it on installing and whether it is offered now. It comes from the plan until there is a build, then from the package, and from the installed copy once there is one.", buildUuid,
     { type: "object", required: ["from", "uses"], properties: { from: { enum: ["plan", "package", "installed"] }, uses: { type: "array", items: { type: "object", required: ["kind", "id", "asked", "state", "available"], properties: {
       kind: { enum: ["permission", "action"] }, id: { type: "string" }, title: { type: "string" }, provider: { type: "string" }, reason: { type: "string" }, without: { type: "string" },
-      asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" } } } } } }),
+      asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" }, settings: { type: "string" } } } },
+      offers: { type: "array", items: { type: "object", required: ["at", "names"], properties: { at: { enum: ["assistant", "file", "words", "workflow", "reminder", "search"] }, names: { type: "array", items: { type: "string" } } } } } } }),
   buildsList: define<{ builds: StudioKeptBuild[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.builds.list", "query", "List a draft's builds",
     "List the draft's builds that worked, the latest first: when each was made, what the person had said and which views and actions it has.", buildUuid,
     { type: "object", properties: { builds: { type: "array", items: keptBuild } }, required: ["builds"] }),
@@ -657,9 +658,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { providers: [...providers.values()] };
     }),
     defineAction(pluginStudioActions.usesRead, async (caller, input) => {
-      const item = drafts.get(input.build_uuid), port = catalog();
-      return studioUses(plans.state(item.build_uuid).plan, drafts.manifest(item.build_uuid), port.installed(item.plugin_uuid),
-        { permission: name => port.permission(name), actions: await port.actions({ locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) }) });
+      const item = drafts.get(input.build_uuid), port = catalog(), installed = port.installed(item.plugin_uuid), call = { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) };
+      const uses = studioUses(plans.state(item.build_uuid).plan, drafts.manifest(item.build_uuid), installed, { permission: name => port.permission(name), actions: await port.actions(call) });
+      return installed ? { ...uses, offers: await port.offers(item.plugin_uuid, call) } : uses;
     }),
     defineAction(pluginStudioActions.buildsList, (_caller, input) => ({ builds: drafts.builds(input.build_uuid) })),
     // In line with what is sent to the draft, and with its team stopped: nobody writes into the folder while it is swapped.

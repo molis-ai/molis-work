@@ -13,11 +13,11 @@ import type { StudioPlanState } from "../plan.js";
 import type { StudioQaState } from "../qa.js";
 import type { StudioUses } from "../uses.js";
 import { drawingPad } from "./canvas.js";
-import { asked, type AskedQuestion, doingNow, latestRound, stageOf, type StudioFacts, type StudioStage, unread, working } from "./facts.js";
+import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, type StudioFacts, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
-import { followConversation, type Following, paintThread, questionCards, saidView } from "./talk.js";
+import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView } from "./talk.js";
 import { toolPane } from "./tool.js";
 import { codeView, EXAMPLE_INDEXES, exampleWords, openingView, panelView, type Picking, startView } from "./views.js";
 
@@ -48,7 +48,7 @@ interface Open {
 function studioPage(host: StudioHost): void {
   const root = host.root.querySelector<HTMLElement>("[data-agent-studio]");
   if (!root) return;
-  const call = studioCalls(host), { signal } = host.scope, failed = createFailureToast(root, host.scope);
+  const call = studioCalls(host), receipts = receiptsOf(host), { signal } = host.scope, failed = createFailureToast(root, host.scope);
   const region = (name: string) => root.querySelector<HTMLElement>(`[data-studio-${name}]`)!;
   const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), files: region("files") as HTMLInputElement };
   let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +72,8 @@ function studioPage(host: StudioHost): void {
     if (!isOpen(one)) return;
     one.facts = { draft, installed, session, waits, plan, qa, builds, uses: one.facts?.uses ?? null };
     const usesFor = JSON.stringify([builds[0]?.version, plan.plan?.uses, installed]);
-    if (one.usesFor !== usesFor) {
+    // What was missing may have been connected in the settings meanwhile.
+    if (one.usesFor !== usesFor || !working(one.facts, one.following.live) && one.facts.uses?.uses.some(missing)) {
       one.usesFor = usesFor;
       void call<StudioUses>("uses.read", { build_uuid }).then(uses => { if (isOpen(one) && one.usesFor === usesFor && one.facts) { one.facts = { ...one.facts, uses }; paint(one); } },
         error => { if (isOpen(one)) { one.usesFor = ""; failed(error, t("plugin-builder.page.failed.read")); } });
@@ -127,7 +128,7 @@ function studioPage(host: StudioHost): void {
     parts.work.toggleAttribute("data-beside", beside || one.code !== null);
     const following = parts.talk.scrollHeight - parts.talk.scrollTop - parts.talk.clientHeight < 80, turned = one.shown !== stage;
     one.shown = stage;
-    paintThread(parts.thread, roundsOf(one));
+    paintThread(parts.thread, roundsOf(one), receipts);
     paintReading(parts.panel, panelView(facts, { stage, working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) }));
     drawSketches(parts.panel, facts.plan.plan);
     one.questions.show(one.id, asked(facts, live).filter(question => !unread(question)));
@@ -234,7 +235,7 @@ function studioPage(host: StudioHost): void {
   function leave(): void {
     clearTimeout(timer);
     if (!open) return;
-    open.life.abort(); open.following.close(); open.questions.clear(); open.tool.close();
+    open.life.abort(); open.following.close(); open.questions.clear(); open.tool.close(); receipts.release(parts.thread);
     parts.thread.replaceChildren(); parts.panel.replaceChildren();
     open = null;
   }

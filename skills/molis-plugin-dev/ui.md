@@ -133,7 +133,7 @@ A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say wha
 
 ## Objects and host controls in your page
 
-To show an object from another surface in the current project, give it a connected element with room to display the view. Use the target's surface identifier and object ID. The host mounts the target directly, with its own access and lifetime. There is no nested workbench. Your page never receives the target's DOM, address or credentials.
+To show an object from another surface in the current project, give it a connected element with room to display the view. Use the target's surface identifier and object ID. The host mounts the target directly, with its own access and lifetime. There is no nested workbench. Your page never receives the target's DOM, address or credentials. What the person chooses to show you there comes from `view.mark("part" | "drawing", signal)`, called from a press on your page: the part they point at, or a picture with their drawing.
 
 ```js
 function showObject(host, place, { surface, itemId, title }, showError) {

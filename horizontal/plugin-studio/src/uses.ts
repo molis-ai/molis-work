@@ -15,7 +15,15 @@ export interface StudioCapability {
   readonly effect: string;
   /** Whether it can be called now, in the space the plugin would run in. */
   readonly available: boolean;
+  /** Where in the settings the person gets it back, while it cannot be called. */
+  readonly settings?: string;
   readonly input_schema: unknown;
+}
+
+/** Somewhere in the workbench that has a use for an installed plugin; for the assistant and workflows, what they can have it do, by the names the person sees. */
+export interface StudioOffer {
+  readonly at: "assistant" | "file" | "words" | "workflow" | "reminder" | "search";
+  readonly names: readonly string[];
 }
 
 /** What the Studio asks of the Host about the rest of Molis Work: it reads, and nothing here calls anything. */
@@ -23,6 +31,8 @@ export interface StudioCatalogPort {
   actions(call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioCapability[]>;
   /** A service of the platform's a plugin can declare, and whether the person is asked for it when they install; none for a name the platform does not have. */
   permission(permission: string): { readonly asked: boolean } | undefined;
+  /** Where the installed plugin can be used, by what its actions declare. */
+  offers(pluginUuid: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioOffer[]>;
   /** The installed copy of this plugin, whether it is on trial and which of its permissions the person has turned off; none when it is not installed. */
   installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly trial: boolean; readonly content: string; readonly off: readonly string[] } | undefined;
 }
@@ -42,11 +52,15 @@ export interface StudioUse {
   readonly state: "planned" | "written" | "added" | "on" | "off";
   /** The platform or another plugin offers it now. */
   readonly available: boolean;
+  /** Where in the settings it is got back, while it is not offered. */
+  readonly settings?: string;
 }
 
 export interface StudioUses {
   readonly from: "plan" | "package" | "installed";
   readonly uses: readonly StudioUse[];
+  /** Only of an installed plugin: where it can be used. */
+  readonly offers?: readonly StudioOffer[];
 }
 
 type Declared = { readonly kind: StudioUse["kind"]; readonly id: string; readonly reason?: string };
@@ -74,7 +88,7 @@ export function studioUses(plan: StudioPlan | null, built: PluginManifest | null
     const service = one.kind === "permission" ? catalog.permission(one.id) : undefined, reason = said?.reason ?? one.reason;
     return { kind: one.kind, id: one.id, ...(action ? { title: action.title, provider: action.provider } : {}), ...(reason === undefined ? {} : { reason }),
       ...(said?.without === undefined ? {} : { without: said.without }), asked: one.kind === "permission" && (one.id.startsWith("local:") || service?.asked === true), state,
-      available: one.kind === "action" ? action?.available === true : service !== undefined || one.id.startsWith("local:") };
+      available: one.kind === "action" ? action?.available === true : service !== undefined || one.id.startsWith("local:"), ...(action?.settings === undefined ? {} : { settings: action.settings }) };
   };
   const ofOthers = (manifest: PluginManifest) => declaredBy(manifest).filter(({ kind, id }) => kind === "action" || id.startsWith("local:") || catalog.permission(id) !== undefined);
   if (installed) return { from: "installed", uses: ofOthers(installed.manifest).map(one => about(one, installed.off.includes(one.id) ? "off" : "on")) };

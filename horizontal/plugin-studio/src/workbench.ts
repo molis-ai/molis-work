@@ -49,6 +49,7 @@ button.as-pair:hover{background:var(--nav-hover)}
 .as-thread{display:flex;flex-direction:column;gap:14px;padding-bottom:18px}
 .as-work[data-stage=talk]:not([data-beside]) .as-talk>*{width:min(100%,680px)}
 .as-thread>.as-me{align-self:flex-end;max-width:min(88%,540px);padding:8px 14px;border-radius:16px;background:var(--rail);overflow-wrap:anywhere;white-space:pre-wrap}
+.as-receipt{display:flex;justify-content:flex-end;margin-top:-10px!important}.as-receipt:empty{display:none}
 .as-files{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-bottom:-6px!important}.as-files span{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:var(--r-tag,6px);background:var(--paper);box-shadow:var(--lift-1);font-size:12px}.as-files svg{width:13px;height:13px;color:var(--muted)}
 .as-ai{max-width:100%;overflow-wrap:anywhere}.as-ai>*+*{margin-top:.6em}
 .as-panel{display:flex;flex-direction:column;gap:18px}
@@ -115,6 +116,9 @@ button.as-pair:hover{background:var(--nav-hover)}
 .as-talk{padding-inline:16px}.as-tool{padding-inline:12px}
 .as-work[data-beside]:not([data-side=tool])>.as-tool,.as-work[data-beside][data-side=tool]>.as-talk{display:none}
 .as-code{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.as-code nav{flex-flow:row wrap}
+/* The platform's sheet is agreed to only while all of it is in sight: on a phone it has the whole page to itself. */
+.as-shell:has(.as-sheet) :is(.as-bar,.as-help,.as-thread,.as-questions,.as-panel>:not([data-sheet])){display:none!important}
+.as-shell:has(.as-sheet) .as-work{grid-template-rows:minmax(0,1fr)}.as-shell:has(.as-sheet) .as-talk{padding-block:0;scrollbar-gutter:auto}
 }
 @media (prefers-reduced-motion:reduce){.as-shell *{animation:none!important;transition:none!important}}
 `;

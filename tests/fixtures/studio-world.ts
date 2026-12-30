@@ -58,6 +58,7 @@ export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise
 
 /** What the rest of Molis Work offers here: one action, and one service a plugin can ask for. */
 export const STUDIO_CATALOG: StudioCatalogPort = {
+  offers: async () => [],
   actions: async () => [{ capability_id: "todo.create", provider_id: "todo", provider: "Todos", title: "Add a todo", description: "Adds one todo.", effect: "local_write", available: true, input_schema: { type: "object", properties: { title: { type: "string" } } } }],
   permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined,
 };

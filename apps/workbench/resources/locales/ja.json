@@ -11077,6 +11077,7 @@
     "workbench.tab-workspace-menus.split-down": "下に分割",
     "workbench.tab-workspace-menus.split-right": "右に分割",
     "workbench.tab-workspace-menus.tab-actions": "タブ操作",
+    "workbench.tab-workspace-menus.what-it-uses": "使っているもの",
     "workbench.tab-workspace-menus.ungroup": "グループを解除",
     "workbench.tab-workspace-menus.unpin-tab": "タブの固定を解除",
     "workbench.tab-workspace-menus.value-1-tab": "1タブ",

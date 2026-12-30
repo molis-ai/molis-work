@@ -171,7 +171,9 @@ export class AssistantRoundMaterials {
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
-    autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }, named?: readonly AssistantNamed[]): Promise<RoundMaterials> {
+    autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }, named?: readonly AssistantNamed[],
+    /** The one plugin the round may hand work to (`chosenAt`): only its roles are listed. */
+    chosen?: string): Promise<RoundMaterials> {
     const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
@@ -289,7 +291,7 @@ export class AssistantRoundMaterials {
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
       const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods ?? [], materials, autoSkills);
       if (methodsDirectory) semiStatic.push(methodsDirectory);
-      const listed = await roles, delegates = roundRoles(listed ?? undefined);
+      const listed = await roles, delegates = roundRoles(listed ?? undefined, chosen);
       if (delegates) semiStatic.push(delegates);
       if (named?.length) {
         const rows = listed?.catalog && catalogueRoles(listed.catalog, listed.places), parts = await this.link.delegations.dispatches.parts(conversationOf(work));

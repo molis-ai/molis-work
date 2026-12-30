@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentChosenTaker, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_HAND_IN, SCHEDULED_REQUEST } from "./assistant-agent.js";
+import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_REQUEST, SCHEDULED_UNAVAILABLE } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import type { AssistantDispatch, AssistantDispatchLinks } from "./assistant-dispatch.js";
 import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./assistant-errors.js";
 import { carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence, type MethodHandoff } from "./assistant-external-sessions.js";
-import { asHanded } from "./assistant-hosted.js";
+import { asHanded, chosenAt } from "./assistant-hosted.js";
 import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, relaysWords, type SendIntent } from "./assistant-inputs.js";
 import { assertSendCurrent, assertStoredCharacter, conversationOf, givenWith, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -203,7 +203,9 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     const file = chosenFile(item);
     return file ? [structuredClone(file)] : [];
   });
-  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority, intent.report) : authority; };
+  // A time that came and nobody there: this round and those the Host goes on with from it only read, and hand on to whom the person chose.
+  const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
+  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen }) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -244,7 +246,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     beforeEffect: async () => { await authority.beforeStart?.(); },
     assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
   };
-  const role = intent?.report_only && !work.reply_target ? intent.schedule_label ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
+  const role = only_reads && !work.reply_target ? intent?.schedule_label || chosen ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
   if (!work.session_id) {
     work = await deps.openSession(host, work, authority, role, stillHeld);
     assertStartCurrent();
@@ -285,7 +287,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     store, ports, actorId, now: deps.now,
     starting: deps.starting, chosenMemory: deps.chosenMemory,
     prepared: ready => { prepared = ready; }, accepted: () => assignment?.accepted(),
-    link, host, adapter, role, autoSkills, original_input, inputEffect, handoff,
+    link, host, adapter, role, chosen, autoSkills, original_input, inputEffect, handoff,
     refreshAuthority: async () => { base = await roundAuthority(); authority = startAuthority(); return authority; },
     result: deps.result,
   }, work, text, materials, context, writtenBy, stillCurrent, intent);
@@ -298,6 +300,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   host: AgentHost;
   adapter: ReturnType<AgentHost["adapter"]>;
   role: string;
+  /** Whom a round nobody is there for may hand work to (`chosenAt`). */
+  chosen: AgentChosenTaker | undefined;
   autoSkills: boolean;
   original_input: SendIntent["original_input"];
   inputEffect: AgentActionReviewControl;
@@ -308,7 +312,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   /** The runtime took the round: an explicit new Send to a delegated work adopts its fresh grant. */
   accepted(): void | Promise<void>;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
-  const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
+  const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, chosen, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
   // Before the wait is withdrawn: what the person says now may take up what it was for.
   const waiting = intent?.byHost ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
@@ -323,7 +327,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
-    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to));
+    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
     prepared = ready;
     deps.prepared(ready);
     authority = { ...authority, ...(ready.earlierText ? { readHeldText: ready.earlierText } : {}), ...(ready.sourceStands ? { sourceStands: ready.sourceStands } : {}) };
@@ -349,20 +353,23 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     handle = await link.delegations.dispatches.placeRound(conversationOf(work), inputEffect, async () => {
       assertSendCurrent(stillCurrent);
       dispatchHanded = true;
-      const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
+      const permission = (!intent?.report_only || chosen) && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
+      // The permission is the conversation's, whichever narrower role this one round runs as.
+      const delegation = permission && chosen ? { ...permission, round_role_id: role } : permission;
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
       // What a round is held to goes with its own rules and is gone with it: a report only reads, and the person's next round does not. What to
       // do with a task the Host wrote stands with that task.
       if (event && intent?.report_only) directives.push(event.prompt);
-      if (intent?.schedule_label) directives.push(!intent.report_only ? SCHEDULED_REQUEST : intent.report ? SCHEDULED_HAND_IN : SCHEDULED_CONVERSATION);
+      if (intent?.schedule_label) directives.push(...!intent.report_only ? [SCHEDULED_REQUEST] : intent.report ? [SCHEDULED_HAND_IN] : chosen ? [SCHEDULED_HANDS] : [SCHEDULED_CONVERSATION, ...intent.not_handed ? [intent.not_handed === "not-let" ? SCHEDULED_NOT_LET : SCHEDULED_UNAVAILABLE] : []]);
+      else if (chosen) directives.push(SCHEDULED_GOES_ON);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
-        { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
+        { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => true } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
           round_instructions: directives, ...(event && !intent?.report_only ? { task_instruction: event.prompt } : {}), prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });

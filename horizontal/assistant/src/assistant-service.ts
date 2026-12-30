@@ -543,7 +543,7 @@ function wireAssistantCollaborators(
     round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
     start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
   const stop = (work: StoredWork) => controlAssistantWork(work, { kind: "stop" }, { ...w.controlPorts(), alone: true });
-  const scheduled = createScheduledWorks({ ...hosted, store,
+  const scheduled = createScheduledWorks({ ...hosted, store, takers: ports.takers, reviews: async () => (await ports.host()).reviews, letAhead: (...args) => delegations.letAhead(...args), partsAsk: work => delegations.partsAsk(work),
     // The Skills named for it are read as the person's own choice is, with what that brings.
     start: async (work, text, asked, context, intent, caller) => {
       const { chosen, categories, bindings, handoff } = await materials.chosenMethods(work, asked);

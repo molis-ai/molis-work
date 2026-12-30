@@ -17,7 +17,7 @@ import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/se
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { actionErrorKind, isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { reviewProposalVersion, type AgentHost, drawReviewDocument } from "@molis-ai/molis-work-service-agent-host";
+import { cardPage, reviewProposalVersion, type AgentHost, drawReviewDocument } from "@molis-ai/molis-work-service-agent-host";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -336,8 +336,8 @@ async function handleReviewRecoveryHttp(request: IncomingMessage, response: Serv
 
 /** What another tool asks in a session of the person's is theirs alone: no plugin's page is told of it or answers it (S-sessions-control-person). */
 const onlyPerson = (review: AgentReviewRequest) => review.operation?.kind === "external-session";
-/** Work that plugin's own call hands to another one (`permitWork`). */
-const handedBy = (review: AgentReviewRequest, plugin_id: string | undefined) => review.operation?.kind === "hand-work" && review.plugin_id === plugin_id;
+/** Work that plugin's own call hands to another one (`permitWork`), or that the Assistant is to hand on at a time that plugin keeps (`letChosen`). */
+const handedBy = (review: AgentReviewRequest, plugin_id: string | undefined) => review.operation?.kind === "hand-work" && cardPage(review) === plugin_id;
 
 async function handleReviewListHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentReviewHttpPorts): Promise<true> {
   // Every run of one runtime session, without naming each: a long session's history is not a list of ids.

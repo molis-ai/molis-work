@@ -22,7 +22,7 @@ import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { platformChanged } from "../platform-sync-catalog.js";
 import { announceAssistantWorkChanged, recordAssistantWorkStep, scheduledTellings } from "./assistant-work-tellings.js";
-import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";
+import { executorInputActions, assistantPersonActions, purgeAssistantProject, whoSetIt } from "./assistant-action-policy.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -324,7 +324,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges(); existing?.terminals.close();
   const stopLearned = onPluginLearned(ports.localHost, sessionId => { const work = store.carriedIn(WEB_ACTOR, sessionId); if (work) store.workChanged(work.work_id); });
-  tellScheduled = scheduledTellings(ports.homeDirectory, store, WEB_ACTOR, async (id, project, plugin) => (await service.scheduled.read([id], project, false, plugin)).works[0]!.state);
+  tellScheduled = scheduledTellings(ports.homeDirectory, store, WEB_ACTOR, async (id, project, plugin) => (await service.scheduled.read([id], project, plugin)).works[0]!.state);
   const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "draft") tellScheduled(workId); if (reason !== "removed" && reason !== "draft" && reason !== "subtasks") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
@@ -343,7 +343,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
-  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
+  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder, whoSetIt);
   letGoScheduled = scheduledWorksOf.bind(ports.homeDirectory, service.scheduled);
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
   const putOffs = (projectId: string) => store.notices.all.putOffs().filter(one => one.partition_id === projectId);

@@ -3,11 +3,11 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentChosenTaker, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { boardsOf, calledBack, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
-import { assertLooks, holdPermit, openThere, permitAgain, permitAhead, permitFor, placeOf, roleNamed } from "./hand-over.js";
+import { assertChosen, assertLooks, holdPermit, openThere, permitAgain, permitAhead, permitChosen, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply } from "./returns.js";
 import { writesOf } from "./part-writes.js";
 import { DispatchStarts } from "./starts.js";
@@ -189,8 +189,8 @@ export class Dispatches {
     return permitAhead(this.scene, from, asked, wanted, signal);
   }
 
-  /** The tools a round of `parent` hands work out with. One that was handed out itself hands nothing on. `looks`: the round may change nothing (`AgentDelegation.looking`). */
-  tools(parent: DispatchConversation, looks?: true): AgentDelegation | undefined {
+  /** The tools a round of `parent` hands work out with. One that was handed out itself hands nothing on. `looks`: the round may change nothing (`AgentDelegation.looking`). `chosen`: nobody is there, and the person chose whom it goes to (`AgentDelegation.chosen`). */
+  tools(parent: DispatchConversation, { looks, chosen }: { readonly looks?: true; readonly chosen?: AgentChosenTaker } = {}): AgentDelegation | undefined {
     if (parent.handed_on) return undefined;
     const { scene, starts, returns } = this;
     // Its board is opened just before its first round, after these tools were given to it.
@@ -251,7 +251,7 @@ export class Dispatches {
           if (!scene.conversation(input.work_id)) return undefined;
           const { boards, board, part, handout } = await own(input.work_id);
           // One that will not be sent on anyway is refused without asking them.
-          return part.taken && !part.archived && !part.taken_back && !stopped(part, partSteps(await boards.read(board), handout.node_id)) ? permitAgain(scene, now(), { ...part, taken: part.taken }, handout, input.text, await untold(scene, now(), handout, part, "begins"), signal) : undefined;
+          return part.taken && !part.archived && !part.taken_back && !stopped(part, partSteps(await boards.read(board), handout.node_id)) ? permitAgain(scene, now(), { ...part, taken: part.taken }, handout, input.text, await untold(scene, now(), handout, part, "begins"), signal, chosen !== undefined) : undefined;
         }
         fits(input);
         const from = now(), { ref, title, works } = await roleNamed(scene, from, input.role);
@@ -260,6 +260,7 @@ export class Dispatches {
         if (!boards.standing(board, session_id)) throw refusal.step();
         if (!works || ref.kind !== "plugin") return undefined;
         const { role: _role, ...given } = input, original = await scene.original?.(from, works.plugin_id, "begins");
+        if (chosen) return permitChosen(scene, from, works, chosen, ref.role_id, original);
         return permitFor(scene, from, works, { ...given, ...(original ? { original } : {}) }, { id: ref.role_id, title }, signal);
       } } : {}),
       start: async (input, signal) => {
@@ -270,8 +271,9 @@ export class Dispatches {
         // One that works in another plugin goes there with the person's yes and nowhere without it, checked once more right before anything is opened there (C-09).
         const { permit } = input, there = role?.works && role.ref.kind === "plugin" ? permit && placeOf(role.works, role.ref.role_id, permit) : undefined;
         if (role?.works && !there) throw refusal.leave();
-        // Two parts do not change the same folder there at once: the later one waits for its turn.
-        const alone_in = there?.workspace_id && role!.works!.roles.some(({ role_id, changes_files }) => role_id === there.role_id && changes_files) ? `${there.plugin_id}/${there.workspace_id}` : undefined;
+        // Two parts do not change the same folder there at once: the later one waits for its turn. What a time of a line hands out waits for what the one before it did as well.
+        const place = there?.workspace_id ? `${there.plugin_id}/${there.workspace_id}` : undefined;
+        const alone_in = there && chosen ? place ?? `line/${chosen.line}` : there && role!.works!.roles.some(({ role_id, changes_files }) => role_id === there.role_id && changes_files) ? place : undefined;
         const holds = there && permit ? await holdPermit(scene, from, permit) : undefined, assertCurrent = () => { holdParent(); holds?.(); };
         // A board nobody can read, or no step of the round to wait for it on, takes no part: nothing is opened for one.
         await boards.read(board);
@@ -406,9 +408,10 @@ export class Dispatches {
         return view(scene.conversation(id) ?? part, boards.handouts.of(session_id).find(one => one.part_id === id) ?? handout, await boards.read(board));
       },
     };
-    if (!looks) return scene.takers ? { ...tools, looking: () => this.tools(parent, true)! } : tools;
+    if (!looks && !chosen) return scene.takers ? { ...tools, looking: () => this.tools(parent, { looks: true })!, chosen: to => this.tools(parent, { chosen: to })! } : tools;
     const may = async (to: { readonly role: string | undefined } | { readonly work_id: string }) => {
       const from = now();
+      if (chosen) { await assertChosen(scene, from, chosen, "role" in to ? to : { part: scene.conversation(to.work_id) }); return; }
       if ("role" in to) { await assertLooks(scene, from, to); return; }
       const part = scene.conversation(to.work_id);
       if (!part) {
@@ -417,7 +420,7 @@ export class Dispatches {
       }
       await assertLooks(scene, from, { part });
     };
-    return { ...tools, looks,
+    return { ...tools, ...(looks ? { looks } : { chose: true as const }),
       ...(tools.permit ? { permit: async (input, signal) => { await may(input); return tools.permit!(input, signal); } } : {}),
       start: async (input, signal) => { await may({ role: input.role }); return tools.start(input, signal); },
       follow_up: async (id, ...more) => { await may({ work_id: id }); return tools.follow_up(id, ...more); },

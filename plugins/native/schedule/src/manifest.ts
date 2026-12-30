@@ -1,11 +1,12 @@
 import { defineSearchEntriesAction, defineSubjectContextAction, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { assistantScheduledActions, type AssistantScheduledTaker } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { createActionDefinition, definePrimaryPageContribution, defineSelfRunningAction, localizeManifestActions, objectSchema as object, withResultItems, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { scheduleTracking } from "./replication.js";
 import { schedulePrompts, scheduleSentenceAction } from "./sentence.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, id, listInput, scheduleDirectoryAction, text, timing, updateTaskInput, wakeInput, type ScheduleTiming } from "./shared.js";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, createTaskInput, handTo, id, listInput, scheduleDirectoryAction, text, timing, updateTaskInput, wakeInput, type ScheduleHand, type ScheduleTiming } from "./shared.js";
 import type { ScheduleProblem } from "./store.js";
 
 export { SCHEDULE_PLUGIN_ID } from "./shared.js";
@@ -23,14 +24,20 @@ export interface ScheduleItem extends ScheduleTiming {
   instructions: string; subject: { kind: string; id: string } | null;
   /** The plugin that set the task for the person; null when the person or an AI did. */
   set_by: string | null;
+  /** Whom the person chose to make the changes; null when its times only read. The Assistant keeps it. */
+  hand_to: ScheduleHand | null;
   runs: ScheduleRunView[];
 }
+/** Who can make the changes of a task. `lets`: the person lets the Assistant's work go there for good; until then its times only read. `problem`: why it can take none now. */
+export type ScheduleTaker = AssistantScheduledTaker;
+/** A task that was written. `lets` comes with one that is handed on, where an Agent wrote it: false, and its times only read for now. */
+export interface ScheduleWritten { item: ScheduleItem; lets?: boolean }
 
 const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { type: "null" }] }) as const;
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "missed", "gone"] }, work_id: nullable(text), problem, reply: nullable(text) });
 const item = object({ id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
-  instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), runs: { type: "array", items: run } });
+  instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
 const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
@@ -45,6 +52,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 const OTHERS = { result_subject: false } as const;
 const PAGE_ONLY = { audiences: ["user"], plugin: false, scheduling: "concurrent", execution: { cost: "none" } } as const satisfies Parameters<ReturnType<typeof define>>[6];
 
+const written = object({ item, lets: { type: "boolean", description: "Only where the task has hand_to: false when the person does not let the Assistant's work go there, so its times only read for now." } }, ["item"]);
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
 export const scheduleActions = {
   list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "定时列表",
@@ -56,9 +64,12 @@ export const scheduleActions = {
   hold: define<{ held_until: string | null }>()("others.hold", "一起停一阵", "Hold back all this project does by itself until a time, or let it go on, for the Schedule page.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
   running: defineSelfRunningAction("schedule.tasks.running", "会自己跑的定时", READ),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
-  create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时",
-    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ item }), upcoming),
-  update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), { ...upcoming, input_subject: { id: "task_id" } }),
+  takers: define<{ takers: readonly ScheduleTaker[] }>()("takers.list", "谁能动手改", "List the plugins that can make the changes a scheduled task needs in this project (hand_to), with their folders and whether the person already lets the Assistant's work go there.", "query", object({}, []),
+    assistantScheduledActions.takers.action.output_schema!, { audiences: ["user", "agent"], result_subject: false }),
+  create: define<ScheduleWritten>()("tasks.create", "新建定时",
+    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads: when the person wants something changed at that time, name in hand_to the plugin that makes the changes. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, written, upcoming),
+  update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, written, { ...upcoming, input_subject: { id: "task_id" } }),
+  let: define<ScheduleWritten>()("tasks.let", "允许到点动手改", "Ask the person to let the Assistant's work go to the plugin chosen for this task, for the Schedule page. Waits for their answer.", "local_write", object({ id }), written, { ...PAGE_ONLY, ...ran }),
   setEnabled: define<{ item: ScheduleItem }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first.", "local_write",
     object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
   run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
@@ -110,6 +121,8 @@ const ACTION_TEXT = {
   "schedule.tasks.get": ["schedule.actions.tasks-get.title", "schedule.actions.tasks-get.description"],
   "schedule.tasks.create": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
   "schedule.tasks.update": ["schedule.actions.tasks-update.title", "schedule.actions.tasks-update.description"],
+  "schedule.takers.list": ["schedule.actions.takers-list.title", "schedule.actions.takers-list.description"],
+  "schedule.tasks.let": ["schedule.actions.tasks-let.title", "schedule.actions.tasks-let.description"],
   "schedule.tasks.enabled": ["schedule.actions.tasks-enabled.title", "schedule.actions.tasks-enabled.description"],
   "schedule.tasks.run": ["schedule.actions.tasks-run.title", "schedule.actions.tasks-run.description"],
   "schedule.tasks.delete": ["schedule.actions.tasks-delete.title", "schedule.actions.tasks-delete.description"],
@@ -158,22 +171,50 @@ export const SCHEDULE_STYLES = `
     display: grid; gap: 10px; animation: sch-unfold var(--dur-move) var(--ease-quint); > * { min-width: 0; margin: 0; } p { font-size: 13px; line-height: 1.6; }
     &[inert] { opacity: .6; }
   }
-  .sch-new:not(:empty) { margin-block-start: 16px; padding: 16px 18px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); }
+  /* What is being written is one card, a new one above the list and a change in its row. */
+  .sch-open:has(.sch-form) { padding-inline: 0; }
+  .sch-new:not(:empty), .sch-open:has(.sch-form) { margin-block-start: 16px; }
+  .sch-new:not(:empty), .sch-panel:has(.sch-form):not(.sch-new > *) { padding: 20px 24px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); }
   @keyframes sch-unfold { from { opacity: 0; transform: translateY(-4px); } }
   @media (prefers-reduced-motion: reduce) { .sch-panel { animation: none; } .sch-row { transition: none; } }
-  .sch-panel .sch-new-title { color: var(--ink); font-size: 15px; }
   .sch-sentence { display: flex; align-items: center; gap: 8px; .mw-input-group { flex: 1; min-width: 0; } }
   .sch-read { display: grid; gap: 4px; padding: 14px 16px; border-radius: var(--r-control); background: var(--surface-soft); p { margin: 0; overflow-wrap: anywhere; } b { font-size: 14px; font-weight: 600; } .sch-acts { margin-block-start: 8px; } }
-  .sch-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sch-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; &[data-end] { justify-content: end; margin-block-start: 12px; > .mw-action-status { flex: 1 1 200px; margin: 0; } } }
   .sch-muted { color: var(--muted); font-size: 13px; }
   .sch-said { padding: 10px 14px; border-radius: var(--r-control); background: var(--surface-soft); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
   .sch-panel details { color: var(--ink-soft); font-size: 12px; summary { cursor: pointer; } pre { max-height: 220px; margin: 8px 0 0; padding: 12px; overflow: auto; border-radius: var(--r-control); background: var(--surface-soft); font: 12px/1.6 var(--font-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; } }
   .sch-runs { display: grid; gap: 2px; padding: 0; list-style: none; li { display: flex; align-items: baseline; gap: 10px; min-height: 28px; font-size: 13px; > svg { flex: none; align-self: start; width: 14px; height: 14px; margin-block-start: 3px; color: var(--muted); } > span { flex: 1; min-width: 0; } } time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; } small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; } }
-  .sch-form { display: grid; gap: 12px; }
-  .sch-repeat > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r-control); cursor: pointer; font-size: 14px; }
-  .sch-repeat > summary svg { flex: none; width: 16px; height: 16px; }
-  .sch-repeat[open] > summary svg { transform: rotate(180deg); }
-  .sch-repeat[open] > summary { margin-bottom: 12px; }
+  .sch-form { display: grid; gap: 16px; }
+  /* Two borderless lines, as a new Goal is written: a pen line under the one the caret is in. */
+  .sch-write { display: grid; gap: 2px; }
+  .sch-write > * {
+    box-sizing: border-box; width: 100%; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink); font: inherit;
+    transition: box-shadow var(--dur-move) var(--ease-quint);
+    &::placeholder { color: var(--faint); opacity: 1; }
+    &:is(:focus, :focus-visible) { background: transparent; box-shadow: inset 0 -1px 0 var(--control-ring); }
+    &[aria-invalid] { box-shadow: inset 0 -1px 0 var(--red); }
+  }
+  /* The pen line is the focus mark here. Forced colors drop shadows, so the platform's own frame stays there. */
+  @media not (forced-colors: active) { .sch-write > * { --focus-stroke: 0 none; } }
+  .sch-write__name { font-size: 20px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }
+  .sch-write__words { min-height: calc(3lh + 12px); font-size: 14px; line-height: 1.7; }
+  .sch-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; }
+  .sch-prop { display: contents; }
+  .sch-prop__name { color: var(--muted); font-size: 13px; line-height: 32px; }
+  .sch-prop__value {
+    display: flex; flex-wrap: wrap; align-items: start; gap: 8px; min-width: 0; font-size: 13px;
+    > .mw-toggle-group { margin-inline-start: auto; }
+    > :is(.mw-select, .mw-select-picker) { width: auto; max-width: 100%; }
+    > small { color: var(--muted); font-size: 12px; line-height: 32px; }
+  }
+  .sch-prop-note { grid-column: 1 / -1; margin: 0; }
+  .sch-repeat { flex: 1 1 0; min-width: min(100%, 200px); }
+  .sch-panel .sch-repeat { color: var(--ink); font-size: 13px; }
+  .sch-repeat > summary { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: fit-content; max-width: 100%; min-height: 32px; padding: 4px 12px; border: 1px solid var(--control-border); border-radius: var(--r-control); background: var(--paper); cursor: pointer; }
+  .sch-repeat > summary svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+  .sch-repeat[open] > summary { margin-block-end: 12px; svg { transform: rotate(180deg); } }
+  /* The line that opens it says the rule already. */
+  .sch-form .mw-rec-title { display: none; }
   .sch-form .mw-toggle-group { flex-wrap: wrap; max-width: 100%; height: auto; }
   .sch-form .mw-rec-week { flex-wrap: wrap; }
   @container plugin-stage (max-width: 760px) {
@@ -182,9 +223,9 @@ export const SCHEDULE_STYLES = `
   @media (pointer: coarse) {
     .sch-form :is(.mw-toggle-group .mw-toggle, .mw-rec-day) { min-width: 44px; min-height: 44px; }
   }
-  .sch-field { display: grid; gap: 6px; justify-items: start; color: var(--ink-soft); font-size: 12px; :is(textarea, .mw-input) { width: 100%; } textarea { height: auto; padding-block: 10px; font-size: 14px; line-height: 1.6; resize: vertical; } small { color: var(--muted); line-height: 1.6; } }
-  .sch-once { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sch-once { display: flex; flex-wrap: wrap; gap: 8px; .mw-input { width: auto; } }
 
+  .sch-hand { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ink-soft); &[data-warn] { color: var(--amber); } }
   .sch-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-block-start: 16px; padding: 14px 18px; border-radius: var(--r-card); background: var(--surface-soft); > div { flex: 1 1 240px; min-width: 0; } b { font-size: 14px; font-weight: 600; } p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; } }
   .sch-unread { margin-block-start: 16px; }
 
@@ -195,6 +236,12 @@ export const SCHEDULE_STYLES = `
     .sch-row { padding-inline: 8px; grid-template: "title who" auto "when last" auto / minmax(0, 1fr) auto; gap: 2px 12px; min-height: 52px; }
     .sch-title { grid-area: title; } .sch-who { grid-area: who; } .sch-when { grid-area: when; color: var(--muted); } .sch-last { grid-area: last; padding: 0; }
     .sch-open { padding-inline: 8px; }
+    .sch-new:not(:empty), .sch-panel:has(.sch-form):not(.sch-new > *) { padding: 16px; }
+    /* Each name stands over its value, and the choice of once or again beside the name: what opens has the whole width. */
+    .sch-props { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .sch-prop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; }
+    .sch-prop__name { line-height: 20px; }
+    .sch-prop__value { display: contents; > * { grid-column: 1 / -1; justify-self: start; } > .sch-repeat { justify-self: stretch; } > .mw-toggle-group { grid-area: 1 / 2; } > small { line-height: 1.6; } }
   }
 `;
 
@@ -210,7 +257,7 @@ export const scheduleManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存这个项目里定好要办的事和每次的结果", reason_text: { key: "schedule.permission.storage-private.reason" } },
     { permission: "schedule:read", reason: "读取这个项目的定时", reason_text: { key: "schedule.permission.schedule-read.reason" } },
     { permission: "schedule:write", reason: "新建、修改、停用和删除定时", reason_text: { key: "schedule.permission.schedule-write.reason" } },
-    { permission: "agent:run", reason: "到点请助理新开一段对话，按你写的原话办一次（只读）", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "agent:run", reason: "到点请助理新开一段对话，按你写的原话办一次；助理自己只看，要改动时交给你选的插件", reason_text: { key: "schedule.permission.agent-run.reason" } },
     { permission: "workspace:read", reason: "助理按时办事时，可读取这个项目文件夹里的文件", reason_text: { key: "schedule.permission.workspace-read.reason" } },
     { permission: "sessions:history", reason: "助理按时办事时，可参考归入这个项目的其他 AI 工具对话", reason_text: { key: "schedule.permission.sessions-history.reason" } },
     { permission: "connections:use", reason: "助理按时办事时，可读取你已连接账号中的内容，例如整理邮件", reason_text: { key: "schedule.permission.connections-use.reason" } },

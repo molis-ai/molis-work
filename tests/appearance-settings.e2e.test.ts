@@ -86,7 +86,7 @@ function storedAppearance(home: string): { selection_json: string; updated_at: s
 
 function luminance(color: string | number[]): number {
   const channels = typeof color === "string" ? color.match(/[\d.]+/gu)?.map(Number) ?? [] : color;
-  assert.ok(channels.length >= 3, color);
+  assert.ok(channels.length >= 3, JSON.stringify(color));
   return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
     const value = channels[index]! / 255;
     return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);

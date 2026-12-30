@@ -11,7 +11,7 @@ import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGive
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
-import { learningModel } from "../memory/memory-host.js";
+import { learningModel } from "../memory/memory-upkeep.js";
 import { ModelProviderStore, createModelProviderTables, heldTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";

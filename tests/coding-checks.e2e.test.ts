@@ -80,7 +80,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await page.wait(`!document.querySelector('${control("decide:all")}').matches('[aria-disabled=true]')`);
     await new Promise(resolve => setTimeout(resolve, 900));
     await page.click(control("decide:all"));
-    await frame.waitFor("!document.querySelector('[data-coding-checks]') && /Page rules/.test(document.querySelector('[data-reading-key^=\"own-check:\"]')?.textContent ?? '')", 60_000);
+    await frame.waitFor("!document.querySelector('[data-coding-checks]') && /Page rules/.test(document.querySelector('[data-reading-key^=\"own-check:\"]')?.textContent ?? '')", 60_000)
+      // The frame's own words say nothing of the shell's card or of what the Host did, and one of the two is where this went wrong.
+      .catch(async cause => { throw new Error(JSON.stringify({ card: await page.evaluate(`document.querySelector('${area}')?.innerText ?? null`), round: (await adapter.read(first)).checks, on: (await list()).checks.map(row => row.on) }), { cause }); });
     const caught = (await adapter.read(first)).checks!;
     assert.deepEqual([caught.unseen, caught.runs.map(run => [run.display_name, run.state, run.files])], [undefined, [["Page rules", "failed", ["src/cap.ts"]]]]);
     await shot("caught-up");

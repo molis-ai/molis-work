@@ -822,33 +822,3 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
   }
   return { item, declarations, subjects, held, ...(next ? { next } : {}), issues };
 }
-
-/** Bound mainline item service over a Home directory without exposing MainlineStore. */
-export function createMainlineService(ports: MainlineItemPorts) {
-  return {
-    ports,
-    read: (caller: ActionExecutionContext, client: ActionClient, request: MainlineReadRequest,
-      taskTable?: Parameters<typeof readMainline>[4]) => readMainline(caller, client, ports, request, taskTable),
-    readSubject: (caller: ActionExecutionContext, client: ActionClient, request: SubjectContextRequest) => readItemSubject(caller, client, ports, request),
-    readContents: (caller: ActionExecutionContext, client: ActionClient, request: MainlineContentsRequest) => readContents(caller, client, ports, request),
-    create: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemCreateRequest) => createItem(caller, client, ports, request),
-    convert: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemConvertRequest) => convertItem(caller, client, ports, request),
-    detach: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemDetachRequest) => detachItem(caller, client, ports, request),
-    setFirst: (caller: ActionExecutionContext, request: MainlineFirstRequest) => setFirst(caller, ports, request),
-    completeObject: (caller: ActionExecutionContext, client: ActionClient, request: MainlineObjectCompleteRequest) => completeObject(caller, client, ports, request),
-    rename: (caller: ActionExecutionContext, request: MainlineItemRenameRequest) => renameItem(caller, ports, request),
-    move: (caller: ActionExecutionContext, request: MainlineItemMoveRequest) => moveItem(caller, ports, request),
-    complete: (caller: ActionExecutionContext, request: MainlineItemCompleteRequest) => completeItem(caller, ports, request),
-    remove: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => removeItem(caller, ports, request),
-    restore: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => restoreItem(caller, ports, request),
-    editGroups: (caller: ActionExecutionContext, request: MainlineGroupEditRequest) => editGroups(caller, ports, request),
-    switchTo: (caller: ActionExecutionContext, request: MainlineSwitchRequest) => switchItem(caller, ports, request),
-    holdsList: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput) => holdsList(caller, ports, input),
-    holdsBind: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationTargetInput) => holdsBind(caller, client, ports, input),
-    holdsRelease: (caller: ActionExecutionContext, input: PlacementRelationTargetInput) => holdsRelease(caller, ports, input),
-    holdsCandidates: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput & PageRequest) => holdsCandidates(caller, ports, input),
-    holdsCreate: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationCreateInput) => holdsCreate(caller, client, ports, input),
-  };
-}
-
-export type MainlineService = ReturnType<typeof createMainlineService>;

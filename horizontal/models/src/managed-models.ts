@@ -5,7 +5,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   MANAGED_CREDENTIAL_REF,
   MANAGED_MODEL_DISPLAY_NAMES,
-  MANAGED_MODEL_IDS,
   type ManagedModelId,
   type ModelProviderRecord,
   type ModelRecord,
@@ -17,7 +16,7 @@ import { readModelPreference, writeModelPreference, type ModelProviderStore } fr
 import { modelHost } from "./model-host.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
-export { MANAGED_MODEL_IDS, type ManagedModelId };
+export { type ManagedModelId };
 export const DEFAULT_MANAGED_MODEL_ID: ManagedModelId = "molis/deepseek-flash";
 export type ManagedTrack = "managed" | "byok";
 export type ManagedSpaceKind = "local" | "personal" | "team";

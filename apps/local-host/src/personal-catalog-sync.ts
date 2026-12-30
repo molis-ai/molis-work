@@ -135,6 +135,12 @@ export function catalogSyncLifecycle(home: string, check: () => void, withCatalo
   return { authorizeLifecycle, withMutation };
 }
 
+function rethrowCatalogBusy(error: unknown) {
+  const code = errorCode(error);
+  const name = sqliteErrorName(error);
+  if (name === "SQLITE_BUSY" || name === "SQLITE_LOCKED" || code === "storage.catalog_probe_busy") throw error;
+}
+
 /** Project facts are owned by Projects, not by Goals or a synthetic plugin. No discovery or network side effects. */
 export function createPersonalCatalogRegistration(home: string, spaceId: string, userId: string, authorize: () => void, withCatalog: LocalWebCatalogRunner, lifecycle?: CatalogSyncLifecycle): SyncRegistration {
   authorize();
@@ -186,9 +192,7 @@ export function createPersonalCatalogRegistration(home: string, spaceId: string,
       try { await withCatalog({ homeDirectory: home }, () => {}); withProjectCatalogReplica(home, authorize, protection, () => {}); available = true; }
       catch (error) {
         authorize();
-        const code = errorCode(error);
-        const name = sqliteErrorName(error);
-        if (name === "SQLITE_BUSY" || name === "SQLITE_LOCKED" || code === "storage.catalog_probe_busy") throw error;
+        rethrowCatalogBusy(error);
         available = false;
       }
     },
@@ -296,9 +300,7 @@ export function createPersonalEnablementRegistration(home: string, spaceId: stri
       try { await withCatalog({ homeDirectory: home }, () => {}); withPartitionEnablementReplica(home, authorize, protection, userId, () => {}); available = true; }
       catch (error) {
         authorize();
-        const code = errorCode(error);
-        const name = sqliteErrorName(error);
-        if (name === "SQLITE_BUSY" || name === "SQLITE_LOCKED" || code === "storage.catalog_probe_busy") throw error;
+        rethrowCatalogBusy(error);
         available = false;
       }
     },

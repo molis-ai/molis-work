@@ -25,7 +25,7 @@ import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { defineJudgmentSlotActions, defineSubjectOffersAction, type ActionProvider, type ActionView, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineJudgmentSlotActions, defineSubjectOffersAction, type ActionProvider, type ActionView, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -384,9 +384,10 @@ test("home dock HTTP puts a rule to use without executing writes", async (t) => 
     return fetch(input, { ...init, headers });
   };
 
-  const listed = await webFetch(`${origin}${prefix}/api/home/dock-judgment`);
-  assert.equal(listed.status, 200);
-  const listedBody = await listed.json() as {
+  const projectRef = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
+  const person = await localHost.localPersonContext(projectRef);
+  const personActions = localHost.actionClient(projectRef);
+  const listedBody = await personActions.invoke(person, { capability_id: "home.judgment.read" }, {}) as {
     function_key: string | null;
     functions: Array<{ function_key: string }>;
   };
@@ -400,52 +401,37 @@ test("home dock HTTP puts a rule to use without executing writes", async (t) => 
   assert.doesNotMatch(page, /"inbox_judgment"/, "QEA-94 Goals bootstrap does not carry an unused Inbox summary");
   assert.doesNotMatch(page, /"home_dock_functions"/);
   const now = new Date();
-  const projectRef = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const eventResult = await localHost.actionClient(projectRef).invoke(
-    await localHost.localPersonContext(projectRef),
+  const eventResult = await personActions.invoke(
+    person,
     { capability_id: "home.events.read" }, {
       from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString(),
     }) as { events: Array<{ suggested_behavior_ids: string[] }> };
   assert.ok(eventResult.events.every(event => event.suggested_behavior_ids.length === 0), "Home has no judgment suggestions before a rule is bound");
   assert.doesNotMatch(page, /"dock_behaviors"/);
 
-  const mismatched = await webFetch(`${origin}${prefix}/api/home/dock-judgment`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ function_key: SYSTEM_INBOX_ADMIT_FUNCTION_KEY }),
-  });
-  assert.equal(mismatched.status, 400);
+  await assert.rejects(
+    () => personActions.invoke(person, { capability_id: "home.judgment.write" }, { function_key: SYSTEM_INBOX_ADMIT_FUNCTION_KEY }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.judgment_incompatible",
+  );
 
-  const bound = await webFetch(`${origin}${prefix}/api/home/dock-judgment`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY }),
-  });
-  assert.equal(bound.status, 200, await bound.clone().text());
-  assert.equal((await bound.json() as { function_key: string }).function_key, SYSTEM_HOME_DOCK_FUNCTION_KEY);
+  const bound = await personActions.invoke(person, { capability_id: "home.judgment.write" }, { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY }) as { function_key: string | null };
+  assert.equal(bound.function_key, SYSTEM_HOME_DOCK_FUNCTION_KEY);
 
-  const reread = await webFetch(`${origin}${prefix}/api/home/dock-judgment`);
-  assert.equal((await reread.json() as { function_key: string }).function_key, SYSTEM_HOME_DOCK_FUNCTION_KEY);
+  const reread = await personActions.invoke(person, { capability_id: "home.judgment.read" }, {}) as { function_key: string | null };
+  assert.equal(reread.function_key, SYSTEM_HOME_DOCK_FUNCTION_KEY);
 
   const board = await (await webFetch(`${origin}${prefix}/api/board`)).json() as {
     function_scenes?: { home_dock: string | null };
   };
   assert.equal(board.function_scenes, undefined, "the page does not expose a second Functions binding snapshot");
 
-  const unpublished = await webFetch(`${origin}${prefix}/api/home/dock-judgment`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ function_key: "not_a_published_function" }),
-  });
-  assert.equal(unpublished.status, 400);
+  await assert.rejects(
+    () => personActions.invoke(person, { capability_id: "home.judgment.write" }, { function_key: "not_a_published_function" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.binding_invalid",
+  );
 
-  const unbound = await webFetch(`${origin}${prefix}/api/home/dock-judgment`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ function_key: null }),
-  });
-  assert.equal(unbound.status, 200);
-  assert.equal((await unbound.json() as { function_key: string | null }).function_key, null);
+  const unbound = await personActions.invoke(person, { capability_id: "home.judgment.write" }, { function_key: null }) as { function_key: string | null };
+  assert.equal(unbound.function_key, null);
 });
 
 test("Functions' declared failures surface from the Module with their code and kind", () => {

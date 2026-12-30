@@ -1,5 +1,6 @@
 import type { UnwokenReport } from "./prologue-wakes.js";
 import { type ExactRef, type Runtime, isTerminalEventType, type TerminalRunState } from "@prologue/sdk";
+import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isPartStep } from "../dispatch/parts.js";
@@ -365,7 +366,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   const stepFailures: Array<{ kind: string; code: string | null; detail: string | null }> = [];
   const failed = (error: unknown, graph: string, node: string) => {
     stepFailures.push({ kind: "work-graph-step-end-failed", code: typeof codeOf(error) === "string" ? codeOf(error) as string : null,
-      detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error))}` });
+      detail: `step "${node}" of work graph ${graph}: ${errorMessage(error)}` });
     stepFailures.splice(0, Math.max(0, stepFailures.length - 50));
   };
   const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts), unwoken), jobs = createWorkJobs(runtime, ROOT, isWorkGraph, async graph => { const of = boards.owner(graph); return of?.kind === "conversation" ? sessionOf(of.session) : undefined; });

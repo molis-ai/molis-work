@@ -8,7 +8,8 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/moli
 import { PLUGIN_PACKAGE_FILES, isPluginWiringError, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE, SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { MemoryPluginConsentLedger, MemoryPluginWiringRepository, PluginInputGraph, consentSubject, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginInputGraph, consentSubject, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, MemoryPluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime/testing";
 
 // Files retirement S1 (specs/batch-06-shared-tools §3, BSH-05): the platform's materials service is a registered producer, not a plugin.
 // A Manifest may name it as a default source only with a port it offers; a binding may read it; a version on its output must be one it

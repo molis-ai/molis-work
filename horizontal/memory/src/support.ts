@@ -18,7 +18,6 @@ export const memoryErrors = defineErrorCodes("memory", {
   forgetting_invalid: "invalid",
   setting_invalid: "invalid", setting_conflict: "conflict",
 });
-export type MemoryErrorCode = `memory.${keyof typeof memoryErrors}`;
 
 /** Resolve an Intl locale tag from an explicit port setting or the active Host UI text context. */
 export function resolveMemoryIntlLocale(locale?: string | (() => string | undefined)): string | undefined {

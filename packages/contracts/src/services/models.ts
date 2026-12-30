@@ -177,9 +177,6 @@ export const MANAGED_MODEL_DISPLAY_NAMES = /* @__PURE__ */ Object.freeze({
   "molis/deepseek-v4-pro": "DeepSeek V4 Pro",
 } as const);
 export type ManagedModelId = keyof typeof MANAGED_MODEL_DISPLAY_NAMES;
-export const MANAGED_MODEL_IDS = /* @__PURE__ */ Object.freeze(
-  Object.keys(MANAGED_MODEL_DISPLAY_NAMES) as readonly ManagedModelId[],
-);
 
 export function managedModelDisplayName(modelId: string | null | undefined): string {
   if (!modelId) return "";

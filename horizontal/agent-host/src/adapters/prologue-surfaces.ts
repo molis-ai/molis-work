@@ -4,6 +4,7 @@ import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_PERSON_PAGE, SURFACE_READONLY,
 import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { agentErrors } from "../errors.js";
 import { type ReviewDecisionControl, reviewField, reviewText, surfacePermission } from "../review-decisions.js";
 import type { PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -189,6 +190,8 @@ export interface PrologueSurfacePorts {
   driverFor(owner: string, conversation: string): HostSurfaceDriver | null | Promise<HostSurfaceDriver | null>;
   /** The page the person has open themselves in that project, to look at (`HostSurfaceDriver.looks_only`); null while they have none. */
   personPage?(owner: string): HostSurfaceDriver | null;
+  /** That conversation is archived or deleted: nothing is kept open for it. */
+  conversationOver?(owner: string, conversation: string): Promise<void>;
   /**
    * The one desktop desk, when the person turned AI's use of the computer on; null when it is off or this
    * process has no desk (specs/computer-use). One computer per Home, so the same driver is offered to every round.
@@ -272,6 +275,8 @@ export interface PrologueSurfaces {
   runOf(sessionRefId: string): string | undefined;
   /** Whether this run still holds its original binding. Review decisions additionally require the exact effect. */
   current(runId: string, sessionRefId: string, kind: "browser" | "desktop"): boolean;
+  /** A conversation is archived or deleted, once its round has ended. A page that does not close is no reason to keep the conversation. */
+  over(owner: string, conversation: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -477,6 +482,9 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         return bytes;
       }
       throw new Error("Screenshot failed the redaction check");
+    },
+    over: async (owner, conversation) => {
+      await ports.conversationOver?.(owner, conversation).catch((error: unknown) => { hostLog.warn("agent-host", "conversation_page_not_closed", error); });
     },
     async close() {
       closed = true;

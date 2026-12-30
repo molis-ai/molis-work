@@ -141,10 +141,6 @@ export interface AgentHostComposition {
   readonly started: Promise<void>;
   /** Brings back a project's external MCP entries after a restart; called before the project's directory is read. */
   restoreExternalMcp(reference: LocalHostProjectReference): Promise<void>;
-  /**
-   * The person gave the side panel's page back to the round of this session. A plugin's round still under way is told to look again; after
-   * one that ended nothing starts. The Assistant's own page tells its work (`browser-handback.ts`).
-   */
   /** Synchronous count of currently live Prologue AI runs (never starts the runtime). */
   activeRunCount(): number;
   /** Unregisters the Capabilities this composition added. */

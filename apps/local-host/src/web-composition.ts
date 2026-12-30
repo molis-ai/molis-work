@@ -225,6 +225,12 @@ export function createWebStorageResources(options: {
       if (!look) drivers.set(page, look = createPersonPageLook(page, origin => sites.blocked(origin), () => sites.enabled));
       return look;
     },
+    async conversationOver(projectId, conversation) {
+      const page = browserHost.current()?.existingPage(projectId, conversation);
+      if (!page) return;
+      await drivers.get(page)?.close();
+      await browserHost.current()?.closePage(projectId, conversation);
+    },
   });
   resources.push(["browser-surfaces", unregister]);
   return { im, browserHost, sites, computer, voice, projectExists, activeScheduleCount: projectSchedulers.activeCount };

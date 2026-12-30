@@ -30,6 +30,8 @@ interface BrowserSurfaceProvider {
   driverFor(projectId: string, conversation: string): Promise<HostSurfaceDriver | null>;
   /** The person's own page there, to look at; null while they have been nowhere on it. */
   personPage?(projectId: string): HostSurfaceDriver | null;
+  /** That conversation is archived or deleted: its page closes. */
+  conversationOver?(projectId: string, conversation: string): Promise<void>;
 }
 
 const providers = new WeakMap<object, BrowserSurfaceProvider>();

@@ -33,11 +33,14 @@ export interface SessionsPortDeps {
   readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly recovery: ReturnType<typeof createPrologueRecovery>;
   readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
+  readonly surfaces: () => Pick<import("./prologue-surfaces.js").PrologueSurfaces, "over"> | undefined;
 }
 
 const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
   "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
 ]);
+
+const overWith = async (deps: SessionsPortDeps, { owner, conversation, ref }: SessionIndex) => { await deps.surfaces()?.over(owner.project_id, conversation ?? ref.id); };
 
 async function openIndexedSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
   if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
@@ -231,9 +234,10 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
     },
     read,
     async archive(ref) {
-      const { session } = await openIndexedSession(deps, ref);
+      const { index, session } = await openIndexedSession(deps, ref);
       await end(ref);
       if (session.state !== "archived") await session.archive();
+      await overWith(deps, index);
       return (await read(ref)).view;
     },
     async unarchive(ref) {
@@ -250,6 +254,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       if (index.continued_by) return ended;
       await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
       await deps.conversationBoards.remove(ref.session_id);
+      await overWith(deps, index);
       return ended;
     },
     async removeProject(projectId) {
@@ -262,6 +267,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
         if (!session || session.state === "purged") continue;
         await end(ref);
         if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
+        await overWith(deps, index);
       }
       for (const id of await purgeConversations(deps, owned)) { deps.state.sessions.delete(id); deps.state.sourceLinks.delete(id); }
       await deps.conversationBoards.removeProject(projectId);

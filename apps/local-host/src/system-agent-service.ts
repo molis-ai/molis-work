@@ -154,6 +154,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         surfaces: {
           driverFor: (owner, conversation) => browserSurfacesFor(localHost)?.driverFor(owner, conversation) ?? null,
           personPage: owner => browserSurfacesFor(localHost)?.personPage?.(owner) ?? null,
+          conversationOver: async (owner, conversation) => { await browserSurfacesFor(localHost)?.conversationOver?.(owner, conversation); },
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,

@@ -540,9 +540,16 @@ test("settings line up with the assistant input and leave room for the directory
   const help = `${current}[data-settings-panel=connections] .mw-settings-help-btn`;
   await b.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
   await b.setViewport(390, 850);
+  await b.waitFor("!matchMedia('(pointer: coarse)').matches");
+  await b.settle();
+  assert.equal((await b.box(help)).height, 28, "a narrow window with a mouse keeps Help compact");
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, b.sessionId);
+  await b.waitFor("matchMedia('(pointer: coarse)').matches");
   await b.settle();
   const target = await b.box(help);
   assert.ok(target.height >= 44 && target.width >= 44, "the connections help button retains a full touch target");
+  assert.equal(await b.evaluate(`document.querySelector('${help}').clientHeight`), 28, "the visible outline stays compact");
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: false }, b.sessionId);
   await b.setViewport(1800, 960);
   await b.settle();
   await b.click('[data-directory-panel="settings"] [data-settings-section="system.shelf"]');

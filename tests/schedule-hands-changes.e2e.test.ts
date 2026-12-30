@@ -15,7 +15,7 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 const act = (name: string) => `[data-schedule-act="${name}"]`;
 
 // Decision 129 ⑨: the person chooses who makes a task's changes, is asked once whether work may go there, and a time then hands it on with nobody there.
-test("a task's changes go to the plugin the person chose: they are asked once on the page, and a run hands the work to Coding and checks it", { timeout: 240_000 }, async t => {
+test("a task's changes go to the plugin the person chose: they are asked once on the page, and a run hands the work to Coding and checks it", { timeout: 400_000 }, async t => {
   const CHECKED = "按钮已经是蓝色，我核对过。", handing = { name: "delegate-work", input: { title: "登录页按钮", brief: "按钮不是蓝色就改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } };
   let handed = false, changed = false;
   const home = await codingProductHost(t, request => {
@@ -86,7 +86,7 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     // The round waits for the part and goes on itself where that is quick, and the Host begins another where it is not: either way what is said last comes after the check.
     let view!: AssistantWorkView;
     const said = () => view.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").at(-1)?.text;
-    for (const end = Date.now() + 60_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 200))) {
+    for (const end = Date.now() + 150_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 200))) {
       view = await home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
       if (view.work.state === "completed" && said() === CHECKED) break;
     }

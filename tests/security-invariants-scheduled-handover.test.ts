@@ -150,5 +150,5 @@ test("S-agent-handover C-11 the Host tells from the running call who chooses who
     "an outside tool": await choose({ audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } }),
     "a workflow": await choose({ audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } }),
   }, { "the person on the page": may, "their Assistant": may, "the Assistant in no conversation": mayNot, "their Assistant in a conversation another plugin opened": mayNot, "another plugin's Agent": mayNot, "a page of another plugin": mayNot, "an outside tool": mayNot, "a workflow": mayNot });
-  assert.deepEqual((await f.client.invoke(f.person, scheduleActions.list, {}) as { items: unknown[] }).items, [], "nothing is kept as a task that only looks when more was asked for");
+  assert.deepEqual((await f.client.invoke(f.person, scheduleActions.list, {})).items, [], "nothing is kept as a task that only looks when more was asked for");
 });

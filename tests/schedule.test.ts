@@ -29,6 +29,24 @@ test("125-4b a task opens one conversation at each of its times, with the person
   assert.equal((await bench.item(task.id)).runs[0]!.state, "gone", "a deleted conversation is said to be gone, not failed");
 });
 
+test("one create request keeps its task across restarts, edits and deletion", async t => {
+  const bench = await scheduleBench(t), input = { request_id: "morning", repeat: weekly([1]) };
+  const [task, twice] = await Promise.all([bench.create(input), bench.create(input)]);
+  assert.equal(twice.id, task.id);
+  assert.equal(bench.entries().length, 1);
+  await bench.call(scheduleActions.setEnabled, { id: task.id, enabled: false });
+  await bench.start();
+  const again = await bench.create(input);
+  assert.deepEqual([again.id, again.state, bench.entries()], [task.id, "paused", []]);
+  await assert.rejects(bench.create({ ...input, repeat: weekly([2]) }), { code: "actions.request_reused" });
+  await bench.call(scheduleActions.remove, { id: task.id });
+  await assert.rejects(bench.create(input), { code: "schedule.not_found" });
+  assert.deepEqual((await bench.list()).items, []);
+  const next = await bench.create({ ...input, request_id: "another" });
+  assert.notEqual(next.id, task.id);
+  assert.equal(bench.entries().length, 1);
+});
+
 test("125-4b a single time runs once and is over; about an object, that object goes with it", async t => {
   const bench = await scheduleBench(t), about = { kind: "risk", id: "risk-1" };
   const task = await bench.create({ at: "2026-12-14T20:00:00+08:00", subject: about });

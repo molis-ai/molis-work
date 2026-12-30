@@ -113,7 +113,9 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
         window.scheduleRequests++;
         if (window.scheduleRequests === 1) return new Response(JSON.stringify({ error: '服务暂时不可用' }), { status: 503 });
         const response = await original(url, options);
-        await new Promise(resolve => { window.releaseScheduleResponse = resolve; }); return response;
+        if (window.scheduleRequests === 2) await new Promise(resolve => { window.releaseScheduleResponse = resolve; });
+        if (window.scheduleRequests === 3 && response.ok) throw new TypeError("Lost the reply after creation");
+        return response;
       }
       return original(url, options);
     };
@@ -144,4 +146,20 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.click('[data-schedule-act="new"]');
   await child.waitFor(form);
   assert.deepEqual(await child.evaluate(`[${form}.elements.title.value, document.querySelector('${save}').disabled, document.querySelector('.sch-panel').inert]`), ['', false, false]);
+
+  // The new editor gets its own task. Losing its receipt and changing the time must not schedule a third.
+  await child.click('[data-schedule-mode="once"]');
+  await child.evaluate(`${form}.elements.title.value = '核对发货'; ${form}.elements.instructions.value = '列出还未发货的订单'; ${form}.elements.time.value = '09:30'`);
+  await child.click(save);
+  await child.waitFor("document.querySelector('.sch-panel [data-schedule-error]:not([hidden])')?.textContent");
+  await child.evaluate(`${form}.elements.time.value = '11:15'`);
+  await child.click(save);
+  const current = '.sch-row[aria-expanded=true]';
+  await child.waitFor(`document.querySelector('${current} .sch-title')?.textContent === '核对发货' && ${form}?.elements.time?.value === '11:15'`);
+  const task = await child.evaluate<string>(`document.querySelector('${current}').dataset.scheduleRow`);
+  assert.match(await child.evaluate<string>(`document.querySelector('${current} .sch-when').textContent`), /9:30/);
+  await child.click(save);
+  await child.waitFor(`!${form} && document.querySelector('${current} .sch-when')?.textContent.includes('11:15')`);
+  assert.equal(await child.evaluate(`document.querySelector('${current}').dataset.scheduleRow`), task);
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 2);
 });

@@ -1,3 +1,4 @@
+import { requestsOver } from "./plugin-requests.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +41,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   const told: PluginNotificationPost[] = [], invalidated: unknown[] = [];
   const now = Date.now;
   Date.now = () => clock.now;
-  const read = { get: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).get(...values) as never ?? null, all: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).all(...values) as never };
+  const read = { requests: requestsOver(db, PROJECT, SCHEDULE_PLUGIN_ID), get: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).get(...values) as never ?? null, all: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).all(...values) as never };
   const invoke = async (definition: ActionDefinition, input: Record<string, unknown>) => {
     if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map(id => { const work = works.get(id); return work ? { work_id: id, state: work.state, reply: input.with_reply ? work.reply : null } : { work_id: id, state: "gone", reply: null }; }) };
     if (definition.capability_id === assistantScheduledActions.run.capability_id) {

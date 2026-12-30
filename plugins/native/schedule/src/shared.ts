@@ -67,7 +67,9 @@ export const taskFields = {
   instructions: { type: "string", minLength: 1, pattern: "\\S", title: "What to do then", title_text: { key: "schedule.form.instructions" }, description: "What the person wants done, in their own words. The Assistant gets it unchanged." },
   ...timing, subject,
 } as const;
-export const createTaskInput = object(taskFields, ["title", "instructions"]);
+export const createTaskInput = object({
+  ...taskFields, request_id: { ...id, description: "Reuse this ID only to retry the same task creation. Use a new ID for a separate task." },
+}, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
 export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
 export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;

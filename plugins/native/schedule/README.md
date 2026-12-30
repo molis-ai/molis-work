@@ -10,6 +10,10 @@ A person writes a task on the page, or the Assistant drafts one, and both call `
 
 On the page the person says it in one line. `schedule.sentence.read` reads the line into a time, a name and what to do with the person's default text model, shows what it understood and keeps nothing; only their yes calls `schedule.tasks.create`. With no model, or when the line says no time, the form opens with their words in it.
 
+The first save of a new task and retries from that same editor, including a sentence continued by hand, share one `request_id`. The plugin records the task ID with the platform request in the same write. A repeated input finds the task in its current state, even after a restart. A different input cannot reuse the request. A fresh editor starts a new request, even for identical words.
+
+If a reply was lost and the person has since made changes, open the task already created. Keep the new edits for review alongside its saved schedule. Only a further explicit save changes it. Never run the model again to recover an answer or offer a new undo for a recovered task. Verify with the Schedule bench and the isolated page's lost-response scenario.
+
 The rows of others (workflows, sources that are fetched, turns agreed in conversations) come from the platform's `automatic.read`, which `schedule.others.read` asks for as the person (`actions:delegate`). Schedule names none of them: a row can be stopped (`schedule.others.stop`, the platform's `automatic.stop`) when its owner offers that, and is changed at its owner's own place. “Pause until” is `schedule.others.hold`, the platform's `automatic.hold`.
 
 ## Where to read the code

@@ -1,12 +1,11 @@
-import { recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, localDate, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
-import { renderForm, type Draft, type ScheduleState } from "./views.js";
+import { renderForm, timingLabel, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 
@@ -20,6 +19,7 @@ type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, re
 
 /** What the person can write in the form, as one text to compare. */
 const written = (draft: Draft): string => JSON.stringify([draft.title, draft.instructions, draft.mode, draft.mode === "once" ? [draft.date, draft.time] : draft.repeat]);
+const timingOf = (draft: Draft) => JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat);
 const isoWeekday = (day: string): number => new Date(`${day}T12:00:00`).getDay() || 7;
 
 function draftOf(item: ScheduleItem | null): Draft {
@@ -104,8 +104,7 @@ async function saveScheduleDraft(
   load: (more?: boolean, signal?: AbortSignal) => Promise<void>,
   recordLatest: (id: string, item: ScheduleItem | null) => void,
   readForm: () => void,
-  create: (input: unknown) => Promise<ScheduleItem>,
-  added: (item: ScheduleItem) => Promise<void>,
+  create: (draft: Draft) => Promise<void>,
 ): Promise<void> {
   const { draft } = state;
   if (!draft || draft.busy) return;
@@ -124,7 +123,7 @@ async function saveScheduleDraft(
   const hold = (busy: boolean) => { draft.busy = busy; if (state.draft === draft) panel.inert = busy; };
   hold(true);
   try {
-    if (!draft.id) { await added(await create(built.input)); return; }
+    if (!draft.id) { await create(draft); return; }
     const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input });
     recordLatest(item.id, item);
     if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
@@ -158,6 +157,7 @@ export function createScheduleEditor(
   let editorLife: AbortController | undefined;
   let readable = false;
   let unfinished = "";
+  let creation: { id: string; sent: Map<string, Draft> } | undefined;
 
   const clearEditor = () => { editorLife?.abort(); editor = undefined; };
   const saveable = () => {
@@ -170,7 +170,7 @@ export function createScheduleEditor(
   const readForm = () => syncFormToState(panel, state, text => { unfinished = text; });
   /** True when nothing written would be lost, or the person says it may be. A sentence is kept for the next time the line is opened. */
   async function leaveForm(): Promise<boolean> {
-    if (state.draft?.busy) return false;
+    if (state.draft?.busy || state.sentence?.busy) return false;
     readForm();
     if (!state.draft || written(state.draft) === state.draft.opened) return true;
     return host.confirm({
@@ -190,6 +190,7 @@ export function createScheduleEditor(
   async function begin(): Promise<void> {
     if (state.sentence) { panel.querySelector<HTMLElement>("[name=sentence]")?.focus(); return; }
     if (!await leaveForm()) return;
+    creation = undefined;
     if (!state.modelReady) return write(null);
     Object.assign(state, { draft: null, open: null, detail: null, sentence: { text: unfinished, read: null, busy: false, error: null } });
     paint();
@@ -221,8 +222,50 @@ export function createScheduleEditor(
     readForm();
     if (sentence) await write(null, draftFrom(sentence.text, sentence.text === text ? sentence.read : null));
   };
-  const create = async (input: unknown): Promise<ScheduleItem> => (await call<{ item: ScheduleItem }>("schedule.tasks.create", input)).item;
+  // Only a confirmed key conflict proves that an earlier save of this form committed.
+  async function create(draft: Draft): Promise<void> {
+    const attempt = creation ??= { id: crypto.randomUUID(), sent: new Map() };
+    const key = written(draft);
+    attempt.sent.set(key, { ...draft });
+    const send = async (value: Draft) => {
+      const input = validateAndBuildSaveInput(value);
+      if (!input.ok) throw new Error(input.message);
+      return call<{ item: ScheduleItem; replayed?: boolean }>("schedule.tasks.create", { ...input.input, request_id: attempt.id });
+    };
+    try {
+      const result = await send(draft);
+      if (!result.replayed) return added(result.item);
+      return recovered(result.item);
+    } catch (error) {
+      if (codeOf(error) !== "actions.request_reused") throw error;
+      for (const [sent, before] of attempt.sent) {
+        if (key === sent) continue;
+        try {
+          const { item } = await send(before);
+          const edit = draftOf(item);
+          if (before.title !== draft.title) edit.title = draft.title;
+          if (before.instructions !== draft.instructions) edit.instructions = draft.instructions;
+          if (timingOf(before) !== timingOf(draft)) Object.assign(edit, { mode: draft.mode, date: draft.date, time: draft.time, repeat: draft.repeat });
+          return recovered(item, edit);
+        } catch (prior) { if (codeOf(prior) !== "actions.request_reused") throw prior; }
+      }
+      throw error;
+    }
+  }
+
+  function recovered(item: ScheduleItem, draft: Draft | null = null) {
+    creation = undefined;
+    unfinished = "";
+    recordLatest(item.id, item);
+    Object.assign(state, { draft, sentence: null, open: item.id, detail: item });
+    if (draft) draft.recovered = timingLabel(item);
+    paint();
+    if (!draft) host.showToast(uiText.text("schedule.new.recovered"));
+    inView();
+  }
+
   async function added(item: ScheduleItem): Promise<void> {
+    creation = undefined;
     recordLatest(item.id, item);
     unfinished = "";
     Object.assign(state, { draft: null, sentence: null, open: item.id, detail: item });
@@ -236,23 +279,23 @@ export function createScheduleEditor(
   }
   async function agree(): Promise<void> {
     const { sentence } = state, answer = sentence?.read;
-    if (!sentence || !answer) return;
+    if (!sentence || !answer || sentence.busy) return;
     // Changed since it was read: what is said yes to is read first.
     const { text } = sentence;
     readForm();
     if (sentence.text !== text) return readSentence();
+    sentence.busy = panel.inert = true;
     try {
-      await added(await create({
-        title: answer.title, instructions: answer.instructions,
-        ...(answer.repeat ? { repeat: answer.repeat } : { at: new Date(`${answer.once!.date}T${answer.once!.time}`).toISOString() }),
-      }));
+      await create(draftFrom(text, answer));
     } catch (error) {
+      sentence.busy = false;
+      if (state.sentence === sentence) panel.inert = false;
       if (isAbort(error)) return;
       sentence.error = error;
       if (state.sentence === sentence) showError(panel.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.save"), () => run(agree));
     }
   }
-  const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, added);
+  const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create);
   function paintDraft(draft: Draft): void {
     if (draw(panel, renderForm(draft))) {
       const box = panel.querySelector<HTMLElement>("[data-schedule-recurrence]");

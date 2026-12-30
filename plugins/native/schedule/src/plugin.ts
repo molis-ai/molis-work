@@ -80,15 +80,22 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
           stop: { action: { capability_id: scheduleActions.setEnabled.capability_id }, input: { id: item.id, enabled: false } } };
       }) })),
     bind(scheduleActions.get, (input, caller) => one(input.id, caller)),
-    bind(scheduleActions.create, async (input, caller) => {
-      const timing = timingOf(input, runtime.clock());
-      if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
-      const task = await runtime.write(caller, (tx, touched) => {
-        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
-        touched(made.task_id);
-        return made;
+    bind(scheduleActions.create, async ({ request_id, ...input }, caller) => {
+      const set_by = caller.delegated_by ?? null;
+      const result = await runtime.write(caller, (tx, touched) => {
+        const create = () => {
+          const timing = timingOf(input, runtime.clock());
+          if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
+          const task = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by, ...timing }, nowIso());
+          touched(task.task_id);
+          return task.task_id;
+        };
+        return request_id ? tx.requests.once({
+          operation: scheduleActions.create.capability_id, key: request_id, input: { actor: caller.actor_id, set_by, task: input },
+        }, create) : { value: create(), again: false };
       });
-      return one(task.task_id, caller);
+      const answer = await one(result.value, caller);
+      return result.again ? { ...answer, replayed: true } : answer;
     }),
     bind(scheduleActions.update, async (input, caller) => {
       const timing = timingOf(input, runtime.clock());

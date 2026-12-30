@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
   BrowserControlMode,
   BrowserPageProblem,
@@ -475,8 +476,12 @@ export const setSite = (scope: string, decision: Site["decision"] | "forget") =>
     fallback: globalThis.t.text("workbench.side-panel-browser.not-saved"),
   });
 
-function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
+/** Whether a page is one this computer serves. The person is asked about each step there only once they said so, or in a cautious project. */
+const servedHere = (origin: string) => !!origin && isLoopbackHostname(new URL(origin).hostname);
+
+function sitesMarkup(here: string, rows: Site[], enabled: boolean, localUnasked: boolean): string {
   const mine = rows.find((row) => row.scope === here);
+  const local = !mine && servedHere(here);
   const label = (row: Site) =>
     row.decision === "allow"
       ? globalThis.t.text("workbench.side-panel-browser.routine-actions-allowed")
@@ -490,9 +495,27 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
       ? "<p>" +
         esc(here) +
         " · " +
-        esc(mine ? label(mine) : globalThis.t.text("workbench.side-panel-browser.asks-before-every-action")) +
-        '</p><div class="side-browser-actions-row">' +
-        (mine?.decision !== "allow"
+        esc(
+          mine
+            ? label(mine)
+            : globalThis.t.text(
+                local && localUnasked
+                  ? "workbench.side-panel-browser.local-pages-state"
+                  : "workbench.side-panel-browser.asks-before-every-action",
+              ),
+        ) +
+        "</p>" +
+        (local
+          ? '<label class="side-browser-toggle"><input type="checkbox" data-browser-local' +
+            (localUnasked ? " checked" : "") +
+            "> " +
+            esc(globalThis.t.text("workbench.side-panel-browser.local-pages-label")) +
+            '</label><p class="side-browser-cover-copy">' +
+            esc(globalThis.t.text("workbench.side-panel-browser.local-pages-hint")) +
+            "</p>"
+          : "") +
+        '<div class="side-browser-actions-row">' +
+        (!local && mine?.decision !== "allow"
           ? browserButton(
               "site-allow",
               globalThis.t.text("workbench.side-panel-browser.may-act-without-asking"),
@@ -556,10 +579,11 @@ export function bindSites(
   const renderSites = async () => {
     const here = current()?.origin || "",
       request = ++sitesRender;
-    let rows: Site[], enabled: boolean;
+    let rows: Site[], enabled: boolean, localUnasked: boolean;
     try {
       rows = (await molisWorkRequest<{ sites: Site[] }>(sitesUrl)).sites || [];
       enabled = (await molisWorkRequest<{ enabled: boolean }>("/api/browser/ai")).enabled !== false;
+      localUnasked = servedHere(here) && (await molisWorkRequest<{ unasked: boolean }>("/api/browser/local-pages")).unasked;
     } catch (error) {
       if (request !== sitesRender || sitesBox.hidden) return;
       sitesBox.innerHTML =
@@ -572,10 +596,26 @@ export function bindSites(
       return;
     }
     if (request !== sitesRender || sitesBox.hidden) return;
-    sitesBox.innerHTML = sitesMarkup(here, rows, enabled);
+    sitesBox.innerHTML = sitesMarkup(here, rows, enabled, localUnasked);
   };
   sitesBox.addEventListener("change", async (event) => {
     const target = event.target as HTMLInputElement | null;
+    if (target?.nodeType === 1 && target.matches("input[data-browser-local]")) {
+      const unasked = target.checked;
+      try {
+        await molisWorkRequest("/api/browser/local-pages", { body: { unasked } });
+      } catch (error) {
+        target.checked = !unasked;
+        fail(error, globalThis.t.text("workbench.side-panel-browser.not-saved"));
+        return;
+      }
+      window.molisAnnounce?.(
+        globalThis.t.text(unasked ? "workbench.side-panel-browser.local-pages-state" : "workbench.side-panel-browser.asks-before-every-action"),
+      );
+      await renderSites();
+      sitesBox.querySelector<HTMLElement>("input[data-browser-local]")?.focus();
+      return;
+    }
     if (target?.nodeType !== 1 || !target.matches("input[data-browser-ai]")) return;
     const enabled = target.checked;
     try {

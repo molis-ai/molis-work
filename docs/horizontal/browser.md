@@ -14,7 +14,7 @@
 
 ## Does not own
 
-HTTP routes, the `/browser` WebSocket (`attachMolisWorkBrowserSocket`), and the person's site decisions or AI-use toggle (`BrowserSiteDecisions`, stored as grants in the permission service); those live in [`apps/local-host/src/browser/browser-http.ts`](../../apps/local-host/src/browser/browser-http.ts).
+HTTP routes, the `/browser` WebSocket (`attachMolisWorkBrowserSocket`), and the person's site decisions, AI-use toggle and whether pages of this computer are asked about (`BrowserSiteDecisions`, stored as grants in the permission service); those live in [`apps/local-host/src/browser/browser-http.ts`](../../apps/local-host/src/browser/browser-http.ts).
 
 ## Current source and requirements
 

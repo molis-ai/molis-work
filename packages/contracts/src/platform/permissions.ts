@@ -441,6 +441,8 @@ export const capability = {
   operateSurface: "operate:surface",
   /** The person's switch for whether AI may use the side-panel browser, the Assistant's and any plugin's: in the `home` scope under `assistant`, on by default; an explicit deny turns it off. */
   operateBrowser: "operate:browser",
+  /** The person's switch for whether a round may act on pages this computer serves without asking (Decision 138): in the `home` scope under `assistant`, on by default; an explicit deny has every step asked again. */
+  operateLocalPage: "operate:local-page",
   /** The person's switch for whether AI may use desktop Computer Control: in the `home` scope under `assistant`, off by default; a lasting allow turns it on. */
   operateComputer: "operate:computer",
   sessionsRead: "sessions:read",
@@ -489,7 +491,7 @@ export const capability = {
  * handing work to another plugin, and who may use the person's memories or open one card of them (`capability.memoryUse`, `memoryCard`, before
  * each memory is handed over).
  */
-export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer
+export const isAskedEachUse = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateLocalPage || name === capability.operateComputer
   || name === capability.memoryUse || name.startsWith(capability.memoryCard("")) || name.startsWith(capability.handWork(""));
 
 /** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */

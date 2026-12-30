@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
-import type { HostSurfaceContext, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { HostSurfaceContext, HostSurfaceExpectedTarget, HostSurfaceShot } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserErrors } from "./errors.js";
 import type { BrowserPage } from "./browser-page.js";
 import { BrowserSurfaceNodes } from "./surface-nodes.js";
@@ -29,7 +29,7 @@ export class BrowserSurfaceRound {
   private readonly hold = randomUUID();
   private live = true;
   private idle: ReturnType<typeof setTimeout> | undefined;
-  private readonly screens: string[] = [];
+  private readonly screens = new Map<string, HostSurfaceShot | undefined>();
   private readonly inputs = new Set<Promise<void>>();
   /** How often the page had been scrolled when this round last looked (`BrowserPage.scrollCount`). */
   private seenScrolls = 0;
@@ -127,10 +127,11 @@ export class BrowserSurfaceRound {
   }
 
   rememberScreen(bytes: Uint8Array): void {
-    this.assertCurrent(); this.screens.push(sha256Hex(bytes));
-    if (this.screens.length > 32) this.screens.shift();
+    this.assertCurrent(); this.screens.set(sha256Hex(bytes), this.page.shot);
+    if (this.screens.size > 32) this.screens.delete(this.screens.keys().next().value!);
   }
-  masked(bytes: Uint8Array): boolean { return this.live && this.screens.includes(sha256Hex(bytes)); }
+  masked(bytes: Uint8Array): boolean { return this.live && this.screens.has(sha256Hex(bytes)); }
+  shotOf(bytes: Uint8Array): HostSurfaceShot | undefined { return this.screens.get(sha256Hex(bytes)); }
 
   input(operation: () => Promise<void>): Promise<void> {
     this.assertCurrent(); const pending = operation(); this.inputs.add(pending);
@@ -150,7 +151,7 @@ export class BrowserSurfaceRound {
 
   async release(): Promise<void> {
     if (!this.live) return;
-    this.live = false; this.observation = undefined; clearTimeout(this.idle); this.screens.length = 0; this.releaseControl();
+    this.live = false; this.observation = undefined; clearTimeout(this.idle); this.screens.clear(); this.releaseControl();
     await this.drainInputs();
     await this.page.layOut(null).catch(() => undefined);
     await this.nodes.clear();

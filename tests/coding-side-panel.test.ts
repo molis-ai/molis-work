@@ -1,75 +1,12 @@
 // 115-2A step 2A-2 (decision 118): Coding's own rounds use the side panel's browser and the computer, while the person lets them: per plugin,
 // by the two switches over every AI, and by taking the page over. The real Host, HTTP routes, permissions and SDK; the page and the model are scripted.
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentReviewRequest, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { registerBrowserSurfaces } from "../apps/local-host/dist/browser/browser-http.js";
 import { finishSteps } from "./fixtures/board-report.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
-import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { act, codingWithPanel, lastResult, list, look, page, panelTools, SURFACE } from "./fixtures/coding-side-panel.js";
 import { untilPasses } from "./fixtures/until-passes.js";
-
-const CODING = builtinPluginUuid("coding"), base = `/api/plugins/${CODING}`;
-const SURFACE = ["surface-list", "surface-observe", "surface-act"];
-
-type Step = { name: string; input: unknown } | undefined;
-type Respond = (request: CodingProviderRequest, turn: number) => Step | Promise<Step>;
-
-const heard = (request: CodingProviderRequest) => JSON.stringify(request.messages);
-const lastResult = (request: CodingProviderRequest) => JSON.stringify(request.messages.at(-1)?.content ?? "");
-const panelTools = (request: CodingProviderRequest) => SURFACE.filter(name => request.tools?.some(tool => tool.name === name));
-const list = { name: "surface-list", input: {} };
-const look = (request: CodingProviderRequest) => ({ name: "surface-observe", input: { target: /([A-Za-z0-9_-]+) — browser/u.exec(heard(request))?.[1] ?? "", kind: "accessibility-tree" } });
-/** Acts on the look whose answer this request brings: the runtime keeps no older one for the model. */
-const act = (looked: CodingProviderRequest, input: object) => ({ name: "surface-act", input: { observation: /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(looked))?.[1] ?? "", ...input } });
-
-function page() {
-  const done: HostSurfaceAction[] = []; let scope = "about:blank";
-  const driver: HostSurfaceDriver = {
-    kind: "browser", project_id: null, async identity() { return `${scope}#${done.length}`; }, async scope() { return scope; },
-    async observe() { return new TextEncoder().encode(`Page at ${scope}`); },
-    async perform(action) { done.push(action); if (action.what === "navigate") scope = new URL(action.url).origin; },
-    async release() {}, async close() {}, masked: () => false,
-  };
-  return { driver, done };
-}
-
-async function codingWithPanel(t: TestContext, surface: HostSurfaceDriver | null = page().driver) {
-  let respond: Respond = () => undefined, turn = 0;
-  const f = await codingProductHost(t, async request => cogniaScriptedResponse(request.tools?.length ? await respond(request, turn++) : undefined, request.tools?.length ? "好的。" : "{}"), { memoryExtractAside: true });
-  // Our page in place of a real Chrome; the person's own switch over the browser is tested below with the product's own wiring.
-  if (surface) t.after(registerBrowserSurfaces(f.host, { driverFor: async () => surface }));
-  const projectId = f.project.project_id;
-  const open = async () => `${base}/sessions/${(await f.call<{ session: { session_id: string } }>(projectId, base + "/sessions", {})).body.session.session_id}`;
-  const start = async (url: string, given: Respond, intent: string) => {
-    respond = given; turn = 0;
-    const from = f.requests.length;
-    const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, url + "/runs", { task: "看看页面上的说明，再接着做", intent, workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
-    assert.equal(started.status, 200, JSON.stringify(started.body));
-    return { ref: started.body.run.ref, requests: () => f.requests.slice(from).filter(request => request.tools?.length) };
-  };
-  const run = async (given: Respond, url?: string, intent = "execute") => {
-    const round = await start(url ?? await open(), given, intent), view = await f.ended(round.ref);
-    assert.equal(view.phase, "completed", view.stop_reason);
-    return { ...round, view };
-  };
-  /** The switch in Settings › Permissions. */
-  const letCoding = async (enabled: boolean) => {
-    const answer = await f.web.post<{ plugins: Array<{ plugin_uuid: string; side_panel?: boolean }> }>("/api/settings/plugin-context", { plugin_uuid: CODING, side_panel: true, enabled });
-    assert.equal(answer.plugins.find(plugin => plugin.plugin_uuid === CODING)?.side_panel, enabled);
-  };
-  const review = async () => {
-    for (const until = Date.now() + 60_000; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 50))) {
-      const [row] = (await f.call<{ reviews: Array<{ request: AgentReviewRequest }> }>(projectId, "/api/agent/reviews?status=pending")).body.reviews;
-      if (row) return row.request;
-    }
-    return assert.fail("nobody was asked");
-  };
-  return { f, projectId, open, start, run, letCoding, review };
-}
 
 test("2A-2 Coding looks at the side panel's page by itself, and acts there only once the person approved that step", { timeout: 240_000 }, async t => {
   const shown = page(), h = await codingWithPanel(t, shown.driver);

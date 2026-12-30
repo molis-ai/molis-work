@@ -45,7 +45,7 @@ export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => P
  * pictures (`showsModel`). One that could not be kept is a look that failed: what the model is told of it (`SURFACE_GUIDANCE`) holds only
  * while they can see it.
  */
-export async function keepPicture({ runtime, state, index }: Deps, session: string, { bytes, look, site }: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void): Promise<void> {
+export async function keepPicture({ runtime, state, index }: Deps, session: string, { bytes, look, site, view }: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string; readonly view?: AgentRunPicture["view"] }, assertCurrent: () => void): Promise<void> {
   const refused = () => createPrologueError("UI_OBSERVATION_DENIED", "The screenshot could not be kept for the person, so nothing was captured.");
   if (!look) throw refused();
   const stage = runtime.resources.stage({ mediaKind: "binary", byteLength: bytes.byteLength, label: "browser screenshot" });
@@ -53,7 +53,7 @@ export async function keepPicture({ runtime, state, index }: Deps, session: stri
   try {
     stage.write(bytes);
     ref = (await stage.publishDurable()).ref;
-    const kept: KeptPicture = { picture_id: ref.id, call_id: look.call_id, media_type: "image/png", ...(site ? { site } : {}), at: new Date().toISOString(), ref };
+    const kept: KeptPicture = { picture_id: ref.id, call_id: look.call_id, media_type: "image/png", ...(site ? { site } : {}), ...(view ? { view } : {}), at: new Date().toISOString(), ref };
     assertCurrent();
     await index.update(session, saved => {
       assertCurrent();

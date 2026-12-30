@@ -606,6 +606,13 @@ function renderOrigin(row: Pick<AgentReviewRow, "request">, p: Pick<AgentReviewP
   return `<span class="agent-review-plugin" data-agent-review-origin="${p.escape(row.request.plugin_id)}">${p.escape(uiText.text("workbench.agent-review.origin", { plugin: say.text(operation.plugin_text) }))}</span>`;
 }
 
+/** What the project's efficient workspace answered: a command in the system sandbox, or a step on a page served from this computer. */
+function tierWords(command: boolean, source: { readonly set_by: string; readonly set_at: string }): string {
+  if (source.set_by === "molis-work") return uiText.text(command ? "workbench.agent-review.workspace-tier-default" : "workbench.agent-review.workspace-tier-page-default");
+  const said = { actor: source.set_by, time: dateArg(source.set_at, "datetime") };
+  return command ? uiText.text("workbench.agent-review.workspace-tier", said) : uiText.text("workbench.agent-review.workspace-tier-page", said);
+}
+
 function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean, p: AgentReviewPrimitives): string {
   const blocked = reviewPhase(row) === "pending" ? approvalBlocked(row, readable) : "";
   if (decidable) {
@@ -636,7 +643,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
       : `<span>${p.escape(row.receipt.decided_by)}</span>`}
     ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>`
       : source?.kind === "policy" && source.owner === "agent.folder-write" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.folder-write"))}</p>`
-      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(source.set_by === "molis-work" ? uiText.text("workbench.agent-review.workspace-tier-default") : uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(noticeText(note))}</p>`}
+      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(tierWords(row.request.document.kind === "command", source))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(noticeText(note))}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(noticeText(error))}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.effect_uncertain))}</p>` : ""}
     ${row.receipt?.acknowledged ? `<p>${p.escape(uiText.text("workbench.agent-review.acknowledged", { actor: row.receipt.acknowledged.actor_id, time: dateArg(row.receipt.acknowledged.at, "datetime") }))}</p>` : ""}

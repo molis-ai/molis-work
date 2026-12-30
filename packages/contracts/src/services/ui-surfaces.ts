@@ -103,6 +103,9 @@ export interface HostSurfaceExpectedTarget {
   assertCurrent(): void;
 }
 
+/** A screenshot at a width the AI chose. `page` is the same for the same address (its site and path) and says nothing else of it. */
+export interface HostSurfaceShot { readonly width: number; readonly phone?: true; readonly page: string }
+
 export interface HostSurfaceDriver {
   readonly kind: HostSurfaceKind;
   /** The project whose page this is: a surface serves only works in that project. The desktop serves every project: null. */
@@ -140,6 +143,8 @@ export interface HostSurfaceDriver {
    * fields. The Agent Host's redactor refuses any other screenshot (spec D10).
    */
   masked(bytes: Uint8Array): boolean;
+  /** How the page was laid out in a screenshot of this driver's; nothing when it had the person's own width, or the bytes are not its. */
+  shotOf?(bytes: Uint8Array): HostSurfaceShot | undefined;
   /** What this round waits for before its next look; null when it may look now, or when waiting would not help and the look says why. */
   waitsFor?(context: HostSurfaceContext): HostSurfaceWait | null;
   /** The person said that this round does without the interface: a look says so instead of waiting (`ComputerDesk.skip`). */

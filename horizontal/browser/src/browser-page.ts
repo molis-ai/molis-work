@@ -4,6 +4,8 @@ import type {
   BrowserClientMessage, BrowserControlMode, BrowserDownload,
   BrowserLifted, BrowserPageCapture, BrowserPageState, BrowserPicture, BrowserViewport,
 } from "@molis-ai/molis-work-contracts/services/browser";
+import type { HostSurfaceShot } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { BrowserHost } from "./browser-host.js";
@@ -53,6 +55,8 @@ export interface BrowserPage {
   layOut(as: { readonly width: number; readonly mobile: boolean } | null, assertCurrent?: () => void): Promise<void>;
   /** A round has it laid out as on a phone. */
   readonly asPhone: boolean;
+  /** How it is laid out now, for a screenshot; nothing at the person's own width. */
+  readonly shot: HostSurfaceShot | undefined;
   resolveAddress(input: string): { url: string } | { blocked: string } | { query: string };
   navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem; query?: string } | void>;
   history(delta: -1 | 1): Promise<void>;
@@ -382,6 +386,11 @@ export function createBrowserPage(projectId: string, conversation: string | null
     get takeoverCount() { return state.takeovers; },
     get scrollCount() { return state.scrolls; },
     get asPhone() { return state.layout?.mobile === true; },
+    get shot() {
+      if (!state.layout || !URL.canParse(state.url)) return undefined;
+      const { origin, pathname } = new URL(state.url);
+      return { width: state.layout.width, ...(state.layout.mobile ? { phone: true as const } : {}), page: sha256Hex(origin + pathname).slice(0, 16) };
+    },
     owns: targetId => state.stack.some(layer => layer.targetId === targetId),
     adopting: targetId => state.pendingTargets.has(targetId),
     snapshot: () => pageSnapshot(state),

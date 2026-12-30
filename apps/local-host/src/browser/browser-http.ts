@@ -64,23 +64,22 @@ export class BrowserSiteDecisions {
     return homePermissionServiceFor(this.homeDirectory);
   }
 
-  get enabled(): boolean {
-    const denies = this.service().listGrantsSync({
-      scopeKey: "home",
-      subjectKey: AI_SUBJECT,
-      capabilityPrefix: capability.operateBrowser,
-      effect: "deny",
-    });
-    return !denies.some(row => row.capability === capability.operateBrowser);
+  get enabled(): boolean { return !this.#off(capability.operateBrowser); }
+
+  setEnabled(enabled: boolean): void { this.#turn(capability.operateBrowser, enabled); }
+
+  /** Whether a round may act on pages this computer serves without asking, where its project is not cautious (Decision 138). */
+  get localPagesUnasked(): boolean { return !this.#off(capability.operateLocalPage); }
+
+  setLocalPagesUnasked(unasked: boolean): void { this.#turn(capability.operateLocalPage, unasked); }
+
+  /** A switch over every AI that is on until the person turns it off. */
+  #off(name: string): boolean {
+    return this.service().listGrantsSync({ scopeKey: "home", subjectKey: AI_SUBJECT, capabilityPrefix: name, effect: "deny" }).some(row => row.capability === name);
   }
 
-  setEnabled(enabled: boolean): void {
-    this.service().patchToggleSync(PERSON_CALLER, {
-      scope: HOME_SCOPE,
-      subjectKey: AI_SUBJECT,
-      capability: capability.operateBrowser,
-      enabled,
-    });
+  #turn(name: string, enabled: boolean): void {
+    this.service().patchToggleSync(PERSON_CALLER, { scope: HOME_SCOPE, subjectKey: AI_SUBJECT, capability: name, enabled });
   }
 
   list(): readonly SurfaceSiteDecision[] {
@@ -147,7 +146,7 @@ export interface BrowserHttpPorts extends BrowserSettingsEntry {
 const browserDoor = webEntryDoor<BrowserSettingsEntry>("browser");
 const browserWrite = { scope: "home", effect: "local_write" } as const;
 
-function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engine" | "ai" | "sites" | "all") {
+function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engine" | "ai" | "local_pages" | "sites" | "all") {
   if (section === "search_engine") {
     const search = entry.browsers().search;
     return { selected: search.selected()?.id ?? null, engines: search.choices };
@@ -155,6 +154,10 @@ function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engin
   if (section === "ai") {
     if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
     return { enabled: entry.sites.enabled };
+  }
+  if (section === "local_pages") {
+    if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
+    return { unasked: entry.sites.localPagesUnasked };
   }
   if (section === "sites") {
     if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
@@ -164,7 +167,7 @@ function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engin
   return {
     selected: search.selected()?.id ?? null,
     engines: search.choices,
-    ...(entry.sites ? { enabled: entry.sites.enabled, sites: entry.sites.list() } : {}),
+    ...(entry.sites ? { enabled: entry.sites.enabled, local_pages_unasked: entry.sites.localPagesUnasked, sites: entry.sites.list() } : {}),
   };
 }
 
@@ -180,6 +183,12 @@ function setBrowserAiEnabled(entry: BrowserSettingsEntry, enabled: boolean) {
   return { enabled: entry.sites.enabled };
 }
 
+function setLocalPagesUnasked(entry: BrowserSettingsEntry, unasked: boolean) {
+  if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
+  entry.sites.setLocalPagesUnasked(unasked);
+  return { unasked: entry.sites.localPagesUnasked };
+}
+
 function decideBrowserSite(entry: BrowserSettingsEntry, scope: string, decision: "allow" | "block" | "forget") {
   if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
   if (!SITE_ORIGIN_PATTERN.test(scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
@@ -193,8 +202,8 @@ export const browserActions = {
     scope: "home",
     effect: "read",
     title: "Read browser settings",
-    description: "Read the person's side-panel browser search engine, AI browser switch, and per-site decisions.",
-    input_schema: { type: "object", properties: { section: { enum: ["search_engine", "ai", "sites", "all"] } } },
+    description: "Read the person's side-panel browser search engine, AI browser switch, whether pages of this computer are asked about, and per-site decisions.",
+    input_schema: { type: "object", properties: { section: { enum: ["search_engine", "ai", "local_pages", "sites", "all"] } } },
   }, (entry, input, caller) => {
     requireSynchronous(caller.assert_authority_current?.());
     caller.signal?.throwIfAborted();
@@ -223,6 +232,18 @@ export const browserActions = {
     requireSynchronous(caller.assert_authority_current?.());
     caller.signal?.throwIfAborted();
     return setBrowserAiEnabled(entry, input.enabled);
+  }),
+  localPages: browserDoor.define({
+    capability_id: "browser.local_pages.set",
+    ...browserWrite,
+    title: "Set whether local pages are asked about",
+    description: "Let AI act on pages this computer serves (localhost) without asking at each step, or have every step asked. Uploads and projects set to Cautious always ask.",
+    input_schema: { type: "object", properties: { unasked: { type: "boolean" } }, required: ["unasked"] },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return setLocalPagesUnasked(entry, input.unasked);
   }),
   decideSite: browserDoor.define({
     capability_id: "browser.sites.decide",
@@ -257,7 +278,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     writeLocalJson(response, failed.status, failed.body);
   };
   const isSettingsRoute = url.pathname === "/api/browser/search-engine"
-    || (url.pathname === "/api/browser/ai" && Boolean(ports.sites))
+    || ((url.pathname === "/api/browser/ai" || url.pathname === "/api/browser/local-pages") && Boolean(ports.sites))
     || (url.pathname === "/api/browser/sites" && Boolean(ports.sites));
   if (isSettingsRoute) {
     const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
@@ -321,6 +342,22 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
           return true;
         }
         return false;
+      }
+      if (url.pathname === "/api/browser/local-pages" && ports.sites) {
+        // Whether steps on pages this computer serves go on unasked; a round under way hears it at its next step.
+        if (request.method !== "GET" && request.method !== "POST") return false;
+        assertWorkbench();
+        let result: { unasked: boolean };
+        if (request.method === "GET") result = (call ? await browserDoor.invoke(call, browserActions.read.definition, { section: "local_pages" }) : readBrowserSettings(entry, "local_pages")) as typeof result;
+        else {
+          const { unasked } = await readNativePluginJsonBody(request, 1_000);
+          assertWorkbench();
+          if (typeof unasked !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
+          result = call ? await browserDoor.invoke(call, browserActions.localPages.definition, { unasked }) : setLocalPagesUnasked(entry, unasked);
+        }
+        assertWorkbench();
+        writeNativePluginJsonResponse(response, { status: 200, body: result });
+        return true;
       }
       if (url.pathname === "/api/browser/sites" && ports.sites) {
         // Sites AI may use without asking, or never; read and changed only by the local person.

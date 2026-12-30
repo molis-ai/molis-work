@@ -102,5 +102,6 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     release,
     async close() { closed = true; if (active) await release(active.context); await Promise.all(releasing); },
     masked: bytes => active?.masked(bytes) ?? false,
+    shotOf: bytes => active?.shotOf(bytes),
   };
 }

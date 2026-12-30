@@ -3,7 +3,8 @@ import type { SelectPrompt } from "../model-dispatch.js";
 import { SURFACE_DECLINED, SURFACE_DENIED, SURFACE_FAILURE, SURFACE_PERSON_PAGE, SURFACE_READONLY, SURFACE_WORDS } from "../run-prompts.js";
 import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, type HostSurfaceShot, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { agentErrors } from "../errors.js";
 import { type ReviewDecisionControl, reviewField, reviewText, surfacePermission } from "../review-decisions.js";
@@ -379,7 +380,7 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
 export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: PrologueSurfacePorts,
   readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean,
   /** A browser screenshot a round took, for the person to see in its conversation (prologue-pictures.ts). The computer keeps its own record of its looks. */
-  keep?: (session: string, shot: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void) => Promise<void>,
+  keep?: (session: string, shot: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string; readonly view?: HostSurfaceShot }, assertCurrent: () => void) => Promise<void>,
   /** Hears what a round waits for before its look, and that it no longer does, so its conversation can say so. */
   waits?: (runId: string, waiting: AgentSurfaceWait | null) => void): PrologueSurfaces {
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
@@ -489,7 +490,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
     async redact(bytes) {
       for (const round of rounds) for (const binding of round.bindings) if (binding.current() && binding.driver.masked(bytes)) {
         const scope = binding.shotOf(bytes);
-        if (binding.driver.kind === "browser") await keep?.(round.session, { bytes, look: round.look, ...(scope && scope !== BLANK_PAGE ? { site: scope } : {}) }, binding.context.assertCurrent);
+        if (binding.driver.kind === "browser") await keep?.(round.session, { bytes, look: round.look, ...(scope && scope !== BLANK_PAGE ? { site: scope } : {}), view: binding.driver.shotOf?.(bytes) }, binding.context.assertCurrent);
         return bytes;
       }
       throw new Error("Screenshot failed the redaction check");
@@ -508,14 +509,17 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
 
 /**
  * The places whose lasting allow answers this step, the one it ends in first; none for a step that is asked every time (a file sent or saved,
- * an application opened, a page that is no site). A navigation is a step of the page it leaves too.
+ * an application opened, a page that is no site). A navigation is a step of the page it leaves too, unless it leaves a page that has opened nothing.
  */
 export function standingPlaces(subject: { readonly surface: string; readonly action: string; readonly scope: string }, kind: EffectKind, from: string | undefined, selectedWork: boolean): Extract<PermissionSubject, { kind: "desktop_app" | "browser" }>[] {
   if (subject.surface === "desktop") return !selectedWork && reversibleAppAction(subject.action, kind) ? [{ kind: "desktop_app", bundleId: subject.scope }] : [];
   if (subject.surface !== "browser" || !(SITE_ALLOWED_ACTIONS as readonly string[]).includes(subject.action)) return [];
-  const sites = [...new Set([subject.scope, ...(from === undefined ? [] : [from])])].map(scope => surfacePermission({ ...subject, scope }, true)?.subject);
+  const sites = [...new Set([subject.scope, ...(from === undefined || from === BLANK_PAGE ? [] : [from])])].map(scope => surfacePermission({ ...subject, scope }, true)?.subject);
   return sites.flatMap(site => site?.kind === "browser" ? [site] : []).length === sites.length ? sites as Extract<PermissionSubject, { kind: "browser" }>[] : [];
 }
+
+/** Whether a place is a page this computer serves (`isLoopbackHostname`): a name of this machine, not of the person's network. */
+export const servedHere = (place: PermissionSubject): boolean => place.kind === "browser" && isLoopbackHostname(new URL(place.origin).hostname);
 
 /** Acting inside an app, not opening one or moving a file across: what a person may allow in that app for good (Decision 70). */
 export const reversibleAppAction = (action: string, proposalKind: EffectKind): boolean =>

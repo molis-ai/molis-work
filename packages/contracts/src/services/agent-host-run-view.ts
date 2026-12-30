@@ -566,6 +566,8 @@ export interface AgentRunPicture {
   readonly media_type: string;
   /** The site it shows, as its address begins (scheme and host). Absent for a page on no site. */
   readonly site?: string;
+  /** How wide the page was laid out for it, when the AI chose that: pictures of the same `page` and width show one thing at different times. */
+  readonly view?: import("./ui-surfaces.js").HostSurfaceShot;
   readonly at: string;
 }
 

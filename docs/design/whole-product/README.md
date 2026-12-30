@@ -83,6 +83,7 @@
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
+| 115-4 自己验收界面（待用户确认，2026-12-29） | Coding 改完界面自己打开页面看，电脑、手机两种宽度各一遍，不对就修，交付时写明没试什么。一个对话一个浏览器页面，右栏跟着对话走；你自己的页面 AI 只能看。人一动手它就停，交还后重看一眼接着做。电脑只有一个，排队用。细节见 [115-4 怎么做](#verify-115-4) | `verify-run` `verify-done` `verify-take` `verify-back` `verify-mine` `verify-pages` `verify-bring` `verify-many` `verify-local` `verify-cannot` `verify-pc` `verify-pc-take` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
@@ -723,3 +724,22 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - **只读文件夹**只能存给自己，不能写进仓库。
 
 `放行规则` 里原来那段「你写的检查脚本」改成一行，指到 Coding 的设置。虚线框里的切换只为演示，做进产品时不带过去。
+
+<a id="verify-115-4"></a>
+
+## 115-4 怎么做（待用户确认，2026-12-29）
+
+第一屏 `verify-run` 会自己演一遍：对话和右栏同步走，它发现满员的场次还能选、手机上按钮跑出屏幕，各修一次再看一次。
+
+- **两张画面就是进度。** 对话里不逐次列点击，只放电脑和手机两张画面，下面写在看、在改还是看了几遍。发现了什么由 Coding 在回复里说。点着的画面能打开右栏看着它做。
+- **交付三样东西**：一句结论、两张画面、一句没试的。点一下画面，原地并排看改前和改后，按 Esc 收起。
+- **右栏里网页是主角。** 上面只有标题和一条地址栏，谁在用、在做什么放在最下面一行。没人在用时这一行不出现。
+- **右栏跟着正在看的对话走。** 标题旁边写这是谁的页面，点开后原处换成缩略图，看样子认页面。能去看别的对话的，点「回来」回到自己的。
+- **你自己的页面，AI 只能看。** 你开着网页问它，它看得到；要动手，它在自己的页面里打开同一个网址。
+- **打断了它才要交还。** 它正在用时你动手，算接手，对话里用橙点写「等你交还浏览器」，两边都有「交还」。它没在用时你动手，不算接手，它等你停手 10 秒再来。滚动和移动鼠标都不算。接手的第一下只算接手，不会点到页面里的东西。
+- **等你交还时不会卡着。** 这时直接说话，它就不等了，先看你说的，并写明哪一项没核对。
+- **页面多了**：超过 6 个先收起最久没用的，点它按原网址重新打开；你填了一半的不收。
+- **看不成就直说**，并给一个能解决的按钮：联网关着、没给权限、模型不看图各说各的。
+- **电脑**整台一个，等着的列在下面，能让它「先用」，也能点叉不用了。你拿着的时候点「先用」，是等你交还后它先用。
+
+115-1 里的 `browser`（浏览器排队）按这一版不再需要，确认后删掉那一屏。虚线框里的切换只为演示，做进产品时不带过去。

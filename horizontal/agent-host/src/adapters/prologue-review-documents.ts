@@ -26,7 +26,7 @@ import { reviewRefresh, reviewNotice, type PolicySource } from "../review-helper
 import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
 import { commandPermission, localPagePermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
-import { reversibleAppAction, servedHere, standingPlaces } from "./prologue-surfaces.js";
+import { BLANK_PAGE, reversibleAppAction, servedHere, standingPlaces } from "./prologue-surfaces.js";
 
 /**
  * What the person reviews before a held operation goes through (W4-06 split this out of the Node composition): the
@@ -288,10 +288,10 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const mcp = nativeMcp && effect && typeof subject.input === "string"
         ? run.mcp?.approval(effect.ref, effect.proposal.origin, subject.name, jsonObject(subject.input, "Original MCP arguments unavailable")) : undefined;
       if (nativeMcp && !mcp) throw agentErrors.mcp_refused("Original MCP call or tool binding unavailable", { key: "workbench.prologue.error.tool-changed" });
-      const acting = subject?.what === "surface" ? subject.action : "";
-      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, runtime.surfaces.reviewTarget(effect.ref)?.expected.scope, Boolean(run.workSelection)) : [];
+      const acting = subject?.what === "surface" ? subject.action : "", leaving = effect && subject?.what === "surface" ? runtime.surfaces.reviewTarget(effect.ref)?.expected.scope : undefined;
+      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, leaving, Boolean(run.workSelection)) : [];
       const app = places.length ? await attemptOf(deps, pending).then(async ({ index, attempt }) => {
-        const matched = await Promise.all(places.map(async (place): Promise<SurfaceAnswer | undefined> => index && (await options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place)
+        const matched = await Promise.all(places.map(async (place): Promise<SurfaceAnswer | undefined> => index && ((leaving === BLANK_PAGE ? undefined : await options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place))
           ?? (servedHere(place) ? await localPage(index.owner, attempt?.frozen.directories, run, acting, surfaceReview!) : undefined))));
         // Where the step ends is what answers it; the page it leaves for another site has to be let as well.
         return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, permission: matched[0].permission, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;

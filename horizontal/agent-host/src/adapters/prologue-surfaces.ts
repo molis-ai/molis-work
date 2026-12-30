@@ -209,7 +209,7 @@ const ASKED_ACTIONS = [...SITE_ALLOWED_ACTIONS, "upload", "download", "app", "me
 const SURFACE_TOOL_NAMES: readonly string[] = SURFACE_TOOLS;
 
 /** The scope of a page that has opened no site (`HostSurfaceDriver.scope`). */
-const BLANK_PAGE = "about:blank";
+export const BLANK_PAGE = "about:blank";
 
 /**
  * Rules the runtime starts with. "ask" is named per action: on the whole surface it would also cover looking.
@@ -516,12 +516,14 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
 
 /**
  * The places whose lasting allow answers this step, the one it ends in first; none for a step that is asked every time (a file sent or saved,
- * an application opened, a page that is no site). A navigation is a step of the page it leaves too, unless it leaves a page that has opened nothing.
+ * an application opened, a page that is no site). A navigation is a step of the page it leaves too, and a page that has opened nothing is no site: leaving it is asked about, except for a page
+ * of this computer, which only the project's own choice answers then (`localPage`), never a lasting allow.
  */
 export function standingPlaces(subject: { readonly surface: string; readonly action: string; readonly scope: string }, kind: EffectKind, from: string | undefined, selectedWork: boolean): Extract<PermissionSubject, { kind: "desktop_app" | "browser" }>[] {
   if (subject.surface === "desktop") return !selectedWork && reversibleAppAction(subject.action, kind) ? [{ kind: "desktop_app", bundleId: subject.scope }] : [];
   if (subject.surface !== "browser" || !(SITE_ALLOWED_ACTIONS as readonly string[]).includes(subject.action)) return [];
-  const sites = [...new Set([subject.scope, ...(from === undefined || from === BLANK_PAGE ? [] : [from])])].map(scope => surfacePermission({ ...subject, scope }, true)?.subject);
+  const target = surfacePermission(subject, true)?.subject;
+  const sites = [...new Set([subject.scope, ...(from === undefined || from === BLANK_PAGE && target !== undefined && servedHere(target) ? [] : [from])])].map(scope => surfacePermission({ ...subject, scope }, true)?.subject);
   return sites.flatMap(site => site?.kind === "browser" ? [site] : []).length === sites.length ? sites as Extract<PermissionSubject, { kind: "browser" }>[] : [];
 }
 

@@ -461,17 +461,19 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
     await exec(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { registerHooks } from "node:module";
+      const missing = Object.assign(new Error("Fixture has no node-pty"), { code: "MODULE_NOT_FOUND" });
       let loaded = 0;
       registerHooks({
         resolve(specifier, context, nextResolve) {
           if (specifier === "node-pty" || specifier === "node-pty/package.json") {
             loaded++;
-            throw Object.assign(new Error("Fixture has no node-pty"), { code: "MODULE_NOT_FOUND" });
+            throw missing;
           }
           return nextResolve(specifier, context);
         },
       });
       await import("@molis-ai/molis-work-app-local-host");
+      const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
       const { MolisWorkPtyHost } = await import("@molis-ai/molis-work-service-runtime-host");
       const terminal = new MolisWorkPtyHost({ onData() {}, onExit() {} });
       assert.equal(terminal.alive("demo"), false);
@@ -481,7 +483,8 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       let failure;
       assert.throws(spawn, error => {
         failure = error;
-        return error.code === "actions.unavailable" && error.text_key === "workbench.runtime-host.error.terminal-unavailable"
+        return error instanceof ActionError && error.cause === missing
+          && error.code === "actions.unavailable" && error.text_key === "workbench.runtime-host.error.terminal-unavailable"
           && error.message === "Failed to load node-pty";
       });
       assert.equal(loaded, 1);
@@ -494,6 +497,7 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
+        assert.equal(error.cause, failure);
         assert.equal(error.code, "connector.connection.invalid");
         assert.equal(error.text_key, "workbench.connectors.error.cli-terminal");
         return true;

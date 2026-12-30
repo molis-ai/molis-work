@@ -265,7 +265,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     </section>`;
   }
 
-  function renderRemoval(project: ProjectSettingsFoldProject, includeDialog = true): string {
+  function renderRemoval(project: ProjectSettingsFoldProject): string {
     if (project.can_delete === false) return `<p class="mw-field__hint">${uiText("workbench.project-settings-folds.deletion-denied")}</p>`;
     if (project.recycle_only) return `<div class="project-manager-danger">
       <p class="mw-field__hint">${uiText("workbench.project.error.cloud-recycle")}</p>
@@ -273,7 +273,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     </div>`;
     return `<section class="project-manager-danger">
       <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open>${uiText("workbench.project-settings-folds.delete-project")}</button>
-    </section>${includeDialog ? renderProjectDeleteDialog(project, primitives) : ""}`;
+    </section>${renderProjectDeleteDialog(project, primitives)}`;
   }
 
   function renderProjectSettingsHero(

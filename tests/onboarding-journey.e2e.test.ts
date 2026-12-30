@@ -21,6 +21,9 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 
 const chrome = sharedGoalChrome();
+const zh = pageText("zh");
+const personal = zh("workbench.arrange.plan.personal");
+const where = (place: string) => `document.querySelector('[data-where]')?.textContent === ${JSON.stringify(place)}`;
 const pages = builtinPluginUuid("pages"), todo = builtinPluginUuid("todo"), dataset = builtinPluginUuid("dataset");
 const WISH = "筹备周六的放映会，把 <b>入场</b> 先安排好";
 const LONG_NAME = "一个名字特别特别长的项目——用来确认标题、预览和底栏里的名字都不会顶破各自的框，也不会盖住旁边的按钮";
@@ -359,9 +362,9 @@ test("118-2 a ready-made scene needs no model; a sentence does, and goes on wher
   await waitFor("!!document.querySelector('[data-action=plan-again]')");
   assert.equal(await evaluate("!!document.querySelector('[data-action=adopt]')"), false);
   await click("[data-action=plan-again]");
-  await waitFor("document.querySelector('[data-where]')?.textContent === '个人空间'");
+  await waitFor(where(personal));
   assert.deepEqual(await page.projects(), before);
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '新项目'");
+  await click("[data-where]"); await waitFor(where(zh("workbench.arrange.plan.new-project")));
   await press("Enter"); await enter(page);
   assert.ok((await page.projects()).some(project => project.name === "文档、待办与日程"));
 });
@@ -415,8 +418,8 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
     await press("Tab");
   };
   const title = "布展交接跟踪", message = "检查  12 个展台的交货日期";
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '个人空间'");
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '新项目'");
+  await click("[data-where]"); await waitFor(where(personal));
+  await click("[data-where]"); await waitFor(where(zh("workbench.arrange.plan.new-project")));
   await edit("#ob-title-word", title);
   await edit("#ob-first-word", message);
   const id = await page.id();
@@ -455,9 +458,9 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   /** What a new project of it would be called; the person's own space has its name already. */
   const named = async () => {
     assert.equal(await evaluate("Boolean(document.querySelector('#ob-title-word'))"), false);
-    await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '新项目'");
+    await click("[data-where]"); await waitFor(where(zh("workbench.arrange.plan.new-project")));
     const name = await evaluate(text("#ob-title-word"));
-    await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '个人空间'");
+    await click("[data-where]"); await waitFor(where(personal));
     return name;
   };
   await go(NEW); await waitFor(on("ask"));
@@ -469,7 +472,7 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '提交回答'`);
   await press("Enter"); await waitFor(on("plan"));
   assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${text("[data-where]")}, [...document.querySelectorAll('.ob-said p')].map(node => node.textContent.trim())]`),
-    ["给新能源找三个来源", "个人空间", ["使用「看一个行业」", "新能源"]]);
+    ["给新能源找三个来源", personal, ["使用「看一个行业」", "新能源"]]);
   // The answer is the round's: it is there after a reload, and going back to the scenes asks again.
   await navigate(() => command("Page.reload", {}, sessionId)); await waitFor(on("plan"));
   assert.deepEqual([await evaluate(text("#ob-first-word")), await named()], ["给新能源找三个来源", "新能源观察"]);
@@ -496,7 +499,6 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
 });
 
 const PLAN_WORDS = "document.querySelector('.ob-plan').textContent", CHOOSE = ".ob-plan [data-code-folder]";
-const zh = pageText("zh");
 test("118-3 the industry scene leaves an unanswered topic for the person, through to the composer", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -565,7 +567,7 @@ test("118-3 in the personal space the person's own folder takes the place of its
   chooses(dir);
   await go(NEW); await waitFor(on("ask")); await click(PICKED(uuid)); await waitFor(on("plan"));
   await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
-  const said = `${PLAN_WORDS}.includes('同时设为个人空间的默认文件夹')`;
+  const said = `${PLAN_WORDS}.includes(${JSON.stringify(zh("workbench.arrange.plan.folder-personal"))})`;
   assert.equal(await evaluate(said), false);
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
@@ -575,6 +577,7 @@ test("118-3 in the personal space the person's own folder takes the place of its
   const arrived = () => evaluate<boolean>("location.pathname.startsWith('/projects/')").catch(error => { if (pressReadLost(error)) return false; throw error; });
   for (const until = Date.now() + 20_000; !await arrived();) { assert.ok(Date.now() < until, "it stayed on the setup page"); await new Promise(resolve => setTimeout(resolve, 25)); }
   await waitFor(inTakersBox("读一遍代码"), 20_000);
+  assert.equal(await evaluate("location.pathname"), `/projects/${PERSONAL_SPACE_PROJECT_ID}/`);
   assert.equal(await defaultFolder(page), await realpath(dir));
 });
 

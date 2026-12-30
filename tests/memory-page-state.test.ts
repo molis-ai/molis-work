@@ -21,7 +21,7 @@ for (const undo of [false, true]) test(`a late read cannot restore a forgotten m
     if (path === "/api/memory/forget") {
       const id = init!.body.memory_ids[0]!;
       assert.ok(live.delete(id));
-      return { forget_id: id, until: new Date(Date.now() + 60_000).toISOString() };
+      return { forget_id: id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
     }
     assert.equal(path, "/api/memory/forget/a/undo");
     undoRequests++;
@@ -75,7 +75,7 @@ test("a failed second forget and an old read failure leave the first undo and th
       tried.push(id);
       if (id === "b") { pending.resolve(); await response.promise; }
       ids.splice(ids.indexOf(id), 1);
-      return { forget_id: id, until: new Date(Date.now() + 60_000).toISOString() };
+      return { forget_id: id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
     },
   }) as typeof import("../apps/workbench/src/browser/memory/store.js");
   await store.load();
@@ -149,7 +149,7 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
       const id = init!.body.memory_ids[0]!;
       if (id === "d") throw new Error("offline");
       live.delete(id);
-      return { forget_id: "r-" + id, until: new Date(Date.now() + 60_000).toISOString() };
+      return { forget_id: "r-" + id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
     }
     calls.push(path);
     if (path === "/api/memory/forget/r-b/undo") {
@@ -179,6 +179,39 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.deepEqual([...live].sort(), ["b", "d"]);
   assert.equal(notices.at(-1), t.text("workbench.memory-page.restore-batch", { restored: 1, expired: 1, unknown: 0 }));
   assert.equal(store.undoBatches().size, 0);
+});
+
+test("one that goes along with two forgotten memories is drawn once, comes back in one press, and is gone when the first minute is over", async () => {
+  const both = async () => {
+    const timers = new Map<number, () => void>(), held = new Map<string, string[]>(), calls: string[] = [];
+    const { store, forget, takeBack } = browserModule("memory/store", {
+      ...globals(), molisWorkRequest: async (path: string, init?: { body: { memory_ids: string[] } }) => {
+        if (path === "/api/memory/board") { const away = new Set([...held.values()].flat()); return { rows: ["a", "b", "tells-both"].filter(id => !away.has(id)).map(memory_id => ({ memory_id })), categories: [], waiting: [] }; }
+        if (path !== "/api/memory/forget") { calls.push(path); held.delete(path.split("/").at(-2)!); return {}; }
+        const [id] = init!.body.memory_ids, memory_ids = [id!, "tells-both"];
+        held.set("with-" + id, memory_ids);
+        return { forget_id: "with-" + id, memory_ids, until: new Date(Date.now() + 60_000).toISOString() };
+      }, window: { setTimeout(run: () => void) { timers.set(timers.size + 1, run); return timers.size; }, clearTimeout() {} },
+    }) as typeof import("../apps/workbench/src/browser/memory/store.js");
+    await store.load();
+    await forget(["a"]); await forget(["b"]); await setImmediate();
+    const visible = () => Array.from(store.rows(), row => row.memory_id);
+    assert.deepEqual(visible(), ["a", "b", "tells-both"]);
+    return { store, takeBack, timers, calls, visible };
+  };
+  const back = await both();
+  await back.takeBack("a"); await setImmediate();
+  assert.ok(!back.store.leaving("a") && back.store.leaving("tells-both"), "the other one still holds it");
+  await back.takeBack("tells-both"); await setImmediate();
+  assert.deepEqual([back.calls.length, back.visible(), back.store.leaving("tells-both")], [2, ["a", "b", "tells-both"], undefined]);
+
+  const pressed = await both();
+  await pressed.takeBack("tells-both"); await setImmediate();
+  assert.deepEqual([pressed.calls, pressed.store.leaving("tells-both")], [["/api/memory/forget/with-a/undo", "/api/memory/forget/with-b/undo"], undefined]);
+
+  const over = await both();
+  over.timers.get(1)!();
+  assert.deepEqual([over.visible(), over.store.leaving("tells-both")], [["b"], undefined], "nothing offers what cannot come back");
 });
 
 test("what was found opens where it is read, at what was said; another project's on that project's page", () => {

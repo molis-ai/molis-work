@@ -281,6 +281,12 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         heard.push({ ended: said.ended, learned: !incognito && run !== undefined && await learnedFrom(runtime.schedule, `memory-learn:${earlier}:${run.run_id}`, signal) });
       }
     }
+    // They were had on days gone by, and the nights after them are over too: what was put up for tonight is done now.
+    for (const { key, session_id, kind, payload } of runtime.schedule?.list("memory.learn").filter(one => one.state === "queued" && one.payload.source_kind === "matter") ?? []) {
+      await runtime.schedule!.cancel(key);
+      const done = await runtime.schedule!.enqueue({ key: `${key}:over`, session_id, kind, payload, due_at: new Date().toISOString(), max_attempts: 2 });
+      await learnedFrom(runtime.schedule, done.key, signal);
+    }
     const kept = !task.before ? undefined : (await memoriesNow()).filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text }) => ({ memory_id, kind, text }));
     for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
 

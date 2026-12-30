@@ -60,6 +60,24 @@ test("116-4: the earlier conversation is really had and learned from, what was s
   assert.equal(new Set(work.records.map(record => record.work.run_id)).size, 1, "only the question's own round is scored and counted");
 });
 
+test("116-4: the nights since the earlier conversation are over when the question is asked: what took it several rounds is kept as one account", { timeout: 120_000 }, async t => {
+  const TRIED = "音箱换了一对新的，还是有杂音", HELPED = "拔掉旁边的调光器就没杂音了", told: { id: string; text: string }[][] = [];
+  const { base } = await scriptedModelServer(t, body => {
+    const last = (body.messages as { content: unknown }[]).at(-1)!.content, prompt = typeof last === "string" ? last : (last as { text?: string }[]).map(block => block.text ?? "").join("\n");
+    const material = extractFencedMaterials(prompt)?.data as { sources?: unknown; messages?: { id: string; text: string }[] } | undefined;
+    if (material?.sources) return JSON.stringify({ drafts: [] });
+    if (!material?.messages) return "好的。";
+    told.push(material.messages);
+    const quote = (text: string) => ({ message_id: material.messages!.find(one => one.text === text)!.id, quote: text });
+    return JSON.stringify({ accounts: [{ ended: quote(HELPED).message_id, paragraphs: [{ text: "换一对新音箱没有用，拔掉旁边的调光器就没杂音了。", quotes: [quote(TRIED), quote(HELPED)] }] }] });
+  }, { includeMemoryExtract: true });
+  const room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const { answer } = await answerInRoom(room.home, sampleOf("音箱又有杂音了，怎么办？", [{ text: TRIED }, { text: HELPED }]), modelAt(base));
+  assert.equal(told.length, 1, "one look at the conversation");
+  assert.deepEqual(answer.kept?.map(({ kind, text }) => [kind, text]), [["experience", "换一对新音箱没有用，拔掉旁边的调光器就没杂音了。"]]);
+});
+
 for (const [what, question] of [
   ["one of its own options", { id: "done", type: "choice", prompt: "好了吗？", allowOther: false, options: [{ label: "好了" }, { label: "还没有" }] }],
   ["a date", { id: "when", type: "date", prompt: "哪天？", required: true }],

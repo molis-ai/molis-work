@@ -20,8 +20,11 @@ export function readMemoryInputSource(ref: AgentMemorySourceRef): MemoryInputIde
   return memoryInputSource(identity).event_id === ref.event_id ? identity : undefined;
 }
 
+const UNUSABLE: readonly string[] = ["failed", "cancelled", "stopped", "reconcile-required"];
 /** Candidate material is a projection of owner facts; SourcePort still rereads each reference at commit. */
-export function memoryInputSnapshots(actorId: string, views: readonly AgentRunView[]): AgentMemorySourceSnapshot[] {
+export const memoryInputSnapshots = (actorId: string, views: readonly AgentRunView[]): AgentMemorySourceSnapshot[] => typedIn(actorId, views.filter(view => !UNUSABLE.includes(view.phase)));
+/** All the person typed in these rounds, however they ended. */
+export function typedIn(actorId: string, views: readonly AgentRunView[]): AgentMemorySourceSnapshot[] {
   const sources = new Map<string, AgentMemorySourceSnapshot>();
   const add = (identity: MemoryInputIdentity, text: string, at: number | undefined) => {
     if (!text.trim() || at === undefined || !Number.isFinite(at)) return;
@@ -29,7 +32,6 @@ export function memoryInputSnapshots(actorId: string, views: readonly AgentRunVi
     if (!sources.has(ref.event_id)) sources.set(ref.event_id, { ...ref, speaker: { kind: "person", id: actorId }, derivation: "original", occurred_at_ms: at, text });
   };
   for (const view of views) {
-    if (["failed", "cancelled", "stopped", "reconcile-required"].includes(view.phase)) continue;
     const original = view.original_input;
     if (original?.written_by === "person") add({ actor_id: actorId, session_id: original.ref.session_id, kind: "original", input_id: original.ref.input_id }, original.text, Date.parse(original.occurred_at));
     for (const turn of view.turns) if (turn.steer && ["applied", "read"].includes(turn.steer.state)) {

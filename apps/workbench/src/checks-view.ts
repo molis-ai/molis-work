@@ -1,4 +1,5 @@
 import type { AgentCheckFolder, AgentCheckInput, AgentHeldCheck, AgentCheckLast, AgentCheckMoment, AgentCheckProblemCode, AgentCheckRow, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { checkName } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { checkReasonText, escapeHtml, format, icon, renderButton, renderCheckbox, renderChoice, renderEmpty, renderInput, renderNote, renderObjectRow, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, renderTextarea, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -34,6 +35,8 @@ const stepsWords = ({ steps = "all", matcher }: Pick<AgentCheckInput, "steps" | 
   try { match = new RegExp(`^(?:${matcher})$`, "u"); } catch { return said; }
   return TOOLS_OF[steps].every(tool => match.test(tool)) ? said : word("workbench.checks.detail.only", { steps: said, matcher });
 };
+/** The names a hook of a file is written for, as they stand there. */
+const matcherWords = ({ matcher }: Pick<AgentCheckInput, "matcher">) => matcher ?? word("workbench.checks.detail.any");
 const filesWords = ({ files }: Pick<AgentCheckInput, "files">) => files?.length ? files.join(" ") : word("workbench.checks.detail.all-files");
 const limitWords = ({ timeout_ms }: Pick<AgentCheckInput, "timeout_ms">) => timeout_ms === undefined ? word("workbench.checks.detail.no-limit") : word("workbench.checks.detail.seconds", { seconds: format.number(timeout_ms / 1000) });
 
@@ -56,8 +59,10 @@ export function checkLastWords(row: Pick<AgentCheckRow, "on" | "when" | "last" |
 
 export type CheckForm = { display_name: string; when: AgentCheckMoment; command: string; pace: "batch" | "file"; files: string; steps: "edit" | "command" | "all"; shared: boolean; timeout_ms?: number; matcher?: string; /** The moment and steps the matcher was written for. */ matches?: string; edge?: "start" | "end" };
 const matchedBy = ({ when, steps }: Pick<CheckForm, "when" | "steps">) => when === "before-step" ? `${when}/${steps}` : when;
+/** It was given no name, and goes by its command. */
+const unnamed = (row: Pick<AgentCheckRow, "display_name" | "command">) => row.display_name === checkName(row.command);
 export const blankForm = (): CheckForm => ({ display_name: "", when: "after-changes", command: "", pace: "batch", files: "", steps: "edit", shared: false });
-export const formOf = (row: AgentCheckRow): CheckForm => ({ display_name: row.display_name === row.command ? "" : row.display_name, when: row.when, command: row.command, pace: row.pace ?? "batch", files: (row.files ?? []).join(" "), steps: row.steps ?? "edit",
+export const formOf = (row: AgentCheckRow): CheckForm => ({ display_name: unnamed(row) ? "" : row.display_name, when: row.when, command: row.command, pace: row.pace ?? "batch", files: (row.files ?? []).join(" "), steps: row.steps ?? "edit",
   shared: row.origin === "repository", ...(row.timeout_ms === undefined ? {} : { timeout_ms: row.timeout_ms }), ...(row.matcher ? { matcher: row.matcher, matches: matchedBy({ when: row.when, steps: row.steps ?? "edit" }) } : {}), ...(row.edge ? { edge: row.edge } : {}) });
 /** What the form asks to keep. An ending typed without its dot gets one, and a whole file name is left to be refused; what a moment has no use for is left out. */
 export function checkFromForm(form: CheckForm): AgentCheckInput {
@@ -86,7 +91,7 @@ export interface ChecksScreen {
 
 const act = (name: string, value = "") => ({ "data-checks-act": name, ...(value ? { "data-checks-of": value } : {}) });
 const command = (value: string, attrs = "") => `<code class="checks-code" translate="no"${attrs}>${escapeHtml(value)}</code>`;
-const looseOf = (row: AgentCheckRow) => row.loose?.length ? `<p class="checks-loose">${text("workbench.checks.loose", { files: format.list.text([...row.loose]) })}</p>` : "";
+const looseOf = (row: AgentCheckRow) => ([["workbench.checks.loose", row.loose], ["workbench.checks.whole", row.whole]] as const).map(([key, files]) => files?.length ? `<p class="checks-loose">${text(key, { files: format.list.text([...files]) })}</p>` : "").join("");
 const scriptsOf = (row: AgentCheckRow) => (row.scripts ?? []).map(script => `<figure class="checks-script"><figcaption translate="no">${escapeHtml(script.path)}</figcaption><pre translate="no">${escapeHtml(script.text)}</pre>${script.omitted ? `<p>${text("workbench.checks.script-omitted", { count: script.omitted })}</p>` : ""}</figure>`).join("");
 const seeScripts = (row: AgentCheckRow, shown: boolean) => row.scripts?.length ? renderButton({ label: word(shown ? "workbench.checks.hide-script" : "workbench.checks.see-script"), variant: "ghost", attrs: { ...act("scripts", row.check_id), "data-framed-control": `scripts:${row.check_id}`, "aria-expanded": shown } }) : "";
 
@@ -97,7 +102,7 @@ function triedWords(tried: ChecksScreen["tried"], of: string): string {
   const seconds = format.number(Math.round((last.ms ?? 0) / 100) / 10);
   const said = last.state === "passed" ? word("workbench.checks.tried.passed", { seconds }) : last.state === "stopped-step" ? word("workbench.checks.tried.stops") : last.state === "not-run" ? checkReasonText(last.reason)
     : last.exit_code === undefined ? word("workbench.checks.last.failed") : word(tried.when === "before-step" ? "workbench.checks.tried.let-by" : "workbench.checks.tried.failed", { code: last.exit_code });
-  return `<span class="checks-said" role="status" data-tone="${last.state === "passed" || last.state === "stopped-step" ? "success" : "danger"}">${escapeHtml(said)}</span>`;
+  return `<span class="checks-said" role="status" data-checks-tried data-tone="${last.state === "passed" || last.state === "stopped-step" ? "success" : "danger"}">${escapeHtml(said)}</span>`;
 }
 const tryButton = (screen: ChecksScreen, of: string) => screen.tried?.of === of && !screen.tried.last ? "" : renderButton({ label: word("workbench.checks.try"), variant: "secondary", disabled: screen.busy || Boolean(screen.tried && !screen.tried.last), attrs: act("try", of) });
 
@@ -109,7 +114,7 @@ function renderForm(screen: ChecksScreen): string {
   const form = screen.form!, isNew = screen.editing === "new", { read_only } = screen.view.folder;
   const line = (label: string, body: string, note: string | readonly string[], forId = "") => `<div class="checks-field">${forId ? `<label for="${forId}">${escapeHtml(label)}</label>` : `<span>${escapeHtml(label)}</span>`}<div>${body}${[note].flat().filter(Boolean).map(said => `<p>${escapeHtml(said)}</p>`).join("")}</div></div>`;
   const input = (name: keyof CheckForm, placeholder: string, mono = false) => renderInput({ id: `checks-${name}`, value: String(form[name] ?? ""), placeholder, attrs: { "data-checks-field": name, autocomplete: "off", spellcheck: "false", ...(mono ? { translate: "no", class: "mw-input checks-mono" } : {}) } });
-  const said = screen.tried?.of === "form" && screen.tried.last?.output && screen.tried.last.state !== "passed" ? command(screen.tried.last.output) : "";
+  const said = screen.tried?.of === "form" && screen.tried.last?.output && screen.tried.last.state !== "passed" ? command(screen.tried.last.output, " data-checks-tried") : "";
   return `<form class="checks-form" data-checks-form novalidate>
     ${line(word("workbench.checks.form.command"), renderTextarea({ id: "checks-command", value: form.command, placeholder: word("workbench.checks.form.command-example"), rows: Math.min(8, form.command.split("\n").length), className: "checks-mono checks-lines", attrs: { "data-checks-field": "command", autocomplete: "off", spellcheck: "false", translate: "no" } }), form.when === "after-changes" && form.pace === "file" ? word("workbench.checks.form.file-note", { file: "{file}" }) : "", "checks-command")}
     ${line(word("workbench.checks.form.name"), input("display_name", word("workbench.checks.form.name-blank")), "", "checks-display_name")}
@@ -132,6 +137,7 @@ function renderDetail(row: AgentCheckRow, screen: ChecksScreen): string {
   const facts: (readonly [string, string])[] = [
     ...(row.when === "after-changes" ? [[word("workbench.checks.detail.files"), filesWords(row)] as const] : []),
     ...(row.when === "before-step" ? [[word("workbench.checks.detail.steps"), stepsWords(row)] as const] : []),
+    ...(row.when === "step-failed" && row.matcher ? [[word("workbench.checks.detail.matcher"), row.matcher] as const] : []),
     [word("workbench.checks.detail.where"), word(screen.view.sandboxed ? "workbench.checks.detail.sandboxed" : "workbench.checks.detail.unsandboxed", { folder: screen.view.folder.name })],
     ...(row.timeout_ms === undefined ? [] : [[word("workbench.checks.detail.limit"), limitWords(row)] as const]),
     ...(last ? [[word("workbench.checks.detail.last"), [checkLastWords({ when: row.when, last, on: true }).label, last.ms === undefined ? "" : word("workbench.checks.detail.took", { seconds: format.number(Math.round(last.ms / 100) / 10) })].filter(Boolean).join(" · ")] as const] : []),
@@ -152,15 +158,16 @@ function renderRow(row: AgentCheckRow, screen: ChecksScreen): string {
 }
 
 /** A check that was given no name goes by its command, which stands in full right under it: it is not said twice. */
-const named = (row: AgentCheckRow) => row.display_name === row.command ? "" : `<b>${escapeHtml(row.display_name)}</b>`;
+const named = (row: AgentCheckRow) => unnamed(row) ? "" : `<b>${escapeHtml(row.display_name)}</b>`;
 const asked = (row: AgentCheckRow, scripts: string | undefined, head = `${named(row)}<span>${escapeHtml(whenWords(row))}</span>`, after = "") => `<li>${head || row.scripts?.length ? `<div class="checks-asked">${head}<i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>` : ""}${command(row.command)}${looseOf(row)}${scripts === row.check_id ? scriptsOf(row) : ""}${after}</li>`;
 
 /** What of a check is another than it was, besides its command: each as it was and as it is now. */
 function changesOf(was: AgentCheckInput, now: AgentCheckRow): readonly (readonly [name: string, was: string, now: string])[] {
+  const steps = now.when === "before-step" && stepsWords(was) !== stepsWords(now);
   return ([
     [word("workbench.checks.form.when"), whenWords(was), whenWords(now)],
     ...(now.when === "after-changes" ? [[word("workbench.checks.detail.files"), filesWords(was), filesWords(now)] as const] : []),
-    ...(now.when === "before-step" ? [[word("workbench.checks.detail.steps"), stepsWords(was), stepsWords(now)] as const] : []),
+    ...(steps ? [[word("workbench.checks.detail.steps"), stepsWords(was), stepsWords(now)] as const] : [[word("workbench.checks.detail.matcher"), matcherWords(was), matcherWords(now)] as const]),
     [word("workbench.checks.detail.limit"), limitWords(was), limitWords(now)],
   ] as const).filter(([, before, after]) => before !== after);
 }
@@ -195,7 +202,7 @@ export const renderCatchingUp = (): string => `<section class="checks-ask"><p ro
 function renderImport(screen: ChecksScreen): string {
   const rows = screen.view.importable!, usable = rows.filter(row => !row.problem), chosen = usable.filter(row => screen.picked.has(row.check_id)).length;
   // One that cannot be used says why instead of when: the moment it was written for is not one of ours.
-  const head = (row: AgentCheckRow) => row.problem ? named(row) : `${renderCheckbox({ label: row.display_name === row.command ? whenWords(row) : row.display_name, checked: screen.picked.has(row.check_id), attrs: { "data-checks-pick": row.check_id } })}${row.display_name === row.command ? "" : `<span>${escapeHtml(whenWords(row))}</span>`}`;
+  const head = (row: AgentCheckRow) => row.problem ? named(row) : `${renderCheckbox({ label: unnamed(row) ? whenWords(row) : row.display_name, checked: screen.picked.has(row.check_id), attrs: { "data-checks-pick": row.check_id } })}${unnamed(row) ? "" : `<span>${escapeHtml(whenWords(row))}</span>`}`;
   return `<section class="checks-ask" aria-labelledby="checks-import-title"><header><h3 id="checks-import-title">${text("workbench.checks.import.title")}</h3><p>${text("workbench.checks.import.note")}</p></header>
     <ul>${rows.map(row => asked(row, screen.scripts, head(row), row.problem ? renderNote({ text: word(WORDS.problem[row.problem.code], row.problem.args), tone: "warning" }) : "")).join("")}</ul>
     <div class="checks-actions">${usable.length ? renderButton({ label: chosen ? word("workbench.checks.import.bring", { count: chosen }) : word("workbench.checks.import.pick"), variant: "primary", disabled: screen.busy || !chosen, attrs: act("take", "picked") }) : ""}<span class="checks-gap"></span>${renderButton({ label: word("workbench.checks.import.leave"), variant: "ghost", disabled: screen.busy, attrs: act("take", "none") })}</div></section>`;

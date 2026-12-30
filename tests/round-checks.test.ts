@@ -3,7 +3,7 @@
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LIMIT, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
@@ -128,6 +128,26 @@ test("a formatter of the whole folder says which other files it changed", LIMIT,
   const view = await round.written((await round.start(["read-file", "write"])).ref);
   assert.deepEqual([...view.checks?.runs[0]?.changed ?? []].sort(), ["a.ts", "other.ts"]);
   assert.match(JSON.stringify(round.requests.at(-1)?.messages), /other\.ts/);
+});
+
+test("what others change while a check waits or runs is not said to be the check's doing, and what a background command changed is not lost for it", LIMIT, async t => {
+  await t.test("another conversation, and the person", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", git: true, files: { "other.ts": "0;\n" }, checks: [batch("until [ -f .go ]; do sleep 0.05; done")], turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "1;\n", "w2"), say("done"), say("done")] });
+    const first = await round.start(["read-file", "write"]), over = round.written(first.ref);
+    await round.until(async () => (await round.ran(first.ref))[0]?.state === "running", "the first one's check");
+    const second = await round.start(["read-file", "write"], undefined, await round.another()), after = round.written(second.ref);
+    await round.until(async () => (await round.ran(second.ref))[0]?.waiting, "the second one's waiting");
+    await writeFile(join(round.project, "other.ts"), "mine\n"); await writeFile(join(round.project, ".go"), "");
+    for (const view of [await over, await after]) assert.deepEqual(view.checks?.runs.map(one => [one.state, one.changed]), [["passed", undefined]]);
+    assert.ok(round.requests.every(request => !JSON.stringify(request.messages).includes("checks that just ran changed")));
+  });
+  await t.test("a command in the background", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [batch("touch .looks; until [ -f gen.ts ]; do sleep 0.05; done", { files: [".ts"] })],
+      turns: [{ tool: "start-command", input: { executable: "bash", argv: ["-c", "until [ -f .looks ]; do sleep 0.05; done; echo bad > gen.ts"] }, id: "b1" }, write("a.ts", "1;\n", "w1"), write("note.md", "n\n", "w2"), say("done")] });
+    const { ref } = await round.start(["read-file", "write", "run-command", "start-command", "await-commands"]);
+    await round.written(ref);
+    await round.until(async () => { const { runs = [], blind } = (await round.adapter.read(ref)).checks ?? {}; return blind === "background" || runs.some(one => one.files.includes("gen.ts")); }, "the file it made is looked at, or said not to have been");
+  });
 });
 
 test("the model hears of a changed file when the check that changed it is over, whatever comes of the next one", LIMIT, async t => {

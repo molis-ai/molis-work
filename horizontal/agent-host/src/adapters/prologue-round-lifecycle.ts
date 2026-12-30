@@ -5,7 +5,7 @@ import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
 import { COMPACTION_PAGE, COMPACTION_STRETCH } from "../run-prompts.js";
 import type { TrackTextRun } from "./prologue-inference.js";
-import { pushUniqueReceipt, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
+import { pushUniqueReceipt, sayStopping, stopControl, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -146,7 +146,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   const { started, session } = at;
   if (at.root) state.runRoots.set(started.run.ref.id, at.root.ref);
   try { await deps.index.update(input.session_id, saved => { saved.attempts[at.attemptIndex]!.run_id = started.run.ref.id; }); }
-  catch (error) { at.actionController.abort(); started.control.stop("cancelled"); throw error; }
+  catch (error) { at.actionController.abort(); stopControl(started.run, started.control, "cancelled"); throw error; }
   if (at.hasActions) state.actionControllers.set(started.run.ref.id, at.actionController);
   // A round is live until it ends: before its first model event it is still "prepared", and it hears a steer then too.
   state.sessionRuns.add(started.run.ref.id); state.runSessions.set(started.run.ref.id, session.ref.id); state.runRefs.set(started.run.ref.id, started.run.ref); at.surface.noteRun(started.run.ref.id);
@@ -155,7 +155,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
-    stop: () => { for (const listen of state.stopListeners) listen(started.run.ref.id); return stopSdkRun(started.run); }, compact: () => { assertAuthority(); started.control.compact(); }, usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
+    stop: () => stopSdkRun(started.run), compact: () => { assertAuthority(); started.control.compact(); }, usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
       useExact: (id: string, control: ReviewDecisionControl) => {
         const ref = state.reviewEffects.get(`prologue:${id}`);
@@ -268,7 +268,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     hostStop = { category, reason };
     at.onAborted();
     void at.surface.release("stopped").catch(() => undefined);
-    control.stop("stopped");
+    stopControl(started.run, control, "stopped");
     void deps.index.update(input.session_id, index => {
       Object.assign(index.attempts[at.attemptIndex]!, { stop_intent: "stopped", stop_reason: reason, stop_category: category });
     }).catch(() => undefined);
@@ -400,6 +400,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         at.onAborted();
         actionController.abort();
         void at.surface.release("stopped").catch(() => undefined);
+        sayStopping(started.run.ref.id);
         return started.run.cancel();
       },
     },
@@ -422,7 +423,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           try { await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; }); }
           catch (error) { throw stopNotSubmitted(error); }
           // The accepted Run owns its terminal settlement after this control invocation returns.
-          deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); control.stop(reason, replyOnly ? { replyOnly } : undefined); });
+          deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); stopControl(started.run, control, reason, replyOnly); });
         })().catch(error => { at.stopping.current = undefined; delete at.stopping.replyOnly; throw error; });
       },
       pause: () => control.pause(), resume: () => control.resume(),

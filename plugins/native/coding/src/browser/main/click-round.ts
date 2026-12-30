@@ -1,6 +1,7 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fixWords } from "../../round-checks.js";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
@@ -200,11 +201,8 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
 
 /** A check run after the round had ended told the AI nothing: what it found goes with the person's word to put it right. */
 function fixCheck(page: Page, target: HTMLButtonElement) {
-  const { codingFixRun, codingFixCheck } = target.dataset, run = page.s.allRuns.find(one => one.ref.run_id === codingFixRun);
-  const found = run?.checks?.runs.filter(one => one.check_id === codingFixCheck && one.state === "failed" && !one.gone) ?? [];
-  if (!found.length) return;
-  const name = found[0]!.display_name, said = found.flatMap(one => one.output?.trim() ? [one.output.trim()] : []).join("\n\n");
-  void sendBeside(page, page.s.current, said ? uiText.text("coding.checks.fix-prompt", { name, said }) : uiText.text("coding.checks.fix-prompt-bare", { name }), () => undefined).catch(error => status(page, { error }));
+  const { codingFixRun, codingFixCheck = "" } = target.dataset, said = fixWords(page.s.allRuns.find(one => one.ref.run_id === codingFixRun)?.checks?.runs ?? [], codingFixCheck);
+  if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
 }
 
 export const ROUND_CLICKS: readonly ClickRule[] = [

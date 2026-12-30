@@ -11,7 +11,7 @@ import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js"
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText, drawReviewDocument } from "@molis-ai/molis-work-service-agent-host";
-import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, standingCheckRuns, type AgentActivityKind, type AgentCheckRun, type AgentRoundChecks, type AgentRecoveryReport, type AgentRunView, type AgentStepOutcome, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { brokenGuards, capabilityStepName, isAgentHostNotice, isAgentPeerNotice, standingCheckRuns, type AgentActivityKind, type AgentCheckRun, type AgentRoundChecks, type AgentRecoveryReport, type AgentRunView, type AgentStepOutcome, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantRoundChecks, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview, type AssistantWorkView, type AssistantCard, type AssistantReviewDisplay, type AssistantReviewField } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
@@ -311,14 +311,13 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
   });
 }
 
-/** What the round's checks found amiss, as the page says it under the answer; nothing when all that ran passed. */
+/** What the round's checks found amiss or could not look at, as the page says it under the answer; nothing when all that ran passed. */
 export function presentChecks(checks: AgentRoundChecks | undefined): { readonly checks: AssistantRoundChecks } | undefined {
   if (!checks) return undefined;
   const worst = [...standingCheckRuns(checks.runs, "after-changes").values()].flatMap(runs => (["failed", "not-run"] as const).map(state => runs.find(one => one.state === state)).find(Boolean) ?? []);
-  const broke = [...standingCheckRuns(checks.runs, "before-step").values()].flat().filter(one => one.state === "failed");
   const row = (state: "failed" | "not-run" | "broke") => ({ check_id, display_name, reason, exit_code, output }: AgentCheckRun) => ({ check_id, name: display_name, state, ...(state === "not-run" ? { reason: reason ?? "not-started" as const } : {}), ...(exit_code === undefined ? {} : { exit_code }), ...(output ? { output } : {}) });
-  const amiss = [...worst.map(one => row(one.state === "not-run" ? "not-run" : "failed")(one)), ...broke.map(row("broke"))];
-  return amiss.length || checks.unseen ? { checks: { amiss, ...(checks.unseen ? { unseen: checks.unseen } : {}) } } : undefined;
+  const amiss = [...worst.map(one => row(one.state === "not-run" ? "not-run" : "failed")(one)), ...brokenGuards(checks.runs).map(row("broke"))];
+  return amiss.length || checks.unseen || checks.blind ? { checks: { amiss, ...(checks.unseen ? { unseen: checks.unseen } : {}), ...(checks.blind ? { blind: checks.blind } : {}) } } : undefined;
 }
 
 /** The codes of a capability switched off for the Assistant, uninstalled or no longer offered by the time it would run (even after approval). */

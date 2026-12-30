@@ -17,9 +17,13 @@ export function mount(root: HTMLElement): void {
   /** What is written and not kept yet, by the folder and the check it is for: closed, or left for another folder, it is there again when that is opened. */
   const drafts = new Map<string, CheckForm>();
   const draftOf = (editing: string) => `${workspace ?? ""}\0${editing}`;
+  /** The folders that were left while a new one was being written: only there is it open again on the way back. */
+  const leftWriting = new Set<string>();
   /** Where the keyboard was when what it was on could not be used for a moment: it goes back there. */
   let kept: string | undefined;
   let trying: AbortController | undefined;
+  /** What is being tried is kept, gone, or another command now: nobody waits for how it would have ended. */
+  const dropTry = () => { trying?.abort(); trying = undefined; if (screen) screen.tried = undefined; };
   const route = (of = workspace) => prefix + PATH + (of === undefined ? "" : `?${new URLSearchParams({ workspace: of })}`);
   const refusal = (error: unknown) => { const box = document.createElement("p"); molisWorkRequest.show(box, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again")); return box.textContent ?? ""; };
 
@@ -51,34 +55,35 @@ export function mount(root: HTMLElement): void {
     const usable = new Set(view.importable?.flatMap(row => row.problem ? [] : [row.check_id]));
     // What is being written, looked at or tried is the person's, and stays; only the list is another.
     // One left half written for another folder is there again on the way back.
-    const left = screen ? undefined : drafts.get(draftOf("new")), { editing, form, open, scripts, tried, refused } = screen ?? (left ? { editing: "new", form: left } as Partial<Screen> : {}), here = (id: string | undefined) => id !== undefined && view.checks.some(row => row.check_id === id);
+    const left = !screen && leftWriting.has(workspace) ? drafts.get(draftOf("new")) : undefined, { editing, form, open, scripts, tried, refused } = screen ?? (left ? { editing: "new", form: left } as Partial<Screen> : {}), here = (id: string | undefined) => id !== undefined && view.checks.some(row => row.check_id === id);
+    const lost = tried !== undefined && tried.of !== "form" && !here(tried.of);
+    if (lost) dropTry();
     screen = { view, busy: false, picked: screen?.view.importable && view.importable ? new Set([...screen.picked].filter(id => usable.has(id))) : usable, ...(open !== undefined && here(open) ? { open } : {}), ...(scripts === undefined ? {} : { scripts }),
-      ...(editing !== undefined && form && (editing === "new" || here(editing)) ? { editing, form } : {}), ...(tried ? { tried } : {}), ...(refused ? { refused } : {}) };
+      ...(editing !== undefined && form && (editing === "new" || here(editing)) ? { editing, form } : {}), ...(tried && !lost ? { tried } : {}), ...(refused ? { refused } : {}) };
   };
   const request = <T,>(path: string, body?: object, signal?: AbortSignal) => molisWorkRequest<T>(path, { ...(body ? { body } : {}), ...(signal ? { signal } : {}) });
   const read = async (focus?: string): Promise<void> => {
     if (screen?.busy) { stale = true; return; }
     const mine = ++asked;
-    try { const view = await request<AgentChecksView>(route()); if (mine === asked) { show(view); draw(focus); } }
+    try { const view = await request<AgentChecksView>(route()); if (mine === asked) { delete root.dataset.folder; show(view); draw(focus); } }
     catch (error) {
       if (mine !== asked || screen) return;
-      // The folder an address named may be gone from the project: then the list begins where it always does.
-      if (workspace !== undefined && workspace === root.dataset.folder) { delete root.dataset.folder; workspace = undefined; return read(focus); }
+      // The folder an address named may be gone from the project: then the list begins where it always does. One that only could not be read now is not.
+      if (workspace !== undefined && workspace === root.dataset.folder && error instanceof Object && "status" in error && [403, 404, 409].includes(Number(error.status))) { delete root.dataset.folder; workspace = undefined; return read(focus); }
       place(renderChecksUnread(folders, workspace, refusal(error)), focus, false);
     }
   };
   type After = { readonly said?: string; readonly undo?: (view: AgentChecksView) => AgentChecksChange | undefined; readonly focus?: (view: AgentChecksView) => string | undefined };
   /** One change after another; what was refused is said where it was asked, and the list is read again: it was not what the person saw. */
   const change = async (body: AgentChecksChange, after: After = {}, of = workspace): Promise<boolean> => {
-    // Undone after going to another folder: it is about the one it was done in, and what stands here stays as it is.
-    if (of !== workspace) { try { await request(route(of), body); return true; } catch (error) { toastFailure(error); return false; } }
     if (!screen || screen.busy) return false;
     screen.busy = true; screen.refused = undefined; draw();
     const mine = ++asked;
     let view: AgentChecksView;
     try { view = await request<AgentChecksView>(route(of), body); }
     catch (error) {
-      if (mine !== asked) return false;
+      // Another folder is shown by now: what did not happen in this one is still said.
+      if (mine !== asked) { toastFailure(error); return false; }
       screen.busy = false;
       if (screen.editing || screen.open) screen.refused = refusal(error); else toastFailure(error);
       draw();
@@ -86,11 +91,16 @@ export function mount(root: HTMLElement): void {
       return false;
     }
     const undo = after.undo?.(view);
-    if (after.said) window.molisToast?.(after.said, undo ? { undo: () => { void change(undo, {}, of); } } : undefined);
+    if (after.said) window.molisToast?.(after.said, undo ? { undo: () => { void takeBack(undo, of); } } : undefined);
     if (mine !== asked) return true;
     show(view); draw(after.focus?.(view));
     if (stale) { stale = false; void read(); }
     return true;
+  };
+  /** Taken back where it was done, whatever is shown or under way by now: what stands here stays as it is, and is read again where it is the same folder. */
+  const takeBack = async (undo: AgentChecksChange, of: string | undefined) => {
+    if (of === workspace && screen && !screen.busy) { await change(undo); return; }
+    try { await request(route(of), undo); if (of === workspace) void read(); } catch (error) { toastFailure(error); }
   };
   const row = (id: string): AgentCheckRow | undefined => screen?.view.checks.find(one => one.check_id === id);
   const rowOf = (id: string) => `[data-check="${CSS.escape(id)}"] summary`;
@@ -104,10 +114,10 @@ export function mount(root: HTMLElement): void {
     if (!check?.command) { screen.refused = uiText.text("workbench.checks.refusal.no-command"); draw(COMMAND); return; }
     const { display_name, when, command, pace, files, steps, edge, matcher, timeout_ms } = check, mine = trying = new AbortController(), at = workspace;
     screen.refused = undefined; screen.tried = { of, when }; draw(`[data-checks-act="stop-try"]`);
-    // Nobody waits for it once its page is gone, and a command that does not end by itself would run on for nobody.
-    const gone = new MutationObserver(() => { if (!root.isConnected) mine.abort(); });
-    gone.observe(document.documentElement, { childList: true, subtree: true });
-    const on = `[data-checks-act="try"][data-checks-of="${CSS.escape(of)}"]`, here = () => screen && at === workspace && screen.tried?.of === of;
+    // Nobody waits for it once its page is gone or put away, and a command that does not end by itself would run on for nobody.
+    const gone = new MutationObserver(() => { if (!root.isConnected || root.closest("[hidden]")) mine.abort(); });
+    gone.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    const on = `[data-checks-act="try"][data-checks-of="${CSS.escape(of)}"]`, here = () => screen && trying === mine && at === workspace && screen.tried?.of === of;
     // Only if the keyboard is still where the press left it does it go back to the button.
     const back = () => document.activeElement?.matches(`[data-checks-act="stop-try"]`) ? on : undefined;
     try {
@@ -124,31 +134,37 @@ export function mount(root: HTMLElement): void {
     const off = editing !== "new" && row(editing)?.on === false;
     const said = off ? form.shared ? "workbench.checks.said.shared-off" : "workbench.checks.said.saved-off" : form.shared ? "workbench.checks.said.shared" : "workbench.checks.said.saved";
     const kept = await change({ save: check, shared: form.shared, ...(editing === "new" ? {} : { replaces: editing }) }, { said: uiText.text(said), focus: view => {
-      drafts.delete(draft);
       if (screen?.editing === editing) screen.editing = screen.form = screen.open = undefined;
-      if (screen?.tried?.of === "form") screen.tried = undefined;
+      if (screen?.tried?.of === "form") dropTry();
       const id = added(before)(view) ?? (editing === "new" ? undefined : editing);
       return id === undefined ? NEW : rowOf(id);
     } });
-    if (!kept && screen) draw(COMMAND);
+    if (kept) drafts.delete(draft);
+    else if (screen) draw(COMMAND);
   };
   /** `keep`: closed by the way, not given up. */
   const close = (keep: boolean) => {
     if (!screen?.editing) return;
     const from = screen.editing;
     if (!keep) drafts.delete(draftOf(from));
-    if (screen.tried?.of === "form") { trying?.abort(); screen.tried = undefined; }
+    if (screen.tried?.of === "form") dropTry();
     screen.editing = screen.form = screen.refused = undefined;
     draw(from === "new" ? NEW : rowOf(from));
   };
   const write = (editing: string, blank: CheckForm) => {
     if (!screen) return;
-    if (screen.tried?.of === "form") { trying?.abort(); screen.tried = undefined; }
+    // The form stands where the row's own try was told.
+    if (screen.tried?.of === "form" || screen.tried?.of === editing) dropTry();
     screen.editing = editing; screen.form = drafts.get(draftOf(editing)) ?? blank; screen.refused = undefined;
     if (editing === "new") screen.open = undefined;
     draw(COMMAND);
   };
-  const written = (form: CheckForm) => { if (screen?.editing) { screen.form = form; drafts.set(draftOf(screen.editing), form); } };
+  const written = (form: CheckForm) => {
+    if (!screen?.editing) return;
+    screen.form = form; drafts.set(draftOf(screen.editing), form);
+    // What a try came to was said of the command as it was. Taken away by itself: drawn again, the field would lose what an input method is composing.
+    if (screen.tried?.of === "form" && screen.tried.last) { screen.tried = undefined; for (const said of root.querySelectorAll("[data-checks-form] [data-checks-tried]")) said.remove(); }
+  };
 
   root.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("[data-checks-act]");
@@ -181,7 +197,10 @@ export function mount(root: HTMLElement): void {
   });
   root.addEventListener("change", event => {
     const input = event.target as HTMLInputElement;
-    if (input.dataset.checksFolder !== undefined) { trying?.abort(); workspace = input.value; screen = undefined; void read("[data-checks-folder]"); return; }
+    if (input.dataset.checksFolder !== undefined) {
+      if (workspace !== undefined) { if (screen?.editing === "new") leftWriting.add(workspace); else leftWriting.delete(workspace); }
+      dropTry(); workspace = input.value; screen = undefined; void read("[data-checks-folder]"); return;
+    }
     if (!screen) return;
     if (input.dataset.checksPick) { const picked = new Set(screen.picked); if (input.checked) picked.add(input.dataset.checksPick); else picked.delete(input.dataset.checksPick); screen.picked = picked; draw(); }
     else if (input.dataset.checksSwitch) {
@@ -209,8 +228,9 @@ export function mount(root: HTMLElement): void {
   // A row opened or closed by its own summary is kept that way when the list is drawn again.
   list.addEventListener("toggle", event => {
     const details = event.target as HTMLDetailsElement, id = details.closest<HTMLElement>("[data-check]")?.dataset.check;
-    if (!screen || !id) return;
-    if (details.open) { if (screen.open !== id) { screen.open = id; screen.refused = undefined; for (const other of list.querySelectorAll<HTMLDetailsElement>("[data-check] details[open]")) if (other !== details) other.open = false; } }
+    // The one being changed is open for as long as it is: that says nothing of the others.
+    if (!screen || !id || id === screen.editing) return;
+    if (details.open) { if (screen.open !== id) { screen.open = id; screen.refused = undefined; for (const other of list.querySelectorAll<HTMLDetailsElement>("[data-check] details[open]")) if (other !== details && other.closest<HTMLElement>("[data-check]")?.dataset.check !== screen.editing) other.open = false; } }
     else if (screen.open === id) screen.open = undefined;
   }, true);
   // Turned off, or its allow taken back, somewhere else.

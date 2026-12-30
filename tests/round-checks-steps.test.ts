@@ -142,6 +142,17 @@ test("a conversation whose first round only reads runs its start all the same", 
   await round.until(async () => (await lines(join(round.project, "moments.log"))).length === 1, "the start");
 });
 
+test("where each run is asked about, what runs beside a round's own steps is asked about too and runs on that word, whatever the round may do itself", LIMIT, async t => {
+  let goOn = () => {};
+  const asked = new Promise<void>(resolve => { goOn = resolve; });
+  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [check("conversation", "echo start >> moments.log", { edge: "start" })], turns: [say("done")], beforeDispatch: () => asked });
+  const starting = round.start(["read-file"]);
+  await round.approve(await round.pending("command"));
+  await round.until(async () => (await lines(join(round.project, "moments.log"))).length === 1, "the start");
+  goOn();
+  await round.ended((await starting).ref);
+});
+
 test("a step in a folder that was taken back is held while a guard looks at such steps", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "exit 0", { steps: "edit" })], turns: [until(".go", "c1"), write("a.ts", "1;\n", "w1"), say("done")] });
   const { ref } = await round.start(TOOLS), ended = round.written(ref);

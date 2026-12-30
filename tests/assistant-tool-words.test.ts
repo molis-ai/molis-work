@@ -346,6 +346,8 @@ test("a round in a folder says which of the person's checks stopped a step and w
     assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」没跑成，先停在这一步：找不到要跑的程序/);
     const said = read([wrote("a", "completed")], { runs: [ran("failed", { exit_code: 2, output: "<bad>" }), guard("failed", "a", { exit_code: 1 })], unseen: 2 });
     for (const words of [/「类型检查」没过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」出错了，没有拦/, /仓库的 2 条检查没跑/]) assert.match(said, words);
+    assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」出错了，没有拦/, "what it let by went by, whatever it judged of the next step");
+    assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令改的文件没查 后台命令改的/);
     assert.doesNotMatch(read([wrote("a", "completed")], { runs: [ran("passed")] }), /类型检查/, "nothing amiss, nothing to say");
   });
 });

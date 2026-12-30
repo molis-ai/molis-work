@@ -143,7 +143,9 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
   const review = await readResource(deps.runtime, ref);
   const index = pending.origin?.session ? await deps.index.read(pending.origin.session) : undefined;
   const attempt = index?.attempts.find(each => each.run_id === pending.origin?.run);
-  const root = pending.origin?.run && (deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runRoots.get(pending.origin.run) : attempt?.root_ref);
+  // What runs beside a round's own steps, for this very conversation, has a root the Host took for it in the same folder.
+  const beside = pending.origin?.session && deps.folderChecks.rootFor(review.rootRef?.id)?.session === pending.origin.session;
+  const root = pending.origin?.run && (beside ? review.rootRef : deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runRoots.get(pending.origin.run) : attempt?.root_ref);
   if (!root || review.rootRef?.kind !== root.kind || review.rootRef?.id !== root.id || review.rootRef?.revision !== root.revision) throw agentErrors.review_not_permitted("Review root does not match the authorized workspace", { key: "common.error.forbidden" });
   const childDirectory = index?.parent_run && attempt?.frozen.directory?.canonical_path;
   if (review.kind === WORKSPACE_COMMAND_KIND && review.version === 1
@@ -230,6 +232,11 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   return {
     async read(ref) {
       return runtime.effects.pendings.read(ref);
+    },
+    async withdrawn(pending) {
+      const ref = pending.effectRef && runtime.effects.get(pending.effectRef)?.proposal.reviewRef;
+      const review = pending.state === "open" && ref ? await readResource(runtime, ref).catch(() => undefined) : undefined;
+      return review?.kind === WORKSPACE_COMMAND_KIND && await deps.folderChecks.withdrawn(pending.ref, review.stdin);
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different

@@ -162,7 +162,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       if ("restore" in change) return restore(at, caller, change.restore);
       const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]);
       if ("take" in change) {
-        const claude = await claudeHooks(at.folder), taken = (claude?.rows ?? []).filter(row => change.take.includes(row.check_id) && !row.problem).map(({ on: _on, scripts: _scripts, problem: _problem, ...check }): AgentCheck => check);
+        const claude = await claudeHooks(at.folder), taken = (claude?.rows ?? []).filter(row => change.take.includes(row.check_id) && !row.problem).map(({ on: _on, scripts: _scripts, problem: _problem, loose: _loose, whole: _whole, ...check }): AgentCheck => check);
         const own = [...kept.own.filter(one => !taken.some(check => check.check_id === one.check_id)), ...taken];
         if (own.length > AGENT_CHECK_LIMITS.checks) throw agentErrors.check_invalid("Too many checks", { key: "workbench.checks.refusal.many", args: { limit: AGENT_CHECK_LIMITS.checks } });
         await keep(at, held => ({ ...held, ...(claude ? { imported: claude.digest } : {}), own }));

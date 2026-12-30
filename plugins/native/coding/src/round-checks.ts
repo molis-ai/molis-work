@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, standingCheckRuns, type AgentCheckRun, type AgentRoundChecks, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { brokenGuards, isTerminalAgentPhase, standingCheckRuns, type AgentCheckRun, type AgentRoundChecks, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 
@@ -70,7 +70,7 @@ export interface RoundChecks {
   readonly rerun?: string;
   /** The person's checks and hooks after changes, each once, in the order they first ran. */
   readonly own: readonly OwnCheck[];
-  /** The person's checks before a step that broke by themselves, by their newest run: the step went on, and nothing was stopped. */
+  /** The person's checks before a step that broke by themselves at some step, each once by the newest of those: that step went on, whatever it judged of a later one. */
   readonly broke: readonly AgentCheckRun[];
   /** Everything that looked at the changes passed, and nothing was left unlooked at: only then can it be said of all of them at once. */
   readonly clear: boolean;
@@ -212,8 +212,8 @@ export function roundChecks(run: WriteRun): RoundChecks {
   const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ activityIndex: at, call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
   const own = ownChecks(run, writes), failed = newest.filter(one => one.end !== 0).map(check);
-  const broke = [...standingCheckRuns(run.checks?.runs ?? [], "before-step").values()].flat().filter(one => one.state === "failed");
-  const clear = !failed.length && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
+  const broke = brokenGuards(run.checks?.runs ?? []);
+  const clear = !failed.length && !broke.length && !passed?.stale && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
   return { edited: pathsOf(writes), failed, ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear,
     none: writes.length > 0 && !own.length && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
@@ -240,6 +240,14 @@ export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "
     ...(stale.length ? [{ key: "stale", kind: "stale" as const, name: names(stale), meta: uiText.text("coding.reading.check-stale") }] : []),
     ...(fresh.length ? [{ key: "passed", kind: "passed" as const, name: clear ? uiText.text("coding.checks.all-passed") : uiText.text("coding.checks.passed", { name: names(fresh) }),
       meta: [clear ? names(fresh) : "", loosened.length ? uiText.text("coding.checks.loosened", { files: format.list.text(loosened) }) : ""].filter(Boolean).join(" · ") }] : [])];
+}
+
+/** What the AI is told for one of them to be put right: only what still stands of it, none of what it has mended since. */
+export function fixWords(runs: readonly AgentCheckRun[], checkId: string): string | undefined {
+  const found = standingCheckRuns(runs, "after-changes").get(checkId)?.filter(one => one.state === "failed") ?? [];
+  if (!found.length) return undefined;
+  const name = found[0]!.display_name, said = [...new Set(found.flatMap(one => one.output?.trim() ? [one.output.trim()] : []))].join("\n\n");
+  return said ? uiText.text("coding.checks.fix-prompt", { name, said }) : uiText.text("coding.checks.fix-prompt-bare", { name });
 }
 
 /** What of the round's changes nothing of the person's looked at, and why. */

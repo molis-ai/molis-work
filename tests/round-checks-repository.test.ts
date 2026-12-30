@@ -12,6 +12,19 @@ const exists = (path: string) => access(path).then(() => true, () => false);
 const lines = async (path: string) => (await readFile(path, "utf8").catch(() => "")).split("\n").filter(Boolean);
 const hooks = (...commands: string[]) => JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: commands.map(command => ({ type: "command", command, pace: "batch", name: command.split(" ").at(-1) })) }] } }, null, 2);
 
+test("a folder taken back while what a round had changed is checked is checked no further", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("until [ -f .go ]; do sleep 0.05; done; echo ran >> one.log", "echo ran >> two.log") }, turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(TOOLS);
+  await round.written(ref);
+  const shown = (await round.checks()).checks.map(row => row.check_id);
+  await round.change({ decide: shown, shown });
+  const caught = round.adapter.checks!.catchUp(ref, shown);
+  await round.until(async () => (await round.ran(ref))[0]?.state === "running", "the first one");
+  round.authorize(false); await writeFile(join(round.project, ".go"), "");
+  await caught;
+  assert.deepEqual([await exists(join(round.project, "one.log")), await exists(join(round.project, "two.log"))], [true, false]);
+});
+
 test("a repository's checks do not run until the person has seen them; turned on, they check what the round had changed", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo ran >> one.log", "echo ran >> two.log") }, turns: [write("a.ts", "1;\n", "w1"), run("true", "c1"), say("done"), write("b.ts", "1;\n", "w2"), say("done")] });
   const first = await round.start(TOOLS), view = await round.written(first.ref);

@@ -290,7 +290,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const attrs = context.passive ? undefined : context.goesOn ? cut ? { "data-coding-recover-continue": id } : open || left ? { "data-coding-continue": id } : context.answered ? { "data-coding-answered-go-on": "" } : undefined : context.planOpen && left ? { "data-coding-continue": id } : undefined;
     if (!attrs && !explained && !left) return undefined;
     // Only while a step's end is still not known is there something to check first. One that has been told since leaves nothing amiss.
-    const doubt = cut && steps.some(step => step.action || step.checked === "checking"), amiss = doubt || explained !== null && !toldSince(run);
+    const doubt = cut && steps.some(step => step.action && step.outcome !== "failed" || step.checked === "checking"), amiss = doubt || explained !== null && !toldSince(run);
     const name = explained?.title ?? (attrs && "data-coding-answered-go-on" in attrs ? uiText.text("coding.failure.confirmed") : left ? uiText.text("coding.reading.plan-left", { count: left }) : uiText.text(doubt ? "coding.reading.cut-off" : "coding.reading.can-go-on"));
     // 「可以接着做」 is said where it can be pressed.
     return { mark: amiss ? "failed" : left ? "partial" : "stopped", name, meta: [attrs || !toldSince(run) ? explained?.hint : "", explained && left ? uiText.text("coding.reading.plan-left", { count: left }) : ""].filter(Boolean).join(" "), ...(amiss ? { attention: true } : {}),

@@ -373,8 +373,10 @@ export interface AssistantCharacter { ref: AssistantCharacterRef; title: string;
 export interface AssistantRoundChecks {
   /** `failed`: it did not pass. `not-run`: it could not say. `broke`: one before a step failed by itself, and the step went on. */
   readonly amiss: readonly { readonly check_id: string; readonly name: string; readonly state: "failed" | "not-run" | "broke"; readonly reason?: import("./agent-host-checks.js").AgentCheckReason; readonly exit_code?: number; readonly output?: string }[];
-  /** The repository's that the person has not looked at: none of them ran. */
+  /** The repository's that the person had not turned on by then: none of them ran. */
   readonly unseen?: number;
+  /** What commands changed was not looked at, and why. */
+  readonly blind?: NonNullable<import("./agent-host-checks.js").AgentRoundChecks["blind"]>;
 }
 
 export interface AssistantRound {

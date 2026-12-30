@@ -4,12 +4,12 @@ import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { capability, permissionScopeKey, subjectKeyOf, type PermissionCaller, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckInput, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, checkName, type AgentCheck, type AgentCheckInput, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isPrologueError, type Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { projectScope, type ReviewPermission } from "../review-decisions.js";
 import { checkId, readHooks, type HookPlace, type ReadHook } from "./hooks-file.js";
-import { looseScripts, namedScripts } from "./command-line.js";
+import { foldersKeptWhole, looseScripts, namedScripts } from "./command-line.js";
 
 /**
  * One folder's checks (115-3, S-42): the person's own, kept on this computer, and those its repository brings, read from `.molis/hooks.json`
@@ -158,6 +158,9 @@ export function repositoryChecksNow(folder: string): RepositoryChecks {
   return readRepository(source);
 }
 
+/** What of a check's command an AI may change though the check runs it, and what it may not touch for the sake of one script. */
+const keptOf = (command: string, folder: string): Pick<AgentCheckRow, "loose" | "whole"> => { const loose = looseScripts(command, folder), whole = foldersKeptWhole(command, folder); return { ...(loose.length ? { loose } : {}), ...(whole.length ? { whole } : {}) }; };
+
 /** The repository's hooks nobody has decided about: one that is on, or that the person saw and left off, is decided. */
 export function unseenHooks(repository: RepositoryChecks, kept: KeptChecks, isOn: (id: string) => boolean): readonly ReadHook[] {
   const seen = new Set(kept.seen.map(one => one.check_id));
@@ -169,15 +172,15 @@ const samePlace = (a: HookPlace, b: HookPlace) => a.event === b.event && a.group
 /** What stood where this one stands now, or under its name, and is no longer in the file: the one the person decided about last. */
 function before(hook: ReadHook, repository: RepositoryChecks, kept: KeptChecks): SeenCheck | undefined {
   const present = new Set(repository.hooks.map(one => one.check.check_id)), gone = kept.seen.filter(one => !present.has(one.check_id));
-  return gone.filter(one => one.display_name === hook.check.display_name && one.display_name !== one.command).at(-1) ?? gone.filter(one => samePlace(one.place, hook.place)).at(-1);
+  return gone.filter(one => one.display_name === hook.check.display_name && one.display_name !== checkName(one.command)).at(-1) ?? gone.filter(one => samePlace(one.place, hook.place)).at(-1);
 }
 
 export async function checkRows(input: { readonly folder: string; readonly kept: KeptChecks; readonly repository: RepositoryChecks; readonly last: Readonly<Record<string, AgentCheckLast>>; isOn(id: string): boolean }): Promise<AgentCheckRow[]> {
   const { folder, kept, repository, last, isOn } = input;
   const unseen = new Set(unseenHooks(repository, kept, isOn));
   const row = async (check: AgentCheck, hook?: ReadHook): Promise<AgentCheckRow> => {
-    const scripts = await namedScripts(check.command, folder, AGENT_CHECK_LIMITS.script), loose = hook?.problem ? [] : looseScripts(check.command, folder), was = hook && unseen.has(hook) ? before(hook, repository, kept) : undefined;
-    return { ...check, on: !hook?.problem && isOn(check.check_id), ...(last[check.check_id] ? { last: last[check.check_id]! } : {}), ...(scripts.length ? { scripts } : {}), ...(loose.length ? { loose } : {}),
+    const scripts = await namedScripts(check.command, folder, AGENT_CHECK_LIMITS.script), was = hook && unseen.has(hook) ? before(hook, repository, kept) : undefined;
+    return { ...check, on: !hook?.problem && isOn(check.check_id), ...(last[check.check_id] ? { last: last[check.check_id]! } : {}), ...(scripts.length ? { scripts } : {}), ...(hook?.problem ? {} : keptOf(check.command, folder)),
       ...(hook && unseen.has(hook) ? { unseen: true as const } : {}), ...(was && isOn(was.check_id) ? { was: writtenOf(was) } : {}), ...(hook?.problem ? { problem: hook.problem } : {}) };
   };
   // While the file cannot be read, what the person saw of it and has on is still theirs to see and to turn off: one before a step is holding steps.
@@ -217,7 +220,7 @@ export async function claudeHooks(folder: string): Promise<{ readonly digest: st
       sources.push(checkId("own", check));
       if (rows.some(one => one.check_id === check.check_id)) continue;
       const scripts = await namedScripts(check.command, folder, AGENT_CHECK_LIMITS.script);
-      rows.push({ ...check, on: false, ...(scripts.length ? { scripts } : {}), ...(problem ? { problem: problem satisfies AgentCheckProblem } : {}) });
+      rows.push({ ...check, on: false, ...(scripts.length ? { scripts } : {}), ...(problem ? { problem: problem satisfies AgentCheckProblem } : keptOf(check.command, folder)) });
     }
   }
   return rows.length ? { digest: createHash("sha256").update(sources.sort().join("\n")).digest("hex"), rows } : undefined;

@@ -99,6 +99,10 @@ export function standingCheckRuns(runs: readonly AgentCheckRun[], when: AgentChe
   return new Map([...newest].flatMap(([id, held]) => { const left = [...held.values()].filter(one => !one.gone); return left.length ? [[id, left] as const] : []; }));
 }
 
+/** The checks before a step that broke by themselves at some step, each once by the newest of those: that step went on unguarded, whatever they judged of a later one. */
+export const brokenGuards = (runs: readonly AgentCheckRun[]): readonly AgentCheckRun[] =>
+  [...new Map(runs.filter(one => one.when === "before-step" && one.state === "failed").map(one => [one.check_id, one])).values()];
+
 /** The receipt of a check's own command, among the commands of a round: it is told by its check, and is none of the AI's. */
 export const isCheckReceipt = (callId: string): boolean => /:checks:\d+$/u.test(callId);
 
@@ -142,6 +146,8 @@ export interface AgentCheckRow extends AgentCheck {
   readonly scripts?: readonly AgentCheckScript[];
   /** Programs of the folder the command names in a way that could not be told from what it only looks at: an AI may change these. */
   readonly loose?: readonly string[];
+  /** Linked folders its script stands behind: these are kept from an AI with everything in them. */
+  readonly whole?: readonly string[];
   /** Of the repository, and the person has not said whether to run it. */
   readonly unseen?: true;
   /** It was on as this, and the repository says something else now: held until the person has seen what is different. */
@@ -180,6 +186,8 @@ export interface AgentChecksView {
 /** `outputs`: how many of a round's runs keep what they wrote, newest first, so one command over many files does not make a record nobody can open (L5). */
 export const AGENT_CHECK_LIMITS = { name: 120, command: 8000, files: 32, checks: 60, output: 4000, outputs: 40, script: 32_000 } as const;
 export const MOLIS_HOOKS_FILE = ".molis/hooks.json";
+/** A name as it is kept, on one line; and what a check goes by while it was given none, which is its command the same way. */
+export const checkName = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, AGENT_CHECK_LIMITS.name);
 
 /** One folder of a project, as its owner resolved it for this call. */
 export interface AgentChecksAt { readonly project_id: string; readonly workspace_id: string; readonly folder: string; readonly read_only: boolean }

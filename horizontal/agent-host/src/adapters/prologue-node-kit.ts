@@ -208,11 +208,6 @@ export interface RoundState {
   readonly pictureListeners: Set<PictureListener>;
   /** Who hears what a round's checks came to (the run store, likewise). */
   readonly checkListeners: Set<CheckListener>;
-  /**
-   * Who hears that the Host is stopping a round or a sub-task, by its run, before the runtime is asked to: the runtime says so only once the step under
-   * way has returned, and a check the Host runs before that step is what it would wait for.
-   */
-  readonly stopListeners: Set<(run: string) => void>;
   /** Steps a check of the person's wants them asked about, by run and tool call: no standing allow answers those. */
   readonly askedSteps: Set<string>;
   readonly commandEvents: Map<string, CommandEvent[]>;
@@ -251,7 +246,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), checkListeners: new Set(), stopListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), checkListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }

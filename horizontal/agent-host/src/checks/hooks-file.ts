@@ -1,5 +1,5 @@
 import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentCheck, AgentCheckInput, AgentCheckMoment, AgentCheckOrigin, AgentCheckProblem, AgentCheckSteps } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { checkName, type AgentCheck, type AgentCheckInput, type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckProblem, type AgentCheckSteps } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { fileInCode } from "./command-line.js";
 
 /**
@@ -56,15 +56,13 @@ export function checkId(origin: AgentCheckOrigin, check: AgentCheckInput): strin
   return sha256Json([origin, check.when, check.edge ?? null, check.command, check.timeout_ms ?? null, check.pace ?? null, [...check.files ?? []].sort(), check.steps ?? null, check.matcher ?? null]).slice(0, 32);
 }
 
-const NAME = 120;
-const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim().slice(0, NAME);
 
 /** A check of the person's or a file's own words, with only what its moment has a use for. */
 export function checkOf(origin: AgentCheckOrigin, input: AgentCheckInput): AgentCheck {
   const command = input.command.trim(), { when } = input;
   const files = when === "after-changes" ? [...new Set(input.files ?? [])] : [];
   const check: AgentCheckInput = {
-    display_name: oneLine(input.display_name) || oneLine(command), when, command,
+    display_name: checkName(input.display_name) || checkName(command), when, command,
     ...(when === "after-changes" ? { pace: input.pace ?? "batch" } : {}),
     ...(files.length ? { files } : {}),
     ...(when === "before-step" ? { steps: input.steps ?? "all" } : {}),
@@ -156,7 +154,7 @@ const matcherFor = ({ when, matcher, steps }: AgentCheckInput): string | undefin
 /** The hook as the file keeps it, over whatever else that hook already said there. */
 const hookOf = (check: AgentCheckInput, before: Record<string, unknown> = {}): Record<string, unknown> => {
   const { name: _name, pace: _pace, files: _files, timeout: _timeout, ...kept } = before;
-  return { ...kept, type: "command", command: check.command, ...(check.display_name === oneLine(check.command) ? {} : { name: check.display_name }),
+  return { ...kept, type: "command", command: check.command, ...(check.display_name === checkName(check.command) ? {} : { name: check.display_name }),
     ...(check.pace === "batch" ? { pace: "batch" } : {}), ...(check.files?.length ? { files: [...check.files] } : {}),
     ...(check.timeout_ms === undefined ? {} : { timeout: check.timeout_ms / 1000 }) };
 };

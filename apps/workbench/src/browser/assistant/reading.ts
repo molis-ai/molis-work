@@ -130,7 +130,8 @@ function checkRows({ run_id, checks }: Round): MwMadeRow[] {
     name: say(state === "failed" ? "workbench.assistant-reading.check-failed" : state === "broke" ? "workbench.assistant-reading.check-broke" : "workbench.assistant-reading.check-not-run", { name }),
     meta: state === "not-run" ? checkReasonText(reason) : exit_code === undefined ? "" : say("workbench.assistant-reading.check-exit", { code: exit_code }),
     ...(output?.trim() ? { changes: { id: `check-output:${run_id}@${check_id}`, label: say("workbench.assistant-reading.check-output"), closeLabel: say("workbench.assistant-reading.check-hide-output"), html: written(output.trim()) } } : {}) })),
-    ...(checks?.unseen ? [row("unseen", { mark: "idle", name: say("workbench.assistant-reading.checks-unseen", { count: checks.unseen }), meta: say("workbench.assistant-reading.checks-unseen-why") })] : [])];
+    ...(checks?.unseen ? [row("unseen", { mark: "idle", name: say("workbench.assistant-reading.checks-unseen", { count: checks.unseen }), meta: say("workbench.assistant-reading.checks-unseen-why") })] : []),
+    ...(checks?.blind ? [row("blind", { mark: "idle", name: say("workbench.assistant-reading.checks-blind"), meta: say(checks.blind === "no-git" ? "workbench.assistant-reading.checks-blind-no-git" : checks.blind === "background" ? "workbench.assistant-reading.checks-blind-background" : "workbench.assistant-reading.checks-blind-unknown") })] : [])];
 }
 
 /** Where a person can go on from a refusal they can lift themselves. */

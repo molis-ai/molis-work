@@ -55,8 +55,34 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     await click(`${SCENE} [data-mt-scene=pass]`);
     await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '已设为不再提示撤销'`);
     assert.deepEqual(await f.kinds(), []);
+    // The first try does not get through: that it was put away still holds, and so does the way back.
+    await evaluate("(() => { const real = window.fetch; window.fetch = (...sent) => { if (!String(sent[0]?.url ?? sent[0]).includes('relations/undo')) return real(...sent); window.fetch = real; window.undoLost = true; return Promise.reject(new TypeError('offline')); }; })()");
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor("window.undoLost && !!document.querySelector('[data-toast]')?.textContent.trim()");
+    assert.equal(await evaluate(`document.querySelector('${LINK}')?.textContent`), "已设为不再提示撤销");
     await click(`${LINK} [data-mt-link-undo]`);
     await waitFor(`document.querySelector('${LINK}')?.textContent === '常与「场地平面图」一起打开'`);
+  });
+
+  await t.test("a long name gives way at the end of a row, and what is said of it stays", async () => {
+    await f.post("mainline/holds/release", { subject: plan, target: { kind: "work_item", id: hall } });
+    const long = await f.todo("二零二六年十二月河岸露天放映活动场地与设备摆放平面图第三稿");
+    assert.deepEqual((await f.post<{ rejected: unknown[] }>("observation/ui", { facts: looked(long.id, 2) })).rejected, []);
+    await bind(long, hall);
+    await waitFor(`document.querySelector('${LINK}')?.textContent.includes('第三稿')`);
+    const [name, after, end] = await evaluate<number[]>(`(() => { const words = document.querySelector('${LINK} [data-named]'), name = words.querySelector('b'), last = document.createRange(); last.selectNode(words.lastChild); return [name.scrollWidth - name.clientWidth, last.getBoundingClientRect().right, document.querySelector('${LINK}').getBoundingClientRect().right]; })()`);
+    assert.ok(name! > 0, "the name is cut"); assert.ok(after! <= end! + 1, "the words after it are seen whole");
+    await shot("opened-3b-long-name");
+    await f.post("mainline/holds/release", { subject: long, target: { kind: "work_item", id: hall } }); await bind(plan, hall);
+    await waitFor(`document.querySelector('${LINK}')?.textContent === '常与「场地平面图」一起打开'`);
+  });
+
+  await t.test("on a touch screen the words and the way back are as large as a finger", async () => {
+    await f.setViewport(1024, 768, true);
+    const tall = (selector: string) => evaluate<boolean>(`(() => { const all = [...document.querySelectorAll('${FACE} ${selector}')].filter(one => one.checkVisibility()); return all.length > 0 && all.every(one => one.getBoundingClientRect().height >= 44); })()`);
+    await waitFor(`matchMedia('(pointer:coarse)').matches && !!document.querySelector('${LINK}')`);
+    assert.deepEqual([await tall("button.mt-link"), await tall(".mt-check > button")], [true, true]);
+    await f.setViewport(1280, 860);
   });
 
   await t.test("what is in one of them says it as well, and in a narrow window it is under the first of the two", async () => {

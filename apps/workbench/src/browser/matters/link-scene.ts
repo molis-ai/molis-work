@@ -115,6 +115,8 @@ export function createLinkScene(ports: LinkScenePorts) {
   const row = (id: string) => page?.querySelector<HTMLElement>(`.mt-face [data-mt-pair][data-mt-matter="${CSS.escape(id)}"]`) ?? null;
   const both = ({ a, b }: Pick<Linked, "a" | "b">) => row(a) && row(b);
   const words = (): HTMLElement | null => [...page?.querySelectorAll<HTMLElement>(".mt-face .mt-link") ?? []].find(one => one.checkVisibility()) ?? null;
+  /** Where that relation is pressed on the page: in a row of its own, or else in what is in one of its matters. */
+  const pressed = (id: string): HTMLElement | undefined => { const all = [...page?.querySelectorAll<HTMLElement>(`.mt-face :is([data-mt-link="${CSS.escape(id)}"],[data-mt-link-undo="${CSS.escape(id)}"])`) ?? []].filter(one => one.checkVisibility()); return all.find(one => one.closest(".mt-link")) ?? all[0]; };
   const names = () => [...scene.querySelectorAll<HTMLElement>(".mt-scene-name")];
   const nameOf = (id: string) => names().find(one => one.dataset.mtSceneOf === id), wordOf = (id: string) => nameOf(id)?.querySelector<HTMLElement>(".mt-scene-word");
   const thing = () => scene.querySelector<HTMLElement>(".mt-scene-thing span,.mt-scene-title") ?? scene.querySelector<HTMLElement>(".mt-scene-side>p");
@@ -285,7 +287,9 @@ export function createLinkScene(ports: LinkScenePorts) {
 
   function open(): void {
     const linked = ports.linked();
-    if (!page || phase === "open" || !linked || !both(linked)) return;
+    if (!page || phase === "open" || !linked) return;
+    // With one of them not on the page there is nothing to come from: that is said, and the page draws what it can.
+    if (!both(linked)) { ports.over(); ports.gone(linked); return; }
     if (phase === "leaving") gone();
     shown = linked; settling = undefined; on = linked.relation.kind === "affected" && !linked.relation.read ? linked.b : linked.a;
     const places = sources();
@@ -305,8 +309,8 @@ export function createLinkScene(ports: LinkScenePorts) {
   function close(focus = true): void {
     clearTimeout(stays); clearTimeout(rest);
     if (phase !== "open" || !page || !shown) return;
-    const pair = [row(shown.a), row(shown.b)].filter(one => one !== null), held = page;
-    const back = () => { if (focus && page === held && (document.activeElement === document.body || scene.contains(document.activeElement))) (words()?.querySelector("button") ?? words() ?? held.querySelector<HTMLElement>('[data-mt-face][aria-pressed="true"]'))?.focus({ preventScroll: true }); };
+    const was = shown.relation.relation_id, pair = [row(shown.a), row(shown.b)].filter(one => one !== null), held = page;
+    const back = () => { if (focus && page === held && (document.activeElement === document.body || scene.contains(document.activeElement))) (pressed(was) ?? words()?.querySelector("button") ?? words() ?? held.querySelector<HTMLElement>('[data-mt-face][aria-pressed="true"]'))?.focus({ preventScroll: true }); };
     if (pair.length < 2) { leave(); back(); return; }
     const places = atOnce(() => { front(false); restore(held); const found = sources(); front(true); recede(held, at, box); return found; });
     phase = "leaving"; scene.toggleAttribute("data-leave", true); front(false); restore(held); for (const one of pair) one.style.opacity = "0";

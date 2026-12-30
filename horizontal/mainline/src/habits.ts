@@ -125,8 +125,9 @@ export function goesAlong(matters: readonly HabitMatter[], { touches, missing }:
   return things.flatMap(first => {
     const times = timesOf(changes.get(first.key)!), last = times.at(-1)!, before = times.slice(0, -1).filter(whole).slice(-HABIT.times);
     if (before.length < least.times || today - last.to < WITHIN_MS || today - last.to > FRESH_MS || !gaps.every(gap => gap.to < last.from)) return [];
+    const since = time(last.from - WITHIN_MS)!;
     return things.flatMap((then): FoundRelation[] => {
-      if (then.item_id === first.item_id || (latest.get(then.key) ?? "") >= time(last.from - WITHIN_MS)!) return [];
+      if (then.item_id === first.item_id || (latest.get(then.key) ?? "") >= since) return [];
       const own = changes.get(then.key)!, along = before.map(time => own.find(at => at >= time.from && at <= time.to + WITHIN_MS)), went = along.filter(at => at !== undefined);
       if (went.length < least.along || dates(went) < least.days) return [];
       // In how many of those half hours it was changed, for as many of them as each of the times took with the one after it.

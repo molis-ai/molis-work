@@ -86,6 +86,16 @@ test("122-3 what is opened together may go into one matter as well, stays in the
   assert.deepEqual(await f.told(), []);
 });
 
+test("122-3 nothing is added to a matter that is done meanwhile, nor from one the thing has left", { timeout: 90_000 }, async t => {
+  const f = await opened(t), { relation_id } = (await f.find()).relations[0]!, join = (meanwhile: () => Promise<unknown>) => f.decide({ relation_id, choice: "join", into: f.show }, async () => { await meanwhile(); });
+  for (const item_id of [f.show, f.rent]) {
+    await assert.rejects(join(() => f.client.invoke(f.person, mainlineItemActions.complete, { item_id, completed: true })), { code: "mainline.relation_changed" });
+    await f.client.invoke(f.person, mainlineItemActions.complete, { item_id, completed: false });
+  }
+  await assert.rejects(join(() => f.client.invoke(f.person, mainlineItemActions.holdsRelease, { subject: f.list, target: { kind: WORK_ITEM_KIND, id: f.rent } })), { code: "mainline.relation_changed" });
+  assert.deepEqual([await f.held(f.show), await f.held(f.rent)], [["plan"], []]);
+});
+
 test("122-3 not wanted, the two are not told of again, whichever matters they are in and however long it goes on", { timeout: 90_000 }, async t => {
   const f = await opened(t), { relation_id } = (await f.find()).relations[0]!;
   await f.decide({ relation_id, choice: "dismiss" });

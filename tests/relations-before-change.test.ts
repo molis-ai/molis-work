@@ -88,6 +88,22 @@ test("122-3 every question can be answered by its id, whatever else is told betw
   assert.deepEqual([await f.asks(f.two, f.guide), await f.asks(f.two, f.page)], [undefined, undefined]);
 });
 
+test("122-3 asked about two things, the two matters still have one order: the later answer holds for both, and it is taken back as a whole", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), ids = [(await f.asked(f.two, f.guide)).relation_id, (await f.asked(f.two, f.page)).relation_id] as [string, string];
+  const orders = async () => (await f.client.invoke(f.person, mainlineItemActions.read, {})).mainline.orders, linked = async () => (await f.find()).relations.filter(({ state }) => state === "linked").map(({ relation_id, a }) => [relation_id, a.item_id]);
+  for (const relation_id of ids) await f.decide({ relation_id, choice: "first", first: f.entry });
+  assert.deepEqual([await orders(), await linked()], [[{ first: f.entry, then: f.notice }], [[ids[1], f.entry]]]);
+  await f.decide({ relation_id: ids[1], choice: "first", first: f.notice });
+  assert.deepEqual([await orders(), await linked()], [[{ first: f.notice, then: f.entry }], [[ids[1], f.notice]]], "turned round");
+  await f.decide({ relation_id: ids[0], choice: "first", first: f.entry });
+  assert.deepEqual(await orders(), [{ first: f.entry, then: f.notice }], "answered the other way under the other thing");
+  await f.undo(ids[0]);
+  assert.deepEqual([await orders(), (await f.find({ also: ids })).also!.map(({ state }) => state)], [[], ["open", "open"]], "taken back, both are asked again");
+  for (const relation_id of ids) await f.decide({ relation_id, choice: "first", first: f.entry });
+  await f.decide({ relation_id: ids[0], choice: "dismiss" });
+  assert.deepEqual([await orders(), await f.asks(f.two, f.guide), await f.asks(f.two, f.page)], [[], undefined, undefined], "each goes its own way");
+});
+
 test("122-3 who the person put first goes first with everything the two change, until it is done", { timeout: 90_000 }, async t => {
   const f = await twoTalks(t), { relation_id } = await f.asked(f.two, f.guide);
   await f.decide({ relation_id, choice: "first", first: f.notice });

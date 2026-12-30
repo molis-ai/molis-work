@@ -3,12 +3,17 @@ import { format, isCalendarDate, localDate, t } from "@molis-ai/molis-work-plugi
 
 /** How the line of matters is put in words, for its page and for the project list, so both say the same of one thing. */
 
+/** One sentence after the other, as the language sets them. */
+export const sentences = (all: readonly string[]): string => all.reduce((one, other) => one ? t.text("workbench.matters.two-sentences", { one, other }) : other, "");
+
 /** A day as the person says it: today and tomorrow by name, this week by its weekday, then the date; with the hour when it has one. */
-export function dayWords(at: string, now = new Date(), compact = false): string {
+export const dayWords = (at: string, now = new Date(), compact = false): string => dayIn(at, now, compact, apart => apart === 0 ? t.text("workbench.matters.today") : apart === 1 ? t.text("workbench.matters.tomorrow") : undefined);
+/** The same of what is past, where a sentence goes on with it: also yesterday by name. */
+export const dayWithin = (at: string, now = new Date(), compact = false): string => dayIn(at, now, compact, apart => apart === 0 ? t.text("workbench.matters.today-within") : apart === -1 ? t.text("workbench.matters.yesterday-within") : undefined);
+function dayIn(at: string, now: Date, compact: boolean, named: (apart: number) => string | undefined): string {
   const dateOnly = isCalendarDate(at), day = dateOnly ? at : localDate(new Date(at)), today = localDate(now), apart = Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000), when = dateOnly ? null : new Date(at);
   const year = dateOnly ? Number(at.slice(0, 4)) : when!.getFullYear();
-  const name = apart === 0 ? t.text("workbench.matters.today") : apart === 1 ? t.text("workbench.matters.tomorrow")
-    : apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, compact && year === now.getFullYear() ? "month-day" : "date");
+  const name = named(apart) ?? (apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, compact && year === now.getFullYear() ? "month-day" : "date"));
   return when && (when.getHours() || when.getMinutes()) ? `${name} ${format.date(at, "time")}` : name;
 }
 

@@ -119,6 +119,23 @@ test("122-3 an order holds over what the person had chosen to do first, and the 
   assert.ok(Date.now() - began < 10_000);
 });
 
+test("122-3 of a matter whose own plugin says it is done, nothing is asked any more", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), entry = await f.bound("更新入场指引"), signup = await f.matter("报名页加场次"), guide = f.note("guide", "入场指引"), page = f.note("page", "报名页");
+  const one = f.talk("改指引", entry.item_id), two = f.talk("改报名页", signup), told = async () => (await f.find()).relations.map(({ reason }) => reason.code);
+  await f.edit(f.agent(one), "guide", "二"); await f.edit(f.agent(two), "guide", "三");
+  const both = async (open: string) => { assert.deepEqual(await told(), [open]); entry.says("done"); assert.deepEqual(await told(), [], open); entry.says("open"); assert.deepEqual(await told(), [open]); };
+  await both("both_change");
+  const { relations: [clash] } = await f.find();
+  await assert.rejects(f.decide({ relation_id: clash!.relation_id, choice: "first", first: signup }, async () => { await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry.item_id, completed: true }); }), { code: "mainline.relation_changed" }, "done while it was answered");
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry.item_id, completed: false });
+  f.underWay.clear(); f.gave(two, guide, "3"); await f.edit(f.agent(two), page.id, "报名页二"); await f.edit(f.agent(one), "guide", "四");
+  await both("basis_changed");
+  await f.put(page, entry.item_id); await f.put(page, signup); f.goesOn(two);
+  await both("both_use");
+  f.waits.push({ session_id: two, waits_for: [one] });
+  await both("waits");
+});
+
 test("122-3 what a conversation was given changed afterwards; looked at, it is told again only once that changes again", { timeout: 90_000 }, async t => {
   const f = await relationsRig(t), plan = await f.matter("改活动方案"), signup = await f.matter("报名页"), subject = f.note("plan", "活动方案");
   f.note("page", "报名页草稿"); await f.put(subject, plan);
@@ -150,6 +167,12 @@ test("122-3 a wait on the board is told as it is and not asked about, and an ord
   };
   await order(a, b, "n1"); await order(b, c, "n2");
   await assert.rejects(order(c, a, "n3"), { code: "mainline.relation_circular" });
+  // With the one between them done nothing waits for it: what they say now holds, also once that is to be done again.
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: b, completed: true });
+  const { relation_id } = await order(c, a, "n3"), read = async () => (await f.client.invoke(f.person, mainlineItemActions.read, {})).mainline.orders;
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: b, completed: false });
+  assert.deepEqual(await read(), [{ first: c, then: a }]);
+  await f.undo(relation_id); await order(a, b, "n1"); await order(b, c, "n2");
   await f.client.invoke(f.person, mainlineItemActions.remove, { item_id: b });
   await order(c, a, "n3");
   await f.client.invoke(f.person, mainlineItemActions.restore, { item_id: b });
@@ -266,7 +289,7 @@ test("writeLink verifies item_a and item_b exist (and are open when ordered) ins
   const base = { kind: "contention" as const, code: "both_change" as const, subject: { kind: "note", id: "n1" }, sessions: ["s1", "s2"], evidence: [] };
   const write = (id: string, relation: { a: string; b: string }, first: string | null, across = false) =>
     withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) =>
-      writeLink({ db: writer, actorId: f.person.actor_id, projectId: f.person.project_id! }, id, { ...base, ...relation }, first, "2026-12-28T00:00:00.000Z", () => {}, across));
+      writeLink({ db: writer, actorId: f.person.actor_id, projectId: f.person.project_id! }, id, { ...base, ...relation }, first, "2026-12-28T00:00:00.000Z", () => {}, { across }));
   assert.throws(() => write("r1", { a: one, b: "missing-item" }, null), { code: "mainline.relation_changed" }, "rejects missing item_b inside tx");
   assert.throws(() => write("r2", { a: "missing-item", b: two }, two), { code: "mainline.relation_changed" }, "rejects missing item_a inside tx");
   await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: one, completed: true });

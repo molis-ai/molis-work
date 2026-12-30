@@ -30,6 +30,7 @@ import { createLinkCards } from "./link-card.js";
 import { createLinkScene, type LinkScene } from "./link-scene.js";
 import { asksPerson, asleepWords, boardWait, createRelationReader, isAcross, type Linked, linkedNow, matterKin, namesIn, otherOf, type Passed, sceneView, stoppedFor, wantsOf } from "./relations.js";
 import { hrefFor } from "../../arrival/project-line.js";
+import { sentences } from "../../matters-words.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
 const SETTLES_MS = 1500, CALM_MS = 450;
@@ -362,17 +363,23 @@ const kinOf = (relations: ReturnType<typeof createRelationReader>, id: string): 
 
 /** What the person can answer about two matters. A refusal is said, and what stands now is read again either way. */
 function relationAnswers(host: MattersHost, state: MattersState, relations: ReturnType<typeof createRelationReader>, path: () => WorkPath, draw: () => void) {
-  const send = async (how: "decide" | "undo", body: Record<string, unknown>) => {
+  const send = async (how: "decide" | "undo", body: Record<string, unknown>, once?: () => void) => {
     let taken = true;
-    try { await host.call(`/api/mainline/relations/${how}`, body); } catch (error) { host.toast(error, true); taken = false; }
+    try { await host.call(`/api/mainline/relations/${how}`, body); once?.(); } catch (error) { host.toast(error, true); taken = false; }
     await Promise.all([host.view.refresh(), relations.fresh()]); draw();
     return taken;
   };
   let undoing = false;
   const undo = async (relation_id: string) => {
     if (undoing) return false;
-    undoing = true; state.passed = undefined;
-    try { return await send("undo", { relation_id }); } finally { undoing = false; }
+    undoing = true;
+    const settled = () => { if (state.passed?.relation.relation_id === relation_id) state.passed = undefined; };
+    try {
+      // Not taken, it can still be taken back where it says so; unless it stands open again by now, taken back somewhere else.
+      if (await send("undo", { relation_id }, settled)) return true;
+      if (relations.of(relation_id)?.state === "open") { settled(); draw(); }
+      return false;
+    } finally { undoing = false; }
   };
   const goOn = async (work: string, words: string) => { try { await host.goOn(work, words); return true; } catch (error) { host.toast(error, true); return false; } };
   /** Whoever stopped for it goes on now, wherever the person said so. When it cannot, the question is asked again. */
@@ -499,7 +506,7 @@ function paintMatters(
   };
   const loaded = Boolean(all.mainline.revision);
   const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, empty ? undefined : list.jotting?.text) + `<div class="mt-scroll">${faceHtml()}</div>`;
-  const links = front(), projects = chooser(), comes = () => { if (state.opens && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
+  const links = front(), projects = chooser(), comes = () => { if (state.opens && (state.face === "all" ? loaded : ready) && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
   links.reads(check.at());
   if (html === state.drawn && !focus) { if (links.isOpen()) links.painted(page); if (projects.isOpen()) projects.painted(page); comes(); return; }
   // What is being typed is the person's: a read that lands meanwhile waits for them.
@@ -635,7 +642,7 @@ export function createMatters(host: MattersHost) {
     asked: () => state.opens, over: () => {
       // That it cannot be looked at now is not that it is over.
       const { found } = relations.read(), asleep = asleepWords(found);
-      host.toast(asleep.length ? asleep.join("") : t.text(found?.missing.some(({ code }) => code === "unread") ? "workbench.matters.rel-unread" : "workbench.matters.link-over"));
+      host.toast(asleep.length ? sentences(asleep) : t.text(found?.missing.some(({ code }) => code === "unread") ? "workbench.matters.rel-unread" : "workbench.matters.link-over"));
     },
     gone: was => { if (state.wanted && state.wanted === was?.relation.relation_id) { state.wanted = ""; draw(); } } });
 

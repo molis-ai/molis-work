@@ -1,7 +1,7 @@
 import type { Relation, RelationEvidence, RelationKind, RelationMatter, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
-import { format, isCalendarDate, localDate, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MatterKinView, type MatterLinkView, type MatterSceneView, renderMatterKin, renderSceneChoice } from "../../matters-parts.js";
-import { dayWords } from "../../matters-words.js";
+import { dayWithin, dayWords } from "../../matters-words.js";
 import type { MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersHost } from "./ports.js";
 
@@ -38,7 +38,7 @@ export const asOrdered = ({ relation }: Linked, first: string): Linked => {
 export const asksPerson = ({ kind, state, reason }: Relation): boolean => state === "open" && kind !== "related" && reason.code !== "goes_along";
 export function linkedNow(found: RelationsFindResult | undefined, view: MainlineViewResponse, wanted: string, passed: Passed | undefined): Linked | undefined {
   // One of another project is told only while it is open there.
-  const open = new Set(view.mainline.groups.flatMap(group => group.items.map(({ item_id }) => item_id))), shows = ({ a, b }: Relation) => [a, b].every(one => one.project || open.has(one.item_id));
+  const open = new Set(view.mainline.groups.flatMap(group => group.items.flatMap(({ item_id }) => view.resolved[item_id]?.presentation?.done ? [] : [item_id]))), shows = ({ a, b }: Relation) => [a, b].every(one => one.project || open.has(one.item_id));
   const all = (found?.relations ?? []).filter(shows);
   const one = all.find(({ relation_id }) => relation_id === wanted);
   if (one) return asLinked(one);
@@ -73,12 +73,7 @@ const wanted = (relation: Relation): boolean => wantsOf(relation) !== undefined;
 export const linkWords = (relation: Relation, nameOf: NameOf): { title: string; from: string } => ({ title: relation.habit ? t.text("workbench.matters.rel-pair", { one: relation.habit.things[0].subject.title, other: relation.habit.things[1].subject.title }) : linkView({ relation, a: relation.a.item_id, b: relation.b.item_id }, nameOf).words.join(""),
   from: t.text(relation.read ? "workbench.matters.rel-suggested" : KIND[relation.kind]) });
 
-/** When it was, as the person says it: also yesterday by name. */
-function moment(at: string, now = new Date()): string {
-  const dateOnly = isCalendarDate(at), day = dateOnly ? at : localDate(new Date(at)), apart = Math.round((Date.parse(day) - Date.parse(localDate(now))) / 86_400_000);
-  return apart === -1 ? dateOnly ? t.text("workbench.matters.yesterday") : `${t.text("workbench.matters.yesterday")} ${format.date(at, "time")}` : dayWords(at, now);
-}
-export const markOf = ({ did, at }: RelationEvidence): string => did === "wants" ? t.text("workbench.matters.link-wants-mark") : at === undefined ? "" : did === "used" ? t.text("workbench.matters.link-used", { when: moment(at) }) : did === "changed" ? t.text("workbench.matters.link-changed", { when: moment(at) }) : "";
+export const markOf = ({ did, at }: RelationEvidence): string => did === "wants" ? t.text("workbench.matters.link-wants-mark") : at === undefined ? "" : did === "used" ? t.text("workbench.matters.link-used", { when: dayWithin(at) }) : did === "changed" ? t.text("workbench.matters.link-changed", { when: dayWithin(at) }) : "";
 /** Who did it. A conversation goes by its name, or where that cannot be read by the matter it is in. */
 function byWhom({ who, did, by, item_id }: RelationEvidence, nameOf: NameOf): string {
   if (who === "person") return t.text("workbench.matters.link-by-you");
@@ -114,7 +109,7 @@ function habitView(linked: Linked, { days, things, now }: NonNullable<Relation["
     const [first, then] = things, went = then.times.filter(at => at !== null).length, day = (at: string) => format.date(at, "month-day");
     return { label: said, names, caption: t.text("workbench.matters.habit-counted", { of: first.times.length, n: went, first: first.subject.title, then: then.subject.title }),
       reads: [a, b].map(id => { const { subject, times } = thingOf(id); return { id, quote: "", mark: subject.title, times: times.map((at, index) => at === null ? t.text("workbench.matters.habit-not", { day: day(first.times[index]!) }) : day(at)), not: new Set(times.flatMap((at, index) => at === null ? [index] : [])),
-        now: id === first.item_id ? t.text("workbench.matters.link-changed", { when: moment(now) }) : t.text("workbench.matters.habit-not-yet") }; }),
+        now: id === first.item_id ? t.text("workbench.matters.link-changed", { when: dayWithin(now) }) : t.text("workbench.matters.habit-not-yet") }; }),
       says: [{ id: "", lines: [t.text("workbench.matters.habit-check", { thing: then.subject.title })] }], actions: primary(t.text("workbench.matters.link-open", { thing: then.subject.title }), "thing") + renderSceneChoice("pass", t.text("workbench.matters.habit-skip")) };
   }
   return { label: said, names, caption: t.text("workbench.matters.habit-days", { days }), reads: [a, b].map(id => ({ id, quote: "", mark: thingOf(id).subject.title, times: thingOf(id).times.flatMap(at => at === null ? [] : [dayWords(at, new Date(), true)]) })),
@@ -143,7 +138,7 @@ export function sceneView(linked: Linked, on: string, nameOf: NameOf): MatterSce
     label: linkView(linked, nameOf).words.join(""), names: [a, b].map(id => ({ id, name: nameOf(id), mark: mark(id), on: id === on })), ...(thing === undefined ? {} : { thing }),
     // An order made of what was read is about no one thing.
     ...(order && reason.code === "read" ? { title: t.text("workbench.matters.read-ordered") } : {}),
-    caption: order ? reason.code === "read" ? "" : t.text("workbench.matters.link-title-order") : clash ? t.text(wanted(linked.relation) ? "workbench.matters.link-title-wants" : "workbench.matters.link-title-both") : t.text("workbench.matters.link-title-basis", { name: nameOf(b) }),
+    caption: order ? reason.code === "read" ? "" : t.text(wanted(linked.relation) ? "workbench.matters.link-title-wants" : "workbench.matters.link-title-order") : clash ? t.text(wanted(linked.relation) ? "workbench.matters.link-title-wants" : "workbench.matters.link-title-both") : t.text("workbench.matters.link-title-basis", { name: nameOf(b) }),
     says: order ? [{ id: "", lines: [t.text("workbench.matters.link-ordered", { first: nameOf(a), then: nameOf(b) })] }]
       : [a, b].map(id => ({ id, lines: [...who(id), clash ? t.text("workbench.matters.link-choose", { name: nameOf(id), other: nameOf(otherOf(linked, id)) }) : t.text("workbench.matters.link-check", { name: nameOf(b) })] })),
     actions: order ? renderSceneChoice("swap", t.text("workbench.matters.link-swap")) + renderSceneChoice("unset", t.text("workbench.matters.link-unset"))
@@ -157,9 +152,9 @@ const KIND = { order: "workbench.matters.rel-order", contention: "workbench.matt
 function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
   const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.project ? t.text("workbench.matters.across-named", { project: other.project.title, name: other.title }) : other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
   const [mine, theirs] = relation.habit ? [id, other.item_id].map(at => relation.habit!.things.find(one => one.item_id === at)!.subject.title) : [];
-  const words = mine !== undefined && theirs !== undefined ? t.text(relation.reason.code !== "goes_along" ? "workbench.matters.rel-together-with" : first ? "workbench.matters.rel-goes-other" : "workbench.matters.rel-goes-along", { mine, theirs, name }) : relation.read ? t.text("workbench.matters.rel-read", { name, words: relation.reason.words ?? "" }) : kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
+  const words = mine !== undefined && theirs !== undefined ? t.text(relation.reason.code !== "goes_along" ? "workbench.matters.rel-together-with" : first ? "workbench.matters.rel-goes-other" : "workbench.matters.rel-goes-along", { mine, theirs, name }) : relation.read ? t.text("workbench.matters.rel-read", { name, words: relation.reason.words ?? "" }) : kind === "order" ? first ? first_done ? t.text("workbench.matters.rel-went-first", { name }) : t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
     : kind === "contention" ? t.text("workbench.matters.rel-both", { other: name, thing })
-    : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { thing }) : t.text("workbench.matters.rel-uses", { name, thing });
+    : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { name, thing }) : t.text("workbench.matters.rel-uses", { name, thing });
   return { id: other.item_id, words, ...(state === "linked" ? { unlink: relation.relation_id } : {}), ...(state === "open" && kind !== "related" || state === "linked" && !first_done ? { link: relation.relation_id } : {}),
     kind: relation.read ? t.text("workbench.matters.rel-suggested") : kind === "order" ? t.text(state === "linked" ? "workbench.matters.rel-order-yours" : "workbench.matters.rel-order-board") : t.text(KIND[kind]) };
 }

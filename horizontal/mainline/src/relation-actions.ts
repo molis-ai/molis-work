@@ -108,18 +108,18 @@ async function candidatesNow(caller: ActionCallContext, client: ActionClient, po
   // What the page draws comes first: what is only told in the matter itself hides nothing that is drawn.
   const habits = [...theirs.length ? openedTogether(theirs, await relations.views(caller, since), ignored) : [],
     ...mayGoAlong(theirs, touches, now, ignored) ? goesAlong(theirs, await relations.touches(caller, new Date(Date.parse(now) - HABIT_BACK_MS).toISOString(), { changed: true }), touches, now, ignored) : []];
-  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
+  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...found, ...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
-  const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
+  const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Map(ordered.map(({ relation_id, relation }) => [pairOf(relation), relation_id]));
   // They do not want to hear of what these two open together: the next thing in them would only take the place of the one they put away.
   const unwanted = new Set(matters.links.flatMap(({ relation }) => relation.code === "opened_together" && !relation.joined ? [pairOf(relation)] : []));
-  const unsettled = (all: readonly FoundRelation[]): Candidate[] => all.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id)), seen = unsettled(found);
+  const unsettled = (all: readonly FoundRelation[]): Candidate[] => all.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id, one }) => !settled.has(relation_id) && open(one.a) && open(one.b)), seen = unsettled(found);
   const all: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),
     ...seen.filter(({ one }) => one.kind !== "related"),
     ...matters.suggestions.filter(said => !settled.has(said.relation_id) && open(said.a) && open(said.b))
       .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } })),
-    ...unsettled(habits).filter(({ one }) => open(one.a) && open(one.b) && !(one.code === "opened_together" && unwanted.has(pairOf(one)))), ...seen.filter(({ one }) => one.kind === "related")];
-  return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
+    ...unsettled(habits).filter(({ one }) => !(one.code === "opened_together" && unwanted.has(pairOf(one)))), ...seen.filter(({ one }) => one.kind === "related")];
+  return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link ? pairs.get(pairOf(one)) === relation_id : !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
 }
 
 export async function findRelations(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, request: RelationsFindRequest): Promise<RelationsFindResult> {
@@ -207,10 +207,10 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
   await caller.beforeEffect();
   const { kind, code, a, b, subject, evidence } = candidate.one, joined = into && joins && { item_id: into.item_id, subject: joins.subject };
   withMainlineStore(ports, caller, store => writeLink(store.scope, one.relation_id, { kind, code, a, b, ...(subject ? { subject } : {}), evidence, ...(joined ? { joined } : {}) }, first, ports.now?.() ?? new Date().toISOString(), () => {
-    // Put there by hand meanwhile, it is theirs: taking the answer back must not take it out.
-    if (joined && !store.put(joined.item_id, joined.subject)) throw relationChanged();
+    // Taken out of its own matter meanwhile, there is nothing to add from there. Put here by hand, it is theirs: taking the answer back must not take it out.
+    if (joined && (!store.held(joins!.item_id).some(held => keyOf(held) === keyOf(joined.subject)) || !store.put(joined.item_id, joined.subject))) throw relationChanged();
     store.moved(chosen);
-  }));
+  }, { open }));
   return { relation_id: one.relation_id, state: joined ? "joined" : first === null ? "dismissed" : "linked" };
 }
 

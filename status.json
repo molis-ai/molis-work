@@ -1,6 +1,6 @@
 {
-  "revision": "5be24d5cf28d40c0bbed50b001a8fe76083b6862",
-  "generatedAt": "2026-12-30T07:41:05Z",
+  "revision": "76b56e2e16c366f6b0b6a80ca0f871d6fb67af62",
+  "generatedAt": "2026-12-30T08:19:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9102,7 +9102,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5be24d5cf28d40c0bbed50b001a8fe76083b6862/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/76b56e2e16c366f6b0b6a80ca0f871d6fb67af62/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10178,10 +10178,6 @@
     {
       "number": 4695,
       "title": "「自动」任务到点可以派活：交给本人选好的插件（决定 129 ⑨）"
-    },
-    {
-      "number": 4705,
-      "title": "Jelly 统一日历与随手记，切换视图保留选中日和编辑位置"
     },
     {
       "number": 4706,

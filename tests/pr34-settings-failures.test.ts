@@ -2588,7 +2588,7 @@ test("the matters asked for by a page opened with the window are not read a seco
   await respond(calls[1]!.pending, read("r2"));
 });
 
-function workItemPanel() {
+function workItemPanel(refreshMainline: () => Promise<void> = async () => {}) {
   const root = doc.createElement("div");
   root.dataset.sideItemContents = "";
   doc.body.append(root);
@@ -2597,10 +2597,24 @@ function workItemPanel() {
   const requests = (from = 0) => calls.slice(from).map(({ path, body }) => [path, body]);
   const contents = mountWorkItemContents({
     route: p => p, showToast: (message, error) => { if (error) errors.push(message); },
-    openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline: async () => {},
+    openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline,
   })!;
   return { root, contents, errors, calls, requests };
 }
+
+test("adding an object waits for the delayed matter names before offering choices", async () => {
+  const listed = Promise.withResolvers<void>();
+  const { calls, contents, errors } = workItemPanel(() => listed.promise);
+  const open = contents.openHoldDialog({ kind: "note", id: "new" });
+  await respond(calls[0]!.pending, { items: [{ subject: { kind: "work_item", id: "a" }, current: true }], next_cursor: null });
+  assert.equal(doc.querySelector('input[name="item"]'), null);
+  doc.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id: null, items: [{ item_id: "a", name: "Review" }] } }));
+  listed.resolve();
+  await open;
+  assert.deepEqual(errors, []);
+  const item = doc.querySelector('input[name="item"]')!;
+  assert.deepEqual([item.parentElement!.textContent, item.checked], ["Review", true]);
+});
 
 test("adding an object reads every matter with its membership and changes only the chosen ones", async () => {
   const subject = { kind: "note", id: "summary" }, a = { kind: "work_item", id: "a" }, b = { ...a, id: "b" };

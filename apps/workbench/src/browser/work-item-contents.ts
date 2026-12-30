@@ -111,8 +111,16 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
     dlg.showModal();
     const candidates = await workItemCandidates(api, subject, controller.signal);
     if (!dlg.open) return;
-    const names = new Map(items().map(item => [item.item_id, item.name]));
-    const rows = candidates.map((t) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(t.subject.id)}"${t.current ? " checked" : ""}><span>${e(names.get(t.subject.id) || t.subject.id)}</span></label>`).join("");
+    const titles = () => new Map(items().map(item => [item.item_id, item.name]));
+    let names = titles();
+    const unnamed = () => candidates.some(item => !names.get(item.subject.id));
+    if (unnamed()) {
+      await host.refreshMainline();
+      if (!dlg.open) return;
+      names = titles();
+      if (unnamed()) throw new Error(uiText.text("workbench.mainline.error.items-unavailable"));
+    }
+    const rows = candidates.map((t) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(t.subject.id)}"${t.current ? " checked" : ""}><span>${e(names.get(t.subject.id)!)}</span></label>`).join("");
     dlg.querySelector("[data-hold-list]")!.innerHTML = rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`;
     dlg.addEventListener("change", async (ev) => {
       const box = (ev.target as Element)?.closest<HTMLInputElement>('input[name="item"]');

@@ -2,7 +2,6 @@ import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/conte
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { readBase64 } from "../browser-utils.js";
-import { workItemCandidates } from "../work-item-contents.js";
 import { newRequestId, type Destination } from "./api.js";
 import { objectsOf, offShelf, several, whole, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
@@ -61,7 +60,7 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
   const release = async (those: typeof subjects, id: string) => { for (const subject of those) await post("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
-    const [found, view] = await Promise.all([Promise.all(subjects.map(subject => workItemCandidates(post, subject))), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
+    const [found, view] = await Promise.all([Promise.all(subjects.map(subject => globalThis.molisWorkMainline.workItemCandidates(post, subject))), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
     // One it is already in is not offered, and of several only what is new to one goes in: putting it back out again would undo what the person did before.
     const news = (id: string) => subjects.filter((_, index) => !found[index]!.some(item => item.current && item.subject.id === id));
     const hold = async (id: string) => {

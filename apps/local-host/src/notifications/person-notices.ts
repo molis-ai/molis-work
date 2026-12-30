@@ -70,12 +70,16 @@ const EARLIER_PAGE = 30;
 /** How long the windows have a banner to themselves: one that has it in front sees to it that nothing pops up. */
 const WINDOWS_FIRST_MS = 1500;
 
-/** What the page shows of the notifications now, with this page in front: nothing that no longer waits, nothing of a plugin that is off, nothing from a project the person put away. */
-export function personNotifications(home: string, surface: string | null, stillWaits: StillWaits): PersonNotifications {
+/** What the page shows of the notifications now: nothing that no longer waits, nothing of a plugin that is off, nothing from a project the person put away. */
+export function personNotifications(home: string, stillWaits: StillWaits): PersonNotifications {
   return withPersonNotices(home, false, ({ all }) => {
     const pause = all.quietRules().find(rule => rule.kind === "pause" && rule.enabled && rule.until !== undefined && Date.parse(rule.until) > Date.now());
     const now = all.current().flatMap(notice => { const still = notice.waits ? stillWaits(notice) : {}; return still ? [{ ...notice, ...still }] : []; });
-    return { items: shown(home, now, notice => !notice.banner_due ? {} : all.quiet(notice, surface) ? { held: true } : { banner: true }),
+    const banner = (notice: StoredNotice) => {
+      const quiet = notice.banner_due && all.quiet(notice);
+      return quiet === false ? {} : quiet === true ? { held: true as const } : { banner: true, ...(quiet.length ? { quiet_on: quiet } : {}) };
+    };
+    return { items: shown(home, now, banner),
       put_off: all.putOffs(), ...(pause?.until ? { paused: { rule_id: pause.rule_id, until: pause.until } } : {}) };
   }) ?? { items: [], put_off: [] };
 }
@@ -132,7 +136,7 @@ function readable(home: string): (ref: OwnedTextRef) => OwnedTextRef {
   };
 }
 
-function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => Partial<Pick<PersonNotification, "banner" | "held">>): PersonNotification[] {
+function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => Partial<Pick<PersonNotification, "banner" | "held" | "quiet_on">>): PersonNotification[] {
   if (!notices.length) return [];
   const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), spaces = spacesOf(home), read = readable(home);
   return notices.flatMap((notice): PersonNotification[] => {

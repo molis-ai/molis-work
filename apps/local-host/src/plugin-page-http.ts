@@ -89,7 +89,9 @@ async function pumpPluginPageSse(
  * account or a closed page ends the stream and lets go of the board. A board that could not be read is said once as `unreadable`,
  * never sent as an empty board. A board has no end: the stream lasts as long as the page follows it.
  */
-export async function followPluginBoard(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, response: ServerResponse): Promise<void> {
+export async function followPluginBoard(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, response: ServerResponse,
+  /** The background tasks on it as their owners read them now, and hearing that one of those owners changed. */
+  jobs?: { shown(view: AgentConversationBoardView): Promise<AgentConversationBoardView>; changed(hear: (provider_id: string) => void): () => void }): Promise<void> {
   const boards = adapter.conversationBoard;
   if (!boards) throw new ActionError("actions.unavailable", "Runtime has no task board", { text_key: "common.error.unavailable" });
   if (!samePageOwner(page, (await adapter.readSession(session)).owner)) {
@@ -99,13 +101,17 @@ export async function followPluginBoard(page: StreamPage, adapter: AgentRuntimeA
   await pumpPluginPageSse(
     page,
     response,
-    notify => boards.observe(session, view => { latest = view; failed = false; notify(); }, () => { failed = true; notify(); }),
+    notify => {
+      const off = boards.observe(session, view => { latest = view; failed = false; notify(); }, () => { failed = true; notify(); });
+      const offJobs = jobs?.changed(provider => { if (latest?.tasks.some(task => task.job?.action.provider_id === provider)) { sent = undefined; notify(); } });
+      return () => { offJobs?.(); off(); };
+    },
     () => latest !== sent || failed,
     async write => {
       if (failed) { failed = false; await write({ type: "unreadable" }); return false; }
       const current = latest!;
       sent = current;
-      await write({ type: "view", view: current });
+      await write({ type: "view", view: await jobs?.shown(current) ?? current });
       return false;
     },
   );
@@ -404,7 +410,9 @@ async function handlePluginPageStreamOrDirect(
       throw new ActionError("actions.forbidden", "Board stream requires the current plugin page", { text_key: "common.error.forbidden" });
     markSyncUnchanged(response);
     await context.agentReady();
-    await followPluginBoard(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, response);
+    const { project_id } = page, scene = project_id === null ? undefined : context.agentHost.dispatches({ ...page, project_id });
+    await followPluginBoard(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, response, scene && { shown: view => scene.withJobs(view),
+      changed: hear => pluginPagesFor(homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === project_id) hear(owner.provider_id); }) });
     return true;
   }
   if (routes.drafts) {

@@ -19,7 +19,7 @@ import {
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
+import { localOwnerContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
@@ -191,8 +191,6 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   });
 }
 
-const memoryContext = (host: HostPersonEntry, reference: LocalHostProjectReference | undefined) => localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
-
 /** The person's context in each project (the Home's own under one key), prepared on first use and kept for one upkeep pass. */
 function upkeepContexts(host: HostPersonEntry): (reference: LocalHostProjectReference | undefined) => Promise<ActionCallContext> {
   const pending = new Map<string, Promise<ActionCallContext>>();
@@ -200,7 +198,7 @@ function upkeepContexts(host: HostPersonEntry): (reference: LocalHostProjectRefe
     const key = reference?.project_id ?? "";
     let context = pending.get(key);
     if (!context) {
-      context = memoryContext(host, reference);
+      context = localOwnerContext(host, reference);
       pending.set(key, context);
       context.catch(() => { if (pending.get(key) === context) pending.delete(key); });
     }
@@ -218,7 +216,7 @@ export async function objectTitles(localHost: HostPersonEntry, reference: LocalH
   const unique = [...new Map(objects.map(object => [memoryObjectKey(object), object])).values()];
   if (!unique.length) return {};
   const client = reference ? localHost.actionClient(reference) : localHost.homeActionClient();
-  const context = existing ?? await memoryContext(localHost, reference);
+  const context = existing ?? await localOwnerContext(localHost, reference);
   const views: readonly ActionView[] = await Promise.resolve(client.discover(context)).catch(() => []);
   const out: Record<string, { title: string; owner: string }> = {};
   for (const object of unique) {

@@ -19,6 +19,7 @@ export {
   PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_BASE_PROMPT_ID, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_QA_ROLE_ID, PLUGIN_STUDIO_ROLE_ID,
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_LEAD, STUDIO_MEMBERS, studioMember, type StudioMember,
 } from './team.js';
+export { drawnIn, type StudioDrawn } from "./drawn.js";
 export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
 export { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports } from './tables.js';

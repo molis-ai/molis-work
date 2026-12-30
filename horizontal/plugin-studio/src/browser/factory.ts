@@ -13,7 +13,7 @@ import type { StudioPlan, StudioPlanState } from "../plan.js";
 import type { StudioQaState } from "../qa.js";
 import type { StudioUses } from "../uses.js";
 import { drawingPad } from "./canvas.js";
-import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, stepNow, type StudioFacts, type StudioStage, unread, working } from "./facts.js";
+import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
@@ -46,6 +46,12 @@ interface Open {
   /** The builds and plan the list of what it uses was last read for. */
   usesFor: string;
 }
+
+const STEP_WORDS: Readonly<Record<StudioStep, string>> = {
+  given: "plugin-builder.page.step.given", look: "plugin-builder.page.step.look", handbook: "plugin-builder.page.step.handbook", read: "plugin-builder.page.step.read",
+  write: "plugin-builder.page.step.write", build: "plugin-builder.page.step.build", run: "plugin-builder.page.step.run", table: "plugin-builder.page.step.table",
+  try: "plugin-builder.page.step.try", needs: "plugin-builder.page.step.needs", plan: "plugin-builder.page.step.plan", share: "plugin-builder.page.step.share",
+};
 
 /** A screen comes up as a title does: what it is about first and by itself, the rest behind it. Nothing waits for it, and nothing moves for whoever asked for less motion. */
 function comeUp(places: readonly HTMLElement[]): void {
@@ -123,7 +129,7 @@ function studioPage(host: StudioHost): void {
   function wordsNow(one: Open, stage: StudioStage): string {
     const facts = one.facts!, step = stepNow(latestRound(facts, one.following.live)), doing = doingNow(one.following.board);
     // Before anything is made, what it reads of the draft's own files is the empty start of one.
-    if (step && !(stage === "talk" && step === "read")) return t(`plugin-builder.page.step.${step}`);
+    if (step && !(stage === "talk" && step === "read")) return t(STEP_WORDS[step]);
     if (doing) return doing;
     return t(stage === "talk" ? "plugin-builder.page.now.reading" : stage === "pick" ? "plugin-builder.page.now.planning" : facts.installed ? "plugin-builder.page.now.improving" : "plugin-builder.page.now.making");
   }

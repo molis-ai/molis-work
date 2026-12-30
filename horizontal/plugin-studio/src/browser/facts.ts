@@ -65,7 +65,7 @@ export function doingNow(board: AgentConversationBoardView | null): string | nul
   return running.find(task => !running.some(other => other.parent === task.id))?.title ?? null;
 }
 
-/** The step the round is on, or was on last while it thinks: `t("plugin-builder.page.step.<this>")`. Read from the record's own names, never from its words. */
+/** The step the round is on, or was on last while it thinks. Read from the record's own names, never from its words. */
 export type StudioStep = "given" | "look" | "handbook" | "read" | "write" | "build" | "run" | "table" | "try" | "needs" | "plan" | "share";
 const STUDIO_STEPS: readonly (readonly [prefix: string, step: StudioStep])[] = [["plugin_builder.files.given", "given"], ["plugin_builder.build", "build"], ["plugin_builder.sandbox.", "run"], ["plugin_builder.tables.", "table"],
   ["plugin_builder.qa.", "try"], ["plugin_builder.requirements.save", "needs"], ["plugin_builder.plan.save", "plan"], ["skills.", "handbook"]];

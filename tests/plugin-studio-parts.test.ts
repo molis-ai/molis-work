@@ -8,9 +8,8 @@ import { buildSync } from "esbuild";
 import ts from "typescript";
 import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLUGIN_STUDIO_HOME_TABLES, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { drawnIn, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { drawnIn } from "../horizontal/plugin-studio/src/drawn.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 const CHAPTER = readFileSync("skills/molis-plugin-dev/parts.md", "utf8"), [PAGE, CALLS] = [...CHAPTER.matchAll(/```ts\n([\s\S]*?)```/gu)].map(([, code]) => code!);

@@ -1050,6 +1050,8 @@
     "workbench.capability-library.system-memory--memory-signals-report.description": "Count acceptance, dismissal, edits or undo by suggestion and context without storing content. One event cannot create a memory. Reaching the threshold only creates a suggestion for approval.",
     "workbench.capability-library.system-memory--memory-upkeep-run.title": "Organize memories now",
     "workbench.capability-library.system-memory--memory-upkeep-run.description": "Disable expired or unsupported memories (restored automatically if evidence returns), merge duplicate automatic entries, put unfiled ones on cards, sum up what several have in common, and flag possible duplicates or conflicts for your review. All changes are logged and can be undone.",
+    "workbench.capability-library.system-memory--memory-waiting-first.title": "The one memory question most worth your word",
+    "workbench.capability-library.system-memory--memory-waiting-first.description": "For a daily report: read the one thing about your memories that is most worth your decision now, or nothing. You answer it on the memory page; the Assistant can’t answer for you.",
     "workbench.capability-library.system-observation--observation-cleanup-apply.title": "Clean up work records",
     "workbench.capability-library.system-observation--observation-cleanup-apply.description": "Remove selected records and unreferenced evidence snapshots. Record gaps caused by expiration. Never remove the original business content.",
     "workbench.capability-library.system-observation--observation-cleanup-preview.title": "Preview work record cleanup",

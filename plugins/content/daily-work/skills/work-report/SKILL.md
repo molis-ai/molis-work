@@ -41,7 +41,8 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 4. Where a source could not be read, leave its part empty and say what is missing there. Do not fill it from memory or an earlier report, and draw no conclusion that depends on it.
 5. When every source was read and nothing of substance changed, write one sentence that says so and since when. If nothing this space offers records changes, say that and where you looked. Either sentence is the report, so do not ask the person to supply its content. Add what is still awaited only if it now needs the person or its date is near. When a source could not be read, say that you cannot tell for that part.
 6. Raise a decision only when the person's choice changes what happens next, with its basis and the options.
-7. End with up to three next steps, or none. Each names the object, the result and why now. A step that an available capability can carry out may be offered with suggest-action instead of being written out.
+7. In a daily report, read what most waits for the person's word on their memory, when this space offers that. If there is something, give it one closing line of its own, as a question, and say it is answered on the memory page. Otherwise do not mention it.
+8. End with up to three next steps, or none. Each names the object, the result and why now. A step that an available capability can carry out may be offered with suggest-action instead of being written out.
 
 ## Deliver
 

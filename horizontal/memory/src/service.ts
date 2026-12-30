@@ -7,7 +7,7 @@ import type {
   MemoryHistoryResponse, MemoryItem, MemoryKept, MemoryNameGiven, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryRecallRequest, MemoryRecallResponse,
-  MemoryScope, MemorySignalReport, MemorySignalResult, MemoryNightCalls, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
+  MemoryScope, MemorySignalReport, MemorySignalResult, MemoryNightCalls, MemoryWaitingQuestion, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -392,6 +392,15 @@ export class MemoryService {
     return this.maintenance.upkeep(caller, options);
   }
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }
+  /** The one question most worth the person's word now: what was seen in what they did, which nobody else tells them of, then two memories at odds. */
+  async firstWaiting(caller: MemoryCaller): Promise<{ question: MemoryWaitingQuestion | null }> {
+    // The Assistant's alone, which writes the report. Other suggestions may repeat what a page said, and are only for the person.
+    if (!caller.person && caller.consumer !== "assistant") return { question: null };
+    const habit = (await this.candidates(caller)).find(one => one.from === "signal");
+    if (habit) return { question: { kind: "habit", text: habit.text, why: habit.why } };
+    const [pair] = await this.pairs(caller);
+    return { question: pair ? { kind: "pair", text: pair.a.text, other: pair.b.text, why: pair.why } : null };
+  }
   /** How often the model was asked in the last night it was asked anything. */
   askedLast(actorId: string): MemoryNightCalls | null { return this.nightly.last(actorId); }
   pairs(caller: MemoryCaller, filter: { spaces?: MemorySpaces } = {}): Promise<MemoryPair[]> { return this.maintenance.pairs(caller, filter); }

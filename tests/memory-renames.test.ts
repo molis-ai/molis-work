@@ -41,8 +41,13 @@ test("116-4: four names of one kind changed the same way bring one question, wit
   assert.equal((await service.list(person)).items.length, 0, "nothing is kept without the person's word");
   await night();
   assert.equal(asked.length, 0);
+  // The one thing a daily report may end on; the Assistant's to say, not another AI's.
+  const reader: MemoryCaller = { ...person, person: undefined, consumer: "assistant", current_scene: "assistant" };
+  assert.deepEqual(await service.firstWaiting(reader), { question: { kind: "habit", text: HABIT, why: question!.why } });
+  assert.deepEqual(await service.firstWaiting(naming), { question: null });
   const { memory } = await service.accept({ ...person, operation_id: "yes" }, question!.candidate_id);
   assert.deepEqual([memory!.text, memory!.source], [HABIT, "accepted"]);
+  assert.deepEqual(await service.firstWaiting(reader), { question: null });
   rename("i5", "图片上传很慢的问题", "图片上传｜很慢");
   await night();
   assert.equal(asked.length, 0, "it takes as many new ones to ask again");

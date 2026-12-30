@@ -960,6 +960,8 @@
     "workbench.capability-library.system-memory--memory-signals-report.description": "界面建议被采纳、忽略、改写或撤销时报告一次。只做计数（按建议与情境聚合，不存内容）；单次操作不会形成记忆，达到门槛也只提出待认可的建议。",
     "workbench.capability-library.system-memory--memory-upkeep-run.title": "立即整理记忆",
     "workbench.capability-library.system-memory--memory-upkeep-run.description": "立即整理记忆：停用到期或失去依据的记忆（依据恢复后自动重新启用），合并重复的自动记忆，把没有卡片的放进合适的卡片，总结几条记忆的共同规律，并将可能重复或冲突的条目交由你确认。所有变动均会记录并可撤销。",
+    "workbench.capability-library.system-memory--memory-waiting-first.title": "整理记忆时最该问的一句",
+    "workbench.capability-library.system-memory--memory-waiting-first.description": "给日报用：读取现在最值得你定的一件关于记忆的事，没有就不提。只能在记忆页里回答，助理不能替你回答。",
     "workbench.capability-library.system-observation--observation-cleanup-apply.title": "清理工作记录",
     "workbench.capability-library.system-observation--observation-cleanup-apply.description": "删除选定范围内的工作记录和不再引用的证据快照，标记因到期而缺失的记录。原始业务内容不会删除。",
     "workbench.capability-library.system-observation--observation-cleanup-preview.title": "预览清理工作记录",

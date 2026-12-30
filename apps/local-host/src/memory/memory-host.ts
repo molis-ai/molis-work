@@ -394,6 +394,7 @@ function memoryActionBindings(input: {
       return call.accept(caller(context), params.candidate_id, params).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.discard, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.discard(caller(context), params.candidate_id, params.expected_version); }),
+    bindActionHandler(memoryActions.firstWaiting, async (_params, context) => forCall(context).firstWaiting(caller(context))),
     bindActionHandler(memoryActions.changes, async (params, context) => ({ changes: await forCall(context).changes(caller(context), params) })),
     bindActionHandler(memoryActions.undo, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.undo(caller(context), params.change_id); }),
     bindActionHandler(memoryActions.readers, (params, context) => readMemoryReaders(permissions, readersSpace(params.scope, context.project_id), context)),

@@ -470,6 +470,9 @@ export interface MemoryPair {
   created_at: string;
 }
 
+/** What most waits for the person's word. `other`: of a pair, the second. */
+export interface MemoryWaitingQuestion { kind: "habit" | "pair"; text: string; other?: string; why: string }
+
 export interface MemoryUpkeepReport {
   at: string;
   expired: number;
@@ -762,6 +765,10 @@ export const memoryActions = {
     title: "Review possible memory conflicts", description: "Show pairs found during organization that may mean the same thing or contradict each other, awaiting the person's choice.",
     input_schema: inputSchemaFor<{ spaces?: MemorySpaces }>()({ type: "object", properties: { spaces: spacesSchema } }),
     output_schema: { type: "object", properties: { pairs: { type: "array", items: { type: "object" } } }, required: ["pairs"] } } } as ActionDefinition<{ spaces?: MemorySpaces }, { pairs: MemoryPair[] }>,
+  firstWaiting: { capability_id: "memory.waiting.first", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
+    title: "Read what most waits for the person's word on their memory", description: "For the end of a daily report: the one question about the person's memories that is most worth their word now, or none. `habit` is something seen in what they did and not kept until they agree; `pair` is two memories that say the same or disagree. They answer on the memory page, under its tidying record; it cannot be answered for them.",
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+    output_schema: { type: "object", properties: { question: { anyOf: [{ type: "null" }, { type: "object", properties: { kind: { enum: ["habit", "pair"] }, text, other: text, why: text }, required: ["kind", "text", "why"] }] } }, required: ["question"] } } } as ActionDefinition<Record<string, never>, { question: MemoryWaitingQuestion | null }>,
   resolvePair: { capability_id: "memory.pairs.resolve", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Choose which memories to keep", description: "Keep one and disable the other, which can be restored from history. Keeping both suppresses future suggestions about this pair.",
     input_schema: inputSchemaFor<{ pair_id: string; keep: "a" | "b" | "both" }>()({ type: "object", properties: { pair_id: memoryId, keep: { enum: ["a", "b", "both"] } }, required: ["pair_id", "keep"] }),

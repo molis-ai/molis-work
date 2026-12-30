@@ -965,6 +965,8 @@
     "workbench.capability-library.system-memory--memory-signals-report.description": "採用、無視、編集、取り消しを提案と状況ごとに集計します。本文は保存しません。一度の操作ではメモリを作らず、基準を満たしても承認待ちの提案に留めます。",
     "workbench.capability-library.system-memory--memory-upkeep-run.title": "メモリを今すぐ整理",
     "workbench.capability-library.system-memory--memory-upkeep-run.description": "期限切れや根拠を失ったメモリを無効にし（根拠が戻れば自動復元）、重複する自動メモリを統合し、カードのないものを合うカードに入れ、複数のメモリに共通する傾向をまとめます。重複や矛盾の可能性がある項目はご本人の確認に回します。変更は履歴から元に戻せます。",
+    "workbench.capability-library.system-memory--memory-waiting-first.title": "メモリについて最も確認したい 1 件",
+    "workbench.capability-library.system-memory--memory-waiting-first.description": "日報向けに、メモリについて今いちばん決めてほしいことを 1 件だけ読み取ります。なければ触れません。回答はメモリのページで行い、アシスタントが代わりに答えることはありません。",
     "workbench.capability-library.system-observation--observation-cleanup-apply.title": "作業記録を削除",
     "workbench.capability-library.system-observation--observation-cleanup-apply.description": "選択した記録と参照されなくなった証拠を削除し、期限切れによる欠落を記録します。元の業務内容は削除しません。",
     "workbench.capability-library.system-observation--observation-cleanup-preview.title": "作業記録の整理をプレビュー",

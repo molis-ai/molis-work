@@ -159,9 +159,9 @@ test("memory is one system.memory provider in the shared directory: the person m
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.cards.change", "memory.cards.list", "memory.cards.readers.read", "memory.cards.readers.write", "memory.change", "memory.changes.list",
     "memory.changes.undo", "memory.conversation.set", "memory.conversation.skip", "memory.directory.list", "memory.erase", "memory.events", "memory.export", "memory.forget", "memory.forget.undo", "memory.history", "memory.import", "memory.list", "memory.look", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.readers.read", "memory.readers.write",
-    "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
+    "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.waiting.first", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
-  assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
+  assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.waiting.first", "memory.write"],
     "agents can read and submit memories through the write gate; memory.erase is listed, and the edit check decides who may erase");
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);

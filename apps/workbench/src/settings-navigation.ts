@@ -345,9 +345,8 @@ export function renderProjectSettingsWorkSurface(
   primitives: SettingsDirectoryPrimitives,
   project?: ProjectSettingsFoldProject,
 ): string {
-  const { readText, escapeHtml, icon } = primitives;
+  const { escapeHtml, icon } = primitives;
   const folds = createProjectSettingsFolds({
-    readText,
     escapeHtml,
     icon: (name) => icon(name),
     projectDeletionLabels: primitives.projectDeletionLabels,

@@ -11,7 +11,7 @@ import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-se
  * sometimes has `data-if`. The two dialogs are the catalog's own (`renderDialog`, `renderAlertDialog`); deleting asks in the
  * alert dialog, never the browser's `confirm()`.
  */
-export function renderWriteCheckersSection(_L: Say): string {
+function renderWriteCheckersSection(): string {
   // Short sentences the program says about the whole part: reading, saved, nothing to show, stale, and the dialog titles.
   const say = JSON.stringify({
     loading: uiText.text("workbench.write-checkers-section.loading-after-write-checkers"), saved: uiText.text("workbench.write-checkers-section.after-write-checkers-saved"), none: uiText.text("workbench.write-checkers-section.link-folder-above-then-add-after-write-checks"),
@@ -56,7 +56,6 @@ export function renderWriteCheckersSection(_L: Say): string {
   });
 }
 
-type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /**
  * A project's 「目录」 in its settings (batch 113 D-10, the two-layer directory model): the folders linked to the project, as many as the
@@ -67,7 +66,7 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
  * (src/browser/project-directories.ts) fills with `textContent`, so a folder's name is never read as markup. The same section draws on
  * its own settings page and in the workbench's settings, which loads it from that page.
  */
-export function renderProjectDirectoriesSection(readText: Say, prefix: string): string {
+export function renderProjectDirectoriesSection(prefix: string): string {
   const say = escapeHtml(JSON.stringify({
     loading: uiText.text("workbench.project-directories-section.reading-folders"),
     read_failed: uiText.text("common.workspaces.couldn-t-read-project-s-folders"),
@@ -141,7 +140,7 @@ export function renderProjectDirectoriesSection(readText: Say, prefix: string): 
         })}` })}
       <p class="project-directories__status" data-directories-status role="status" aria-live="polite"></p>
       ${row}${link}
-      ${renderWriteCheckersSection(readText)}
+      ${renderWriteCheckersSection()}
     </section>`;
 }
 
@@ -165,13 +164,7 @@ export interface ProjectSettingsFoldProject {
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }
 
-interface ProjectSettingsFoldContent {
-  html?: string;
-  embedSrc?: string;
-}
-
 interface ProjectSettingsFoldsPrimitives {
-  readText(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   icon(name: Extract<PluginIconName, "settings" | "book" | "shield" | "workflow" | "chevron-right" | "chevron-down" | "tree" | "plus">, className?: string): string;
   projectDeletionLabels?(projectId: string): readonly string[];
@@ -193,7 +186,7 @@ function renderMissingPlugins(project: ProjectSettingsFoldProject): string {
  * user 2026-11-08): the two option cards are the confirmation, so the checkbox goes while it shows. Hidden until delete-scope says
  * `has_files`; empty or unreadable folders are not asked about and stay (SSC-23).
  */
-function renderDeleteOutputQuestion(project: ProjectSettingsFoldProject, { escapeHtml }: Pick<ProjectSettingsFoldsPrimitives, "readText" | "escapeHtml">): string {
+function renderDeleteOutputQuestion(project: ProjectSettingsFoldProject, { escapeHtml }: Pick<ProjectSettingsFoldsPrimitives, "escapeHtml">): string {
   const id = `project-delete-output-${project.project_id}`;
   const options = [
     { value: "keep", label: uiText.text("workbench.project-settings-folds.delete-project-keep-files"), description: uiText.text("workbench.project-settings-folds.default-output-folder-stays-mac-after-deleting-ll") },
@@ -228,20 +221,6 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
 
   function projectKindLong(): string {
     return uiText.text("workbench.project-settings-folds.user-data-created-molis-work");
-  }
-
-  function renderFold(
-    id: Exclude<ProjectSettingsFoldId, "general">,
-    title: string,
-    content: ProjectSettingsFoldContent,
-    open: boolean,
-  ): string {
-    const embed = content.embedSrc ? ` data-settings-embed="${escapeHtml(content.embedSrc)}"` : "";
-    const body = content.html ?? "";
-    return `<details class="project-settings-fold mw-collapsible" data-settings-fold="${id}"${embed}${open ? " open" : ""}>
-      <summary><strong>${title}</strong><span class="project-settings-fold-chevron">${icon("chevron-right")}</span></summary>
-      <div class="project-settings-fold-body" data-settings-embed-target>${body}</div>
-    </details>`;
   }
 
   function renderGeneralBody(project: ProjectSettingsFoldProject): string {
@@ -317,38 +296,11 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     </header>`;
   }
 
-  function renderProjectSettingsStack(
-    project: ProjectSettingsFoldProject,
-    options: {
-      open?: ProjectSettingsFoldId;
-      general: ProjectSettingsFoldContent;
-      guidance: ProjectSettingsFoldContent;
-      rules: ProjectSettingsFoldContent;
-      headingTag?: "h1" | "h2";
-      showOpenTree?: boolean;
-      includeDeleteDialog?: boolean;
-    },
-  ): string {
-    const open = options.open ?? "general";
-    const identity = options.general.html ?? renderGeneralBody(project);
-    const stack = `<div class="project-settings-document">
-      ${renderProjectSettingsHero(project, { headingTag: options.headingTag, showOpenTree: options.showOpenTree })}
-      ${identity}
-      <div class="project-settings-stack mw-accordion" data-slot="accordion" role="region" aria-label="${uiText("workbench.project-settings-folds.project-settings")}">
-        ${renderFold("guidance", uiText.text("workbench.project-settings-folds.project-guidance"), options.guidance, open === "guidance")}
-        ${renderFold("rules", uiText.text("workbench.project-settings-folds.work-rules"), options.rules, open === "rules")}
-      </div>
-      ${renderRemoval(project, options.includeDeleteDialog)}
-    </div>`;
-    return stack;
-  }
-
   return {
     renderGeneralBody,
     renderGeneralPage,
     renderRemoval,
     renderProjectSettingsHero,
-    renderProjectSettingsStack,
   };
 }
 

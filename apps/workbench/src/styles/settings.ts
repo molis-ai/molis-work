@@ -356,7 +356,6 @@ export const SETTINGS_STYLES = `
   @media (max-width: 760px) {
     .settings-stage .project-manager-index-chrome h1 { font-size: 20px; }
   }
-  .project-settings-document { width: 100%; max-width: 760px; min-width: 0; }
   .project-manager-hero { margin: 0 0 32px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
   .project-manager-hero h1, .project-manager-hero h2 { margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; line-height: 1.2; overflow-wrap: anywhere; }
   .project-manager-hero p { max-width: 52ch; margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
@@ -375,7 +374,7 @@ export const SETTINGS_STYLES = `
     text-decoration: none;
   }
   .project-manager-open:hover { background: color-mix(in srgb, var(--action) 88%, var(--action-ink)); }
-  .project-manager-open:focus-visible, .project-settings-fold > summary:focus-visible, .project-manager-index-actions > *:focus-visible, .project-manager-create-form button:focus-visible, .project-manager-danger-actions button:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .project-manager-open:focus-visible, .project-manager-index-actions > *:focus-visible, .project-manager-create-form button:focus-visible, .project-manager-danger-actions button:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .project-settings-identity { margin: 0; min-width: 0; }
   .project-settings-identity .inline-settings-form { margin: 0; width: 100%; min-width: 0; }
   .project-settings-identity .inline-settings-form input[type=text] { min-height: var(--control-h); border-radius: var(--radius-control); }
@@ -383,54 +382,6 @@ export const SETTINGS_STYLES = `
   .project-manager-storage > div { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: baseline; }
   .project-manager-storage dt { color: var(--muted); font-size: 12px; font-weight: var(--weight-control, 500); }
   .project-manager-storage dd { margin: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .project-settings-stack { margin: 32px 0 0; }
-  .project-settings-fold { border: 0; }
-  .project-settings-fold > summary {
-    list-style: none;
-    min-height: 40px;
-    padding: 8px 0;
-    color: var(--ink);
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    cursor: pointer;
-    user-select: none;
-  }
-  .project-settings-fold > summary::-webkit-details-marker, .project-settings-fold > summary::marker { display: none; content: ""; }
-  .project-settings-fold > summary:hover { color: var(--ink); }
-  .project-settings-fold > summary:hover .project-settings-fold-chevron { color: var(--ink-soft); }
-  .project-settings-fold strong { flex: none; color: inherit; font-size: 15px; font-weight: var(--weight-control, 500); letter-spacing: -.015em; }
-  .project-settings-fold-chevron { display: grid; place-items: center; color: var(--faint); transition: transform 130ms var(--ease-quint), color 130ms var(--ease-quint); }
-  .project-settings-fold-chevron svg { width: 16px; height: 16px; }
-  .project-settings-fold[open] > summary { padding-bottom: 4px; }
-  .project-settings-fold[open] > summary .project-settings-fold-chevron { transform: rotate(90deg); color: var(--ink-soft); }
-  .project-settings-fold-body { padding: 4px 0 32px; min-width: 0; }
-  .project-settings-fold-body > .guidance-document,
-  .project-settings-fold-body > .settings-document {
-    width: 100%;
-    max-width: none;
-    min-height: 0;
-    height: auto;
-    padding: 0;
-    overflow: visible;
-    display: block;
-  }
-  .project-settings-fold-body .settings-body { height: auto; overflow: visible; padding-bottom: 0; }
-  .project-settings-fold-body .guidance-page-header { padding: 0 0 16px; border: 0; justify-content: flex-start; }
-  .project-settings-fold-body .guidance-page-header > div,
-  .project-settings-fold-body .settings-heading { display: none; }
-  .project-settings-fold-body .guidance-document:has(.guidance-empty) .guidance-page-header { display: none; }
-  .project-settings-fold-body .guidance-layout { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .project-settings-fold-body .guidance-aside { padding-top: 0; position: static; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .project-settings-fold-body .guidance-aside section { padding: 0; border-top: 0; }
-  .project-settings-fold-body .guidance-empty { padding: 8px 0 8px; border: 0; text-align: left; }
-  .project-settings-fold-body .guidance-empty svg { display: none; }
-  .project-settings-fold-body .guidance-empty h2 { margin: 0; font-size: 15px; }
-  .project-settings-fold-body .guidance-empty p { margin: 8px 0 16px; max-width: none; }
-  .project-settings-fold-body .guidance-document:has(.guidance-empty) .guidance-aside,
-  .project-settings-fold-body .guidance-document:has(.guidance-empty) .guidance-history { display: none; }
-  .project-settings-embed-pending { margin: 0; color: var(--muted); font-size: 13px; }
   .project-manager-section { padding: 16px 0 0; }
   .project-manager-section + .project-manager-section { margin-top: 4px; border-top: 0; }
   .project-manager-section h3 { margin: 0 0 12px; font-size: 13px; font-weight: var(--weight-title, 600); letter-spacing: -.01em; }
@@ -451,9 +402,8 @@ export const SETTINGS_STYLES = `
     .project-manager-detail { padding: 24px 16px 72px; }
     .project-manager-hero { flex-direction: column; align-items: stretch; gap: 16px; }
     .project-manager-hero h1, .project-manager-hero h2 { font-size: 24px; }
-    .project-manager-open, .project-manager-danger-actions button, .project-settings-fold > summary { min-height: var(--compact-h); }
+    .project-manager-open, .project-manager-danger-actions button { min-height: var(--compact-h); }
     .project-manager-create-form input, .project-settings-identity input { font-size: 16px; }
-    .project-settings-fold-body .guidance-aside { grid-template-columns: 1fr; gap: 16px; }
   }
 `;
 

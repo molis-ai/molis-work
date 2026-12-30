@@ -106,7 +106,7 @@ export function createProjectGuidanceDocumentRenderer(ports: {
   return renderProjectGuidanceDocument;
 }
 
-type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon" | "projectDeletionLabels">;
+type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "escapeHtml" | "icon" | "projectDeletionLabels">;
 type ProjectFolds = ReturnType<typeof createProjectSettingsFolds>;
 
 function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds, team: MolisWorkSettingsView["team_projects"]): string {
@@ -128,8 +128,8 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
   const team = settingsView.team_projects;
   const view = { ...settingsView, projects: settingsView.projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID &&
     (!team || team.grants.some(g => g.projectId === project.project_id && !g.deleted))) };
-  const { readText, escapeHtml, icon } = primitives;
-  const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
+  const { escapeHtml, icon } = primitives;
+  const folds = createProjectSettingsFolds({ escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
   const selectedId = view.projects[0]?.project_id ?? "create";
   const rows = view.projects.map((project) => {
     const safe = escapeHtml(project.project_id);
@@ -200,7 +200,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
   const { renderProjectSettingsNavigation } = ports.navigation;
   const THEME_BOOTSTRAP_SCRIPT = ports.themeBootstrapScript;
   const VISUAL_FOUNDATION_CLIENT_SCRIPT = ports.visualFoundationClientScript;
-  const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: ports.projectDeletionLabels });
+  const folds = createProjectSettingsFolds({ escapeHtml, icon, projectDeletionLabels: ports.projectDeletionLabels });
   const renderGuidance = createProjectGuidanceDocumentRenderer({ escapeHtml, icon, formatDate: ports.formatDate });
 
   function renderHubSection(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
@@ -209,7 +209,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
   }
 
   function renderHubSectionBody(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
-    if (section === "workspaces") return renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
+    if (section === "workspaces") return renderProjectDirectoriesSection(view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
     if (section === "general") return renderProjectGeneralSection(folds, view.project!);
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id, projects: view.projects });

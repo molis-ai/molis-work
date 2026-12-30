@@ -1,7 +1,7 @@
 import { bindProjectSharing } from "../../project-sharing.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { element as el, findPage, type SettingsContainer } from "../elements.js";
+import { findPage, type SettingsContainer } from "../elements.js";
 
 interface Runtime {
   revision: string;
@@ -10,8 +10,6 @@ interface Runtime {
   problem?: string;
 }
 
-const embeds = new WeakSet<HTMLDetailsElement>();
-const embedSeq = new WeakMap<HTMLDetailsElement, number>();
 
 // The workbench around these settings names the projects: the project circle's list and the project home's title. After a project is
 // renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
@@ -430,7 +428,6 @@ function manager(scope: SettingsContainer, address = { hash: location.hash }) {
       selection++;
       panes.forEach((pane) => {
         const hide = pane.dataset.projectPane !== value;
-        if (hide && !pane.hidden) resetEmbeds(pane);
         pane.hidden = hide;
       });
     };
@@ -497,63 +494,7 @@ function manager(scope: SettingsContainer, address = { hash: location.hash }) {
   });
 }
 
-const resetEmbed = (details: HTMLDetailsElement) => {
-  const target = details.querySelector<HTMLElement>("[data-settings-embed-target]")!;
-  if (!target || !details.dataset.settingsEmbed) return;
-  embedSeq.set(details, (embedSeq.get(details) || 0) + 1);
-  details.open = false;
-  target.replaceChildren();
-  delete details.dataset.loaded;
-};
-function resetEmbeds(root: HTMLElement) {
-  root?.querySelectorAll<HTMLDetailsElement>("[data-settings-embed][data-loaded]").forEach(resetEmbed);
-}
-const loadEmbed = async (details: HTMLDetailsElement) => {
-  if (
-    !details.open ||
-    details.dataset.loaded === "1" ||
-    details.dataset.loaded === "pending" ||
-    !details.dataset.settingsEmbed
-  )
-    return;
-  const target = details.querySelector<HTMLElement>("[data-settings-embed-target]")!;
-  if (!target) return;
-  const seq = (embedSeq.get(details) || 0) + 1;
-  embedSeq.set(details, seq);
-  details.dataset.loaded = "pending";
-  target.replaceChildren(el("p", "project-settings-embed-pending", globalThis.t.text("workbench.project-settings.opening")));
-  try {
-    const html = await molisWorkRequest<string>(details.dataset.settingsEmbed, {
-      as: "text",
-      headers: { Accept: "text/html" },
-    });
-    if (embedSeq.get(details) !== seq || !details.isConnected || !details.open) return;
-    target.innerHTML = html;
-    details.dataset.loaded = "1";
-    globalThis.molisWorkBindProjectIdentity(details);
-    globalThis.molisWorkBindProjectGuidance?.(details);
-  } catch (caught) {
-    if (embedSeq.get(details) !== seq || !details.isConnected) return;
-    delete details.dataset.loaded;
-    const err = el("p", "settings-form-error");
-    err.setAttribute("role", "alert");
-    molisWorkRequest.show(err, caught, globalThis.t.text("workbench.project-settings.could-not-open-settings-section"));
-    target.replaceChildren(err);
-  }
-};
-function bindEmbeds(scope: SettingsContainer) {
-  scope.querySelectorAll<HTMLDetailsElement>("[data-settings-embed]").forEach((details) => {
-    if (embeds.has(details)) return;
-    embeds.add(details);
-    details.addEventListener("toggle", () => {
-      if (details.open) void loadEmbed(details);
-    });
-    if (details.open) void loadEmbed(details);
-  });
-}
-
 export function bindManager(scope: SettingsContainer, address?: { hash: string }) {
   manager(scope, address);
   for (const details of scope.querySelectorAll<HTMLDetailsElement>("[data-project-sharing]")) bindProjectSharing(details);
-  bindEmbeds(scope);
 }

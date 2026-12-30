@@ -121,6 +121,7 @@ const pending = (ctx: UpkeepStepContext, caller: MemoryCaller) => pendingUpkeepS
 const readStep = (ctx: UpkeepStepContext, caller: MemoryCaller, id: string) => readTask(ctx.ports.ledger, "upkeep-step", caller.actor_id, id);
 const saveStep = (ctx: UpkeepStepContext, caller: MemoryCaller, step: Step) => saveTask(ctx.ports.ledger, "upkeep-step", caller.actor_id, step.operation_id, step, step.at);
 
+/** Decided for good, by whichever operation: one that can still be taken back is not. */
 export const isMemoryForgotten = (ledger: MemoryLedgerPort, id: string): boolean =>
   ledger.removed(id) || ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === id));
 

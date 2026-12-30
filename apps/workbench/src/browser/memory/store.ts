@@ -7,7 +7,7 @@ export const read = <T>(path: string): Promise<T> => molisWorkRequest<T>(BASE + 
 /** Each press is one request: sent again after a lost answer it is not done twice. */
 export const send = <T>(path: string, body: object): Promise<T> => molisWorkRequest<T>(BASE + path, { body: { ...body, operation_id: crypto.randomUUID() } });
 
-/** Memories the person just forgot: their rows stay where they were, with the way back, until the minute is over. */
+/** Memories the person just forgot, with what went along: their rows stay where they were, with the way back, until the minute is over. One can be in two. */
 interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: number; asked?: boolean; batch?: string }
 
 type Listener = () => void;
@@ -46,32 +46,32 @@ export const store = {
     changed();
   },
   row: (id: string): MemoryBoardRow | undefined => board?.rows.find(row => row.memory_id === id) ?? [...leaving.values()].flatMap(one => one.rows).find(row => row.memory_id === id),
-  leaving: (id: string): Leaving | undefined => [...leaving.values()].find(one => one.rows.some(row => row.memory_id === id)),
+  leaving: (id: string): Leaving | undefined => naming(id)[0],
   /** Group only the receipts of a single press, even if a row is restored and forgotten again. */
   undoBatches(): Map<string, number> {
-    const counts = new Map<string, number>();
-    for (const one of leaving.values()) {
-      if (one.batch && !one.asked && one.until > Date.now()) counts.set(one.batch, (counts.get(one.batch) ?? 0) + 1);
-    }
-    return counts;
+    const there = [...leaving.values()].filter(one => one.batch && !one.asked && one.until > Date.now());
+    return new Map([...new Set(there.map(one => one.batch!))].map(batch => [batch, memoriesIn(there.filter(one => one.batch === batch))]));
   },
   /** Every row there is to draw, the ones just forgotten at their old places. */
   rows(): MemoryBoardRow[] {
     if (!board) return [];
-    const gone = [...leaving.values()].flatMap(one => one.rows), order = new Map(places.map((id, at) => [id, at]));
-    return [...board.rows, ...gone.filter(row => !board!.rows.some(one => one.memory_id === row.memory_id))]
+    const all = new Map([...[...leaving.values()].flatMap(one => one.rows), ...board.rows].map(row => [row.memory_id, row])), order = new Map(places.map((id, at) => [id, at]));
+    return [...all.values()]
       .sort((a, b) => (order.get(a.memory_id) ?? -1) - (order.get(b.memory_id) ?? -1));
   },
 };
 /** Where each row stood when something was last forgotten: the rest never moves up under the pointer. */
 let places: string[] = [];
 
+/** The receipts this memory is in. */
+const naming = (id: string): Leaving[] => [...leaving.values()].filter(one => one.rows.some(row => row.memory_id === id));
+const memoriesIn = (all: readonly Leaving[]): number => new Set(all.flatMap(one => one.rows.map(row => row.memory_id))).size;
 const failed = (error: unknown) => window.molisToast?.(molisWorkRequest.text(error), { tone: "error" });
 
-function putAway({ forget_id: id, until: over }: MemoryForgetting, rows: MemoryBoardRow[]): Leaving {
-  const until = Date.parse(over), ids = new Set(rows.map(row => row.memory_id));
-  // The minute is the Host's: this page's clock only takes the row away with it.
-  const timer = window.setTimeout(() => { leaving.delete(id); changed(); }, Math.max(0, until - Date.now()));
+function putAway({ forget_id: id, memory_ids, until: over }: MemoryForgetting): Leaving {
+  const until = Date.parse(over), ids = new Set(memory_ids), rows = memory_ids.flatMap(one => store.row(one) ?? []);
+  // The minute is the Host's: this page's clock only takes the rows away with it, out of any later receipt too.
+  const timer = window.setTimeout(() => { leaving.delete(id); for (const one of leaving.values()) one.rows = one.rows.filter(row => !ids.has(row.memory_id)); changed(); }, Math.max(0, until - Date.now()));
   const receipt: Leaving = { id, rows, until, timer };
   leaving.set(id, receipt);
   // A read that started before this receipt can no longer speak for the board, even between two writes of a batch.
@@ -87,25 +87,23 @@ export async function forget(ids: readonly string[]): Promise<void> {
   if (!rows.length) return;
   places = store.rows().map(row => row.memory_id);
   for (const row of rows) try {
-    gone.push(putAway(await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] }), [row]));
+    // One chosen here may have gone along with another of them.
+    if (!gone.some(one => one.rows.some(({ memory_id }) => memory_id === row.memory_id))) gone.push(putAway(await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] })));
   } catch (error) { failed(error); break; }
   if (gone.length > 1) for (const receipt of gone) receipt.batch = gone[0]!.id;
   void store.load();
   if (!gone.length) return;
   tellElsewhere();
-  const words = say("workbench.memory-page.forgotten-n", { count: gone.length });
+  const words = say("workbench.memory-page.forgotten-n", { count: memoriesIn(gone) });
   window.molisAnnounce?.(words);
 }
 
+/** One that went along with two others is back only when both are. */
 export async function takeBack(id: string): Promise<void> {
-  const one = store.leaving(id);
-  if (one && !one.asked && one.until > Date.now()) await restore(one);
-}
-
-/** The same by its receipt, for the notice that says what went. */
-export async function takeBackReceipt(forgetId: string): Promise<void> {
-  const one = leaving.get(forgetId);
-  if (one && !one.asked && one.until > Date.now()) await restore(one);
+  const all = naming(id);
+  if (all.some(one => one.asked || one.until <= Date.now())) return;
+  for (const one of all) one.asked = true;
+  for (const [at, one] of all.entries()) if (!await restore(one)) { for (const rest of all.slice(at + 1)) rest.asked = false; return; }
 }
 
 async function restore(one: Leaving): Promise<boolean> {
@@ -115,7 +113,7 @@ async function restore(one: Leaving): Promise<boolean> {
     window.clearTimeout(one.timer);
     leaving.delete(one.id);
     if (board) {
-      const present = new Set(board.rows.map(row => row.memory_id));
+      const present = new Set([...board.rows, ...[...leaving.values()].flatMap(other => other.rows)].map(row => row.memory_id));
       board = { ...board, rows: [...board.rows, ...one.rows.filter(row => !present.has(row.memory_id))] };
     }
     void store.load();
@@ -135,16 +133,15 @@ export async function restoreBatch(batch: string): Promise<void> {
   if (!receipts.length) return;
   for (const one of receipts) one.asked = true;
   changed();
-  let restored = 0, expired = 0, unknown = 0;
+  const ended = { restored: [] as Leaving[], expired: [] as Leaving[], unknown: [] as Leaving[] };
   for (const one of receipts) {
     if (one.until <= Date.now() || !leaving.has(one.id)) {
       leaving.delete(one.id);
       window.clearTimeout(one.timer);
-      expired++;
-    }
-    else if (await restore(one)) restored++;
-    else unknown++;
+      ended.expired.push(one);
+    } else ended[await restore(one) ? "restored" : "unknown"].push(one);
   }
+  const [restored, expired, unknown] = [ended.restored, ended.expired, ended.unknown].map(memoriesIn) as [number, number, number];
   if (expired) changed();
   const message = expired || unknown ? say("workbench.memory-page.restore-batch", { restored, expired, unknown })
     : say("workbench.memory-page.restored-count", { count: restored });
@@ -161,7 +158,7 @@ interface Change { memory_id: string; action: string; [field: string]: unknown }
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined, also = result.also_forgotten;
   // What went with it stays at its place with the way back, as anything just forgotten does.
-  if (also) { places = store.rows().map(row => row.memory_id); putAway(also, also.memory_ids.flatMap(id => store.row(id) ?? [])); }
+  if (also) { places = store.rows().map(row => row.memory_id); putAway(also); }
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

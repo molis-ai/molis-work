@@ -425,6 +425,16 @@ export function resolveActionErrorText(error: unknown, localeOverride?: string |
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
 }
 
+/**
+ * What a failure says beyond its kind, as the person reads it: its own sentence, or the reason a model call failed. Null when it carries only its
+ * kind's shared sentence. For the built-in AI, which has the code and the kind beside it: "try again later" would tell it nothing but to repeat.
+ */
+export function ownRefusalWords(error: unknown, localeOverride?: string | null): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  if (!kindSentenceOnly(error)) return resolveActionErrorText(error, localeOverride);
+  return isPluginRaised(error) ? null : pluginModelFailure(error, localeOverride)?.error ?? null;
+}
+
 function stripTextKey<B extends { readonly text_key?: unknown; readonly text_args?: unknown }>(body: B): Omit<B, "text_key" | "text_args"> {
   if (body.text_key === undefined && body.text_args === undefined) return body;
   const { text_key: _key, text_args: _args, ...stripped } = body;

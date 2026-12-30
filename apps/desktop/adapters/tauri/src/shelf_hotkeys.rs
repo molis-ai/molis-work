@@ -2,7 +2,7 @@
 //! and HTML→Markdown. Carbon registration lives in `shelf_hotkeys_macos`.
 
 use crate::native_language::{text, text_with, words, ShelfNoticeCode};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub const FINDER_BUNDLE: &str = "com.apple.finder";
@@ -529,15 +529,6 @@ fn key_name(code: u32) -> String {
         _ => return format!("Key{code}"),
     }
     .to_string()
-}
-
-#[allow(dead_code)]
-pub fn existing_paths<P: AsRef<Path>>(paths: &[P]) -> Vec<PathBuf> {
-    paths
-        .iter()
-        .map(|path| path.as_ref().to_path_buf())
-        .filter(|path| path.exists())
-        .collect()
 }
 
 #[cfg(test)]

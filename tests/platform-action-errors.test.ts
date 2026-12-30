@@ -84,7 +84,7 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   const aboveLimit = atLimit + "中";
   assert.ok(aboveLimit.length < limitBytes, "the rejected input is below the limit in JavaScript characters");
   const rows = host.callLog!.recent(1000);
-  for (const path of ["/api/home/dock-judgment", "/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
+  for (const path of ["/api/home/actions/prepare", "/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const malformed = await post(path, "{");
     assert.equal(malformed.status, 400, path);
     assert.deepEqual(await malformed.json(), { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" });
@@ -99,9 +99,10 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   const accepted = await post("/api/contextual/cancel", atLimit);
   assert.equal(accepted.status, 200, "exactly 256 KiB of UTF-8 still reaches the original cancel operation");
   assert.deepEqual(await accepted.json(), { ok: true });
-  const empty = await post("/api/home/dock-judgment", "");
+  const empty = await post("/api/home/actions/prepare", "");
   assert.equal(empty.status, 400);
-  assert.deepEqual(await empty.json(), { error: pageText("zh")("workbench.home.error.choose-function"), code: "actions.input_invalid", text_key: "workbench.home.error.choose-function" }, "empty input still decodes to an object before owner validation");
+  const emptyBody = await empty.json() as { code: string; text_key: string; error: string };
+  assert.deepEqual([emptyBody.code, emptyBody.text_key, emptyBody.error], ["actions.input_invalid", "common.input-mismatch.required", pageText("zh")("common.input-mismatch.required", { field: "subject" })], "empty input still decodes to an object before owner validation");
   for (const path of ["/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const method = await fetch(origin + prefix + path);
     assert.equal(method.status, 405);

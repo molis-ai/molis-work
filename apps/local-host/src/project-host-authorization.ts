@@ -109,10 +109,9 @@ export class HostAuthorization {
   }
 
   /**
-   * The person's own press that turned plugins on in a project, at an entry only they reach: making or rebuilding the sample project at their
-   * settings entry (`/api/settings/demo`, user 12-05 popup 「算作允许」), and adopting an onboarding round at their onboarding page (user 12-05
-   * popup 「两条路都算」). The press is their agreement to the plugins it turned on (行为即授权), recorded as if they had enabled each one
-   * themselves; lasting and revocable like any other (C-09).
+   * The person's own press that turned plugins on in a project, at an entry only they reach (e.g. adopting an onboarding round at their
+   * onboarding page, user 12-05 popup 「两条路都算」). The press is their agreement to the plugins it turned on (行为即授权), recorded as if
+   * they had enabled each one themselves; lasting and revocable like any other (C-09).
    */
   async recordPersonEnabledConsent(projectId: string, enabled: readonly string[]): Promise<void> {
     this.recordEnabledConsent({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, enabled);

@@ -277,12 +277,6 @@ export interface SideRequest {
   /** What the work in front is now about: told to the block when it is in sight, which goes along if it stood beside that work. Opens nothing. */
   follow?: boolean;
 }
-export interface MenuEntry {
-  key: string;
-  icon: string;
-  label: string;
-  run(): void;
-}
 export interface SideOps {
   sideFront(state: SideState): Tab | null;
   syncSide(state: SideState, views: SideView[], keep: (tab: Tab) => boolean): void;

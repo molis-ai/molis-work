@@ -13,7 +13,7 @@ import { PLATFORM_PROMPTS } from "../apps/local-host/dist/agent-definitions/buil
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
-import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
+import { PREINSTALLED_LIST } from "../apps/local-host/dist/preinstalled-packages.js";
 import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
@@ -115,7 +115,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
 /** Whoever asks for a judgment resolves its questions through the register and says here where they come from. */
 const JUDGMENT_CALLERS: Readonly<Record<string, string>> = {
   "apps/local-host/src/judgment-rules-host.ts · openFunctionsService": "用户规则原文由本人维护，场景预置指令来自登记的所有者，由模型派发时记录",
-  "apps/local-host/src/contextual/contextual-http.ts · contextualEvaluator": "划选推荐的题面由 judgmentWording 从登记处取得，派发时记录",
+  "apps/local-host/src/contextual/contextual-http.ts · contextualEvaluator": "划选推荐的题面由 prepareQuestions 从登记处取得，派发时记录",
 };
 
 test("every prompt a built-in plugin's call names is one its own Manifest declares, so the person can see and edit it", () => {
@@ -199,7 +199,7 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
 });
 
 test("a bundled integration declaring model text also needs a registered definition with its packaged bodies", () => {
-  for (const { manifest } of projectRuntimeDeclarations()) {
+  for (const { manifest } of PREINSTALLED_LIST) {
     if (!manifest.prompts?.length && !manifest.agent && !manifest.methods?.length) continue;
     const part = SHIPPED_PARTS.find(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid);
     assert.ok(part, manifest.plugin_uuid);

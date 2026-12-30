@@ -194,14 +194,6 @@ export interface AssistantPageCardInput {
   scope?: PartitionId;
 }
 
-export interface AssistantEffectDetail {
-  work_id: string;
-  /** The capability it ran, e.g. `notes.docs.update`; surfaces match on their own prefix. */
-  capability_id: string;
-  /** For work carried by a plugin's own session. */
-  session_id?: string | null;
-}
-
 /** An object a surface shows, by its owner's identity and version. */
 export interface AssistantObjectRef {
   kind: string;

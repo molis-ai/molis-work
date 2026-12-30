@@ -6,7 +6,7 @@ import type {
   ComputerServerMessage,
   ComputerState,
 } from "@molis-ai/molis-work-contracts/services/computer";
-import { aiName, type SideShown } from "../reviews.js";
+import { aiName, createSideToolSocket, type SideShown } from "../reviews.js";
 import { bindComputerReviews } from "./reviews.js";
 
 type Control = "stop" | "takeover" | "handback" | "shelf";
@@ -260,17 +260,9 @@ function createComputerSocket(opts: {
 }) {
   const { els, visible, onState, onPicture, sayError } = opts;
   const ctx = els.canvas.getContext("2d")!;
-  let socket: WebSocket | null = null,
-    ready = false,
-    retry = 0,
-    reconnectPending = false,
-    retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
     drawing = false;
 
-  const sendRaw = (message: ComputerClientMessage) => {
-    if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
-  };
   const draw = async () => {
     if (!pending) {
       drawing = false;
@@ -292,62 +284,27 @@ function createComputerSocket(opts: {
     }
     void draw();
   };
-  const connect = () => {
-    if (socket) return;
-    clearTimeout(retryTimer);
-    const connection = (socket = new WebSocket(
-      (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/computer",
-    ));
-    socket.binaryType = "arraybuffer";
-    socket.addEventListener("open", () =>
-      connection.send(
-        JSON.stringify({
-          type: "auth",
-          token: document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content || "",
-        }),
-      ),
-    );
-    socket.addEventListener("message", (event) => {
-      if (event.data instanceof ArrayBuffer) {
-        pending = event.data;
-        if (!drawing) void draw();
-        return;
-      }
-      let message: ComputerServerMessage;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (message.type === "ready") {
-        ready = true;
-        retry = 0;
-        sendRaw({ type: "watch" });
-        sendRaw({ type: "visible", visible: visible() });
-      } else if (message.type === "state") onState(message.state);
+  const transport = createSideToolSocket<ComputerClientMessage, ComputerServerMessage>({
+    path: "/computer",
+    token: () => document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content || "",
+    onBinary: (data) => {
+      pending = data;
+      if (!drawing) void draw();
+    },
+    onReady: () => {
+      transport.sendRaw({ type: "watch" });
+      transport.sendRaw({ type: "visible", visible: visible() });
+    },
+    onMessage: (message) => {
+      if (message.type === "state") onState(message.state);
       else if (message.type === "error") sayError(message);
-    });
-    socket.addEventListener("close", () => {
-      socket = null;
-      ready = false;
-      if (document.visibilityState === "visible") {
-        reconnectPending = false;
-        retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
-      } else reconnectPending = true;
-    });
-  };
+    },
+  });
   const syncVisibility = () => {
-    if (document.visibilityState === "visible" && reconnectPending && !socket) {
-      reconnectPending = false;
-      connect();
-    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
-      clearTimeout(retryTimer);
-      retryTimer = undefined;
-      reconnectPending = true;
-    }
-    sendRaw({ type: "visible", visible: visible() });
+    transport.syncVisibility();
+    transport.sendRaw({ type: "visible", visible: visible() });
   };
-  return { sendRaw, connect, syncVisibility };
+  return { sendRaw: transport.sendRaw, connect: transport.connect, syncVisibility };
 }
 
 export function mountComputer() {

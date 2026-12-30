@@ -7,6 +7,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/browser";
 import { browserButton, type createBrowserView } from "./chrome.js";
 import type { Lifted } from "./input.js";
+import { createSideToolSocket } from "../reviews.js";
 
 export interface BrowserSession {
   root: HTMLElement;
@@ -110,35 +111,30 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     invalidateCopy,
     fail,
   } = opts;
-  let socket: WebSocket | null = null,
-    ready = false,
-    attached = false,
+  let attached = false,
     view = 0,
     shown = 0;
-  let retry = 0,
-    reconnectPending = false,
-    retryTimer: ReturnType<typeof setTimeout> | undefined;
   let queuedAddress: { input: string; engine?: string } | null = null;
 
   const sendRaw = (message: BrowserClientMessage) => {
-    if (!socket || socket.readyState !== 1 || !ready) return;
+    if (!transport.isConnected()) return;
     const payload = JSON.stringify(message);
     // Over the limit the server ends the connection: nothing is sent, and the person is told their text did not go in.
     if (encoder.encode(payload).byteLength > BROWSER_MESSAGE_MAX_BYTES) {
       fail(new Error(globalThis.t.text("workbench.side-panel-browser.text-too-long")));
       return;
     }
-    socket.send(payload);
+    transport.sendPayload(payload);
   };
   const navigate = (input: string, engine?: string) => {
     session.chrome.picker.hidden = true;
     session.submittedAddress = input;
-    if (ready) sendRaw({ type: "navigate", input, search_engine: engine });
+    if (transport.isReady()) sendRaw({ type: "navigate", input, search_engine: engine });
     else queuedAddress = { input, engine };
   };
   /** Asks for the page the panel is on. Until the server says that one is on, what still comes is of the last. */
   const turn = () => {
-    if (!ready) return;
+    if (!transport.isReady()) return;
     const conversation = page(), of = { project_id: projectId, ...(conversation === null ? {} : { conversation_id: conversation }), view: ++view };
     session.state = null;
     turning();
@@ -148,41 +144,24 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     sendRaw({ type: "visible", visible: visible() });
   };
   const attach = () => {
-    if (attached || !ready) return;
+    if (attached || !transport.isReady()) return;
     turn();
     if (queuedAddress) {
       navigate(queuedAddress.input, queuedAddress.engine);
       queuedAddress = null;
     }
   };
-  const connect = () => {
-    if (socket) return;
-    clearTimeout(retryTimer);
-    const connection = (socket = new WebSocket(
-      (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/browser",
-    ));
-    socket.binaryType = "arraybuffer";
-    socket.addEventListener("open", () =>
-      connection.send(JSON.stringify({ type: "auth", token: molisWorkRequest.token() })),
-    );
-    socket.addEventListener("message", (event) => {
-      if (event.data instanceof ArrayBuffer) {
-        if (shown === view) drawFrame(event.data);
-        return;
-      }
-      let message: BrowserServerMessage;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (message.type === "ready") {
-        ready = true;
-        retry = 0;
-        attached = false;
-        if (isShown()) attach();
-        else turn();
-      } else if (message.type === "shown") shown = message.view;
+  const transport = createSideToolSocket<BrowserClientMessage, BrowserServerMessage>({
+    path: "/browser",
+    token: () => molisWorkRequest.token(),
+    onBinary: (bytes) => { if (shown === view) drawFrame(bytes); },
+    onReady: () => {
+      attached = false;
+      if (isShown()) attach();
+      else turn();
+    },
+    onMessage: (message) => {
+      if (message.type === "shown") shown = message.view;
       else if (message.type === "pages") pages(message.pages);
       else if (message.type === "state") {
         if (shown !== view) return;
@@ -203,27 +182,14 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
         invalidateCopy();
         fail(new Error(message.message));
       }
-    });
-    socket.addEventListener("close", () => {
+    },
+    onClose: () => {
       invalidateCopy();
-      socket = null;
-      ready = false;
       attached = false;
-      if (document.visibilityState === "visible") {
-        reconnectPending = false;
-        retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
-      } else reconnectPending = true;
-    });
-  };
+    },
+  });
   const syncVisible = () => {
-    if (document.visibilityState === "visible" && reconnectPending && !socket) {
-      reconnectPending = false;
-      connect();
-    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
-      clearTimeout(retryTimer);
-      retryTimer = undefined;
-      reconnectPending = true;
-    }
+    transport.syncVisibility();
     sendRaw({ type: "visible", visible: visible() });
     watchReview();
   };
@@ -232,9 +198,9 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     navigate,
     attach,
     turn,
-    connect,
+    connect: transport.connect,
     syncVisible,
-    isReady: () => ready,
-    isConnected: () => ready && socket?.readyState === 1,
+    isReady: transport.isReady,
+    isConnected: transport.isConnected,
   };
 }

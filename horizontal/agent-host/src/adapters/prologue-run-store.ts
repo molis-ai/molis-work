@@ -1,3 +1,4 @@
+import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { submittedOpening } from "./prologue-session-index.js";
 import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -549,7 +550,7 @@ export class PrologueRunStore {
     } catch (error) {
       const record = this.#runs.get(run.run_id);
       if (record) {
-        const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
+        const rawDetail = `effect_id=${event.effectRef.id}: ${errorMessage(error)}`;
         // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
         const detail = rawDetail.slice(0, ACTIVITY_PREVIEW_CHARS);
         record.state.activity.push({

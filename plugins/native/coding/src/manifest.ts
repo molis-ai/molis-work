@@ -343,7 +343,7 @@ export const codingManifest: PluginManifest = {
       }],
     },
     record_row: { selector: "[data-coding-session]", id_dataset: "codingSession" },
-    style_features: ["composition", "composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction", "task-board", "conversation-reading"],
+    style_features: ["composition", "composer", "subtask-conversation", "command-and-review", "settings-document", "input-receipts", "interaction", "task-board", "conversation-reading"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus

@@ -87,9 +87,10 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
       const home = store.home(), version = home && store.version(home);
       const before = home && version?.base_version ? store.version(home, version.base_version) : null;
       // The project's own brief is the head of the page, so it is not also listed among the page's objects.
+      const issues = store.latestIssues().slice(0, 1).map(brief => brief.brief_id);
       return { lede: ledeOf(version, before), summary: !total ? { key: "work-brief.presentation.empty" } : waiting ? { key: "work-brief.presentation.summary-waiting", args: count("count", waiting) }
         : { key: "work-brief.presentation.summary", args: count("count", total) },
-        subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
+        subjects: [...issues, ...topics].map(id => ({ kind: BRIEF_KIND, id })), start: [] };
     })),
     bindTitleDirectoryHandler(workBriefActions.directoryList, () => read(store => {
       const briefs = collectPagesSync(cursor => store.list({ cursor }));
@@ -100,7 +101,8 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         const next = briefs.findIndex(brief => brief.updated_at <= home.updated_at);
         briefs.splice(next < 0 ? briefs.length : next, 0, home);
       }
-      return [{ rows: briefs.map(brief => ({
+      // One line for each rhythm, its newest issue: one a day would fill the list.
+      return [{ rows: [...store.latestIssues(), ...briefs].map(brief => ({
         id: brief.brief_id, title: brief.title || t.text("work-brief.presentation.home-title"), kind: BRIEF_KIND,
         ...(waitingIn(store.version(brief)) ? { state: "waiting" as const } : {}),
       })) }];

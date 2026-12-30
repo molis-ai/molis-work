@@ -4,7 +4,9 @@ import type { PluginDatabase, PluginDefinition } from "@molis-ai/molis-work-cont
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createBriefHandlers, createFixHandlers, createNextHandlers, type BriefPorts } from "./briefs.js";
-import { workBriefManifest } from "./manifest.js";
+import { issueWakeAction } from "./issue-actions.js";
+import { IssueWriter, createIssueHandlers, type IssuePorts } from "./issues.js";
+import { ISSUES_RECONCILE_JOB, workBriefManifest } from "./manifest.js";
 import { BRIEF_KIND } from "./model.js";
 import { createPresentationHandlers } from "./presentation.js";
 import { BriefStore, briefCollection, workBriefErrors } from "./store.js";
@@ -47,7 +49,18 @@ export function createWorkBriefPlugin(): PluginDefinition {
           // A pin is kept beside the brief, which stays as it was.
           ...(change === "pin" ? { objects: "same" as const } : {}) });
       } };
-    return { views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports),
-      ...createFixHandlers(ports, context.services?.fixedVersions!)] };
+    const { actions, background, due, notifications, ui } = context.services ?? {};
+    const issues: IssuePorts = { ...ports, due: due!, notifications: notifications!,
+      invokeOwn: (action, input, authority) => actions!.invoke(action, input, { signal: authority.signal, beforeEffect: () => authority.beforeEffect(), assert_authority_current: () => authority.assertCurrent() }),
+      holds: permission => { try { context.requireGrant(permission); return true; } catch { return false; } },
+      changed: (topics, brief) => { ui?.invalidate({ topics: [...topics], subjects: brief ? [{ kind: BRIEF_KIND, id: brief.brief_id }] : [] }); } };
+    const writer = new IssueWriter(issues), timed = Boolean(database && due && notifications && background && actions);
+    if (timed) background!.keep(ISSUES_RECONCILE_JOB, control => writer.reconcile({ signal: control.signal, beforeEffect: control.beforeEffect, assertCurrent: control.assert_authority_current }));
+    return { views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports), ...createIssueHandlers(writer, issues),
+      ...createFixHandlers(ports, context.services?.fixedVersions!)],
+      ...(timed ? { onDue: async (entry, delivery) => {
+        if (entry.source === "plugin") await actions!.invoke(issueWakeAction, { entry_key: entry.entry_key, due_at: entry.due_at }, { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
+        return {};
+      } } : {}) };
   } };
 }

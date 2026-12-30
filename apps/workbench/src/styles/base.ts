@@ -11,6 +11,7 @@ const BASE_SHELL_STYLES = `
   button, input, textarea, select { font: inherit; }
   button { color: inherit; }
   button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .workspace-tab-menu-colors .mw-color-dot::before { width: 18px; height: 18px; }
   svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   [hidden] { display: none !important; }
   .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }

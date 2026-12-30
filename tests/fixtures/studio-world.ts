@@ -90,7 +90,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const sandbox: StudioSandboxPort = {
     start: async draft => ({ ok: true, version: start(draft), problems: [], actions: [], views: [] }),
     invoke: async draft => { if (!sandboxes.has(keyOf(draft))) start(draft); return { ok: true, output: { from: keyOf(draft) }, invalidated: [] }; },
-    preview: async () => { throw new Error("no preview here"); },
+    preview: async () => ({ ok: false, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
     rehearse: async () => ({ ok: true, problems: [] }),
     kept: () => [],
     reset: async ref => { cleared.push(keyOf(ref)); sandboxes.delete(keyOf(ref)); },

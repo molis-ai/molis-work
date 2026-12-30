@@ -394,6 +394,7 @@ function studioPage(host: StudioHost): void {
     picture: () => { parts.files.click(); },
     "go-on": (_value, one) => doing(one, "go-on", async () => { await call("session.continue", { build_uuid: one.id }); }),
     try: (_value, one) => install(one, "try", true),
+    mend: (_value, one) => doing(one, "mend", async () => { await say(one.id, t("plugin-builder.page.update.mend.said"), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
     seen: (value, one) => { const [requirement_id, result] = value.split(" "); return doing(one, "seen", async () => { await call("qa.person", { build_uuid: one.id, requirement_id, result }); }); },

@@ -154,7 +154,7 @@ function waitingView({ installed }: StudioFacts, { working, busy }: PanelState):
   const { renewal } = installed;
   if (renewal?.state === "renewing") return nowView(t("plugin-builder.page.update.renewing"));
   const said = renewal?.state === "asks_more" ? t("plugin-builder.page.update.asks-more") : renewal?.state === "kept" ? t("plugin-builder.page.update.kept", { reason: renewal.reason }) : t("plugin-builder.page.update.waits");
-  return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
+  return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${renewal?.state === "kept" ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : ""}${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
 }
 
 /** For whoever wants to see how: the way it was chosen, what it uses, what was tried, what it was before. Nothing where there is nothing yet. */

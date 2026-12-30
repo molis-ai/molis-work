@@ -522,6 +522,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       discoverOne,
       check: permitted,
       direct: view => studio(actionReferenceOf(view)),
+      // A draft is its team's to work in, and its page has nothing to confirm on: a member that asked for a confirmation would wait for good.
+      confirms: false,
       invoke: async (reference: ExactActionReference, input, signal) => {
         await permitted(reference, input);
         const call = () => client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);

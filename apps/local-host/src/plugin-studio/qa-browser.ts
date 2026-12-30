@@ -21,7 +21,7 @@ import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
  */
 
 /** How long a page has to draw itself: a sandboxed plugin's first load compiles nothing, but starts its worker. */
-const DRAWS_WITHIN_MS = 15_000;
+const DRAWS_WITHIN_MS = 30_000;
 
 /** Signs the addresses the person watches a page at; of this process, never written down. */
 const VIEW_SECRET = randomBytes(32);

@@ -26,7 +26,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     // The Host says when the work a message is for is done (`StudioCall.finished`).
     agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished!; return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
     catalog: () => ({ installed: () => ({ manifest: {}, trial: given.trial ?? true, content: "one", off: [] }) }),
-    sandbox: () => ({ async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
+    sandbox: () => ({ async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   service.registerProvider(pluginStudioActionProvider(home, partition, ports));
@@ -77,6 +77,16 @@ test("a version that loses the person's data on the copy never reaches what they
   await later();
   assert.deepEqual(h.done, ["rehearsed"]);
   assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: { state: "kept", reason: "expenses.list no longer reads" } });
+});
+
+test("whoever makes a version hears that it cannot take the other one's place as they test it, once for each version", async t => {
+  const h = await studio(t, { rehearsal: { ok: false, reason: "expenses.list no longer reads" } }), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
+  assert.partialDeepStrictEqual((await tested()).replaces, { ok: false, problems: [{ text: "expenses.list no longer reads" }] });
+  await tested();
+  assert.deepEqual(h.done, ["rehearsed"]);
+  await h.change();
+  await tested();
+  assert.deepEqual(h.done, ["rehearsed", "rehearsed"]);
 });
 
 test("one that asks for more waits for the person's sheet; another build leaves that behind", async t => {

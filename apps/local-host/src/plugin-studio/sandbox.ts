@@ -277,8 +277,8 @@ function installedCopy(home: string, pluginUuid: string): InstalledRelease | und
 }
 
 /**
- * What the library does not have as this version's schema declares it. The platform never changes a table that is there: a plugin adds what it
- * needs when it starts. What it left undone would fail on the person's data, and only there.
+ * What the library does not have as this version's schema declares it. Nobody changes a table that is there, the platform no more than the
+ * plugin: a version that counts on a changed one would fail on the person's data, and only there.
  */
 function schemaLeftUndone(library: string, manifest: PluginManifest): string[] {
   const declared = manifest.databases?.partition;
@@ -443,7 +443,7 @@ class StudioSandbox implements StudioSandboxPort {
     const answered: string[] = [];
     for (const id of openReads(installed.packaged.manifest)) if ((await ask(id)).ok) answered.push(id);
     const before = running.plugin;
-    try { running.plugin = await running.space.replace(before, running.definition); } catch (error) { return problem("start-failed", "workbench.plugin-studio.error.start-failed", error); }
+    try { running.plugin = await running.space.replace(before, running.definition); } catch (error) { return problem("start-failed", "workbench.plugin-studio.error.data-left-behind", error); }
     const problems: StudioSandboxProblem[] = [];
     const lost = (code: string, detail: string) => problems.push({ ...problemOf(code, "workbench.plugin-studio.error.data-left-behind", draft.locale), detail });
     for (const detail of schemaLeftUndone(studioSandboxLibraryScope(running.data, draft.plugin_uuid, "").libraryPath(), manifest)) lost("schema-undone", detail);

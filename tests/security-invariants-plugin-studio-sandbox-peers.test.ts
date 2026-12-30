@@ -219,5 +219,11 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   assert.match(renamed, /schema-undone: rows\.amount must still be filled/);
   assert.match(renamed, /read-failed: expenses\.list/);
   assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
+  // Kept in a table of its own, as the handbook says, what is new goes in beside what was there; whoever makes the version is told of either.
+  const beside = expenses({ columns: "amount TEXT NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS payers (import_id TEXT NOT NULL, row REAL NOT NULL, paid_by TEXT NOT NULL", read: "amount || COALESCE((SELECT paid_by FROM payers WHERE payers.row = rows.row), '')" });
+  const replaces = async () => (await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true)).replaces;
+  assert.partialDeepStrictEqual(await replaces(), { ok: false, problems: [{ code: "schema-undone" }] });
+  await h.built("Expenses", beside.code, beside.manifest, {}, draft);
+  assert.deepEqual(await replaces(), { ok: true, problems: [] });
   assert.deepEqual(await h.installed(draft.plugin_uuid, "expenses.list"), { amounts: [] }, "what the person uses was not touched");
 });

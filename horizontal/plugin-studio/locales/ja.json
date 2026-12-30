@@ -149,6 +149,8 @@
     "plugin-builder.page.update.waits": "新しい版ができました。まだ入れ替えていません。",
     "plugin-builder.page.update.asks-more": "新しい版は追加の許可が必要です。確認してから入れ替えてください。",
     "plugin-builder.page.update.kept": "入れ替えできませんでした：{reason} いまの分はそのまま使えます。",
+    "plugin-builder.page.update.mend": "直してもらう",
+    "plugin-builder.page.update.mend.said": "新しい版は、すでに入れたデータを使えないため入れ替わりませんでした。そのデータを引き続き使えるように直してから入れ替えてください。",
     "plugin-builder.page.update.swap": "入れ替える",
     "plugin-builder.page.update.try-anyway": "それでも入れ替える",
     "plugin-builder.page.open-plugin": "開く",

@@ -149,6 +149,8 @@
     "plugin-builder.page.update.waits": "改好了，还没换上。",
     "plugin-builder.page.update.asks-more": "改好了，这次多要了几样，你看过再换。",
     "plugin-builder.page.update.kept": "新的没换成：{reason} 现在这份照常能用。",
+    "plugin-builder.page.update.mend": "让它改好",
+    "plugin-builder.page.update.mend.said": "新的没换成，因为它用不了我已经放进去的数据。改到能接着用这些数据，再换上。",
     "plugin-builder.page.update.swap": "换上",
     "plugin-builder.page.update.try-anyway": "还是换上试试",
     "plugin-builder.page.open-plugin": "打开",

@@ -268,3 +268,19 @@ test("114-2 a question that was open when Molis Work closed is still there after
   await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
   assert.match(JSON.stringify(world.calls.at(-1)!.body), /The first/u);
 });
+
+test("114-2 QA is told why a page does not open, so that it is not taken for a browser that is not there", { timeout: 60_000 }, async t => {
+  let draft = "", told = "";
+  const offered: string[][] = [], see = (body: object) => { offered.push((body as { tools: { name: string }[] }).tools.map(({ name }) => name)); };
+  const world = await studioWorld(t, {
+    lead: [body => { see(body); return openStep("check"); }, () => handTo("qa", "Look at it"), () => "Handed out."],
+    qa: [body => { see(body); return act("plugin_builder.qa.browser.look", { build_uuid: draft }, false); }, body => { told = JSON.stringify(body.messages.at(-1)!.content); return "Done."; }],
+  });
+  draft = (await world.draft("Broken")).build_uuid;
+  await world.send(draft, "Make it");
+  await world.until(() => told !== "", 30_000);
+  assert.match(told, /No preview here/u);
+  // Nobody confirms anything on a draft's page: a tool that asks for it would leave the member waiting for good.
+  for (const names of offered) assert.deepEqual([names.includes("change-reversible"), names.includes("change-capability")], [true, false]);
+  assert.equal(offered.length, 2);
+});

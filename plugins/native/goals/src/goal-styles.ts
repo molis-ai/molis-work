@@ -60,13 +60,15 @@ export const GOALS_DETAIL_STYLES = `
   body.immersive-workbench .goal-node-workspace .goal-info-status .mw-btn--link { height: auto; min-height: 0; margin: 0; padding: 0; color: var(--accent-strong); font-size: 13px; }
   .goal-doc-resume { margin-top: 16px; }
   .goal-doc-facts { margin: 14px 0 0; padding: 0; }
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements,
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > div { display: grid; grid-template-columns: 112px minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; min-height: 40px; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > :last-child { border-bottom: 1px solid var(--line); }
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements { cursor: pointer; }
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements > span:nth-child(2) { margin: 0; color: var(--ink-soft); }
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements > svg { color: var(--muted); }
-  body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements:hover > span:first-child { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  body.immersive-workbench .goal-node-workspace .goal-doc-facts {
+    & > .goal-info-requirements,
+    & > div { display: grid; grid-template-columns: 112px minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; min-height: 40px; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
+    & > :last-child { border-bottom: 1px solid var(--line); }
+    & > .goal-info-requirements { cursor: pointer; }
+    & > .goal-info-requirements > span:nth-child(2) { margin: 0; color: var(--ink-soft); }
+    & > .goal-info-requirements > svg { color: var(--muted); }
+    & > .goal-info-requirements:hover > span:first-child { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  }
   /* What waits for the person is the one thing in amber here. */
   body.immersive-workbench .goal-node-workspace .goal-doc-facts > [data-goal-attention-entry] > span:nth-child(2) { color: var(--tone-attention, var(--amber)); }
   body.immersive-workbench .goal-node-workspace .goal-doc-facts > div > dt { color: var(--ink); }
@@ -205,29 +207,31 @@ export const GOALS_DOCUMENT_STYLES = `
   .focus-section-deck.goal-factor-nav .focus-section-card-trigger:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
   .focus-section-deck.goal-factor-nav .focus-section-card-trigger .focus-section-card-copy > small { min-width: 0; height: auto; padding: 0; border-radius: 0; background: transparent !important; color: var(--muted) !important; display: block; }
   .focus-section-deck.goal-factor-nav .focus-section-card-trigger .focus-section-card-count { min-width: 20px; height: 20px; padding: 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, transparent) !important; color: var(--muted) !important; }
-  [data-goal-view] .focus-section-card-reveal .relation-layout { border-radius: 10px; background: var(--paper); }
-  [data-goal-view] .focus-section-card-reveal .relation-group { border-color: var(--line); }
-  [data-goal-view] .focus-section-card-reveal .relation-group > header { min-height: 48px; padding: 12px 16px; border-color: var(--line); background: color-mix(in srgb, var(--rail) 64%, var(--paper)); gap: 12px; }
-  [data-goal-view] .focus-section-card-reveal .relation-group h3 { flex: 0 0 auto; color: var(--ink); font-size: 12px; line-height: 1.4; }
-  [data-goal-view] .focus-section-card-reveal .relation-group h3 span { margin-left: 4px; font-variant-numeric: tabular-nums; }
-  [data-goal-view] .focus-section-card-reveal .relation-group > header p { margin: 0; overflow-wrap: anywhere; }
-  [data-goal-view] .focus-section-card-reveal .relation-group > div { padding: 0 12px; }
-  [data-goal-view] .focus-section-card-reveal .relation-group .empty-row { margin: 0; padding: 12px 4px 16px; color: var(--faint); }
-  [data-goal-view] .focus-section-card-reveal .relation-record { align-items: stretch; border-color: var(--line); }
-  [data-goal-view] .focus-section-card-reveal .relation-row { padding: 16px 8px 16px 4px; display: grid; grid-template-columns: 54px minmax(0, 1fr) auto 16px; align-items: start; justify-content: stretch; gap: 12px; color: var(--ink-soft); }
-  [data-goal-view] .focus-section-card-reveal .relation-row:hover { background: var(--nav-hover); }
-  [data-goal-view] .focus-section-card-reveal .relation-kind { width: fit-content; max-width: 54px; margin-top: 1px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--rail) 74%, var(--paper)); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
-  [data-goal-view] .focus-section-card-reveal .relation-copy { gap: 4px; }
-  [data-goal-view] .focus-section-card-reveal .relation-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
-  [data-goal-view] .focus-section-card-reveal .relation-heading strong { color: var(--ink); font-size: 12px; line-height: 1.45; }
-  [data-goal-view] .focus-section-card-reveal .relation-copy :is(.relation-goal-id, .relation-path, .relation-reason) { min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent !important; display: block; line-height: 1.45; }
-  [data-goal-view] .focus-section-card-reveal .relation-copy .relation-goal-id { color: var(--faint); letter-spacing: .02em; }
-  [data-goal-view] .focus-section-card-reveal .relation-copy .relation-path { color: var(--ink-soft); }
-  [data-goal-view] .focus-section-card-reveal .relation-state { margin-top: 1px; padding: 4px 8px; border: 1px solid currentColor; border-radius: 8px; line-height: 1.35; white-space: nowrap; }
-  [data-goal-view] .focus-section-card-reveal .relation-row > svg { margin-top: 4px; }
-  [data-goal-view] .focus-section-card-reveal .relation-deactivate-open { align-self: stretch; min-width: 48px; margin: 0; padding: 0 8px; border: 0; border-left: 1px solid var(--line); }
-  [data-goal-view] .focus-section-card-reveal .relation-deactivate-open:hover { border-color: var(--line); color: var(--red); background: var(--red-soft); }
-  [data-goal-view] .focus-section-card-reveal .relation-deactivate-form { margin: 0 0 12px; border-radius: 8px; }
+  [data-goal-view] .focus-section-card-reveal {
+    & .relation-layout { border-radius: 10px; background: var(--paper); }
+    & .relation-group { border-color: var(--line); }
+    & .relation-group > header { min-height: 48px; padding: 12px 16px; border-color: var(--line); background: color-mix(in srgb, var(--rail) 64%, var(--paper)); gap: 12px; }
+    & .relation-group h3 { flex: 0 0 auto; color: var(--ink); font-size: 12px; line-height: 1.4; }
+    & .relation-group h3 span { margin-left: 4px; font-variant-numeric: tabular-nums; }
+    & .relation-group > header p { margin: 0; overflow-wrap: anywhere; }
+    & .relation-group > div { padding: 0 12px; }
+    & .relation-group .empty-row { margin: 0; padding: 12px 4px 16px; color: var(--faint); }
+    & .relation-record { align-items: stretch; border-color: var(--line); }
+    & .relation-row { padding: 16px 8px 16px 4px; display: grid; grid-template-columns: 54px minmax(0, 1fr) auto 16px; align-items: start; justify-content: stretch; gap: 12px; color: var(--ink-soft); }
+    & .relation-row:hover { background: var(--nav-hover); }
+    & .relation-kind { width: fit-content; max-width: 54px; margin-top: 1px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--rail) 74%, var(--paper)); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+    & .relation-copy { gap: 4px; }
+    & .relation-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+    & .relation-heading strong { color: var(--ink); font-size: 12px; line-height: 1.45; }
+    & .relation-copy :is(.relation-goal-id, .relation-path, .relation-reason) { min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent !important; display: block; line-height: 1.45; }
+    & .relation-copy .relation-goal-id { color: var(--faint); letter-spacing: .02em; }
+    & .relation-copy .relation-path { color: var(--ink-soft); }
+    & .relation-state { margin-top: 1px; padding: 4px 8px; border: 1px solid currentColor; border-radius: 8px; line-height: 1.35; white-space: nowrap; }
+    & .relation-row > svg { margin-top: 4px; }
+    & .relation-deactivate-open { align-self: stretch; min-width: 48px; margin: 0; padding: 0 8px; border: 0; border-left: 1px solid var(--line); }
+    & .relation-deactivate-open:hover { border-color: var(--line); color: var(--red); background: var(--red-soft); }
+    & .relation-deactivate-form { margin: 0 0 12px; border-radius: 8px; }
+  }
   .focus-section-card-reveal .goal-purpose,
   .focus-section-card-reveal .goal-edit-disclosure,
   [data-goal-view] .focus-section-card-reveal .child-progress,
@@ -501,19 +505,21 @@ export const GOALS_MOMENTUM_STYLES = `
   .goal-now-blockers--clear > strong { color: var(--green); display: inline-flex; align-items: center; gap: 8px; }
   .goal-now-blockers--clear > strong svg { width: 14px; height: 14px; }
   .goal-now-blockers--clear p { margin: 0; color: var(--muted); font-size: 12px; }
-  .goal-focus-criteria { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
-  .goal-focus-criteria > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
-  .goal-focus-criteria h2 { margin: 0; font-size: 15px; letter-spacing: -.015em; }
-  .goal-focus-criteria header p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
-  .goal-focus-criteria header > strong { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .goal-focus-criteria ul { list-style: none; margin: 12px 0 0; padding: 0; }
-  .goal-focus-criteria li { min-height: 38px; padding: 8px 0; border-top: 1px solid var(--line); display: flex; align-items: flex-start; gap: 12px; }
-  .goal-focus-criteria li > span:last-child { min-width: 0; display: grid; gap: 1px; }
-  .goal-focus-criteria li > span:last-child > strong { font-size: 12px; font-weight: var(--weight-control, 500); }
-  .goal-focus-criteria li small { color: var(--muted); font-size: 11px; }
-  .goal-focus-criteria > a { width: fit-content; margin-top: 12px; color: var(--blue-dark); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 400; text-decoration: none; }
-  .goal-focus-criteria > a svg { width: 12px; height: 12px; }
-  .goal-focus-criteria > a:hover { text-decoration: underline; }
+  .goal-focus-criteria {
+    & { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
+    & > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+    & h2 { margin: 0; font-size: 15px; letter-spacing: -.015em; }
+    & header p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+    & header > strong { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    & ul { list-style: none; margin: 12px 0 0; padding: 0; }
+    & li { min-height: 38px; padding: 8px 0; border-top: 1px solid var(--line); display: flex; align-items: flex-start; gap: 12px; }
+    & li > span:last-child { min-width: 0; display: grid; gap: 1px; }
+    & li > span:last-child > strong { font-size: 12px; font-weight: var(--weight-control, 500); }
+    & li small { color: var(--muted); font-size: 11px; }
+    & > a { width: fit-content; margin-top: 12px; color: var(--blue-dark); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 400; text-decoration: none; }
+    & > a svg { width: 12px; height: 12px; }
+    & > a:hover { text-decoration: underline; }
+  }
   .goal-focus-context { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
   .goal-focus-context > header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
   .goal-focus-context h2 { margin: 0; font-size: 15px; letter-spacing: -.015em; }
@@ -573,20 +579,22 @@ export const GOALS_MOMENTUM_STYLES = `
       display: grid;
       gap: 12px;
     }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime header small { color: var(--muted); font-size: 11px; font-weight: 400; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime h2 { margin: 4px 0 0; font-size: 15px; letter-spacing: -.015em; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime-state { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 400; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime-state.is-active { color: var(--green); }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime-state.is-active i { background: var(--green); }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime > p { margin: 0; color: var(--ink-soft); font-size: 11px; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime dl { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime dl div { display: grid; gap: 4px; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime dt { color: var(--muted); font-size: 11px; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime dd { margin: 0; color: var(--ink); font-size: 11px; font-weight: 400; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime > button { width: fit-content; padding: 0; border: 0; background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: 4px; font: 400 10px/1.2 var(--font); cursor: pointer; }
-    body[data-desktop-shell="true"] .goal-document .companion-runtime > button svg { width: 12px; height: 12px; }
+    body[data-desktop-shell="true"] .goal-document {
+      & .companion-runtime > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+      & .companion-runtime header small { color: var(--muted); font-size: 11px; font-weight: 400; }
+      & .companion-runtime h2 { margin: 4px 0 0; font-size: 15px; letter-spacing: -.015em; }
+      & .companion-runtime-state { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 400; }
+      & .companion-runtime-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+      & .companion-runtime-state.is-active { color: var(--green); }
+      & .companion-runtime-state.is-active i { background: var(--green); }
+      & .companion-runtime > p { margin: 0; color: var(--ink-soft); font-size: 11px; }
+      & .companion-runtime dl { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; }
+      & .companion-runtime dl div { display: grid; gap: 4px; }
+      & .companion-runtime dt { color: var(--muted); font-size: 11px; }
+      & .companion-runtime dd { margin: 0; color: var(--ink); font-size: 11px; font-weight: 400; }
+      & .companion-runtime > button { width: fit-content; padding: 0; border: 0; background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: 4px; font: 400 10px/1.2 var(--font); cursor: pointer; }
+      & .companion-runtime > button svg { width: 12px; height: 12px; }
+    }
     body[data-desktop-shell="true"] .goal-focus-criteria { margin-top: 4px; padding-top: 16px; }
     .goal-momentum .graph-toolbar { flex-wrap: wrap; }
     .goal-momentum .graph-toolbar-copy { flex-basis: 100%; }
@@ -598,51 +606,53 @@ export const GOALS_MOMENTUM_STYLES = `
 
   @container plugin-stage (min-width: 761px) {
     html[data-density="compact"] {
-      & body[data-board-view] .tree-chrome { padding: 4px 8px; gap: 4px 4px; }
-      & body[data-board-view] .tree-search input { height: 26px; border-radius: 5px; }
-      & body[data-board-view] .navigator-view-switch { padding: 1px; border-radius: 6px; }
-      & body[data-board-view] .navigator-view-switch button { min-height: 22px; border-radius: 4px; }
-      & body[data-board-view] .tree-scroll { padding: 4px 8px 8px; }
-      & body[data-board-view] .tree-children:not(:empty) { margin-left: 8px; padding-left: 4px; }
-      & body[data-board-view] .tree-row { min-height: 27px; }
-      & body[data-board-view] .tree-toggle,
-      & body[data-board-view] .tree-guide { width: 13px; height: 23px; flex-basis: 13px; }
-      & body[data-board-view] .tree-node { min-height: 25px; padding: 1px 4px; border-radius: 4px; }
-      & body[data-board-view] .tree-copy strong { font-size: 12px; font-weight: var(--weight-control, 500); min-width: 0; flex: 1; }
-      & body[data-board-view] .tree-copy { display: flex; align-items: center; gap: 4px; }
-      & body[data-board-view] .tree-progress { flex: 0 0 auto; margin-top: 0; }
-      & body[data-board-view] .tree-progress > i { display: none; }
-      & body[data-board-view] .tree-node .goal-status { min-height: 16px; padding-inline: 0; border-color: transparent; border-radius: 0; background: transparent; font-size: 12px; }
-      & body[data-board-view] .tree-relations { margin: 0 0 1px 12px; }
-      & body[data-board-view] .tree-relations > summary { min-height: 17px; padding-block: 0; }
-      & body[data-board-view] .tree-deps { margin: 0 0 4px 12px; padding-block: 1px; }
-      & body[data-board-view] .tree-dep { min-height: 21px; padding-block: 1px; }
-      & body[data-board-view] .tree-footer { min-height: 30px; padding-inline: 8px; font-size: 11px; }
-      & body[data-board-view] .goal-document { width: min(100%, 1120px); padding: 12px 16px 32px; font-size: 12px; line-height: 1.5; }
-      & body[data-board-view] .goal-focus-outcome { padding: 12px 0; gap: 8px; }
-      & body[data-board-view] .goal-focus-outcome p { margin-top: 4px; font-size: 13px; line-height: 1.42; }
-      & body[data-board-view] .goal-now { padding: 8px 0; }
-      & body[data-board-view] .goal-now-body { margin-top: 8px; gap: 8px 12px; }
-      & body[data-board-view] .goal-now-body > div > strong { font-size: 13px; }
-      & body[data-board-view] .goal-now-body small { margin-top: 4px; }
-      & body[data-board-view] .goal-now-blockers { margin-top: 8px; padding-top: 8px; }
-      & body[data-board-view] .goal-focus-criteria,
-      & body[data-board-view] .goal-focus-context { padding: 8px 0 12px; }
-      & body[data-board-view] .goal-focus-criteria ul,
-      & body[data-board-view] .goal-focus-context dl { margin-top: 4px; }
-      & body[data-board-view] .goal-focus-criteria li { min-height: 28px; padding: 4px 0; }
-      & body[data-board-view] .goal-focus-context dl > div { min-height: 27px; }
-      & body[data-board-view] .document-section { padding: 8px 0; }
-      & body[data-board-view] .goal-technical > header strong { font-size: 15px; }
-      & body[data-board-view] .goal-technical > header small { font-size: 11px; }
-      & body[data-board-view] .document-subsection { margin-top: 8px; padding-top: 8px; }
-      & body[data-board-view] .goal-purpose > section { padding: 8px 0; gap: 8px; }
-      & body[data-board-view] .goal-technical { padding-top: 12px; }
-      & body[data-board-view] .goal-technical > header { padding-bottom: 8px; }
-      & body[data-board-view] .goal-technical-body { padding-bottom: 12px; }
-      & body[data-board-view] .navigator-project { padding: 8px 12px 8px; gap: 4px; }
-      & body[data-board-view] .navigator-project-primary { gap: 8px; }
-      & body[data-board-view] .navigator-project-primary > strong { font-size: 13px; }
+      & body[data-board-view] {
+        & .tree-chrome { padding: 4px 8px; gap: 4px 4px; }
+        & .tree-search input { height: 26px; border-radius: 5px; }
+        & .navigator-view-switch { padding: 1px; border-radius: 6px; }
+        & .navigator-view-switch button { min-height: 22px; border-radius: 4px; }
+        & .tree-scroll { padding: 4px 8px 8px; }
+        & .tree-children:not(:empty) { margin-left: 8px; padding-left: 4px; }
+        & .tree-row { min-height: 27px; }
+        & .tree-toggle,
+        & .tree-guide { width: 13px; height: 23px; flex-basis: 13px; }
+        & .tree-node { min-height: 25px; padding: 1px 4px; border-radius: 4px; }
+        & .tree-copy strong { font-size: 12px; font-weight: var(--weight-control, 500); min-width: 0; flex: 1; }
+        & .tree-copy { display: flex; align-items: center; gap: 4px; }
+        & .tree-progress { flex: 0 0 auto; margin-top: 0; }
+        & .tree-progress > i { display: none; }
+        & .tree-node .goal-status { min-height: 16px; padding-inline: 0; border-color: transparent; border-radius: 0; background: transparent; font-size: 12px; }
+        & .tree-relations { margin: 0 0 1px 12px; }
+        & .tree-relations > summary { min-height: 17px; padding-block: 0; }
+        & .tree-deps { margin: 0 0 4px 12px; padding-block: 1px; }
+        & .tree-dep { min-height: 21px; padding-block: 1px; }
+        & .tree-footer { min-height: 30px; padding-inline: 8px; font-size: 11px; }
+        & .goal-document { width: min(100%, 1120px); padding: 12px 16px 32px; font-size: 12px; line-height: 1.5; }
+        & .goal-focus-outcome { padding: 12px 0; gap: 8px; }
+        & .goal-focus-outcome p { margin-top: 4px; font-size: 13px; line-height: 1.42; }
+        & .goal-now { padding: 8px 0; }
+        & .goal-now-body { margin-top: 8px; gap: 8px 12px; }
+        & .goal-now-body > div > strong { font-size: 13px; }
+        & .goal-now-body small { margin-top: 4px; }
+        & .goal-now-blockers { margin-top: 8px; padding-top: 8px; }
+        & .goal-focus-criteria,
+        & .goal-focus-context { padding: 8px 0 12px; }
+        & .goal-focus-criteria ul,
+        & .goal-focus-context dl { margin-top: 4px; }
+        & .goal-focus-criteria li { min-height: 28px; padding: 4px 0; }
+        & .goal-focus-context dl > div { min-height: 27px; }
+        & .document-section { padding: 8px 0; }
+        & .goal-technical > header strong { font-size: 15px; }
+        & .goal-technical > header small { font-size: 11px; }
+        & .document-subsection { margin-top: 8px; padding-top: 8px; }
+        & .goal-purpose > section { padding: 8px 0; gap: 8px; }
+        & .goal-technical { padding-top: 12px; }
+        & .goal-technical > header { padding-bottom: 8px; }
+        & .goal-technical-body { padding-bottom: 12px; }
+        & .navigator-project { padding: 8px 12px 8px; gap: 4px; }
+        & .navigator-project-primary { gap: 8px; }
+        & .navigator-project-primary > strong { font-size: 13px; }
+      }
       & body[data-desktop-shell="true"][data-board-view] .desktop-pane-header--navigator { min-height: 30px; padding-inline: 12px; }
       & body[data-desktop-shell="true"][data-board-view] .goal-document { padding: 12px 16px 32px; }
     }

@@ -275,23 +275,25 @@ export const GOAL_CANVAS_STYLES = `
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details[open] { padding-bottom: 4px; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-chevron { display: grid; transition: transform 130ms var(--ease-quint); transform-origin: 50% 50%; }
     @media (prefers-reduced-motion: reduce) { .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-chevron { transition: none; } }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details[open] > summary .goal-kanban-chevron { transform: rotate(90deg); }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary { display: flex; width: 100%; max-width: none; height: 32px; min-height: 32px; margin: 0; padding: 0 12px 0 8px; gap: 8px; border: 0; border-radius: 6px; font-size: 13px; font-weight: 400; color: var(--ink-soft); background: transparent; cursor: pointer; pointer-events: auto; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details[open] > summary { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary:hover { background: color-mix(in srgb, var(--ink) 6.5%, transparent); }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-group-name { color: var(--ink-soft); }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-count { color: var(--faint); font-size: 13px; font-weight: 400; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column [data-kanban-cards] { position: static; inset: auto; overflow: visible; gap: 0; padding: 4px 0 0; height: auto; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-empty { display: none; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card > .goal-kanban-status { display: grid; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; height: 36px; min-height: 36px; padding: 0 12px 0 32px; background: transparent; border: 0; border-radius: 6px; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card:hover { background: color-mix(in srgb, var(--ink) 4.5%, transparent); border-color: transparent; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card.is-selected { background: var(--nav-active); border-color: transparent; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card-outcome,
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card-meta { display: none; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card strong { grid-column: 2; grid-row: 1; display: block; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 20px; letter-spacing: -.011em; color: var(--ink); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; -webkit-box-orient: unset; overflow: hidden; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card:focus-visible { outline-offset: var(--focus-stroke-inset); }
+    .goal-canvas-shell[data-board-view="kanban"] {
+      & .goal-kanban-column > details[open] > summary .goal-kanban-chevron { transform: rotate(90deg); }
+      & .goal-kanban-column > details > summary { display: flex; width: 100%; max-width: none; height: 32px; min-height: 32px; margin: 0; padding: 0 12px 0 8px; gap: 8px; border: 0; border-radius: 6px; font-size: 13px; font-weight: 400; color: var(--ink-soft); background: transparent; cursor: pointer; pointer-events: auto; }
+      & .goal-kanban-column > details[open] > summary { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
+      & .goal-kanban-column > details > summary:hover { background: color-mix(in srgb, var(--ink) 6.5%, transparent); }
+      & .goal-kanban-column > details > summary:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+      & .goal-kanban-group-name { color: var(--ink-soft); }
+      & .goal-kanban-count { color: var(--faint); font-size: 13px; font-weight: 400; }
+      & .goal-kanban-column [data-kanban-cards] { position: static; inset: auto; overflow: visible; gap: 0; padding: 4px 0 0; height: auto; }
+      & .goal-kanban-empty { display: none; }
+      & .goal-kanban-card > .goal-kanban-status { display: grid; }
+      & .goal-kanban-card { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; height: 36px; min-height: 36px; padding: 0 12px 0 32px; background: transparent; border: 0; border-radius: 6px; }
+      & .goal-kanban-card:hover { background: color-mix(in srgb, var(--ink) 4.5%, transparent); border-color: transparent; }
+      & .goal-kanban-card.is-selected { background: var(--nav-active); border-color: transparent; }
+      & .goal-kanban-card-outcome,
+      & .goal-kanban-card-meta { display: none; }
+      & .goal-kanban-card strong { grid-column: 2; grid-row: 1; display: block; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 20px; letter-spacing: -.011em; color: var(--ink); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; -webkit-box-orient: unset; overflow: hidden; }
+      & .goal-kanban-card:focus-visible { outline-offset: var(--focus-stroke-inset); }
+    }
   }
   @container plugin-stage (max-width: 760px) {
     @container goal-board (max-width: 839px) {
@@ -421,23 +423,25 @@ export const GOAL_CANVAS_STYLES = `
   .goal-frame-canvas.is-drop { background-color: color-mix(in srgb, var(--blue-soft) 42%, var(--canvas)); }
   .goal-frame-canvas.is-reject { background-color: color-mix(in srgb, var(--red) 6%, var(--canvas)); }
   .goal-frame-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
-  .goal-frame-surface .frame-block { position: absolute; width: 232px; min-height: 0; padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-  .goal-frame-surface .frame-block:hover { border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
-  .goal-frame-surface .frame-block-handle { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; cursor: grab; }
-  .goal-frame-surface .frame-block-kind { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
-  .goal-frame-surface .frame-block-handle strong { display: block; font-size: 12px; font-weight: var(--weight-control, 500); letter-spacing: -.01em; color: color-mix(in srgb, var(--ink) 70%, var(--muted)); overflow-wrap: anywhere; }
-  .goal-frame-surface .frame-block > p { margin: 0; font-size: 13px; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-  .goal-frame-surface .frame-block-close { display: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; align-items: center; justify-content: center; }
-  .goal-frame-surface .frame-block-close svg { width: 14px; height: 14px; }
-  .goal-frame-surface .frame-block-body { display: none; }
-  .goal-frame-surface .frame-block.is-expanded { width: min(380px, 78vw); height: auto; max-height: 420px; z-index: 3; cursor: default; padding-bottom: 16px; }
-  .goal-frame-surface .frame-block.is-expanded .frame-block-close { display: inline-flex; }
-  .goal-frame-surface .frame-block.is-expanded .frame-block-handle strong { font-size: 15px; font-weight: var(--weight-control, 500); color: var(--ink); letter-spacing: -.018em; }
-  .goal-frame-surface .frame-block.is-expanded > p, .goal-frame-surface .frame-block.is-expanded .frame-block-kind { display: none; }
-  .goal-frame-surface .frame-block.is-expanded .frame-block-body { display: block; flex: 1; min-height: 0; overflow: auto; margin: 0; touch-action: pan-y; color: var(--ink); font-size: 13px; line-height: 1.55; user-select: text; -webkit-user-select: text; cursor: auto; }
-  .goal-frame-surface .frame-block .frame-reading > h2 { display: none; }
-  .goal-frame-surface .frame-block-status, .goal-frame-surface .frame-block-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
-  .goal-frame-surface .frame-block-body button[data-frame-block-retry] { margin-top: 8px; }
+  .goal-frame-surface {
+    & .frame-block { position: absolute; width: 232px; min-height: 0; padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+    & .frame-block:hover { border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
+    & .frame-block-handle { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; cursor: grab; }
+    & .frame-block-kind { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+    & .frame-block-handle strong { display: block; font-size: 12px; font-weight: var(--weight-control, 500); letter-spacing: -.01em; color: color-mix(in srgb, var(--ink) 70%, var(--muted)); overflow-wrap: anywhere; }
+    & .frame-block > p { margin: 0; font-size: 13px; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+    & .frame-block-close { display: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; align-items: center; justify-content: center; }
+    & .frame-block-close svg { width: 14px; height: 14px; }
+    & .frame-block-body { display: none; }
+    & .frame-block.is-expanded { width: min(380px, 78vw); height: auto; max-height: 420px; z-index: 3; cursor: default; padding-bottom: 16px; }
+    & .frame-block.is-expanded .frame-block-close { display: inline-flex; }
+    & .frame-block.is-expanded .frame-block-handle strong { font-size: 15px; font-weight: var(--weight-control, 500); color: var(--ink); letter-spacing: -.018em; }
+    & .frame-block.is-expanded > p, & .frame-block.is-expanded .frame-block-kind { display: none; }
+    & .frame-block.is-expanded .frame-block-body { display: block; flex: 1; min-height: 0; overflow: auto; margin: 0; touch-action: pan-y; color: var(--ink); font-size: 13px; line-height: 1.55; user-select: text; -webkit-user-select: text; cursor: auto; }
+    & .frame-block .frame-reading > h2 { display: none; }
+    & .frame-block-status, & .frame-block-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+    & .frame-block-body button[data-frame-block-retry] { margin-top: 8px; }
+  }
   .goal-frame-tools { z-index: 6; }
 
   .goal-frame-surface { display:flex; flex-direction:column; }
@@ -452,30 +456,32 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-frame-surface .frame-goal-heading h1 { font-size: 15px; line-height: 1.3; font-weight: var(--weight-title, 600); }
   body.immersive-workbench .goal-frame-surface .frame-goal-summary > p { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   body.immersive-workbench .goal-frame-surface .frame-goal-actions { gap: 8px; }
-  .goal-frame-surface [data-frame-goal-status] { display:inline-flex; gap:4px; align-items:center; min-height: 18px; padding: 1px 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent); color: var(--mw-object-status-tone, var(--ink-soft)); font-size: 12px; font-weight: 400; }
-  .goal-frame-surface .frame-goal-actions svg { width:14px; height:14px; }
-  .goal-frame-surface > .goal-frame-canvas { position:relative; inset:auto; flex:1; min-height:0; }
-  .goal-frame-surface .frame-empty { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:32px; text-align:center; pointer-events:none; }
-  .goal-frame-surface .frame-empty .mw-btn { pointer-events:auto; }
-  .goal-frame-surface .frame-block:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .goal-frame-surface .frame-picker { width:min(560px, calc(100vw - 32px)); max-height:calc(100dvh - 48px); padding:0; border:0; border-radius:12px; background:var(--paper); color:var(--ink); box-shadow:var(--lift-3); }
-  .goal-frame-surface .frame-picker[open] { display:flex; flex-direction:column; }
-  .goal-frame-surface .frame-picker::backdrop { background:var(--scrim); }
-  .goal-frame-surface .frame-picker > header, .goal-frame-surface .frame-picker > footer { display:flex; align-items:center; justify-content:space-between; gap:16px; flex:none; padding:16px 24px; }
-  .goal-frame-surface .frame-picker > header h2 { margin:0; font-size:15px; }
-  .goal-frame-surface .frame-picker > header button { width:var(--compact-h); height:var(--compact-h); }
-  .goal-frame-surface .frame-picker-tools { display:flex; gap:8px; padding:0 24px 16px; flex:none; border-bottom:1px solid var(--line); }
-  .goal-frame-surface .frame-picker-tools :is(input,select) { font:inherit; font-size:13px; min-height:var(--control-h); height:var(--control-h); padding:0 12px; border:1px solid var(--control-input); border-radius:var(--radius-control); color:var(--ink); background:var(--paper); box-shadow:none; }
-  .goal-frame-surface .frame-picker-tools input { min-width:0; flex:1; }
-  .goal-frame-surface .frame-picker-tools select { max-width:130px; }
-  .goal-frame-surface .frame-picker-list { min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px; }
-  .goal-frame-surface .frame-picker-list > button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:12px; border:0; border-radius:6px; background:transparent; color:var(--ink); text-align:left; cursor:pointer; }
-  .goal-frame-surface .frame-picker-list > button:hover:not(:disabled) { background:var(--nav-hover); }
-  .goal-frame-surface .frame-picker-list strong { font-size:13px; font-weight: var(--weight-control, 500); overflow-wrap:anywhere; }
-  .goal-frame-surface .frame-picker-list small { grid-column:1; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .goal-frame-surface .frame-picker-list button > span { grid-column:2; grid-row:1 / 3; align-self:center; color:var(--muted); font-size:12px; }
-  .goal-frame-surface .frame-picker > footer { border-top:1px solid var(--line); }
-  .goal-frame-surface .frame-picker > footer > span { color:var(--muted); font-size:12px; line-height:1.5; }
+  .goal-frame-surface {
+    & [data-frame-goal-status] { display:inline-flex; gap:4px; align-items:center; min-height: 18px; padding: 1px 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent); color: var(--mw-object-status-tone, var(--ink-soft)); font-size: 12px; font-weight: 400; }
+    & .frame-goal-actions svg { width:14px; height:14px; }
+    & > .goal-frame-canvas { position:relative; inset:auto; flex:1; min-height:0; }
+    & .frame-empty { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:32px; text-align:center; pointer-events:none; }
+    & .frame-empty .mw-btn { pointer-events:auto; }
+    & .frame-block:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+    & .frame-picker { width:min(560px, calc(100vw - 32px)); max-height:calc(100dvh - 48px); padding:0; border:0; border-radius:12px; background:var(--paper); color:var(--ink); box-shadow:var(--lift-3); }
+    & .frame-picker[open] { display:flex; flex-direction:column; }
+    & .frame-picker::backdrop { background:var(--scrim); }
+    & .frame-picker > header, & .frame-picker > footer { display:flex; align-items:center; justify-content:space-between; gap:16px; flex:none; padding:16px 24px; }
+    & .frame-picker > header h2 { margin:0; font-size:15px; }
+    & .frame-picker > header button { width:var(--compact-h); height:var(--compact-h); }
+    & .frame-picker-tools { display:flex; gap:8px; padding:0 24px 16px; flex:none; border-bottom:1px solid var(--line); }
+    & .frame-picker-tools :is(input,select) { font:inherit; font-size:13px; min-height:var(--control-h); height:var(--control-h); padding:0 12px; border:1px solid var(--control-input); border-radius:var(--radius-control); color:var(--ink); background:var(--paper); box-shadow:none; }
+    & .frame-picker-tools input { min-width:0; flex:1; }
+    & .frame-picker-tools select { max-width:130px; }
+    & .frame-picker-list { min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px; }
+    & .frame-picker-list > button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:12px; border:0; border-radius:6px; background:transparent; color:var(--ink); text-align:left; cursor:pointer; }
+    & .frame-picker-list > button:hover:not(:disabled) { background:var(--nav-hover); }
+    & .frame-picker-list strong { font-size:13px; font-weight: var(--weight-control, 500); overflow-wrap:anywhere; }
+    & .frame-picker-list small { grid-column:1; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    & .frame-picker-list button > span { grid-column:2; grid-row:1 / 3; align-self:center; color:var(--muted); font-size:12px; }
+    & .frame-picker > footer { border-top:1px solid var(--line); }
+    & .frame-picker > footer > span { color:var(--muted); font-size:12px; line-height:1.5; }
+  }
   @container plugin-stage (max-width: 760px) { .goal-frame-surface .frame-picker > header button, .goal-frame-surface .frame-picker > footer button { min-width:var(--compact-h); min-height:var(--compact-h); } .goal-frame-surface .frame-picker-tools :is(input,select) { min-height:44px; font-size:16px; } }
   @container plugin-stage (max-width: 760px) {
     .goal-frame-surface :is(.frame-picker, .frame-goal-actions, .frame-empty) { --control-h: var(--compact-h); }

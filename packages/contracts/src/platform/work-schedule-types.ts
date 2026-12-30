@@ -79,7 +79,7 @@ export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: 
 const WORK_EVENT_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: workEventId, event_kind: workEventId, subject: ACTION_SUBJECT_SCHEMA, occurred_at: workEventInstant, scheduled_at: workEventInstant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: workEventId, summary: workEventText, content: workEventText,
-  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true }, left_open: { type: "boolean" }, planned: { const: true },
+  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true }, left_open: { type: "boolean", description: "True: it is not the end of it, the person means to go on with it. On their own line such an event is told however long before the window it occurred." }, planned: { const: true },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: workEventToken, title: workEventId, icon: workEventToken }, required: ["surface", "title", "icon"] };
@@ -90,7 +90,7 @@ export function defineWorkEventsAction(capabilityId: string, kinds: string[], ti
     ...(recentEventKinds ? { recent_event_kinds: recentEventKinds } : {}),
     input_type: WORK_EVENTS_INPUT_TYPE, output_type: WORK_EVENTS_OUTPUT_TYPE, input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA), output_schema: WORK_EVENT_COLLECTION_SCHEMA } };
 }
-/** Providers filter ordinary events by instant; active/today placement can retain unresolved older items. */
+/** Providers filter ordinary events by instant; active/today placement can retain unresolved older items, and so can what the person left open (`left_open`), for the person alone. */
 export function withinWorkEventWindow(value: string, window: WorkEventWindow): boolean {
   const instant = Date.parse(value); return instant >= Date.parse(window.from) && instant < Date.parse(window.to);
 }

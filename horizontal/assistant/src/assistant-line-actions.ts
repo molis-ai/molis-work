@@ -82,7 +82,7 @@ const taskTableInput = { type: "object", properties: {} } as const;
 const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" }, planned: { const: true } } as const;
 
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "Background task status",
-  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on (line.quiet), which conversations they will go on with (line.resting). In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned means day is when the person means to do it, not a deadline. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
+  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on. In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned means day is when the person means to do it, not a deadline. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
@@ -90,7 +90,7 @@ export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTable
     required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } },
     line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "turn", "asked", "stuck", "overdue", "due", "arrived", "waited"] }, after: { type: "string" }, by: { type: "string" } }, required: ["subject", "title", "why"] } },
       ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused", "after"] }, after: { type: "string" } }, required: ["subject", "title", "how"] } },
-      quiet: { type: "array", items: { type: "string" } }, resting: { type: "array", items: { type: "object", properties: LINE_ROW, required: ["subject", "title"] } } }, required: ["now", "ahead", "quiet", "resting"] },
+      quiet: { type: "array", items: { type: "string" } } }, required: ["now", "ahead", "quiet"] },
     unreadable: { type: "array", items: { type: "string" } } },
     required: ["tasks", "line", "unreadable"] } } });
 
@@ -155,18 +155,25 @@ export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
 
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean }>, window?: WorkEventWindow): WorkEvent[] {
+/** `own`: read for the person's own line, which also has what they left open before the window. Anyone else asks for a time and gets that time. */
+export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; since?: string; in_hand?: boolean }>, window?: WorkEventWindow, own = false): WorkEvent[] {
   // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
   // Its round ended and its board has steps left: the person says when it goes on.
   const stopped = ({ work, state, in_hand }: (typeof works)[number]) => in_hand === true && !assistantUnderWay(state) && !partsGoing.has(work.work_id);
-  /** Its round is over with nothing left under way, and the person means to go on with it: however it ended and however long ago. */
-  const leftOpen = (one: (typeof works)[number]) => one.work.goes_on === true && !one.work.archived && !assistantUnderWay(one.state) && !stopped(one) && !partsGoing.has(one.work.work_id);
-  return works.filter(one => isEvent(one.work) && (assistantUnderWay(one.state) || stopped(one) || partsGoing.has(one.work.work_id) || leftOpen(one) || one.state === "completed" && !!window && withinWorkEventWindow(one.work.updated_at, window))).map((one): WorkEvent => {
-    const { work, state } = one, paused = stopped(one), open = leftOpen(one);
+  /** Its round is over with nothing left under way. */
+  const over = (one: (typeof works)[number]) => !one.work.archived && !assistantUnderWay(one.state) && !stopped(one) && !partsGoing.has(one.work.work_id);
+  /** And the person means to go on with it, however it ended. One opened in a work item belongs to that: there it is the item that rests. */
+  const leftOpen = (one: (typeof works)[number]) => one.work.goes_on === true && !one.work.work_item_id && over(one);
+  const within = (at: string | undefined) => at !== undefined && !!window && withinWorkEventWindow(at, window);
+  /** Said to be finished, it is among what was done when that was said. */
+  const finishedAt = ({ work, state }: (typeof works)[number]) => work.goes_on === false && work.finished_at !== undefined && (state !== "completed" || work.finished_at > work.updated_at) ? work.finished_at : undefined;
+  return works.filter(one => isEvent(one.work) && (assistantUnderWay(one.state) || stopped(one) || partsGoing.has(one.work.work_id) || leftOpen(one) && (own || within(one.work.updated_at))
+    || over(one) && within(finishedAt(one)) || one.state === "completed" && within(one.work.updated_at))).map((one): WorkEvent => {
+    const { work, state } = one, paused = stopped(one), open = leftOpen(one), done = over(one) && (open || state === "completed" || finishedAt(one) !== undefined);
     return { event_id: work.work_id, ...(state === "completed" && !paused ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: paused ? uiText.text("workbench.assistant-line.steps-left") : state === "completed" ? replied(one.since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
-    placement: open || state === "completed" && !paused && !partsGoing.has(work.work_id) ? "occurred" : "active", ...(open || state === "completed" && !paused && !partsGoing.has(work.work_id) && !work.delegated_by ? { left_open: open } : {}), occurred_at: work.updated_at, state: paused ? "paused" : RING[state],
+    placement: done ? "occurred" : "active", ...(done && !work.delegated_by && !work.work_item_id ? { left_open: open } : {}), occurred_at: done ? finishedAt(one) ?? work.updated_at : work.updated_at, state: paused ? "paused" : RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
     needs_attention: false, open: openOf(work) }; });
 }
@@ -250,7 +257,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
-      const events = assistantWorkEvents(await source().works(project(caller), caller), window);
+      const events = assistantWorkEvents(await source().works(project(caller), caller), window, caller.audience === "user");
       // What the person was asked and answered is theirs: another reader of the line hears of the conversation, not of its answers.
       return { source: sourceNamed(), events: caller.audience === "user" ? [...events, ...pathEvents(source().settled(project(caller), window), openOf)] : events };
     }),

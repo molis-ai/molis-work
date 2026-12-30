@@ -133,6 +133,7 @@ function rowBody(row: PathRowView, attrs: string, hint = "", line = false) {
     + `<button type="button" class="mt-step-action" ${attrs} aria-label="${e(action)} · ${e(row.title)}" title="${e(action)}">${hint ? e(hint) : icon("chevron-right")}</button></div>${after}`;
 }
 
+const restingMore = (n: number) => stop("idle", "resting-more", "", button(t.text("workbench.matters.resting-more", { n: numberArg(n) }), { "data-mt-resting-more": "" }, "ghost"));
 /** What was left open has no contents to show: the whole row goes on with it, and beside that it is finished. */
 const leftBody = (row: PathRowView, hint: string) => {
   const done = t.text("workbench.matters.is-done"), named = t.text("workbench.matters.done-named", { name: row.title });
@@ -152,7 +153,10 @@ export function renderMenuPath(view: PathView, order: ReadonlyMap<string, number
   if (view.now) rows.push({ key: view.now.key, html: renderNow(view.now, false) });
   view.next.forEach((row, i) => add(row, i ? "far" : "next", row.key, "data-mt-preview"));
   for (const row of view.ahead) add(row, row.running ? "running" : "ahead", "ahead:" + row.key, "data-mt-ahead");
-  for (const row of [...view.resting, ...view.idle]) add(row, "idle", "idle:" + row.key, row.left ? "data-mt-carry" : "data-mt-start");
+  const quiet = (list: readonly PathRowView[]) => { for (const row of list) add(row, "idle", "idle:" + row.key, row.left ? "data-mt-carry" : "data-mt-start"); };
+  quiet(view.resting);
+  if (view.restingMore) rows.push({ key: "resting-more", html: restingMore(view.restingMore) });
+  quiet(view.idle);
   if (order.size && view.now?.state === "now" && order.has(view.now.key)) {
     rows.sort((a, b) => (order.get(a.key) ?? order.size) - (order.get(b.key) ?? order.size));
   }
@@ -180,7 +184,7 @@ export function renderPath(view: PathView): string {
     + (view.now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end"))}</span>`) : "")
     + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`, "", true), row)).join("") : "")
     + quiet("resting", view.resting, t.text("workbench.matters.carry-on"))
-    + (view.restingMore ? stop("idle", "resting-more", "", button(t.text("workbench.matters.resting-more", { n: numberArg(view.restingMore) }), { "data-mt-resting-more": "" }, "ghost")) : "") + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
+    + (view.restingMore ? restingMore(view.restingMore) : "") + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
     + `</div>`;
 }
 

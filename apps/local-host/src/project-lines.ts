@@ -51,11 +51,11 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
   for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, subjects: from(step.subject, step.item_id), way: step.way, ...(step.then ? { then: step.then } : {}), open: openOf(matterPlaceOf(step)), ...(step.item_id ? { item_id: step.item_id } : {}), ...await about("", undefined, firstOf(step.way.code === "after" ? step.way : step.then)) });
-  for (const step of path.resting.slice(0, Math.max(0, PROJECT_LINE_ROWS - rows.length))) rows.push({ title: step.title, subjects: [step.subject], way: { code: "resting" }, open: openOf(matterPlaceOf(step)) });
   for (const id of path.idle.slice(0, Math.max(0, PROJECT_LINE_ROWS - rows.length))) {
     const title = await nameOf(id);
     if (title) rows.push({ title, subjects: from({ kind: WORK_ITEM_KIND, id }, id), way: { code: "resting" }, open: null, item_id: id });
   }
+  for (const step of path.resting.slice(0, Math.max(0, PROJECT_LINE_ROWS - rows.length))) rows.push({ title: step.title, subjects: [step.subject], way: { code: "resting" }, open: openOf(matterPlaceOf(step)) });
   // What was settled in a conversation on the way is told there: it carries the words that were approved, a whole command among them.
   const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), its = first && await about(first.title || matter || "", first.item_id, otherMatter(first.reason)), source = first && (first.asks[0]?.origin ?? first.event?.origin);
   const nothing = !first && !rows.length && !done && !issues.length;

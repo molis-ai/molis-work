@@ -14591,7 +14591,7 @@
     "workbench.settings-web-service.preview-title": "{operation} · 常駐サービスのプレビュー",
     "workbench.settings-web-service.confirm-operation": "{operation}を確定",
     "workbench.agent-assistant-prompt.assistant-work-title.title": "新しい作業のタイトルを作成",
-    "workbench.agent-assistant-prompt.assistant-work-title.purpose": "アシスタントに新しい作業を依頼すると、この指示をもとにバックグラウンドで短いタイトルを生成します。ご自身で変更したタイトルは上書きされません。",
+    "workbench.agent-assistant-prompt.assistant-work-title.purpose": "アシスタントに新しい作業を依頼すると、この指示をもとにバックグラウンドで短いタイトルを生成し、あとで続ける作業かどうかを判断します。続ける会話はワーク項目のページに残ります。ご自身で変更したタイトルは上書きされません。",
     "workbench.sharing.title": "共有",
     "workbench.sharing.role": "プロジェクトの権限",
     "workbench.sharing.viewer": "閲覧",

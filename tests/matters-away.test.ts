@@ -227,5 +227,6 @@ test("122-4 what was left open is one of the paused rows, with a way on and a wa
   // Months of them do not push what has not started off the page: the latest stand there, and the rest are one press away.
   const many: WorkPath = { ...path, resting: Array.from({ length: 8 }, (_, at) => ({ ...path.resting[0]!, key: `k${at}` })) }, few = build(many), all = build(many, { restingOpen: true });
   assert.deepEqual([few.resting.length, few.restingMore, all.resting.length, all.restingMore], [5, 3, 8, 0]);
+  assert.match(inChinese(() => renderMenuPath(few, new Map(), false)), /data-mt-resting-more/u);
   assert.match(inChinese(() => renderPath(few)), /data-mt-resting-more[^>]*>[\s\S]*显示其余 3 段对话/u);
 });

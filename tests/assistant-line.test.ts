@@ -153,6 +153,20 @@ test("122-4 a conversation the person goes on with is told of however long ago i
   assert.deepEqual(await said(), [], "under way it stands as what is under way");
   Object.assign(report, { state: "completed", work: { ...report.work, archived: true } });
   assert.deepEqual(await said(), [], "put away it is over");
+  Object.assign(report, { state: "completed", work: { ...report.work, archived: false } });
+  const read = (audience: "user" | "agent", window = later) => invoke<WorkEventCollection>("assistant.events", window, { actor_id: "local-person", project_id: "p1", audience, principal: audience === "user" ? { kind: "human", entry: "workbench" } : { kind: "assistant" }, permissions: [] });
+  const names = async (...asked: Parameters<typeof read>) => (await read(...asked)).events.filter(event => event.left_open !== undefined).map(event => event.subject.id);
+  assert.deepEqual([await names("user"), await names("agent"), await names("agent", WINDOW)], [["report"], [], ["chat", "report"]], "an Agent that asks for a time gets that time");
+  report.work = { ...report.work, work_item_id: "it-1" };
+  assert.deepEqual(await said(), [], "one opened in a work item rests with it");
+  // Finished, it is among what was done when that was said, so that it can be put back, however its last round ended and however long ago.
+  for (const state of ["completed", "failed", "stopped"] as const) {
+    const { work_item_id: _item, ...own } = report.work;
+    Object.assign(report, { state, work: { ...own, goes_on: false, finished_at: "2026-12-15T08:00:00.000Z" } });
+    assert.deepEqual([await said(), (await read("user")).events.find(event => event.subject.id === "report")!.occurred_at], [[["report", "occurred", false, false]], "2026-12-15T08:00:00.000Z"], state);
+    assert.equal((await names("user", { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" })).includes("report"), false, "it goes with its window then");
+  }
+  Object.assign(report, { state: "completed", work: { ...report.work, archived: true } });
   // A reply into a thread and a part that was handed out are no work of the person's own.
   for (const id of ["thread", "done-errand"]) { const one = works.find(({ work }) => work.work_id === id)!; Object.assign(one, { state: "completed", work: { ...one.work, goes_on: true } }); }
   assert.deepEqual(await said(), []);

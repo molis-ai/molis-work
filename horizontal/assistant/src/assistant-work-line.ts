@@ -108,13 +108,11 @@ export interface AssistantLineOrder {
   ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string; planned?: true; after?: string }>;
   /** Open work items nothing on the line belongs to: nobody is on them now. */
   quiet: string[];
-  /** Conversations the person will go on with, in no work item: nobody is on them now either. */
-  resting: AssistantLineRow[];
 }
-const row = ({ subject, title, item_id }: WorkPath["resting"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
+const row = ({ subject, title, item_id }: WorkPath["now"][number] | WorkPath["ahead"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
 export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
   now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at, ...(step.reason.planned ? { planned: true as const } : {}) } : {}), ...(step.reason.code === "turn" ? { after: step.reason.after } : step.reason.code === "waited" ? { by: step.reason.by } : {}) })),
-  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}), ...(step.way.code === "dated" && step.event?.planned ? { planned: true as const } : {}), ...(step.way.code === "after" ? { after: step.way.first } : {}) })), quiet: path.idle, resting: path.resting.map(row) });
+  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}), ...(step.way.code === "dated" && step.event?.planned ? { planned: true as const } : {}), ...(step.way.code === "after" ? { after: step.way.first } : {}) })), quiet: path.idle });
 
 /** What the matters in an order are called: one may come up by its name alone, and one that is a plugin's object has its owner's. */
 async function namesInOrder(client: Client, { items, orders }: MainlineReadResult["mainline"]): Promise<ReadonlyMap<string, string>> {
@@ -225,7 +223,7 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
   };
   /** It is no new word in the conversation: where it stands among the others stays as it was. */
   const keepFinished = ({ work_id, goes_on }: StoredWork, finished: boolean) => {
-    if (goes_on !== !finished) source().store.update(source().actorId, work_id, null, { goes_on: !finished }, false);
+    if (goes_on !== !finished) source().store.update(source().actorId, work_id, null, { goes_on: !finished, finished_at: finished ? source().now().toISOString() : undefined }, false);
     return { work_id, finished };
   };
   const beforeWrite = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); assertCallerCurrent(caller); };

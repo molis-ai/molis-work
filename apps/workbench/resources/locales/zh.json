@@ -14671,7 +14671,7 @@
     "workbench.settings-web-service.preview-title": "{operation} · 常驻服务预览",
     "workbench.settings-web-service.confirm-operation": "确认{operation}",
     "workbench.agent-assistant-prompt.assistant-work-title.title": "为新工作生成标题",
-    "workbench.agent-assistant-prompt.assistant-work-title.purpose": "在助理中发起新工作后，在后台根据这段提示生成简短标题；你手动修改过的标题不会被替换。",
+    "workbench.agent-assistant-prompt.assistant-work-title.purpose": "在助理中发起新工作后，在后台根据这段提示生成简短标题，并判断你后面还要不要接着办；要接着办的对话会留在事项页。你手动修改过的标题不会被替换。",
     "workbench.sharing.title": "共享",
     "workbench.sharing.role": "项目权限",
     "workbench.sharing.viewer": "查看",

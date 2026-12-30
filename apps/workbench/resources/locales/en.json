@@ -15910,7 +15910,7 @@
     "workbench.settings-web-service.preview-title": "{operation} · Persistent service preview",
     "workbench.settings-web-service.confirm-operation": "Confirm: {operation}",
     "workbench.agent-assistant-prompt.assistant-work-title.title": "Generate a title for new work",
-    "workbench.agent-assistant-prompt.assistant-work-title.purpose": "Generates a short title in the background from your first request to the Assistant. Titles you edit are never replaced.",
+    "workbench.agent-assistant-prompt.assistant-work-title.purpose": "Generates a short title in the background from your first request to the Assistant, and judges whether you will go on with it. Conversations you will go on with stay on the work items page. Titles you edit are never replaced.",
     "workbench.sharing.title": "Sharing",
     "workbench.sharing.role": "Project access",
     "workbench.sharing.viewer": "View",

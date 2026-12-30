@@ -132,7 +132,7 @@ export class ObservationLayer {
   }
 
   /** What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). */
-  objectTouches(caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since, about); }
+  objectTouches(caller: ActionCallContext, since: string, only?: { readonly about?: ActionSubject; readonly changed?: true }): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since, only); }
   /** What the person had before them in their project since a moment, for nobody but them. */
   objectViews(caller: ActionCallContext, since: string): Promise<ObjectView[]> { return readObjectViews({ env: this.options.env, writer: this.writer }, caller, since); }
 

@@ -499,6 +499,11 @@ export interface UiViewDeclaration {
   readonly settings_overview?: UiSettingsOverview<TextRef>;
   /** Request the public names of available MCP connections in a project's settings. */
   readonly settings_mcp_connections?: true;
+  /**
+   * `settings` views only: the platform puts the person's checks and hooks of the project's folders on this page (115-3). It draws and keeps them
+   * itself; the plugin's own page neither reads nor changes them, and they run for whichever AI works in the folder, this plugin enabled or not.
+   */
+  readonly settings_checks?: true;
   /** `settings` views only: the extra address parameters this page reads (BL-543). Omitted means the defaults only. */
   readonly settings_address?: UiSettingsAddressParamsDeclaration;
   /**
@@ -525,3 +530,10 @@ export interface UiSendCardOutcome { readonly status: "decided" | "declined" }
 export type UiGrantCardTarget = Omit<UiSendCardTarget, "drops">;
 /** `decided`: the person turned it on and the command ran; the plugin reads what stands from its own record. `declined`: not now, and nothing changed. */
 export type UiGrantCardOutcome = UiSendCardOutcome;
+/** A round of a conversation of the page's plugin, by the runtime's own ids: the platform reads which folder it worked in, and what waits there. */
+export interface UiChecksCardTarget { readonly session_id: string; readonly run_id: string }
+/**
+ * `none`: nothing of that folder's checks waits for the person. `on`: they turned some on, and what the round had changed has been checked since.
+ * `off`: they left them off. `go-on`: a step a check held back can go on now, because the person had the check run again or turned it off.
+ */
+export interface UiChecksCardOutcome { readonly status: "none" | "on" | "off" | "go-on" }

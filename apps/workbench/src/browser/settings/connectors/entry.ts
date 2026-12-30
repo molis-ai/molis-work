@@ -67,35 +67,44 @@ function bindDrafts(context: ConnectionPage) {
   box.querySelectorAll<HTMLDetailsElement>("[data-connector-advanced]").forEach((advanced) => {
     const service = detailOf(advanced)?.dataset.connectorDetail!;
     if (!service) return;
-    const save = () => {
-      for (const input of draftable(advanced)) if (input.dataset.prefilled && input.value !== input.dataset.prefilled) delete input.dataset.prefilled;
-      const changed = Object.fromEntries(
-        draftable(advanced)
-          .filter((input) => input.value !== initial(input) && input.value !== input.dataset.prefilled)
-          .map((input) => [draftId(input), bare(input.value)]),
-      );
-      remember(draftKey(service), Object.keys(changed).length ? changed : null);
+    const key = draftKey(service);
+    let pending = (box.dataset.setupId ? null : recalled<Record<string, string>>(key)) ?? {};
+    const note = Object.keys(pending).length ? template("draft") : null;
+    const save = (event?: Event) => {
+      const changed: Record<string, string> = {};
+      for (const input of draftable(advanced)) {
+        const id = draftId(input);
+        // A direct edit, including clearing the field, settles just that part of the old draft.
+        if (input === event?.target && Object.hasOwn(pending, id)) {
+          delete pending[id];
+          if (!Object.keys(pending).length) note?.remove();
+        }
+        if (input.dataset.prefilled && input.value !== input.dataset.prefilled) delete input.dataset.prefilled;
+        const value = pending[id] ?? input.value;
+        if (value !== initial(input) && value !== input.dataset.prefilled) changed[id] = bare(value);
+      }
+      remember(key, Object.keys(changed).length ? changed : null);
     };
     advanced.addEventListener("input", save);
     advanced.addEventListener("change", save);
-    const draft = recalled<Record<string, string>>(draftKey(service));
-    if (!draft || box.dataset.setupId) return;
-    const note = template("draft");
     if (!note) return;
     note.querySelector<HTMLElement>("[data-draft-resume]")!.addEventListener("click", () => {
       let first: Field | null = null;
-      for (const input of draftable(advanced))
-        if (Object.hasOwn(draft, draftId(input))) {
-          input.value = draft[draftId(input)];
-          expand(input);
-          first ||= input;
-        }
+      for (const input of draftable(advanced)) {
+        const id = draftId(input);
+        if (!Object.hasOwn(pending, id)) continue;
+        input.value = pending[id];
+        expand(input);
+        first ||= input;
+      }
+      pending = {};
       note.remove();
       advanced.open = true;
       first?.focus();
     });
     note.querySelector<HTMLElement>("[data-draft-drop]")!.addEventListener("click", () => {
-      remember(draftKey(service), null);
+      pending = {};
+      save();
       note.remove();
       advanced.querySelector("summary")?.focus();
     });

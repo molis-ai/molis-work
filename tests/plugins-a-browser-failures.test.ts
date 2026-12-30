@@ -187,6 +187,10 @@ class FakeElement extends FakeParentNode {
   getAttribute(name: string): string | null {
     return this.attrs.get(name.toLowerCase()) ?? null;
   }
+  toggleAttribute(name: string, force = !this.hasAttribute(name)) {
+    if (force) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return force;
+  }
   removeAttribute(name: string) {
     const key = name.toLowerCase();
     if (key === "class") this.classList.setFrom("");

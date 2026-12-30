@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import type { ActionError, ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkWebServiceDetection, MolisWorkWebServiceState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, unboundConfirmation, type ConfirmationAuthority } from "./errors.js";
@@ -213,9 +214,7 @@ export async function fileExists(filePath: string): Promise<boolean> {
 }
 
 export async function readReceipt(filePath: string): Promise<WebServiceReceipt | null> {
-  const text = await readTextOrNull(filePath);
-  if (!text) return null;
-  try { return JSON.parse(text) as WebServiceReceipt; } catch { return null; }
+  return parseJson<WebServiceReceipt | null>(await readTextOrNull(filePath), null);
 }
 
 export async function writeServiceFileAtomic(filePath: string, content: string, authority: ConfirmationAuthority = unboundConfirmation): Promise<Stats> {

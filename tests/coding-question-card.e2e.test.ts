@@ -277,7 +277,13 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   // Colours are read once every transition has finished, not halfway through one.
   const settle = () => waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
   const width = async (pixels: number) => {
-    await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: pixels < 768 ? 844 : 900, deviceScaleFactor: 1, mobile: pixels < 768 }, sessionId);
+    const touch = pixels === 390;
+    await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: touch ? 844 : 900, deviceScaleFactor: 1, mobile: touch }, sessionId);
+    // The cross-origin plugin frame has its own DevTools session and pointer media queries.
+    const pointer = { enabled: touch, maxTouchPoints: 1 };
+    await command("Emulation.setTouchEmulationEnabled", pointer, sessionId);
+    await opened.frameCommand("Emulation.setTouchEmulationEnabled", pointer);
+    await waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     await evaluate(`new Promise(resolve => { document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(resolve)); })`);
     await settle();
   };

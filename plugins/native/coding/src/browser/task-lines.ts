@@ -97,6 +97,17 @@ export function paintBoard(place: HTMLElement, html: string): void {
   place.dataset.drawn = html;
   const template = place.ownerDocument.createElement("template");
   template.innerHTML = html;
+  if (place.hasAttribute("data-coding-tasks")) {
+    // In the column the mark and the full step name share a line. The state stays beside elapsed time.
+    for (const mark of template.content.querySelectorAll(".mw-task-line:not([data-stage]) > .mw-task-mark")) {
+      const row = mark.parentElement!, label = mark.getAttribute("aria-label");
+      if (!label) continue;
+      const note = row.querySelector(".mw-task-line__note") ?? row.appendChild(place.ownerDocument.createElement("span"));
+      note.classList.add("mw-task-line__note", "mw-num");
+      if (note.textContent !== label) note.textContent = [label, note.textContent].filter(Boolean).join("  ");
+      mark.setAttribute("aria-hidden", "true");
+    }
+  }
   const next = template.content.firstElementChild, drawn = place.firstElementChild, lined = (board: Element | null) => board?.querySelector(":scope > [data-task]");
   if (!next || !drawn || !lined(next) || !lined(drawn)) {
     place.replaceChildren(...next ? [next] : []);

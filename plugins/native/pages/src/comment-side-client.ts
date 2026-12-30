@@ -3,7 +3,7 @@ import { make, readAllPages, statusOf } from "./browser/dom.js";
 import type { PagesHost } from "./browser/dom.js";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesCommentThread } from "./contract.js";
-import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -36,7 +36,7 @@ export interface CommentElements {
   ai: HTMLButtonElement; send: HTMLButtonElement;
   reload: HTMLButtonElement; new: HTMLButtonElement; reply: HTMLButtonElement; locate: HTMLButtonElement;
   error: HTMLElement; title: HTMLElement; threads: HTMLElement; quote: HTMLElement; messages: HTMLElement;
-  start: HTMLElement; picker: HTMLDetailsElement; count: HTMLElement; anchor: HTMLElement; detached: HTMLElement;
+  start: HTMLElement; quick: HTMLElement; picker: HTMLDetailsElement; count: HTMLElement; anchor: HTMLElement; detached: HTMLElement;
   replying: HTMLElement; preview: HTMLElement; shortcut: HTMLElement; failure: HTMLElement;
   run: HTMLElement; notes: HTMLElement; discussion: HTMLElement; scope: HTMLElement; unsaved: HTMLElement;
 }
@@ -58,10 +58,11 @@ interface CommentState {
   beforeScope: number;
 }
 
-function linkButton(label: string, fn: () => void): HTMLButtonElement {
+function linkButton(label: string, fn: () => void, glyph?: Parameters<typeof icon>[0]): HTMLButtonElement {
   const node = make("button", "mw-btn mw-btn--link");
   node.type = "button";
-  node.textContent = label;
+  if (glyph) node.innerHTML = icon(glyph);
+  node.append(label);
   node.addEventListener("click", fn);
   return node;
 }
@@ -109,6 +110,7 @@ function createCommentView(
       node.setAttribute("aria-pressed", String(node.dataset.commentMode === state.mode));
     }
     q("discussion").hidden = state.mode !== "comments" || !state.context;
+    q("quick").hidden = q("discussion").hidden;
     q("notes").hidden = state.mode !== "notes" || !state.context;
     q("form").hidden = state.mode !== "comments" || !state.context;
   };
@@ -116,14 +118,17 @@ function createCommentView(
     const thread = currentThread(), d = drafts.draft();
     const ready = !!state.context && state.loaded === state.context.object_ref.id;
     const quote = thread ? thread.anchor.kind === "text" && thread.anchor.excerpt : d.anchor?.kind === "text" && d.excerpt;
-    q("start").hidden = !ready;
     // A failed send can leave more than one unsent comment for the same target.
     const id = state.context?.object_ref.id;
     const pending = id && drafts.selections[id]?.pending;
     const others = pending ? Object.keys(pending).filter(key => key !== state.active && pending[key] === pending[state.active]) : [];
     const count = state.threads.length + others.length;
     q("start").setAttribute("data-empty", String(!count && !quote));
-    q("picker").hidden = !count;
+    const single = ready && count === 1 && !!thread;
+    const place = q(single ? "quick" : "start"), add = q("new");
+    if (add.parentElement !== place) place.append(add);
+    q("start").hidden = !ready || single;
+    q("picker").hidden = !count || single;
     q("count").textContent = String(count);
     q("threads").replaceChildren();
     for (const item of state.threads) {
@@ -153,7 +158,7 @@ function createCommentView(
         : message.author === "annotation" ? "pages.comments.annotation" : "pages.comments.me");
       time.textContent = uiText.text("common.generated.formatted", { value: dateArg(message.created_at, "time") });
       time.dateTime = message.created_at;
-      head.append(name, time, linkButton(uiText.text("pages.comments.reply"), () => actions.changeReply(message.message_id)));
+      head.append(name, time, linkButton(uiText.text("pages.comments.reply"), () => actions.changeReply(message.message_id), "undo"));
       article.append(head);
       const original = message.reply_to && originals.get(message.reply_to);
       if (original) {

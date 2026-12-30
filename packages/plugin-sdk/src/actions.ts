@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./digest.js";
 import { type ActionDelegationEffect, type ActionDelegationExtraction, type ActionMetadata, ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference, type InferActionInput, ACCOUNT_READ_AUDIENCES, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionAccountClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -264,7 +264,7 @@ export function isExactAction(view: Pick<ActionView, "capability_id" | "provider
 export function sha256Json(value: unknown): string {
   const json = JSON.stringify(value);
   if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
-  return createHash("sha256").update(json).digest("hex");
+  return sha256Hex(json);
 }
 
 /** SHA-256 of a value's canonical JSON text, so key order does not matter. `"null"` writes an unsupported scalar as `null`; `"omit"` leaves it out
@@ -272,7 +272,7 @@ export function sha256Json(value: unknown): string {
 export function sha256CanonicalJson(value: unknown, unsupported: "null" | "omit" = "null"): string {
   const json = canonicalJsonText(value, unsupported);
   if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
-  return createHash("sha256").update(json).digest("hex");
+  return sha256Hex(json);
 }
 
 /** Assert that `caller` is the direct local person (never delegated, never a plugin/runtime/judgment call); throws `actions.forbidden` otherwise. */

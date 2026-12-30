@@ -1,5 +1,5 @@
 import { textRefProblems } from "./ui/text-lookup.js";
-import { isRecord } from "./json-value.js";
+import { isNonBlankText as words, isRecord } from "./json-value.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_RAILS, type UiIconDeclaration, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ICON_NAMES } from "./ui/html.js";
@@ -12,7 +12,6 @@ import { isSafePackagedSvgPath } from "./ui/svg-sanitize.js";
 // (`stage_data`) the view's that opens the stage, under the same rule (T-133).
 // Returns every problem and never throws, appended after the older view checks.
 
-const words = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const GROUPS: ReadonlySet<string> = new Set(UI_VIEW_GROUPS);
 const RAILS: ReadonlySet<string> = new Set(UI_VIEW_RAILS);
 // T-362 (BL-543, S-47): a settings page's own address parameters. The default (`project`) and the shell's entry parameters

@@ -119,12 +119,14 @@ export async function openCodingItem(page: Page, itemId: string) {
   s.changeItem = "";
   const prefix = "/artifacts/versions/";
   if (!itemId.startsWith(prefix)) {
-    await select(page, itemId);
-    if (ticket === s.itemTicket) {
+    // Switching sessions closes the old readers in load. On the same tab, close them before
+    // waiting too: the person can already be looking at a new change when the read finishes.
+    if (itemId === s.current) {
       closeReport(page);
       changeReview.close();
-      sayName(page, itemId);
     }
+    await select(page, itemId);
+    if (ticket === s.itemTicket) sayName(page, itemId);
     return;
   }
   const uuid = itemId.slice(prefix.length);
@@ -203,6 +205,7 @@ export function renderRuns(page: Page, runs: readonly RunView[], all: readonly R
   holdPlace(page, () => {
     welcome(page, all, placeOpening(page, all));
     for (const run of runs) drawRun(page, blockOf(page, run, all), run, all);
+    page.refs.refreshFileChecks(runs);
     renderCommandRows(page, all);
     renderNextSteps(page, all);
     renderOutcomes(page, all);

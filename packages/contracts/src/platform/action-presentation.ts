@@ -495,10 +495,15 @@ export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "
   return { ...rest, next_cursor: null, truncated: input.truncated === true, ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}) };
 }
 
+/** Stable key for one action subject. Keep kind and id separate even when either contains delimiters. */
+export function actionSubjectKey(subject: ActionSubject): string {
+  return JSON.stringify([subject.kind, subject.id]);
+}
+
 /** Each object once, in the order first named. */
 function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
   const seen = new Set<string>();
-  return subjects.filter(subject => { const key = JSON.stringify([subject.kind, subject.id]); if (seen.has(key)) return false; seen.add(key); return true; })
+  return subjects.filter(subject => { const key = actionSubjectKey(subject); if (seen.has(key)) return false; seen.add(key); return true; })
     .map(({ kind, id }) => ({ kind, id }));
 }
 

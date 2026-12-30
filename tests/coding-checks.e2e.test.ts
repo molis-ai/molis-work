@@ -12,6 +12,7 @@ import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -75,6 +76,14 @@ test("115-3: a repository's checks are asked about after the round and looked at
     assert.equal(await frame.evaluate("document.querySelector('[data-coding-checks]').childElementCount"), 0, "the page holds only the empty place");
     assert.deepEqual((await adapter.read(first)).checks, { runs: [], unseen: 1 });
     await shot("asked");
+    // The reader stays open beside the conversation while the repository catches up with this finished turn.
+    await page.viewport(1660, 860);
+    const say = pageTextForPacks(lang, [shippedPagePack("coding", lang)]);
+    const evidence = "document.querySelector('[data-coding-verdict] .coding-verdict-evidence')?.innerText";
+    const pending = say("coding.checks.unseen", { count: 1 }), failed = say("coding.checks.failed", { name: "Page rules" });
+    await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
+    await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
+    await frame.evaluate("document.querySelector('[data-coding-checks]').scrollIntoView({ block: 'nearest' })");
     // A script cannot press it for the person: only a real press on the whole card, once it has been there to be read, turns anything on.
     await page.evaluate(`document.querySelector('${control("decide:all")}').click()`);
     assert.deepEqual((await list()).checks.map(row => row.on), [false]);
@@ -86,6 +95,13 @@ test("115-3: a repository's checks are asked about after the round and looked at
       .catch(async cause => { throw new Error(JSON.stringify({ card: await page.evaluate(`document.querySelector('${area}')?.innerText ?? null`), round: (await adapter.read(first)).checks, on: (await list()).checks.map(row => row.on) }), { cause }); });
     const caught = (await adapter.read(first)).checks!;
     assert.deepEqual([caught.unseen, caught.runs.map(run => [run.display_name, run.state, run.files])], [undefined, [["Page rules", "failed", ["src/cap.ts"]]]]);
+    await frame.waitFor(`${evidence}?.includes(${JSON.stringify(failed)})`, 30_000);
+    assert.ok(!(await frame.evaluate<string>(evidence)).includes(pending));
+    await frame.click("[data-review-do=accepted]");
+    await frame.waitFor("document.querySelector('[data-review-do=revisit]')?.checkVisibility()", 30_000);
+    assert.ok((await frame.evaluate<string>(evidence)).includes(failed));
+    await frame.click("[data-coding-change-close]");
+    await page.viewport(1280, 860);
     await shot("caught-up");
 
     // The person's own check that cannot run holds the step; the card says why, and turning it off there lets the AI go on.
@@ -102,5 +118,32 @@ test("115-3: a repository's checks are asked about after the round and looked at
     for (let wait = 0; !(await written()); wait += 1) { assert.ok(wait < 300, "the step went on"); await new Promise(resolve => setTimeout(resolve, 100)); }
     assert.deepEqual((await list()).checks.map(row => [row.display_name, row.on]).sort(), [["Page rules", true], ["Release guard", false]]);
     await shot("went-on");
+  } finally { await browser.close(); }
+});
+
+test("Coding settings: opening and cancelling a check returns focus without saving a command", { timeout: 120_000 }, async t => {
+  const home = await codingProductHost(t, () => cogniaModelResponse("OK"));
+  const project = home.project.project_id;
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 860);
+    await page.command("Page.navigate", { url: `${home.origin}/settings/${CODING_PLUGIN_ID}?project=${project}` });
+    const add = '[data-checks] [data-checks-act="new"]';
+    await page.wait(`document.querySelector('${add}')?.checkVisibility()`);
+    for (const width of [1280, 390]) {
+      if (width === 390) await page.viewport(width, 800);
+      await page.click(add);
+      await page.wait(`document.activeElement.matches('[data-checks-list] [data-checks-field="command"]')`);
+      assert.equal(await page.evaluate("document.activeElement.value"), "");
+      await page.command("Input.insertText", { text: "pnpm typecheck" });
+      assert.equal(await page.evaluate("document.activeElement.value"), "pnpm typecheck");
+      await page.click('[data-checks] [data-checks-act="cancel"]');
+      await page.wait(`document.activeElement.matches('${add}') && !document.querySelector('[data-checks-form]')`);
+      const result = await home.call<{ checks: unknown[] }>(project, "/api/agent/checks");
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.checks, [], `cancel at ${width}px did not add a check`);
+    }
   } finally { await browser.close(); }
 });

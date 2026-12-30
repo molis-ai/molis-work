@@ -1,3 +1,4 @@
+import { isPositiveSafeInteger as integer } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { actionReferenceOf, canonicalJsonText, isRecord, extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
@@ -114,7 +115,6 @@ export interface StoredDelegationState extends AgentDelegationState {
   readonly resumable?: { readonly mode: AgentDelegationMode | null };
 }
 
-const integer = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 export const delegationModeRank = (mode: AgentDelegationMode): number => ({ automatic: 0, confirm: 1, "read-only": 2 })[mode];
 

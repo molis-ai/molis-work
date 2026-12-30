@@ -1,11 +1,11 @@
 {
   "revision": "287429f8df831ae4d928f558fa92df163b1c9d7e",
-  "generatedAt": "2026-12-30T12:45:44Z",
+  "generatedAt": "2026-12-30T12:48:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
-    "next": 2,
-    "ready": 7,
+    "active": 4,
+    "next": 3,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,20 +13,21 @@
   "groups": {
     "active": [
       "114-2",
-      "115-4"
+      "115-4",
+      "118-5",
+      "122-4"
     ],
     "next": [
       "114-4",
-      "115-5"
+      "115-5",
+      "118-6"
     ],
     "ready": [
       "57",
       "114-3",
       "115-12",
       "116-4",
-      "117-5",
-      "118-5",
-      "122-4"
+      "117-5"
     ],
     "design": [],
     "check": [],
@@ -7091,15 +7092,19 @@
       "batch": "118",
       "title": "个人事务与每日简报场景包",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4716"
+      ],
+      "openPrs": [
+        "4716"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4716 lane/118-5-personal-day",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7385,15 +7390,19 @@
       "batch": "122",
       "title": "主线整体验收",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4717"
+      ],
+      "openPrs": [
+        "4717"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4717 lane/122-4-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8735,7 +8744,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 118-5",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

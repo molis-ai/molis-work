@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, assertAuthorityThenCheckAbort, requireSynchronous, type ActionDefinition, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionDefinition, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -45,7 +45,8 @@ export const promptsActions = {
   }, async (entry, input, caller) => {
     const by = promptEditor(caller, entry.permissions);
     await caller.beforeEffect();
-    assertAuthorityThenCheckAbort(caller);
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
     return { prompt: entry.definitions.prompts.save(input.key, input.body, by, entry.locale) };
   }),
   reset: promptsDoor.define({
@@ -58,7 +59,8 @@ export const promptsActions = {
   }, async (entry, input, caller) => {
     const by = promptEditor(caller, entry.permissions);
     await caller.beforeEffect();
-    assertAuthorityThenCheckAbort(caller);
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
     return { prompt: entry.definitions.prompts.reset(input.key, by, entry.locale) };
   }),
 };

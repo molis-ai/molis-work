@@ -264,12 +264,6 @@ export function providerWord(readers: (owner: string) => PluginTextReader | null
   return resolveManifestText(system ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(provider), original, ref, manifestWordResolver(reader, locale));
 }
 
-export function displayPacks(source: PluginTextReader, locale: string) {
-  const def = source.pack(source.default);
-  const sel = locale !== source.default ? source.pack(locale) : null;
-  return [...(def ? [def] : []), ...(sel && sel !== def ? [sel] : [])];
-}
-
 /**
  * Resolves an action provider's localized display title (`title_text`, plus optional `title_args` whose own
  * `OwnedTextRef` values come from each argument's owner — e.g. a plugin's `name_text` for `{plugin}`), falling back
@@ -285,6 +279,11 @@ export function resolveActionProviderTitle(
   const ref = provider.title_text;
   if (!ref) return provider.title;
   const locale = options.locale ?? activeLocale() ?? textScope().locale ?? DEFAULT_WEB_LOCALE;
+  const packs = (source: PluginTextReader) => {
+    const def = source.pack(source.default);
+    const sel = locale !== source.default ? source.pack(locale) : null;
+    return [...(def ? [def] : []), ...(sel && sel !== def ? [sel] : [])];
+  };
   const resolveRef = (target: OwnedTextRef, fallback: string): string => {
     if ("literal" in target) return target.literal;
     const reader = target.owner === workbenchPlatformText.owner
@@ -292,8 +291,8 @@ export function resolveActionProviderTitle(
       : options.readerForOwner?.(target.owner) ?? null;
     if (!reader && !target.key.startsWith(`${SHARED_OWNER}.`)) return target.fallback ?? fallback;
     const combined = !reader || reader.owner === workbenchPlatformText.owner
-      ? displayPacks(workbenchPlatformText, locale)
-      : [...displayPacks(reader, locale), ...displayPacks(workbenchPlatformText, locale)];
+      ? packs(workbenchPlatformText)
+      : [...packs(reader), ...packs(workbenchPlatformText)];
     return createTextReader({ locale, packs: combined }).text({ ...target, fallback: target.fallback ?? fallback });
   };
   const titleArgs = provider.title_args;

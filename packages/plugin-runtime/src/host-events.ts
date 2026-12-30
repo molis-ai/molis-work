@@ -108,10 +108,16 @@ export class PluginHostEvents {
     let queued = 0;
     for (const pluginId of this.#lifecycle.enabledPluginIds()) {
       const owns = (this.#lifecycle.manifest(pluginId)?.actions ?? []).some(definition => isSubjectReader(definition.action) && definition.action.subject_kinds.includes(subjectKind));
-      const installation = this.#lifecycle.installation(pluginId);
-      if (owns && installation && this.notify({ plugin_id: pluginId, install_id: installation.install_id }, input)) queued += 1;
+      if (owns && this.notifyPlugin(pluginId, input)) queued += 1;
     }
     return queued;
+  }
+
+  /** Queue one addressed host event for whichever installation of that plugin runs here now. False when none can take it. */
+  notifyPlugin(pluginId: string, input: HostEventInput): boolean {
+    this.#type(input, "addressed");
+    const installation = this.#lifecycle.installation(pluginId);
+    return installation !== undefined && this.notify({ plugin_id: pluginId, install_id: installation.install_id }, input);
   }
 
   /**

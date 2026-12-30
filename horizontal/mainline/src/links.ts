@@ -57,7 +57,7 @@ function ringOf(orders: readonly StoredLink[], first: string, then: string): Sto
 
 const OF_TWO = "((item_a = ? AND item_b = ?) OR (item_a = ? AND item_b = ?))";
 const twice = ({ a, b }: Pick<BareRelation, "a" | "b">) => [a, b, b, a] as const;
-export const relationChanged = () => mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+const changedSince = () => mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
 
 /** What is in no one's way any more: not among the groups, as this write finds them. */
 function openIn({ db, actorId, projectId }: LinkScope): ReadonlySet<string> {
@@ -77,7 +77,7 @@ export function writeLink(scope: LinkScope, relation_id: string, relation: BareR
     if (!across) {
       const present = new Set((db.prepare("SELECT item_id FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id IN (?, ?)").all(actorId, projectId, relation.a, relation.b) as { item_id: string }[]).map(row => row.item_id));
       const arranged = openIn(scope), stands = (item: string) => arranged.has(item) && open(item), both = [relation.a, relation.b];
-      if (!both.every(item => present.has(item)) || (first !== null || relation.joined) && !both.every(stands)) throw relationChanged();
+      if (!both.every(item => present.has(item)) || (first !== null || relation.joined) && !both.every(stands)) throw changedSince();
       if (first !== null) {
         const then = other(relation, first), ring = ringOf(readLinks(scope).filter(link => link.first !== null && pairOf(link.relation) !== pairOf(relation)), first, then), keeps = ({ relation: { a, b } }: StoredLink) => stands(a) && stands(b);
         if (ringOf(ring.filter(keeps), first, then).length) throw mainlineErrors.relation_circular("The order would make a matter wait for itself", { key: "workbench.mainline.error.relation-circular" });

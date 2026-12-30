@@ -7,7 +7,7 @@ import { boundReferenceKinds, type ReferenceKindsFor, pluginReferenceKinds, proj
 import { agentRegistration } from "./agent-definitions/agent-definitions.js";
 import { bindAgentDisplayWords, promptWords } from "./agent-definitions/display-words.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { localOwnerContext } from "./local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 
@@ -29,7 +29,7 @@ export function referenceKindsPort(localHost: HostPersonEntry, homeDirectory: st
     if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID) return [];
     const reference = localHost.projects().find(row => row.project_id === owner.project_id && row.state !== "closing");
     if (!reference) return [];
-    const views = await localHost.actionClient(reference).discover(await localOwnerContext(localHost, reference));
+    const views = await localHost.actionClient(reference).discover(await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS));
     const shown = new Set(effectivePluginManifests(owner.project_id, homeDirectory).map(manifest => manifest.plugin_uuid));
     return projectReferenceKinds(views, shown);
   };

@@ -3,10 +3,11 @@ import type { AutomaticReadResult, AutomaticRow } from "@molis-ai/molis-work-con
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem, ScheduleTaker } from "../manifest.js";
 import { createScheduleEditor, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
-import { nextMorning, renderDetail, renderHead, renderList, renderOther, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
+import { renderDetail } from "./detail.js";
+import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 const PAGE = 100;
@@ -33,6 +34,7 @@ function createScheduleLoader(
   call: <O>(capability: ScheduleAction, input: unknown) => Promise<O>,
   fail: (error: unknown) => void,
   paint: () => void,
+  readTakers: () => Promise<void>,
 ) {
   let reads = 0, asks = 0, otherReads = 0;
   /**
@@ -51,7 +53,11 @@ function createScheduleLoader(
   const otherOf = (id: string | null): AutomaticRow | undefined => id === null ? undefined : state.others.find(row => rowKey(row) === id);
   const read = async (id: string): Promise<ScheduleItem | null> => {
     const asked = ++asks;
-    try { return newest(id, asked, (await call<{ item: ScheduleItem }>("schedule.tasks.get", { id })).item); }
+    try {
+      const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.get", { id });
+      if (item.hand_to && state.open === id && !state.draft) await readTakers();
+      return newest(id, asked, item);
+    }
     catch (error) { if ((error as Failure).code === "schedule.not_found") return newest(id, asked, null); throw error; }
   };
   /** Reads the table again, as far as it is shown, and the open row. A later read's answer is not drawn over by an earlier one's. */
@@ -70,7 +76,7 @@ function createScheduleLoader(
       if (turn !== reads || signal.aborted) return;
       for (const [id, held] of said) if (held.asked < asked) said.delete(id);
       Object.assign(state, { load: "ready", error: null, items: items.flatMap(item => (said.has(item.id) ? said.get(item.id)!.item : item) ?? []), next, modelReady: ready });
-      if (open && state.open === open) { state.detail = detail; if (!detail) state.open = null; }
+      if (open && state.open === open) { state.readError = null; state.detail = detail; if (!detail) state.open = null; }
     } catch (error) {
       if (turn !== reads || signal.aborted || isAbort(error)) return;
       if (state.load === "ready") { fail(error); return; }
@@ -98,7 +104,7 @@ function createScheduleLoader(
 function bindScheduleEvents(
   host: ScheduleHost,
   page: HTMLElement,
-  list: HTMLElement,
+  main: HTMLElement,
   panel: HTMLElement,
   state: ScheduleState,
   work: ReturnType<typeof createPageWork>,
@@ -106,9 +112,9 @@ function bindScheduleEvents(
   run: (task: () => Promise<unknown> | unknown) => void,
   editor: ReturnType<typeof createScheduleEditor>,
   loader: ReturnType<typeof createScheduleLoader>,
+  paint: () => void,
   paintPanel: () => void,
   open: (id: string | null, quiet?: boolean) => Promise<boolean>,
-  inView: () => void,
   change: (capability: ScheduleAction, input: unknown, done?: string) => Promise<void>,
   goThere: (row: AutomaticRow) => void,
   stopOther: (row: AutomaticRow) => Promise<void>,
@@ -118,12 +124,29 @@ function bindScheduleEvents(
   letGo: (item: ScheduleItem) => Promise<void>,
 ): void {
   const { root, scope } = host;
-  const [, clearEditor, readForm, , write, begin, readSentence, byHand, agree, save] = editor;
-  const [, , otherOf, , load, loadOthers] = loader;
+  const [, clearEditor, readForm, , write, begin, readSentence, agree, save] = editor;
+  const [, , otherOf, read, load, loadOthers] = loader;
+  // A refresh or a switch from history can replace the pressed button before the run is acknowledged.
+  const starting = new Set<string>();
+  const switchRuns = (history: boolean) => {
+    state.history = history;
+    state.expanded = null;
+    paintPanel();
+  };
+  const ask = (title: string, body: string, confirmLabel: string) =>
+    host.confirm({ title, body, confirmLabel, cancelLabel: uiText.text("schedule.action.cancel") });
   const ACTS: Record<string, (button: HTMLButtonElement) => Promise<unknown> | void> = {
     new: () => begin(),
+    manual: () => write(null),
+    search: () => {
+      const field = main.querySelector<HTMLInputElement>("[data-schedule-search]")!;
+      if (main.toggleAttribute("data-search")) field.focus();
+      else { field.value = ""; state.query = ""; paint(); }
+    },
+    latest: () => switchRuns(false),
+    history: () => switchRuns(true),
     yes: button => work.press(button, agree),
-    "by-hand": () => byHand(),
+    "by-hand": () => write(null),
     edit: () => state.detail ? write(state.detail) : undefined,
     close: () => open(null),
     back: () => open(state.open),
@@ -131,40 +154,79 @@ function bindScheduleEvents(
     more: button => work.press(button, () => load(true)),
     model: () => chooseModel(),
     again: button => work.press(button, loadOthers),
-    hold: button => work.press(button, () => holdAll(nextMorning())),
+    hold: async () => {
+      const until = nextMorning();
+      if (await ask(uiText.text("schedule.hold.confirm"), uiText.text("schedule.hold.body"), uiText.text("schedule.hold.pause"))) await holdAll(until);
+    },
     release: button => work.press(button, () => holdAll(null)),
     there: () => { const row = otherOf(state.open); if (row) goThere(row); },
-    "stop-other": button => { const row = otherOf(state.open); return row && work.press(button, () => stopOther(row)); },
+    "stop-other": async () => {
+      const row = otherOf(state.open);
+      if (row?.stop && await ask(uiText.text("schedule.stop.title", { title: row.title }), uiText.text("schedule.stop.body", { name: row.origin.title }), uiText.text("schedule.other.stop"))) await stopOther(row);
+    },
     run: button => {
       const item = state.detail!;
-      if (!state.modelReady) { host.showToast(uiText.text("schedule.no-model.before-run")); return; }
-      return work.press(button, () => change("schedule.tasks.run", { id: item.id }, uiText.text("schedule.run.started")));
+      if (starting.has(item.id)) return;
+      return work.press(button, async () => {
+        if (!await ask(uiText.text("schedule.run.confirm", { title: item.title }), uiText.text(item.hand_to ? "schedule.detail.after-handed" : "schedule.run.once"), uiText.text("schedule.action.run-now")) || state.open !== item.id) return;
+        starting.add(item.id);
+        try {
+          // The task or its designated plugin can change in another window during confirmation.
+          const current = await read(item.id);
+          if (state.open !== item.id) return;
+          if (current?.updated_at !== item.updated_at || JSON.stringify(current.hand_to) !== JSON.stringify(item.hand_to)) {
+            host.showToast(uiText.text("schedule.run.changed"));
+            return load();
+          }
+          switchRuns(false);
+          await change("schedule.tasks.run", { id: item.id }, uiText.text("schedule.run.started"));
+        } finally { starting.delete(item.id); }
+      });
     },
     on: button => work.press(button, () => change("schedule.tasks.enabled", { id: state.detail!.id, enabled: true })),
-    off: button => work.press(button, () => change("schedule.tasks.enabled", { id: state.detail!.id, enabled: false }, uiText.text("schedule.state.turned-off"))),
+    off: async () => {
+      const item = state.detail!;
+      if (await ask(uiText.text("schedule.stop.title", { title: item.title }), uiText.text("schedule.stop.own"), uiText.text("schedule.action.turn-off")) && state.open === item.id)
+        await change("schedule.tasks.enabled", { id: item.id, enabled: false }, uiText.text("schedule.state.turned-off"));
+    },
     delete: () => remove(state.detail!),
     let: () => letGo(state.detail!),
   };
-  // Another plugin has other folders, so the field for them is drawn again.
-  panel.addEventListener("change", event => { if (state.draft && (event.target as Element).matches('[name="hand"]')) { readForm(); paintPanel(); } }, { signal: scope.signal });
+  panel.addEventListener("change", event => {
+    if (state.draft && (event.target as Element).matches('[name="hand"]')) { readForm(); paintPanel(); }
+  }, { signal: scope.signal });
+  page.addEventListener("input", event => {
+    if (!(event.target instanceof HTMLInputElement) || !event.target.hasAttribute("data-schedule-search")) return;
+    state.query = event.target.value;
+    paint();
+    main.scrollTop = 0;
+  }, { signal: scope.signal });
+  page.querySelector("dialog")!.addEventListener("cancel", event => {
+    event.preventDefault();
+    run(() => open(state.open));
+  }, { signal: scope.signal });
   page.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
     if (!button) return;
-    const { scheduleRow, scheduleAct, scheduleWork, scheduleMode } = button.dataset;
-    if (scheduleRow) run(async () => { const opens = state.open !== scheduleRow; await open(opens ? scheduleRow : null); if (opens) inView(); });
+    const { scheduleRow, schedulePick, scheduleStep, scheduleFilter, scheduleExpand, scheduleAct, scheduleWork, scheduleMode } = button.dataset;
+    const menu = button.closest<HTMLElement>(":popover-open");
+    if (menu) menu.hidePopover();
+    if (scheduleRow || schedulePick) run(() => open(scheduleRow || schedulePick!));
+    else if (scheduleStep) {
+      const rows = linesOf(state), index = rows.findIndex(line => line.key === state.open), next = rows[index + Number(scheduleStep)];
+      if (index !== -1 && next) run(() => open(next.key));
+    }
+    else if (scheduleFilter) { state.filter = scheduleFilter as ScheduleState["filter"]; paint(); main.scrollTop = 0; }
+    else if (scheduleExpand) { state.expanded = state.expanded === scheduleExpand ? null : scheduleExpand; paintPanel(); }
     else if (scheduleAct) run(() => ACTS[scheduleAct]?.(button));
     else if (scheduleWork) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: scheduleWork } }));
     else if (scheduleMode && state.draft) { readForm(); state.draft.mode = scheduleMode as Draft["mode"]; paintPanel(); }
   }, { signal: scope.signal });
   panel.addEventListener("submit", event => { event.preventDefault(); run(state.sentence ? readSentence : save); }, { signal: scope.signal });
   page.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || event.defaultPrevented || ime.isActive(event) || !(state.draft || state.sentence || state.open)) return;
+    if (event.key !== "Escape" || event.defaultPrevented || ime.isActive(event) || !state.open || state.draft || state.sentence || page.querySelector(":popover-open")) return;
     event.preventDefault();
-    const id = state.open;
-    run(async () => {
-      await open(null);
-      if (!state.draft) (id ? list.querySelector<HTMLElement>(`[data-schedule-row="${CSS.escape(id)}"]`) : page.querySelector<HTMLElement>('[data-schedule-act="new"]'))?.focus();
-    });
+    run(() => open(null));
   }, { signal: scope.signal });
   root.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | null>).detail, id = detail?.itemId;
@@ -172,53 +234,60 @@ function bindScheduleEvents(
     event.preventDefault();
     run(async () => {
       if (!await open(id, detail?.quiet === true)) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-      else inView();
     });
   }, { signal: scope.signal });
   scope.own(host.onRefresh(async (event: RefreshEvent) => { await Promise.all([load(false, event.signal), loadOthers()]); }));
   scope.own(() => clearEditor());
 }
 
-/**
- * The Schedule page: one table of what the project does by itself, Schedule's own and everybody else's (`schedule.others.read`), and in it the row
- * that is open or being changed. Its own are read and written through its own actions; another's is stopped here and changed at its owner's.
- * What a run answered is the conversation's: the page opens it and shows none of it.
- */
+/** One scroll position for the task list, another for the active task. The editor stays mounted through refreshes. */
 export function scheduleClient(host: ScheduleHost): void {
   host.bindDirectoryPage?.({ capability_id: "schedule.directory.list", title: globalThis.t.text("schedule.directory.name") });
   const { root, scope } = host;
   root.dataset.stageCustomLayout = "";
-  mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page><div class="sch-main" data-schedule-main><div data-schedule-head></div><section class="sch-new" data-schedule-new></section><div data-schedule-list></div></div></div>` });
-  const page = root.querySelector<HTMLElement>("[data-schedule-page]")!, [main, head, fresh, list] = ["main", "head", "new", "list"].map(name => page.querySelector<HTMLElement>(`[data-schedule-${name}]`)!) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
-  // What is open is one element, put where it belongs: in its row of the table, or above the table for a new one.
-  const panel = Object.assign(document.createElement("div"), { className: "sch-panel" });
-  const state: ScheduleState = { load: "loading", error: null, items: [], next: null, modelReady: true, others: [], othersRead: false, unread: null, heldUntil: null, open: null, detail: null, draft: null, sentence: null, takers: null, takersUnread: false, asking: null };
+  mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page>
+    <div class="sch-main" data-schedule-main><div data-schedule-head></div><div data-schedule-list></div></div>
+    <article class="sch-open" data-schedule-slot hidden></article>
+    <dialog class="mw-dialog sch-box" aria-labelledby="sch-editor-title"><header><h2 id="sch-editor-title"></h2>${renderButton({ label: uiText.text("schedule.sentence.close"), variant: "ghost", iconOnly: true, icon: "x", attrs: { "data-schedule-act": "back" } })}</header><div class="sch-model"></div><div class="sch-panel"></div></dialog>
+  </div>` });
+  const page = root.querySelector<HTMLElement>("[data-schedule-page]")!;
+  const main = page.querySelector<HTMLElement>("[data-schedule-main]")!, head = page.querySelector<HTMLElement>("[data-schedule-head]")!;
+  const list = page.querySelector<HTMLElement>("[data-schedule-list]")!, article = page.querySelector<HTMLElement>("[data-schedule-slot]")!;
+  const dialog = page.querySelector("dialog")!, panel = dialog.querySelector<HTMLElement>(".sch-panel")!;
+  const state: ScheduleState = {
+    load: "loading", error: null, items: [], next: null, modelReady: true, others: [], othersRead: false, unread: null, heldUntil: null,
+    takers: null, takersUnread: false, asking: null,
+    filter: "all", query: "", history: false, expanded: null, selected: null, open: null, detail: null, draft: null, sentence: null,
+  };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);
   ime.bind(page, scope.signal);
-  let shown: unknown = null;
+  let shown: unknown = null, listTop = 0;
 
   const fail = (error: unknown) => toastFailure(error, uiText.text("schedule.error.action"));
   const run = (task: () => Promise<unknown> | unknown) => { void Promise.resolve().then(task).catch(fail); };
   const call = createScheduleCaller(host);
 
   const drawn = new WeakMap<Element, string>();
-  function place(): void {
-    const at = state.sentence || state.draft && !state.draft.id ? fresh : list.querySelector<HTMLElement>("[data-schedule-slot]");
-    if (!at) panel.remove();
-    else if (panel.parentElement !== at) at.append(panel);
-  }
-  function draw(box: HTMLElement, html: string): boolean {
-    if (drawn.get(box) === html) return false;
-    const active = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null, inside = active && panel !== box && panel.contains(active);
-    const key = active && ["data-schedule-row", "data-schedule-act", "data-schedule-mode", "name"].map(name => active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name)!)}"]` : "").find(Boolean);
-    const { scrollTop } = main;
+  function draw(box: HTMLElement, html: string, revision = html): boolean {
+    if (drawn.get(box) === revision) return false;
+    const active = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
+    const key = active && Array.from(active.attributes).find(attr => attr.name === "name" || attr.name.startsWith("data-schedule-"));
+    const scroller = box === article ? article : main;
+    const { scrollTop } = scroller;
+    const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
     box.innerHTML = html;
-    drawn.set(box, html);
+    drawn.set(box, revision);
     window.molisEnhanceDateInputs?.(box);
-    if (box === list) place();
-    main.scrollTop = scrollTop;
-    if (inside) active.focus({ preventScroll: true });
-    else if (key) box.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
+    scroller.scrollTop = scrollTop;
+    if (box === head) {
+      const input = box.querySelector<HTMLInputElement>("[data-schedule-search]");
+      if (input) input.value = state.query;
+    }
+    if (key) {
+      const next = box.querySelector<HTMLElement>(`[${key.name}="${CSS.escape(key.value)}"]`);
+      next?.focus({ preventScroll: true });
+      if (selection && next instanceof HTMLInputElement && next.type === "search") next.setSelectionRange(selection[0] ?? 0, selection[1] ?? 0);
+    }
     return true;
   }
   function showError(slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void): void {
@@ -226,24 +295,33 @@ export function scheduleClient(host: ScheduleHost): void {
     slot.hidden = !error;
     if (error) molisWorkRequest.show(slot, error, fallback, retry ? { retry, retry_save: retry } : undefined);
   }
-  const inView = () => panel.closest("li")?.scrollIntoView({ block: "nearest" });
+  const inView = () => { article.scrollTop = 0; };
   function paintPanel(): void {
-    const { draft, detail, sentence } = state;
-    place();
+    const { draft, sentence } = state;
     if ((draft ?? sentence) !== shown) { drawn.delete(panel); shown = draft ?? sentence; panel.inert = false; }
-    if (!draft) {
-      clearEditor();
-      const other = state.others.find(row => rowKey(row) === state.open);
-      draw(panel, sentence ? renderSentence(sentence, state) : other ? renderOther(other) : detail ? renderDetail(detail, state) : "");
-      if (sentence) showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text("schedule.sentence.failed"), () => run(readSentence));
+    if (!draft) clearEditor();
+    if (draft || sentence) {
+      dialog.querySelector("h2")!.textContent = uiText.text(draft?.id ? "schedule.form.edit" : "schedule.action.new");
+      draw(dialog.querySelector<HTMLElement>(".sch-model")!, draft ? renderNoModel(state) : "");
+      if (draft) paintDraft(draft);
+      else if (sentence) {
+        draw(panel, renderSentence(sentence, state));
+        showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text(sentence.read ? "schedule.error.save" : "schedule.sentence.failed"), () => run(sentence.read ? agree : readSentence));
+      }
+      if (!dialog.open) dialog.showModal();
       return;
     }
-    paintDraft(draft);
+    if (dialog.open) { dialog.close(); draw(panel, ""); draw(dialog.querySelector<HTMLElement>(".sch-model")!, ""); }
+    draw(article, state.open ? renderDetail(state, otherOf(state.open)) : "");
+    if (state.open) showError(article.querySelector("[data-schedule-error]"), state.readError, uiText.text("schedule.error.load"), () => run(() => open(state.open)));
   }
   function paint(): void {
+    if (!state.items.length && !state.others.length && !state.next && state.load === "ready" && !state.unread) { state.query = ""; state.filter = "all"; }
+    if (state.open && !main.hidden) listTop = main.scrollTop;
+    main.hidden = !!state.open;
+    article.hidden = !state.open;
     draw(head, renderHead(state));
-    // The table stands still while a row of it is being written in.
-    if (!state.draft?.id || state.draft !== shown) draw(list, renderList(state));
+    draw(list, renderList(state));
     if (state.load === "failed") showError(list.querySelector("[data-schedule-load-error]"), state.error, uiText.text("schedule.error.load"), () => run(load));
     paintPanel();
     const item = state.draft || state.sentence ? null : state.detail;
@@ -255,18 +333,18 @@ export function scheduleClient(host: ScheduleHost): void {
     if (item) host.recordSelected?.(item.id, item.title);
   }
 
-  const loader = createScheduleLoader(host, state, call, fail, paint);
+  const loader = createScheduleLoader(host, state, call, fail, paint, readTakers);
   const [recordLatest, latestOf, otherOf, read, load, loadOthers] = loader;
   async function readTakers(): Promise<void> {
     try { Object.assign(state, { takers: (await call<{ takers: ScheduleTaker[] }>("schedule.takers.list", {})).takers, takersUnread: false }); }
-    catch (error) { if (!isAbort(error)) state.takersUnread = true; }
+    catch (error) { if (!isAbort(error)) Object.assign(state, { takers: null, takersUnread: true }); }
   }
   /** The card stands at the head of the page, where the shell draws it, and the call waits for the answer. What it comes to is read anew, whatever that was. */
   async function letGo({ id }: ScheduleItem): Promise<void> {
     if (state.asking) return;
     state.asking = id;
     paintPanel();
-    main.scrollTop = 0;
+    inView();
     try { await call("schedule.tasks.let", { id }); }
     finally {
       state.asking = null;
@@ -279,25 +357,42 @@ export function scheduleClient(host: ScheduleHost): void {
     await readTakers();
     paintPanel();
     const to = takerOf(state, item.hand_to.plugin_id);
-    if (to && !to.lets && !to.problem) await letGo(item);
+    if (item.id === state.open && to && !to.lets && !to.problem) await letGo(item);
   });
-  const editor = createScheduleEditor(host, main, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView, askToLet, readTakers);
-  const [paintDraft, clearEditor, , leaveForm, , , readSentence] = editor;
+  const editor = createScheduleEditor(host, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView, askToLet, readTakers);
+  const [paintDraft, clearEditor, , leaveForm, , , readSentence, agree] = editor;
 
+  let navigation = 0;
   async function open(id: string | null, quiet = false): Promise<boolean> {
-    if (!await leaveForm()) return true;
-    // Drawn at once from what is known, then as it is read. The table can be older than what was read of the row since.
+    const turn = ++navigation, previous = state.open, keyboard = document.activeElement?.matches(":focus-visible");
+    if (!await leaveForm() || turn !== navigation) return true;
     const other = otherOf(id), found = id && !other ? latestOf(id) ?? state.items.find(item => item.id === id) ?? null : null;
-    Object.assign(state, { draft: null, sentence: null, open: id, detail: found });
+    if (id !== previous) { state.history = false; state.expanded = null; }
+    Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found, selected: id ?? state.selected });
     paint();
-    if (!id || other) return true;
-    const detail = await read(id);
-    if (state.open !== id || state.draft) return true;
-    Object.assign(state, detail ? { detail } : { open: null, detail: null });
-    paint();
-    if (detail?.hand_to) run(async () => { await readTakers(); paintPanel(); });
-    if (!detail && !quiet) await load();
-    return detail !== null;
+    if (!id) {
+      if (previous) main.scrollTop = listTop;
+      const row = previous ? list.querySelector<HTMLElement>(`[data-schedule-row="${CSS.escape(previous)}"]`) : null;
+      (row ?? main.querySelector<HTMLElement>('[data-schedule-act="new"]'))?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+      return true;
+    }
+    if (previous !== id) {
+      inView();
+      if (keyboard) article.querySelector<HTMLElement>('[data-schedule-act="close"]')?.focus({ preventScroll: true });
+    }
+    if (other) return true;
+    try {
+      const detail = await read(id);
+      if (turn !== navigation || state.open !== id || state.draft) return true;
+      Object.assign(state, detail ? { detail } : { open: null, detail: null });
+      paint();
+      if (!detail && !quiet) await load();
+      return detail !== null;
+    } catch (error) {
+      if (state.open === id && turn === navigation && !isAbort(error)) { state.readError = error; paintPanel(); }
+      return true;
+    }
   }
   /** What went wrong with a press on the open row stands under its buttons. */
   async function onOpen(task: () => Promise<void>): Promise<void> {
@@ -305,7 +400,7 @@ export function scheduleClient(host: ScheduleHost): void {
     try { await task(); }
     catch (error) {
       if (isAbort(error)) return;
-      if (state.open === id && !state.draft) showError(panel.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.action"));
+      if (state.open === id && !state.draft) showError(article.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.action"));
       else fail(error);
     }
   }
@@ -314,6 +409,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (item) recordLatest(item.id, item);
     if (state.open === id) { if (item) state.detail = item; else Object.assign(state, { open: null, detail: null }); }
     if (done) host.showToast(done);
+    paint();
     await load();
   });
   /** Where another's is seen and changed: beside this page, or in the conversation it belongs to. */
@@ -345,10 +441,10 @@ export function scheduleClient(host: ScheduleHost): void {
       cancelLabel: uiText.text("schedule.action.cancel"),
       tone: "danger",
     });
-    if (ok) await change("schedule.tasks.delete", { id: item.id }, uiText.text("schedule.delete.done"));
+    if (ok && state.open === item.id) await change("schedule.tasks.delete", { id: item.id }, uiText.text("schedule.delete.done"));
   }
 
-  bindScheduleEvents(host, page, list, panel, state, work, ime, run, editor, loader, paintPanel, open, inView, change, goThere, stopOther, holdAll, chooseModel, remove, letGo);
+  bindScheduleEvents(host, page, main, panel, state, work, ime, run, editor, loader, paint, paintPanel, open, change, goThere, stopOther, holdAll, chooseModel, remove, letGo);
   // The first page came with the frame; one that could not be read then is read now. What others run follows it.
   const first = pageOf(host.view.initial);
   if (first) Object.assign(state, { load: "ready", items: first.items, next: first.next_cursor, modelReady: first.model_ready });

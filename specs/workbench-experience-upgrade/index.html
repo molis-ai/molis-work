@@ -151,9 +151,12 @@ figcaption ol{margin:4px 0 0}
 /* 动效演示 */
 .demo{background:var(--soft);border-radius:12px;padding:16px;margin:12px 0}
 .demo-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.btn{font:500 13px var(--font);height:32px;padding:0 12px;border-radius:8px;border:0;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.btn{font:500 13px var(--font);min-height:28px;padding:0 12px;border-radius:8px;border:0;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
 .btn[aria-pressed="true"]{background:var(--action);color:var(--action-ink);box-shadow:none}
 .btn:active{transform:scale(.97)}
+@media(pointer:coarse){
+  .demo-bar .btn{min-height:44px;min-width:44px;border-block:8px solid transparent;background-clip:padding-box;border-radius:8px / 16px}
+}
 .stage{background:var(--paper);border-radius:10px;box-shadow:var(--shadow);min-height:212px;padding:12px;position:relative;overflow:hidden}
 .d-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;background:transparent;border-radius:8px;font:500 13px var(--font);color:var(--ink);cursor:pointer;text-align:left}
 .d-row:hover{background:var(--soft)}

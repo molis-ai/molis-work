@@ -704,7 +704,7 @@
     .mw-composer__text > .mw-composer__input:not(#mw-composer) { font-size: 16px; line-height: 22px; }
     .mw-composer__foot .mw-btn--sm, .mw-composer__foot .mw-btn--icon { min-height: 44px; }
     .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
-    .mw-composer__status .mw-btn--link, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn { min-height: 44px; min-width: 44px; }
+    .mw-composer__status .mw-btn--link, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn--link { min-height: 44px; min-width: 44px; }
     .mw-composer__to { gap: 12px; }
     .mw-composer__to .mw-tag:has([data-composer-receiver]) { height: 44px; padding: 0; gap: 0; }
     .mw-composer__to [data-composer-receiver] { min-height: 44px; min-width: 44px; padding-inline: 8px; }
@@ -835,7 +835,6 @@ html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stag
   :is(.mw-board-strip, .mw-board-part h3) svg { width: 13px; height: 13px; transform: rotate(-45deg); opacity: .65; }
   .mw-board-part output { display: none; margin-top: 12px; color: var(--muted); font: 12px/1.6 var(--font-mono,monospace); }
   [data-annotated] .mw-board-part output:not(:empty) { display: block; }
-  .mw-board-part[data-part=buttons] .mw-btn { gap: 6px; border-radius: 10px; min-height: 34px; padding-inline: 13px; }
   .mw-board-part [data-demo=more] svg { order: 1; }
   .mw-board-part .mw-toggle-group { box-shadow: none; background: var(--nav-active); width: fit-content; max-width: 100%; }
   .mw-board-part .mw-toggle-group .mw-toggle { display: inline-flex; justify-content: center; align-items: center; gap: 6px; padding-inline: clamp(8px,1.35vw,18px); min-height: 29px; }
@@ -886,7 +885,6 @@ html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stag
     body.mw-catalog-page .mw-catalog { grid-template-columns: 138px minmax(0,1fr); column-gap: 26px; }
     .mw-board-samples { column-gap: 24px; }
     .mw-board-part .mw-toggle-group .mw-toggle { padding-inline: 8px; }
-    .mw-board-part[data-part=buttons] .mw-btn { padding-inline: 9px; }
   }
   @media (max-width: 760px), (pointer: coarse) {
     body.mw-catalog-page { --board-gutter: 18px; }
@@ -999,7 +997,7 @@ html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stag
   .mw-walkthrough .mw-arrival-demo .mw-wordmark { font-size: clamp(38px,5.8vw,76px); letter-spacing: -.064em; font-weight: 600; }
   .mw-walkthrough .mw-caption { font-size: 16px; }
   .mw-walkthrough .mw-arrival-demo button { position: absolute; right: 20px; top: 22px; color: var(--muted); background: transparent; border: 0; box-shadow: none; }
-  .mw-walkthrough__actions .mw-btn--primary { flex-direction: row-reverse; gap: 12px; padding-inline: 25px; border-radius: 12px; min-height: 42px; }
+  .mw-walkthrough__actions .mw-btn--primary { flex-direction: row-reverse; }
   .mw-walkthrough .mw-arrival-bar-strip { background: transparent; padding: 0; }
   .mw-walkthrough .mw-arrival-wide, .mw-walkthrough .mw-arrival-brief { width: min(100%,640px); background: var(--paper); box-shadow: var(--gallery-lift); border-radius: 16px; }
   .mw-walkthrough .mw-arrival-wide { padding: 14px; }
@@ -1017,14 +1015,11 @@ html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stag
   .mw-paper-preview > div span + span { padding: 4px 9px; border-radius: 20px; color: color-mix(in srgb,var(--pigment) 62%,var(--ink)); background: color-mix(in srgb,var(--pigment) 9%,var(--paper)); }
   .mw-paper-preview h3 { margin: var(--space,30px) 0 10px; color: var(--ink); font-size: clamp(21px,3.2cqw,30px); font-family: var(--family,inherit); letter-spacing: -.03em; }
   .mw-paper-preview p { margin: 0 0 var(--space,30px); font-size: 15px; color: var(--ink-soft); line-height: var(--leading,1.8); font-family: var(--family,inherit); }
-  .mw-paper-preview footer .mw-btn { padding: 0 14px; min-height: 34px; border-radius: 9px; }
   [data-density=compact].mw-style-preview__canvas { --space: 18px; --leading: 1.55; }
   [data-density=roomy].mw-style-preview__canvas { --space: 38px; --leading: 2; }
   [data-type=serif].mw-style-preview__canvas, [data-choice=serif] b { --family: Georgia,"Songti SC","Yu Mincho",serif; }
   [data-type=mono].mw-style-preview__canvas, [data-choice=mono] b { --family: ui-monospace,"SFMono-Regular",monospace; }
   .mw-button-preview { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; }
-  .mw-style-preview .mw-button-preview .mw-btn { min-height: var(--height,38px); border-radius: var(--curve); padding-inline: var(--pad,16px); font-size: var(--font,14px); }
-  .mw-button-preview .mw-btn--icon-only { padding: 0; width: var(--height,38px); }
   .mw-button-preview .mw-btn--secondary { background: var(--paper); color: var(--ink); border: 1px solid var(--gallery-hairline); box-shadow: 0 1px 2px var(--board-rule); }
   .mw-style-preview__canvas[data-size=small] { --height: 30px; --pad: 10px; --font: 12px; }
   .mw-style-preview__canvas[data-size=large] { --height: 46px; --pad: 20px; --font: 16px; }
@@ -1196,11 +1191,10 @@ html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stag
     #palette .mw-swatch { min-width: 44px; }
     #palette .mw-catalog__specimens { grid-template-columns: minmax(0,1fr); }
     #palette .mw-swatch-row .mw-board-paint button + button { min-width: 44px; }
-    .mw-walkthrough .mw-arrival-demo button { top: 76px; right: 15px; min-height: 44px; }
+    .mw-walkthrough .mw-arrival-demo button { top: 76px; right: 15px; }
     .mw-walkthrough nav { gap: 0; flex-wrap: wrap; }
     .mw-walkthrough .mw-arrival-demo .mw-wordmark { font-size: clamp(32px,10vw,48px); }
     .mw-style-preview__tools { grid-template-columns: minmax(0,1fr); max-width: 440px; width: 100%; margin-inline: auto; }
-    .mw-style-preview__canvas .mw-btn { min-height: max(44px,var(--height,0px)); }
     .mw-tuning[data-tuning=emphasis] > div { gap: 0; }
   }
   @media (max-width: 640px) {
@@ -1347,7 +1341,7 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled):hover {
     background: color-mix(in srgb, var(--ink) 85%, var(--paper));
   }
-  & .mw-btn--icon-only { width: 30px; min-width: 30px; height: 30px; min-height: 30px; background: none; color: var(--wl-low); border: 0; box-shadow: none; }
+  & .mw-btn--icon-only { background: none; color: var(--wl-low); border-color: transparent; box-shadow: none; }
   & .mw-btn--icon-only svg { width: 16px; height: 16px; }
 
   /* Event rhythm and status marks. */

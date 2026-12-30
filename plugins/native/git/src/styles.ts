@@ -13,7 +13,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .plugin-st
 /* Which branch, and how it stands against its remote. */
 .git-where { flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .git-where > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.git-branch { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; min-height: 32px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.git-branch { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; min-height: var(--compact-h); margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .git-branch:is(:hover:not(:disabled), [aria-expanded=true]) { background: var(--nav-hover); }
 .git-branch:disabled { cursor: default; }
 .git-branch:disabled > svg:last-child { display: none; }
@@ -384,7 +384,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
   /* The page's own edge is a few pixels here: nothing reaches past it, or bringing a field into view would shift the page sideways. */
   body.immersive-workbench .git-list .git-row { min-height: 44px; margin-inline: 0; padding-inline: 4px; }
   .git-clean .git-log { margin-inline: 0; }
-  .git-branch { min-height: 44px; margin-inline-start: 0; padding-inline-start: 0; }
+  .git-branch { margin-inline-start: 0; padding-inline-start: 0; }
   .git-chrome .mw-btn--icon-only { width: var(--compact-h); min-height: var(--compact-h); }
   .git-group > h2 > .mw-btn { min-height: var(--compact-h); margin-right: 0; padding-inline: 4px; }
   .pr-row { grid-template-columns: 16px minmax(0, 1fr) 12px; width: 100%; min-height: 44px; margin-inline: 0; padding: 8px 4px; }

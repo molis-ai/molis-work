@@ -235,7 +235,7 @@ button.fr-tab { cursor: pointer; }
 #app[data-size="phone"] .cr-head { padding-left: 16px; }
 #app[data-size="phone"]:is([data-place="max"], [data-place="coding"]) .cr-head { width: auto; margin: 0; padding: 0 6px 0 16px; }
 #app[data-size="phone"] .cr-talk > .cr-thread { padding-inline: 16px; }
-#app[data-size="phone"] :is(.cr-did-line, .cr-lib-main, .cr-all-line, .cr-lib-jump, .cr-lib-key, .cr-set label, .cr-acts .mw-btn, .cr-ask .mw-btn, .cr-left .mw-btn, .cr-back.mw-btn, .fr-tab) { min-height: 44px; }
+#app[data-size="phone"] :is(.cr-did-line, .cr-lib-main, .cr-all-line, .cr-lib-jump, .cr-lib-key, .cr-set label, .fr-tab) { min-height: 44px; }
 #app[data-size="phone"] .cr-ib { width: 44px; height: 44px; }
 #app[data-size="phone"] .cr-with .assistant-attachment { height: 44px; padding-inline: 12px; }
 #app[data-size="phone"] .cr-row > .cr-name { min-height: 44px; }

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { after } from "node:test";
+import { decodePng } from "../scripts/visual/png.mjs";
 import { VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
@@ -165,17 +166,78 @@ async function tabFocusAndMeasure(page: ChromePage, focusId: string, measureId =
   })()`);
 }
 
+// Read the actual paint. Measuring just the DOM boxes misses a full-height ghost outline
+// beside a compact primary action, since both answer to a finger across the same 44px.
+test("single-line actions share a compact face across sizes, variants and states", { skip }, async () => {
+  const page = await openSurface(SURFACES[0]!);
+  const buttons = [
+    renderButton({ label: "开始办" }),
+    renderButton({ label: "不用", variant: "ghost" }),
+    renderButton({ label: "这类别再提", variant: "ghost" }),
+    renderButton({ label: "自定义首页", variant: "ghost", icon: "tune" }),
+    renderButton({ label: "取消", variant: "secondary", size: "md" }),
+    renderButton({ label: "继续", size: "lg", key: "↵" }),
+    renderButton({ label: "删除", variant: "danger" }),
+    renderButton({ label: "移到废纸篓", variant: "danger-outline", href: "/trash" }),
+    renderButton({ label: "刷新", variant: "secondary", iconOnly: true, icon: "refresh", size: "icon" }),
+    renderButton({ label: "正在保存", variant: "secondary", icon: "check", loading: true }),
+    renderButton({ label: "停用", disabled: true }),
+  ].join("");
+  await page.evaluate(`(() => {
+    const row = document.createElement('div');
+    row.id = 'actions';
+    row.style.cssText = 'position:fixed;inset:0;z-index:1;display:flex;flex-wrap:wrap;gap:4px;align-content:start;align-items:center;padding:16px;background:#789abc';
+    row.innerHTML = ${JSON.stringify(buttons)};
+    document.body.append(row);
+  })()`);
+  for (const [width, touch, theme] of [[390, false, "light"], [390, true, "light"], [600, false, "dark"], [1024, true, "dark"]] as const) {
+    await page.viewport(width, 844);
+    await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+    await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const boxes = await page.evaluate<{ label: string; x: number; y: number; w: number; h: number; hit: boolean }[]>(`(async () => {
+      document.documentElement.dataset.resolvedTheme = "${theme}";
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return Array.from(document.querySelector('#actions').children, el => {
+        const { left, top, width, height } = el.getBoundingClientRect(), x = Math.floor(left + width / 2);
+        return { label: el.textContent, x, y: top, w: width, h: height,
+          hit: el.disabled || [top + 1, top + height - 1].every(y => el.contains(document.elementFromPoint(x, y))) };
+      });
+    })()`);
+    assert.equal(boxes.length, 11);
+    const shot = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
+    const image = decodePng(Buffer.from(shot.data, "base64"));
+    for (const { label, x, y, w, h, hit } of boxes) {
+      const context = `${label} at ${width}, ${theme}, touch=${touch}: ${w} × ${h}`;
+      assert.ok(hit, context);
+      if (!touch) { assert.equal(h, 28, context); continue; }
+      assert.ok(w >= 44 && h >= 44, context);
+      // Sample the centre column against the empty margin on the same row. This includes
+      // both the thin edge of an unfilled button and the full background of a filled one.
+      const painted = Array.from({ length: h }, (_, i) => i).filter(i => {
+        const start = 4 * (image.width * (y + i) + 1);
+        return [0, 1, 2].some(c => image.data[start + c] !== image.data[start + 4 * (x - 1) + c]);
+      });
+      assert.deepEqual([painted.at(0), painted.at(-1)], [(h - 28) / 2, (h + 28) / 2 - 1], context);
+    }
+  }
+});
+
 for (const surface of SURFACES) {
   test(`RAC-551 (${surface.name}): the SDK's medium action stays compact with a mouse and reachable by touch`, { skip }, async () => {
     const page = await openSurface(surface);
     await page.viewport(390, 844);
     assert.ok(await page.evaluate("document.getElementById('medium-action').matches('.mw-btn.mw-btn--md')"));
+    const ghost = renderButton({ label: "帮助", variant: "ghost", attrs: { id: "help-action" } });
+    await page.evaluate(`document.getElementById('medium-action').insertAdjacentHTML('afterend', ${JSON.stringify(ghost)})`);
     for (const touch of [false, true]) {
       await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
       await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
       const { width, height } = await page.evaluate<{ width: number; height: number }>(
         "document.getElementById('medium-action').getBoundingClientRect().toJSON()",
       );
+      const other = await page.evaluate<number[]>("['medium-action','help-action'].map(id => { const el = document.getElementById(id); return matchMedia('(pointer: coarse)').matches ? el.clientHeight : el.offsetHeight; })");
+      assert.deepEqual(other, [28, 28], "both fills and outlines stay compact");
       if (touch) assert.ok(Math.min(width, height) >= 44, `target is ${width}×${height}`);
       else {
         assert.equal(height, 28);

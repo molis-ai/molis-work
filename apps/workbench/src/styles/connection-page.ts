@@ -67,9 +67,8 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-box__search > .mw-input:placeholder-shown + [data-box-clear] { display: none; }
   .connection-box__search > [data-box-clear] { border: none; background: none; box-shadow: none; color: var(--muted); }
   @media (min-width: 721px) and (pointer: fine) {
-    .connection-page .mw-btn.mw-btn--sm:is([data-box-add], [data-box-back], [data-box-reset]),
-    .connection-page .settings-plugin-slot .mw-btn.mw-btn--sm, .connection-page .connection-box__search.mw-input-group,
-    .connection-page .connection-box__search > :is(.mw-input, [data-box-clear]) { height: 32px; min-height: 32px; }
+    .connection-page .connection-box__search.mw-input-group,
+    .connection-page .connection-box__search > :is(.mw-input, [data-box-clear]) { height: var(--compact-h); min-height: var(--compact-h); }
   }
   .connection-box__below { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
   .connection-category h3 { margin: 20px 0 2px; color: var(--muted); font-size: 12px; line-height: 1.5; font-weight: var(--weight-control); }

@@ -16,7 +16,7 @@ export const MATTER_CONTENT_STYLES = `
 .mt-ref-line .mt-row{min-width:0;flex:1;width:auto;margin:0;padding-right:4px}
 .mt-ref-line .mt-clip{margin-left:auto}
 .mt-ref-line .mt-row>small+.mt-clip{margin-left:0}
-.mt-step-action,.mt-list-ref{flex:none;min-height:34px;padding:0 8px;font-size:13px;color:var(--muted)}
+.mt-step-action,.mt-list-ref{flex:none;min-height:var(--compact-h);padding:0 8px;font-size:13px;color:var(--muted)}
 .mt-list-ref{padding:0 2px}
 .mt-row.mt-past{min-width:0;flex:1;font:inherit;color:inherit}
 .mt-row.mt-past>.mt-clip{margin-left:auto}

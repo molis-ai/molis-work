@@ -16,7 +16,7 @@ export const ROLE_CREATION_STYLES = SKILL_CARD_STYLES + `
   .roles-first h2 { margin: 0; font-size: clamp(20px,2vw,26px); font-weight: 400; letter-spacing: .06em; text-wrap: balance; }
   .roles-first p { margin: 14px auto 28px; font-size: 14px; line-height: 1.8; color: var(--ink-soft); text-wrap: pretty; }
   .roles-first .roles-inline { justify-content: center; }
-  .roles-first .mw-btn { min-height: 36px; padding-inline: 16px; }
+  .roles-first .mw-btn { padding-inline: 16px; }
   .roles-row .settings-record-title { position: relative; }
   .roles-row .settings-record-title > div { min-width: 0; }
   .roles-name, .roles-library summary, .roles-choices button, .roles-detail-nav button.roles-link {

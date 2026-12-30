@@ -146,9 +146,6 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     & .settings-footnote { margin: 12px 0 0; }
     & .mw-btn { min-height: var(--compact-h); }
   }
-  @media (max-width: 760px), (pointer: coarse) {
-    :is(.project-preferences-page, .settings-stage) .mw-settings-help-btn { min-width: 44px; min-height: 44px; }
-  }
   :is(.project-preferences-page, .settings-stage) [data-planning-search] { width: 100%; }
   @media (max-width: 760px) {
     :is(body.project-preferences-page, .settings-stage) { --control-h: var(--compact-h); }

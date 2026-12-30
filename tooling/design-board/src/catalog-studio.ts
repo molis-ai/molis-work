@@ -101,7 +101,7 @@ export const STUDIO_STYLES = `
 
   .mw-board-heading { display: flex; align-items: center; gap: 6px; margin-bottom: 34px; }
   .mw-board-heading h2 { margin-inline-end: auto; }
-  .mw-board-heading .mw-btn.mw-btn--ghost, .mw-board-samples [data-demo=more].mw-btn--ghost { border-color: transparent; box-shadow: none; padding-inline: 8px; }
+  .mw-board-heading .mw-btn.mw-btn--ghost { border-color: transparent; box-shadow: none; padding-inline: 8px; }
   .mw-board-heading .mw-btn { color: var(--muted); }
   .mw-board-heading [aria-pressed=true] { background: var(--nav-active); color: var(--ink); }
   .mw-board-samples { display: grid; grid-template-columns: minmax(0,1.12fr) minmax(0,1fr); align-items: start; gap: 37px clamp(24px,5.4vw,84px); }
@@ -114,7 +114,6 @@ export const STUDIO_STYLES = `
   :is(.mw-board-strip, .mw-board-part h3) svg { width: 13px; height: 13px; transform: rotate(-45deg); opacity: .65; }
   .mw-board-part output { display: none; margin-top: 12px; color: var(--muted); font: 12px/1.6 var(--font-mono,monospace); }
   [data-annotated] .mw-board-part output:not(:empty) { display: block; }
-  .mw-board-part[data-part=buttons] .mw-btn { gap: 6px; border-radius: 10px; min-height: 34px; padding-inline: 13px; }
   .mw-board-part [data-demo=more] svg { order: 1; }
   .mw-board-part .mw-toggle-group { box-shadow: none; background: var(--nav-active); width: fit-content; max-width: 100%; }
   .mw-board-part .mw-toggle-group .mw-toggle { display: inline-flex; justify-content: center; align-items: center; gap: 6px; padding-inline: clamp(8px,1.35vw,18px); min-height: 29px; }
@@ -144,7 +143,7 @@ export const STUDIO_STYLES = `
   .mw-board-task .mw-check { border-radius: 50%; width: 17px; height: 17px; margin: 0; flex: none; }
   .mw-board-task :checked + span { color: var(--faint); text-decoration: line-through; }
   .mw-board-task small { font-size: 12px; color: var(--muted); }
-  .mw-board-task button { min-height: 30px; display: inline-flex; align-items: center; justify-content: center; padding-inline: 6px; border: none; color: var(--muted); background: none; font: inherit; font-size: 12.5px; border-radius: 7px; cursor: pointer; }
+  .mw-board-task button { min-height: var(--compact-h); min-width: var(--compact-h); display: inline-flex; align-items: center; justify-content: center; padding-inline: 6px; border: none; color: var(--muted); background: none; font: inherit; font-size: 12.5px; border-radius: 7px; cursor: pointer; }
   .mw-board-task button:hover { color: var(--ink); background: var(--nav-hover); }
   .mw-board-task svg { width: 14px; height: 14px; }
   .mw-board-tasks:not(:empty) + .mw-board-empty { display: none; }
@@ -168,7 +167,6 @@ export const STUDIO_STYLES = `
     body.mw-catalog-page .mw-catalog { grid-template-columns: 138px minmax(0,1fr); column-gap: 26px; }
     .mw-board-samples { column-gap: 24px; }
     .mw-board-part .mw-toggle-group .mw-toggle { padding-inline: 8px; }
-    .mw-board-part[data-part=buttons] .mw-btn { padding-inline: 9px; }
   }
   @media (max-width: 760px), (pointer: coarse) {
     body.mw-catalog-page { --board-gutter: 18px; }
@@ -178,8 +176,8 @@ export const STUDIO_STYLES = `
     .mw-catalog-top .mw-catalog-top__tools [data-catalog-search] { margin: 0; }
     .mw-catalog-top [data-board-notes] span, .mw-catalog-top [data-catalog-search] :is(span,kbd), .mw-catalog-top [data-catalog-search]::after { display: none; }
     .mw-catalog-page .mw-catalog-top { min-height: 56px; }
-    .mw-catalog-page .mw-catalog-top button, .mw-board-heading .mw-btn, .mw-catalog-page .mw-board-part :is(.mw-btn,.mw-check-row,.mw-toggle,.mw-menu__item,button),
-    .mw-catalog-page .mw-catalog__index :is(a,summary), #palette .mw-toggle, .mw-board-dialog button { min-height: 44px; min-width: 44px; }
+    .mw-catalog-page .mw-catalog-top button:not(.mw-btn), .mw-catalog-page .mw-board-part :is(.mw-check-row,.mw-toggle,.mw-menu__item,button:not(.mw-btn)),
+    .mw-catalog-page .mw-catalog__index :is(a,summary), #palette .mw-toggle { min-height: 44px; min-width: 44px; }
     .mw-board-part h3 a, .mw-board-strip { min-height: 44px; }
     .mw-board-part h3 { margin-bottom: 4px; }
     .mw-catalog-page #palette > h2 { line-height: 50px; font-size: 22px; }

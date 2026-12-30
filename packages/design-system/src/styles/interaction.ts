@@ -141,8 +141,6 @@ ${naturalFold(".mw-ix-ask__more", '.mw-ix-ask__line:not([aria-expanded="true"]) 
 .mw-ix-answered dd, .mw-ix-preview dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
 @media (max-width: 760px), (pointer: coarse) {
   :is(.mw-ix-option, .mw-ix-choices .mw-choice) { min-height: 44px; }
-  .mw-ix-card .mw-btn { min-height: 44px; }
-  .mw-ix-card .mw-btn--icon-only { width: 44px; min-width: 44px; }
 }
 @media (max-width: 600px) {
   .mw-ix-card { padding: 12px 12px 14px; }
@@ -368,7 +366,7 @@ export const KEEP_EDITS_STYLES = `
   .mw-alert > :is(strong, p) { min-width: 0; overflow-wrap: anywhere; }
   .mw-alert__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
   /* An action's words are never cut (DESIGN): only a label that cannot fit the row wraps, and only that button grows. */
-  .mw-alert__actions > .mw-btn { max-width: 100%; height: auto; white-space: normal; text-align: start; padding-block: 4px; line-height: 1.35; }
+  .mw-alert__actions > .mw-btn { max-width: 100%; height: auto; white-space: normal; text-align: start; line-height: 1.35; }
   .mw-alert__title { display: flex; align-items: flex-start; gap: 6px; }
   .mw-alert__mark { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; }
   .mw-alert[tabindex="-1"]:focus { outline: none; }
@@ -384,7 +382,7 @@ export const KEEP_EDITS_STYLES = `
   .mw-outcomes li > .mw-state-ring { margin-top: 3px; }
   .mw-outcomes li > small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 18px; }
   .mw-outcomes__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mw-outcomes__actions > .mw-btn { max-width: 100%; height: auto; min-height: 28px; white-space: normal; text-align: start; }
+  .mw-outcomes__actions > .mw-btn { max-width: 100%; height: auto; white-space: normal; text-align: start; }
   /* It rises in when it first appears; on success its mark settles (the one bounce here, kept for a finished moment); it hops once
      when a blocked press sends someone back to it. A repaint leaves these off, so nothing moves twice. */
   .mw-alert--rise { animation: craft-rise var(--dur-move) var(--ease-quint); }

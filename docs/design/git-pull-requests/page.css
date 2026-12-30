@@ -203,7 +203,7 @@ div.pr-find { cursor: default; }
   .pr-line, .pr-file > button { width: 100%; margin-inline: 0; padding-inline: 0; min-height: 44px; }
   .pr-rest { margin-left: 0; min-height: 44px; padding-left: 32px; }
   .pr-talk > :not(header) { margin-left: 0; }
-  :is(.pr-acts, .pr-work p, .pr-next, .pr-deploy, .pr-hid, .pr-none, .pr-post > div) > :is(.mw-btn, button) { min-height: 44px; }
+  :is(.pr-acts, .pr-work p, .pr-next, .pr-deploy, .pr-hid, .pr-none, .pr-post > div) > button:not(.mw-btn) { min-height: 44px; }
   .pr-hang { padding-inline: 8px; }
   .pr-commits small { font-size: 0; }
   .pr-send .send-area__row { grid-template-columns: minmax(0, 1fr); }

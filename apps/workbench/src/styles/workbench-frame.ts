@@ -46,7 +46,7 @@ ${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;mar
 ${TOP}{
   & .titlebar-start,& .workspace-history{display:flex;align-items:center;gap:0;flex:none;padding:0}
   & .workspace-history{margin:0 8px 0 4px}
-  & :is(.titlebar-start,.titlebar-layout) .mw-btn{width:31px;min-width:31px;height:31px;min-height:31px;border-radius:9px;color:var(--muted)}
+  & :is(.titlebar-start,.titlebar-layout) .mw-btn{width:31px;min-width:31px;border-radius:9px;color:var(--muted)}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn:is(:hover,[aria-expanded="true"]):not(:disabled){background:var(--nav-hover);color:var(--ink)}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.8}
   & .titlebar-start .mw-btn>svg,& .titlebar-layout .mw-btn>svg{width:16px;height:16px}
@@ -362,7 +362,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 }
 @media ${PHONE},(pointer:coarse){
   .bar-panel[data-project-panel=matters]{height:434px;padding:8px 8px 0}
-  .project-strip :is(a,button),.project-actions.mw-menu :is(.mw-menu__item,.project-panel-jot,.mw-btn),.project-picker :is(.mw-input,.mw-menu__item){min-height:44px}
+  .project-strip :is(a,button),.project-actions.mw-menu :is(.mw-menu__item,.project-panel-jot),.project-picker :is(.mw-input,.mw-menu__item){min-height:44px}
   .project-actions.mw-menu{bottom:57px;max-height:calc(100% - 66px)}
   .project-picker-find .mw-input{font-size:16px}
 }
@@ -404,7 +404,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel--plugins[data-finding] .plugin-rail-tile.is-confirming .plugin-rail-hint{display:none}
 .bar-panel--plugins[data-finding] .plugin-rail-tile.is-confirming .plugin-rail-confirm{display:block;grid-column:2;max-width:100%;${ELLIPSIS};color:var(--red);font-size:12px}
 .bar-panel--plugins[data-finding] .plugin-rail-ops{display:flex;flex:none;gap:4px}
-.bar-panel--plugins .plugin-rail-ops>.mw-btn{width:30px;min-width:30px;height:30px;min-height:30px}
+.bar-panel--plugins .plugin-rail-ops>.mw-btn{width:30px;min-width:30px}
 .bar-panel--plugins .plugin-rail-tile.is-available .rail-beside,.bar-panel--plugins .plugin-rail-tile.is-available .plugin-toggle-remove,.bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle-add{display:none}
 .bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle{color:var(--red)}
 .bar-panel--plugins .plugin-rail-tile.is-busy{opacity:.6;pointer-events:none}
@@ -438,13 +438,12 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
   ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--bar-circle-shadow)}
   .bar-panel{width:calc(100vw - 22px)}
-  .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
+  .bar-panel :is(.mw-menu__item,button:not(.mw-btn),input){min-height:44px}
 }
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PANE}>.tab-strip,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}
   ${TOP} :is(.titlebar-start,.titlebar-layout) .mw-btn{width:44px;height:44px}
-  .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){width:44px;height:44px;flex:none;margin-right:0}
   ${PAGE}{--strip-keys:144px;--strip-tab-h:44px}

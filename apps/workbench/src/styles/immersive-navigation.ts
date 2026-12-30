@@ -207,16 +207,14 @@ export const PLUGIN_MARKET_STYLES = `
   body.immersive-workbench .plugin-market-destination { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; flex: none; }
   body.immersive-workbench .plugin-market-destination label { flex: none; white-space: nowrap; }
   body.immersive-workbench .plugin-market-project-trigger {
-    appearance: none; display: inline-flex; align-items: center; gap: 8px; flex: none;
-    max-width: 220px; min-width: 140px; min-height: 32px; padding: 0 12px 0 12px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--rail); color: var(--ink);
-    font: inherit; font-size: 13px; cursor: pointer;
+    flex: none; max-width: 220px; min-width: 140px; padding-inline: 12px;
+    border-color: var(--line); background-color: var(--rail); box-shadow: none;
   }
   body.immersive-workbench .plugin-market-project-trigger strong { min-width: 0; overflow: hidden; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
   body.immersive-workbench .plugin-market-project-trigger svg { width: 12px; height: 12px; flex: none; color: var(--muted); transform: var(--market-trigger-turn, none); transition: transform 130ms var(--ease-quint); }
   body.immersive-workbench .plugin-market-project-trigger[aria-expanded="true"],
   body.immersive-workbench .plugin-market-destination:has([data-market-project-popover]:popover-open) .plugin-market-project-trigger { --market-trigger-turn: rotate(180deg); background: var(--nav-hover); border-color: var(--line-strong); }
-  body.immersive-workbench .plugin-market-project-trigger:hover:not(:disabled) { background: var(--nav-hover); }
+  body.immersive-workbench .plugin-market-project-trigger:hover:not(:disabled) { background-color: var(--nav-hover); }
   body.immersive-workbench .plugin-market-project-trigger:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none; }
   body.immersive-workbench .plugin-market-project-popover {
     position: fixed; inset: unset; margin: 0; padding: 8px; overflow: auto;
@@ -284,7 +282,7 @@ export const PLUGIN_MARKET_STYLES = `
     body.immersive-workbench .plugin-market-search input { font-size: 16px; }
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
     body.immersive-workbench .plugin-market-destination { width: 100%; }
-    body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; min-height: 40px; }
+    body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; }
     body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; }
   }
   @container market (max-width: 720px) {
@@ -298,7 +296,7 @@ export const PLUGIN_MARKET_STYLES = `
     body.immersive-workbench .plugin-market-installed-item { min-height: 44px; align-content: center; }
   }
   @media (pointer: coarse) {
-    body.immersive-workbench .plugin-market-body :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger, .plugin-market-project-option, .plugin-market-search input) { min-height: 44px; }
+    body.immersive-workbench .plugin-market-body :is(.mw-toggle, .plugin-market-project-option, .plugin-market-search input) { min-height: 44px; }
   }
 `;
 

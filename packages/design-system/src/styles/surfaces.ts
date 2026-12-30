@@ -70,8 +70,8 @@ export const APPEARANCE_PARTS_STYLES = `
     .mw-look-card__pick:active { transform: none; }
   }
   @media (max-width: 760px), (pointer: coarse) {
-    .mw-look-card__more > .mw-btn { top: 8px; right: 8px; width: 44px; min-width: 44px; min-height: 44px; }
-    .mw-look-card__more .mw-compose__menu { top: 56px; }
+    .mw-look-card__more > .mw-btn { top: 8px; right: 8px; }
+    .mw-look-card__more .mw-compose__menu { top: calc(12px + var(--compact-h)); }
   }
 `;
 

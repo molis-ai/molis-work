@@ -37,6 +37,27 @@ test("an answer is changed in place: a pick settles its line, words of one's own
 
   assert.deepEqual([await lines(), await open()], [["周六 13:00", "幕布"], []], "every line says what it goes by, and nothing is open");
   await page.click(line(1)); assert.deepEqual(await open(), [0]);
+  // Check the same question with a mouse and a finger. The choices occupy rows.
+  // The actions keep a compact visible face inside their own hit areas.
+  await page.viewport(600, 900);
+  for (const touch of [false, true]) {
+    await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+    await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const sizes = await page.evaluate<{ choices: number[]; actions: number[][] }>(`(() => {
+      const shown = selector => [...document.querySelectorAll(selector)].filter(el => el.offsetWidth);
+      return {
+        choices: shown('[data-ix-option]').map(el => el.offsetHeight),
+        actions: shown('.mw-ix-card .mw-btn:not(.mw-btn--link)').map(el =>
+          [Math.min(el.offsetWidth, el.offsetHeight), ${touch} ? el.clientHeight : el.offsetHeight])
+      };
+    })()`);
+    assert.ok(sizes.choices.length >= 2 && sizes.actions.length > 0, JSON.stringify(sizes));
+    if (touch) assert.ok(sizes.choices.every(h => h >= 44), JSON.stringify(sizes));
+    for (const [target, face] of sizes.actions) {
+      assert.equal(face, 28);
+      if (touch) assert.ok(target! >= 44);
+    }
+  }
   await option(1, "15:00");
   assert.deepEqual([(await lines())[0], await open(), await focused()], ["周六 15:00", [], 0], "one pick settles it, and the line has the focus back");
 

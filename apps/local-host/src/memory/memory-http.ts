@@ -10,6 +10,7 @@ import {
   type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, MemoryNamed, MemoryNameGiven,
   type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import {
   decodePreferenceSetting, MEMORY_SETTING_KEYS, memoryErrors, memorySettingActions,
@@ -309,6 +310,15 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
   return null;
 }
 
+/** 「以前的对话」: what was said before, in every project of the person's, for the page beside their memories. */
+async function handleConversationsGet({ searchParams }: URL, parts: readonly string[], ask: (action: { capability_id: string }, input: object) => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
+  const given = (...names: string[]) => Object.fromEntries(names.flatMap(name => { const value = searchParams.get(name); return value ? [[name, value]] : []; })), marks = (...names: string[]) => Object.fromEntries(names.flatMap(name => searchParams.has(name) ? [[name, true]] : []));
+  const limit = searchParams.has("limit") ? { limit: Number(searchParams.get("limit")) } : {};
+  if (parts.length === 1) return { status: 200, body: await ask(conversationActions.search, { ...given("query", "cursor", "from"), ...(searchParams.has("of") ? { of: searchParams.getAll("of") } : {}), ...limit, all: true }) };
+  if (parts.length === 2 && parts[1] === "read") return { status: 200, body: await ask(conversationActions.read, { ...given("conversation", "around"), ...marks("outside", "discussion"), ...limit, all: true }) };
+  return null;
+}
+
 /**
  * `/api/memory/*` for the settings pages and the work panel: each call is the shared directory's `memory.*` action,
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
@@ -368,6 +378,7 @@ export async function dispatchMemoryHttp(
             page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
           const readerCards = async () => hostOf()!.readerCards((await call(memoryActions.cards, {}) as { categories: MemoryCategory[] }).categories);
           const routeCtx: HttpRouteContext = { url, ports, hostOf, abort, session, sessionOwner, context, call, preferenceView, pageLabels, readerCards };
+          if (method === "GET" && parts[0] === "conversations") return await handleConversationsGet(url, parts, async (action, input) => client.invoke(await context(), action, input));
           if (method === "GET") return await handleMemoryGet(routeCtx, parts);
           if (method === "POST") return await handleMemoryPost(routeCtx, parts, body);
           return null;

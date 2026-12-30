@@ -13,7 +13,7 @@ import {
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, personalStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
-import type { ModelProviderStore } from "./model-provider-store.js";
+import { readModelPreference, writeModelPreference, type ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
@@ -249,14 +249,7 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
     if (existed) modelHost().catalog.assertCurrent(storage, path);
     else modelHost().catalog.initialize(storage);
     const db = storage.db;
-    const read = (key: string) => {
-      const row = db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
-      return typeof row?.value === "string" ? row.value : null;
-    };
-    const write = (key: string, value: string) => {
-      db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
-    };
-    return run(read, write);
+    return run(key => readModelPreference(db, key), (key, value) => writeModelPreference(db, key, value));
   } finally {
     storage.close();
   }

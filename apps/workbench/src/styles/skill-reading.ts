@@ -75,8 +75,8 @@ body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.pr
 .kit-rail > :last-child { margin-block-end: auto; }
 .kit-rail > :is(button,a) { flex: none; display: grid; grid-template-columns: minmax(0, 29%) minmax(0,1fr); gap: clamp(12px,2.2cqi,28px); align-items: baseline; min-height: 46px;
   text-align: start; text-decoration: none; border: 0; padding: 9px 0; background: none; cursor: pointer; font: inherit; color: color-mix(in srgb, var(--ink) var(--depth,48%), var(--paper)); }
-.kit-rail > :is(:has(+ * + [aria-current]),[aria-current] + * + *) { --depth: 54%; }
-.kit-rail > :is(:has(+ [aria-current]),[aria-current] + *) { --depth: 60%; }
+.kit-rail > [data-kit-v]:has(+ * + [aria-current]), .kit-rail > [aria-current] + * + [data-kit-v] { --depth: 54%; }
+.kit-rail > [data-kit-v]:has(+ [aria-current]), .kit-rail > [aria-current] + [data-kit-v] { --depth: 60%; }
 .kit-rail small { color: var(--muted); text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(12px,1.22cqi,13px); line-height: 1.5; letter-spacing: .025em; }
 .kit-rail strong { font-size: clamp(15px,1.62cqi,18px); font-weight: 400; line-height: 1.45; overflow-wrap: anywhere; }
 .kit-rail > [aria-current] strong { font-weight: 500; font-size: clamp(17px,1.9cqi,21px); }

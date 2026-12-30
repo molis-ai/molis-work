@@ -33,7 +33,7 @@ export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECT
 export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
-export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, actionSubjectKey, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, receivesText, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
@@ -649,8 +649,9 @@ export interface ActionMetadata {
    * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
    * this declaration it cannot tell what was already done. Several paths in `id` tell a thing apart only together (a kind and an id, a channel and a time).
    * An answer that says `more: true` and has no way to ask for the rest is taken for a list that was cut, not for a whole one. `next` is the input that takes the answer's `next_cursor`, where that is not `cursor`.
+   * `words` is the input that holds what is looked for, where the query is a search: a conversation then says what was searched and how much was found.
    */
-  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string };
+  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string; readonly words?: string };
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,
@@ -896,6 +897,10 @@ const INPUT_MISMATCH_KEYS = {
 } as const;
 
 export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
+
+export function invalidActionInput(message: string): ActionError {
+  return new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+}
 
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure

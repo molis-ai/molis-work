@@ -304,6 +304,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   if (inactive && !dynamicNavItems.some(item => item.section_id === inactive.navItem.section_id)) dynamicNavItems.push(inactive.navItem);
   const { sectionId, settings_frame, settings_notice, settings_checks } = await buildPluginSettingsContent({
     ctx, projects, contextProject, effectiveContextProject, membership, platformPage, platformSettings, inactive, dynamicTarget,
+    checksFolder: url.searchParams.get("checks_folder")?.slice(0, 200),
   });
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(renderMolisWorkSettings({

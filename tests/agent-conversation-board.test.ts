@@ -255,7 +255,7 @@ const node = (id: string, state: string, more: object = {}) => ({ id, generation
   ...(["succeeded", "failed", "cancelled"].includes(state) ? { endedAtMs: 2_000 } : {}), ...more });
 const began = { assignee: { kind: "session", id: "helper" }, attempts: [{ run: { id: "theirs" }, session: { id: "helper" }, generation: 1 }] }, down = { abandoned: { atMs: 2_000, note: "另外办成了" } };
 const root = { ...node("work", "running"), parent: undefined };
-const whole = (...nodes: object[]) => { const { open, cancelled, ...rest } = wholeGoal({ ref: { id: "board" }, nodes: [root, ...nodes] } as never, GOAL, "talk"); return { ...rest, open: open.map(one => one.id), cancelled: cancelled.map(one => one.id) }; };
+const whole = (...nodes: object[]) => { const { open, cancelled, done, total } = wholeGoal({ ref: { id: "board" }, nodes: [root, ...nodes] } as never, GOAL, "talk"); return { done, total, open: open.map(one => one.id), cancelled: cancelled.map(one => one.id) }; };
 
 test("完成条件 a failed part is stood for only by the conversation sending it on: not by what the person asks there, nor by a call that never started", () => {
   const failed = node(PART, "failed", began);
@@ -289,6 +289,14 @@ test("完成条件 what had ended when it was written does not count, a step tha
   assert.equal(await check([node("a", "ready")], true), "park", "the person asked something beside it");
   assert.equal(await check([node("a", "ready"), node("c", "succeeded", { addedIn: { run: "now" } })], true), "continue", "this round is at it");
   assert.equal(await check([node("a", "succeeded")]), "met");
+  // What somebody else finished says nothing of the person's words until the conversation has looked at it.
+  const back = node(PART, "succeeded", began), own = (startedAtMs: number, state = "succeeded") => node("look", state, { endedAtMs: 4_000, attempts: [{ run: { id: "now" }, session: { id: "talk" }, generation: 1, startedAtMs }] });
+  assert.equal(await check([back]), "continue");
+  assert.equal(await check([back], true), "park", "the person asked something beside it");
+  assert.equal(await check([back, own(1_500)]), "continue", "begun before the part was back, it is no look at it");
+  assert.equal(await check([back, own(2_500)]), "met");
+  assert.equal(await check([back, own(2_500, "failed")]), "continue", "it was looked at and falls short");
+  assert.equal(await check([back, node("user-1", "succeeded", { endedAtMs: 3_000, reports: [{ human: { id: "person" } }] })]), "met", "the person's own word");
 });
 
 /** What the sessions keep: how a round of a part was ended, and which steps the conversation stopped itself. */

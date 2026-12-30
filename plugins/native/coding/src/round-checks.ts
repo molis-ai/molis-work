@@ -38,6 +38,8 @@ export const didNotPass = (end: CommandEnd | null): boolean => typeof end === "n
 const mayHaveRun = (item: Step): boolean => item.activity_kind === "command" && item.state !== "failed" && !leftRunning(item);
 
 export interface CommandCheck {
+  /** Position in this round. A provider may reuse a call ID on a later attempt. */
+  readonly activityIndex: number;
   readonly call_id: string;
   readonly command: string;
   readonly end: CommandEnd;
@@ -194,9 +196,8 @@ function ownChecks(run: WriteRun, wrote: number): OwnCheck[] {
   for (const one of run.checks?.runs ?? []) {
     if (one.when !== "after-changes") continue;
     const kept = newest.get(one.check_id) ?? new Map<string, AgentCheckRun>();
-    // A check of all of them stands for all of them; one of each file, for that file.
-    kept.set(one.files.length === 1 ? one.files[0]! : "", one);
-    if (one.files.length !== 1) for (const key of kept.keys()) if (key !== "") kept.delete(key);
+    // A run of the whole batch stands for the whole, however few files set it off; one of each file, for that file.
+    kept.set(one.pace === "file" ? one.files[0] ?? "" : "", one);
     newest.set(one.check_id, kept);
   }
   return [...newest].map(([check_id, runs]) => {
@@ -207,9 +208,9 @@ function ownChecks(run: WriteRun, wrote: number): OwnCheck[] {
 
 export function roundChecks(run: WriteRun): RoundChecks {
   const writes = fileWrites(run), first = writes[0]?.at ?? Infinity, last = writes.at(-1)?.at ?? -1;
-  const ran = run.activity.flatMap((item, at) => { const end = commandEnd(item); return end === 0 || didNotPass(end) ? [{ item, at, end: end!, key: namesItsObject(item.target) ? item.target : item.call_id }] : []; });
+  const ran = run.activity.flatMap((item, at) => { const end = commandEnd(item); return end === 0 || didNotPass(end) ? [{ item, at, end: end!, key: namesItsObject(item.target) ? item.target : at }] : []; });
   const newest = [...new Map(ran.map(one => [one.key, one])).values()].filter(one => one.at > first).sort((a, b) => a.at - b.at);
-  const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
+  const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ activityIndex: at, call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
   const own = ownChecks(run, last);
   return { edited: pathsOf(writes), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own,
@@ -242,4 +243,4 @@ export function ownCheckLines(own: readonly OwnCheck[]): readonly { readonly key
 /** What of the round's changes nothing of the person's looked at, and why. */
 export const uncheckedLines = (checks: AgentRoundChecks | undefined): readonly { readonly key: string; readonly name: string; readonly meta: string }[] => [
   ...(checks?.unseen ? [{ key: "unseen", name: uiText.text("coding.checks.unseen", { count: checks.unseen }), meta: uiText.text("coding.checks.unseen-why") }] : []),
-  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text("coding.checks.blind-why") }] : [])];
+  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text(checks.blind === "no-git" ? "coding.checks.blind-why" : "coding.checks.blind-unknown") }] : [])];

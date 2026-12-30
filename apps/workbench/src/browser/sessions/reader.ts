@@ -180,6 +180,7 @@ export interface SessionsClientActions {
   searchTool(): Promise<void>;
   paintList(): void;
   openSession(sessionKey: string, query?: string): Promise<void>;
+  showEntry(position: string): Promise<string>;
   clearDetail(): void;
   stepHit(direction: number): void;
   select(row: ExternalSessionRow): void;
@@ -409,10 +410,10 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
   }, { signal });
   ctx.root.addEventListener("molis-work:view-refresh", act.refresh);
   ctx.root.addEventListener("molis-work:select-item", (event) => {
-    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string }>).detail;
+    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; at?: string }>).detail;
     if (d?.panel === "unfiled" || d?.panel === "all" || d?.panel === "project") { ctx.view = d.panel; void act.loadList(); }
     if (d?.itemId !== undefined) ctx.root.toggleAttribute("data-session-item", !!d.itemId && d.intent === "restore");
-    if (d?.itemId) void act.openSession(d.itemId);
+    if (d?.itemId) { const { itemId, at } = d; void Promise.resolve(act.openSession(itemId)).then(() => { if (at && ctx.detail?.row.session_key === itemId) return act.showEntry(at); }).catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); }
     else if (d?.itemId === null) act.clearDetail();
   });
 }

@@ -156,6 +156,15 @@ export interface ModelProviderStoreOptions {
   onChanged?: () => void;
 }
 
+export function readModelPreference(db: ModelProviderSqlite, key: string): string | null {
+  const row = db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
+  return typeof row?.value === "string" ? row.value : null;
+}
+
+export function writeModelPreference(db: ModelProviderSqlite, key: string, value: string): void {
+  db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+
 export class ModelProviderStore {
   readonly #db: ModelProviderSqlite;
   readonly #secrets: ModelSecretPort;
@@ -177,12 +186,11 @@ export class ModelProviderStore {
 
   /** Structured model-track preferences stored beside providers, never as provider credentials. */
   getPreference(key: string): string | null {
-    const row = this.#db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
-    return typeof row?.value === "string" ? row.value : null;
+    return readModelPreference(this.#db, key);
   }
 
   setPreference(key: string, value: string): void {
-    this.#db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+    writeModelPreference(this.#db, key, value);
   }
 
   get(providerId: string): ModelProviderRecord | null {

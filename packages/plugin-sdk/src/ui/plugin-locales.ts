@@ -367,7 +367,7 @@ function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLoca
 }
 
 export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string, sharedDefault?: string): readonly LocaleSetProblem[] {
-  const ordinary = fields(manifest).flatMap(([field, ref]) => {
+  const checkWord = ([field, ref]: readonly [string, TextRef | undefined]): LocaleSetProblem[] => {
     if (ref === undefined || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");
     if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
@@ -379,20 +379,9 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
       reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
       fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
     }];
-  });
-  const declared = localizedDeclarationFields(manifest).flatMap(([field, ref]) => {
-    if (ref === undefined || !("key" in ref)) return [];
-    const shared = ref.key.startsWith("common.");
-    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
-    const present = Object.hasOwn(pack.messages, ref.key);
-    if (!present && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
-    const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
-    return value !== null && oneLine(value) ? [] : [{
-      file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word",
-      reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
-      fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
-    }];
-  });
+  };
+  const ordinary = fields(manifest).flatMap(checkWord);
+  const declared = localizedDeclarationFields(manifest).flatMap(checkWord);
   const documents = (manifest.integrations ?? []).flatMap(item => [
     item.title, ...item.setup?.fields.map(field => field.label) ?? [],
     ...item.setup?.presets?.flatMap(preset => [preset.label, preset.group, ...preset.limitations ?? []]) ?? [],

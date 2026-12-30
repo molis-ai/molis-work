@@ -86,6 +86,41 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
   } finally { await browser.close(); }
 });
 
+test("a part that waits for the one before it in the same folder says so on the board and on its own page, with what it was given, and asks for no check of something that never ran", { timeout: 300_000 }, async t => {
+  const hand = (title: string, brief: string) => ({ name: "delegate-work", input: { title, brief, acceptance: "做好了", role: `plugin:${CODING_PLUGIN_ID}/builder` } });
+  const steps = { assistant: [hand("登录页按钮", "只改 button.css"), hand("首页字号", "只改 home.css"), "两件都交给 Coding 了。"], coding: [{ name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }] };
+  const home = await codingProductHost(t, request => {
+    const names = request.tools?.map(tool => tool.name) ?? [];
+    if (!names.length) return cogniaModelResponse("{}");
+    const next = steps[names.includes("check-delegated-work") ? "assistant" : "coding"].shift() ?? "好的。";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, { memoryExtractAside: true });
+  const project = home.project.project_id, text = "@Coding 改登录页按钮，再改首页字号";
+  const { work: { work_id } } = await home.web.post<AssistantSendResult>(`/projects/${project}/api/assistant/send`, { text, request_id: randomUUID(), scope: project });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), always = "[data-assistant-thread] .assistant-card--review[data-review] [data-assistant-remember=permanent]", island = "document.querySelector('[data-assistant-island]').innerText";
+    const shot = async (name: string) => { if (shouldSaveReviewScreenshots()) await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `in-line-${name}.png`)); };
+    await page.viewport(1440, 900);
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${project}/`) });
+    await page.wait("document.readyState === 'complete' && !!document.querySelector('[data-assistant-island]')", { timeoutMs: 60_000 });
+    await page.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(work_id)} } }))`);
+    await page.wait(`document.querySelector(${JSON.stringify(always)})?.checkVisibility()`, { timeoutMs: 60_000 });
+    await page.click(always);
+    const line = `[...document.querySelectorAll("[data-assistant-island] .mw-task-line")].find(one => one.innerText.includes("首页字号"))`;
+    // Coding is opened and asks its question first, which takes a while on a busy machine.
+    await page.wait(`${line}?.querySelector(".mw-task-line__note")?.textContent === "排队中"`, { timeoutMs: 180_000 });
+    await shot("board");
+    await page.evaluate(`${line}.click()`);
+    await page.wait(`${island}.includes("排队中。「登录页按钮」也在改这个文件夹，等它办完就开始")`, { timeoutMs: 60_000 });
+    const said = await page.evaluate<string>(island);
+    assert.ok(said.includes(text) && said.includes("只改 home.css") && said.includes("还没开始。要补充，请在「对话」里告诉助理"), said);
+    assert.ok(!said.includes("请先核对原执行结果"), said);
+    await shot("page");
+  } finally { await browser.close(); }
+});
+
 // Naming says whom the person means and lets nothing go there: the card still comes the first time.
 test("@ lists whom the Assistant can hand to, the name stands in the person's words, and the board and the step say whose it is", { timeout: 240_000 }, async t => {
   const WORDS = "把登录页按钮改成蓝色，别的都别动";

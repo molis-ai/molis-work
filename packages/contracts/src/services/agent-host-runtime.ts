@@ -88,8 +88,11 @@ export interface AgentBoardTask {
  */
 export interface AgentBoardDoneWhen {
   readonly description: string;
-  /** `stalled`: a round stopped because nothing moved any more. */
-  readonly state: "open" | "met" | "stalled";
+  /**
+   * `stalled`: a round stopped because nothing moved any more. `unchecked`: every task is over, and nobody has said yet that this is what the
+   * person wrote: the round is still at it, or what others brought was not looked at.
+   */
+  readonly state: "open" | "unchecked" | "met" | "stalled";
   readonly done: number;
   readonly total: number;
   /** The tasks it still wants, in the board's order. */

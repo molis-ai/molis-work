@@ -581,6 +581,7 @@ Places that are in neither table:
 | Suggested setup (before user applies) | 推荐方案 | Suggested setup | おすすめ設定 |
 | Project settings / Setup plan (preview & apply stage) | 项目设置 / 设置方案 | Project settings / Setup plan | プロジェクト設定 / 設定プラン |
 | Work line | 事项线 | Work line | ワークライン |
+| How two work items bear on each other (`relations.*`; not `関係` in Japanese) | 事项关联（先后顺序 / 同时修改 / 需要核对 / 可放进同一事项 / 用到同一内容） | relation (related work items) | ワーク項目の関連 |
 | Assistant / Built-in AI (never leak `Prologue`) | 助理 / 内置 AI | Assistant / Built-in AI | アシスタント / 組み込み AI |
 | External AI tools | 外部 AI 工具 / 电脑上的 AI 工具 | External AI tools / AI tools on this computer | 外部 AI ツール / このコンピューターの AI ツール |
 | A lasting piece of work in the assistant (U8) | 工作 | work | ワーク |

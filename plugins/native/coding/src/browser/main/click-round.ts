@@ -174,6 +174,10 @@ async function handleEnvAction(page: Page, target: HTMLButtonElement) {
     try { await refreshState(page); } finally { target.disabled = false; }
     return;
   }
+  if (kind === "open-browser") {
+    document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } }));
+    return;
+  }
   if (kind === "open-files") {
     document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", focus: true } }));
     return;

@@ -34,7 +34,7 @@ export const toldTo = (caller: ActionCallContext): boolean => isDirectLocalPerso
 export const assertTold = (caller: ActionExecutionContext, ports: MainlineItemPorts, relation_id: string): void => {
   if (toldTo(caller)) return;
   const { across, links } = mattersOf(caller, ports);
-  if (across.some(one => one.relation_id === relation_id) || links.some(link => link.relation_id === relation_id && BY_HABIT.has(link.relation.code))) throw relationChanged();
+  if (across.some(one => one.relation_id === relation_id) || links.some(link => link.relation_id === relation_id && (BY_HABIT.has(link.relation.code) || link.relation.projects))) throw relationChanged();
 };
 export const projectsOf = ({ parts }: Pick<Suggestion, "parts">): string[] => parts.flatMap(({ project }) => project === undefined ? [] : [project]);
 
@@ -99,6 +99,6 @@ export async function dismissAcross(caller: ActionExecutionContext, client: Acti
   if (!one && (failed || missing.length)) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
   if (!one) throw relationChanged();
   await caller.beforeEffect();
-  withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [] }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved(), true));
+  withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [], projects: [one.a, one.b].flatMap(({ project }) => project?.project_id ?? []) }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved(), { across: true }));
   return { relation_id, state: "dismissed" };
 }

@@ -7,6 +7,7 @@ export function boardDoneWhenHtml(doneWhen: AgentBoardDoneWhen, taskOf: (id: str
   // It stopped at one it could go on with, not at one that waits for the person or its turn.
   const open = doneWhen.open.flatMap(id => taskOf(id) ?? []), stuck = doneWhen.state === "stalled" ? (open.find(task => !["waiting", "queued"].includes(task.state)) ?? open[0])?.title : undefined;
   const note = doneWhen.state === "met" ? doneWhen.stopped ? say("workbench.assistant-done-when.met-except", { n: doneWhen.stopped }) : say("workbench.assistant-done-when.met")
+    : doneWhen.state === "unchecked" ? say("workbench.assistant-done-when.unchecked")
     : stuck ? say("workbench.assistant-done-when.stalled", { title: stuck }) : "";
   const count = say("workbench.assistant-done-when.count", { done: doneWhen.done, total: doneWhen.total });
   return `<button type="button" class="assistant-board-done-when" data-board-done-when data-state="${doneWhen.state}" title="${escapeHtml(say("workbench.assistant-done-when.edit"))}"><span class="assistant-board-done-when__name">${escapeHtml(say("workbench.assistant-done-when.title"))}</span>`

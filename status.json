@@ -1,6 +1,6 @@
 {
   "revision": "27cc34bfe9d24a0d7fd5e52881c0fc40bf05c2ab",
-  "generatedAt": "2026-12-30T06:26:23Z",
+  "generatedAt": "2026-12-30T06:35:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10127,6 +10127,10 @@
     {
       "number": 4625,
       "title": "逐包精简 17 · 复用 Coding 路由转换和 Goals 仓库读取"
+    },
+    {
+      "number": 4627,
+      "title": "逐包精简 18 · 统一同序授权检查、链接解码和脚本数据转义"
     },
     {
       "number": 4629,

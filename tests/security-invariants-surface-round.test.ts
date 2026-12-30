@@ -94,7 +94,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
       },
     },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), ...(theirs ? { personPage: () => theirs } : {}), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
+  const host = createPrologueSurfaces(() => runtime, { driverFor: (owner, conversation) => findDriver(owner, conversation), ...(theirs ? { personPage: () => theirs } : {}), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, allowed: () => allowed, control });
   return { host, attached, targets, attach,

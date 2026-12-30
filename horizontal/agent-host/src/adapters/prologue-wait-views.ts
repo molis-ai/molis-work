@@ -21,15 +21,15 @@ export function followedJobOf(runtime: Runtime, graph: string, node: Node): { re
 }
 
 /**
- * The jobs a work follows (specs/prologue-adoption §6.0o): background work one of its actions started, each a step
- * `job.<key>` under the work's root that no session holds and no round runs. The Host's wait on the step (SDK
+ * The jobs a conversation follows (specs/prologue-adoption §6.0o): background work one of its actions started, each a step
+ * `job.<key>` that no session holds and no round runs, under a work's root or, in a plugin's conversation, which has none, by itself. The Host's wait on the step (SDK
  * `afterwards: "end-step"`) asks the owner's read-only status query on the SDK's bounded schedule and ends the step the
  * way the job ended; nothing goes on from it. The graph and the SDK's wait are the only record: which job, how it was
  * asked about, when it was followed and how it ended are all read back from them; what the owner said is not kept.
  */
-export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>) {
+export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>, conversationOf: (graph: string) => Promise<ExactRef<"session"> | undefined>) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
-  const isJob = (node: Node) => node.id.startsWith(JOB) && node.parent === root && node.assignee === undefined;
+  const isJob = (node: Node) => node.id.startsWith(JOB) && (node.parent === root || node.parent === undefined && !node.addedIn?.modelCall) && node.assignee === undefined;
   const waitOf = (graph: string, node: string) => jobWait(runtime, graph, node);
   /** A step that ended as a followed job: one a Host wait followed (a step whose wait could not be armed was never one). */
   const endedJob = (graph: string, node: Node | undefined) => node !== undefined && isJob(node) && OVER.includes(node.state) && waitOf(graph, node.id) !== undefined;
@@ -59,11 +59,11 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
     follow: (async input => {
       const ref = boardRef(input.taskboard_id), node_id = `${JOB}${input.key}`, board = runtime.boards.get(ref);
       if (board.nodes.some(node => node.id === node_id)) return { node_id };
-      const holder = board.nodes.find(node => node.id === root)?.assignee;
+      const work = board.nodes.find(node => node.id === root && !node.parent && !node.addedIn?.modelCall), holder = work ? work.assignee : await conversationOf(input.taskboard_id);
       if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("Work graph lacks a root for tracking jobs", { key: "common.error.invalid" });
       try {
         await runtime.boards.add({ ref, expectedVersion: board.version,
-          nodes: [{ id: node_id, title: Array.from(input.title).slice(0, 120).join("") || (tryUiText("workbench.agent-host.work.background-job") ?? "Background task"), dependsOn: [], parent: root, onFailure: "block-for-human" }] });
+          nodes: [{ id: node_id, title: Array.from(input.title).slice(0, 120).join("") || (tryUiText("workbench.agent-host.work.background-job") ?? "Background task"), dependsOn: [], ...(work ? { parent: root } : {}), onFailure: "block-for-human" }] });
       } catch (error) {
         // Followed meanwhile (the same job reported twice at once): that follow arms its wait.
         if (runtime.boards.get(ref).nodes.some(node => node.id === node_id)) return { node_id };

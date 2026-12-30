@@ -154,9 +154,7 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
   }
   if (act === "complete-item" && state.draft?.occurrence) {
     const entry = state.draft.occurrence;
-    state.draft = null;
-    page.paint();
-    return run(() => toggleDone(entry));
+    return run(async () => { if (await closePanel()) await toggleDone(entry); });
   }
   if (act === "reload-item") {
     const id = state.draft?.occurrence?.id;

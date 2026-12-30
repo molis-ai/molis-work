@@ -326,7 +326,7 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
   if (draft.busy) return;
   if (!draft.title.trim()) return ctx.refuse(draft, uiText.text("jelly.error.title-required"), "title");
   const end = draft.end_date;
-  if (end < draft.start_date) return ctx.refuse(draft, uiText.text("jelly.error.date-order"), "end_date");
+  if (end < draft.start_date) return ctx.refuse(draft, uiText.text("jelly.error.end-before-start-date"), "end_date");
   const schedule = {
     start_date: draft.start_date, end_date: end,
     reminder_minutes: draft.reminder_minutes === "" ? null : Number(draft.reminder_minutes),

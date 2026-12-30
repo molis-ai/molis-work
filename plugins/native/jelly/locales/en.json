@@ -377,7 +377,6 @@
     "jelly.repeat.last": "{rule}. Last occurrence on {day}.",
     "jelly.field.start": "Start",
     "jelly.field.end": "End",
-    "jelly.field.task-title": "Task title",
-    "jelly.error.date-order": "End date must be on or after the start date."
+    "jelly.field.task-title": "Task title"
   }
 }

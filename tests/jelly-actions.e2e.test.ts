@@ -170,6 +170,20 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor(`document.querySelector('${note}')?.value === 'Warm light, cold street'`);
   assert.equal(await evaluate("document.querySelector('[data-jelly-quick]').value"), "Confirm the delivery");
 
+  // Completing the task must not silently discard edits made in its sheet.
+  await click(".jelly-rail .jelly-row:has([data-jelly-toggle]) [data-jelly-open]");
+  await waitFor(seen("[data-jelly-act=complete-item]"));
+  await click("[data-jelly-form] [name=notes]");
+  await type("Keep the original");
+  await click("[data-jelly-act=complete-item]");
+  await waitFor("document.querySelector('[data-jelly-confirm]').open");
+  await key("Escape", 27);
+  await waitFor("!document.querySelector('[data-jelly-confirm]').open");
+  assert.equal(await evaluate("document.querySelector('[data-jelly-form] [name=notes]').value"), "Keep the original");
+  assert.equal(await evaluate(checked), "false");
+  await click("[data-jelly-act=cancel]");
+  await waitFor("!document.querySelector('[data-jelly-panel]').open");
+
   // Leaving a form with something written in it asks first; Enter saves it, and no control lies over its buttons.
   await click("[data-jelly-act=new]");
   await waitFor("document.activeElement.matches('[data-jelly-form] [name=title]')");

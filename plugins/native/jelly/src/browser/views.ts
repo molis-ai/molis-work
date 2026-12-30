@@ -432,8 +432,8 @@ export function renderPanel(state: JellyState, draft: Draft): string {
       <label class="jelly-field"><span>${uiText("jelly.field.notes")}</span><textarea class="mw-textarea" name="notes" rows="3" data-fit placeholder="${uiText("jelly.field.notes-placeholder")}">${esc(draft.notes)}</textarea></label>
     </form>
     <p class="jelly-form-error" role="alert" hidden></p>
-    <footer>${existing ? button(uiText.text("jelly.item.delete"), { "data-jelly-act": "delete-item" }, { icon: "trash", variant: "link" }) : ""}${existing && draft.kind === "task" ? button(done ? uiText.text("jelly.item.reopen") : uiText.text("jelly.item.complete"), { "data-jelly-act": "complete-item" }, { icon: "check" }) : ""}<span class="jelly-grow"></span>
-      ${button(uiText.text("jelly.action.cancel"), { "data-jelly-act": "cancel" }, { variant: "secondary" })}${button(uiText.text("jelly.action.save"), { "data-jelly-save": true, form: "jelly-item-form" }, { variant: "primary", type: "submit" })}</footer>
+    <footer>${existing ? button(uiText.text("jelly.item.delete"), { "data-jelly-act": "delete-item", title: uiText.text("jelly.item.delete") }, { icon: "trash", variant: "link", iconOnly: draft.kind === "task" }) : ""}${existing?.kind === "task" && draft.kind === "task" ? button(done ? uiText.text("jelly.item.reopen") : uiText.text("jelly.item.complete"), { "data-jelly-act": "complete-item" }, { icon: "check", variant: "link" }) : ""}<span class="jelly-form-actions">
+      ${button(uiText.text("jelly.action.cancel"), { "data-jelly-act": "cancel" }, { variant: "secondary" })}${button(uiText.text("jelly.action.save"), { "data-jelly-save": true, form: "jelly-item-form" }, { variant: "primary", type: "submit" })}</span></footer>
   </div>`;
 }
 

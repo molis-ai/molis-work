@@ -347,7 +347,6 @@
     "jelly.repeat.last": "{rule}。最後の予定は{day}です。",
     "jelly.field.start": "開始",
     "jelly.field.end": "終了",
-    "jelly.field.task-title": "タスクのタイトル",
-    "jelly.error.date-order": "終了日には開始日以降の日付を指定してください。"
+    "jelly.field.task-title": "タスクのタイトル"
   }
 }

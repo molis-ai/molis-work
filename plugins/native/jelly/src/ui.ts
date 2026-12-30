@@ -236,6 +236,12 @@ export const JELLY_STYLES = `
     > header { display: flex; align-items: center; gap: 8px; flex: none; padding: 12px 14px 6px; h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 600; } }
     > footer { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; margin: 0 16px; padding-block: 12px 16px; border-top: 1px solid var(--line); }
   }
+  .jelly-form-actions { display: flex; gap: 6px; margin-inline-start: auto; }
+  .jelly-panel > footer .mw-btn--link, .jelly-sub .jelly-chip { min-height: var(--compact-h); }
+  @media (pointer: coarse) {
+    .jelly-check { margin-inline: 4px 13px; &::after { inset: -13px; } }
+    .jelly-ag .jelly-row:not(:has(.jelly-check)) { padding-inline-end: 45px; }
+  }
   .jelly-form { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 10px 18px 20px; > * { flex: none; } }
   .jelly-title-in.mw-input { width: 100%; min-height: 38px; padding: 0 0 5px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; font-size: 20px; font-weight: 600; &:focus { border-color: var(--muted); } }
   .jelly-kind-line, .jelly-line { display: flex; align-items: center; justify-content: space-between; gap: 7px; }

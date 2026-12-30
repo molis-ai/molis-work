@@ -347,7 +347,6 @@
     "jelly.repeat.last": "{rule}。最后一次在 {day}。",
     "jelly.field.start": "开始",
     "jelly.field.end": "结束",
-    "jelly.field.task-title": "输入待办标题",
-    "jelly.error.date-order": "结束日期不能早于开始日期。"
+    "jelly.field.task-title": "输入待办标题"
   }
 }

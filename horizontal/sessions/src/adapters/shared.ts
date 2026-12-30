@@ -230,6 +230,7 @@ function selectTranscriptWindow(
   limit: number,
   resolveIndex: (pos: string, edge?: "first" | "last") => number,
 ): { startIndex: number; endIndexExclusive: number } {
+  if (input.whole) return { startIndex: 0, endIndexExclusive: allEntries.length };
   if (!input.from) {
     return { startIndex: walkByteWindow(allEntries, allEntries.length - 1, -1, limit, !input.opening) + 1, endIndexExclusive: allEntries.length };
   }

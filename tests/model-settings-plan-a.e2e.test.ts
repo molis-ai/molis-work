@@ -226,10 +226,11 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     display_name: "Stand-in", base_url: service.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
     models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }], api_key: good, check_connection: true,
   });
-  await web.post("/api/settings/models/studio", {
-    display_name: "Studio", base_url: service.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled: true,
+  const studio = (enabled: boolean) => web.post("/api/settings/models/studio", {
+    display_name: "Studio", base_url: service.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled,
     models: [{ model_id: "one", enabled: true }],
   });
+  await studio(true);
   const saved = async () => {
     const reply = await web.get<{ values: { key: string; value: { model_id?: string } }[] }>("/api/settings/model-preferences");
     return reply.values.find(item => item.key === "model.fallback_selection")?.value;
@@ -250,16 +251,6 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
       const path = new URL(url, location.href).pathname;
       if (init?.method === 'POST' && path === '/api/settings/model-preferences'
         && JSON.parse(init.body).key === 'model.fallback_selection') fallbackWrites++;
-      const lost = window.lostChoice;
-      if (path === lost?.path) {
-        if (init?.method === 'POST') {
-          lost.writes++;
-          const result = await request(url, init);
-          if (result.ok) throw new TypeError('receipt lost');
-          return result;
-        }
-        if (lost.writes && ++lost.reads === 2) throw new TypeError('read offline');
-      }
       return request(url, init);
     };
   })()`);
@@ -295,6 +286,30 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   assert.deepEqual(await saved(), {});
 
   // The first lost receipt is settled by a read. The second also loses that read.
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${browser.projectId}/?settings=models` }, sessionId));
+  await waitFor(enabled);
+  const section = (name: string) => evaluate(`document.querySelector('[data-directory-panel=settings] [data-settings-section=${name}]').click()`);
+  await evaluate(`(() => {
+    const request = window.fetch;
+    window.fetch = async (url, init) => {
+      const lost = window.lostChoice;
+      if (new URL(url, location.href).pathname === lost?.path) {
+        if (init?.method === 'POST') {
+          lost.writes++;
+          if (lost.send) await lost.send.promise;
+          const result = await request(url, init);
+          if (!result.ok) {
+            lost.refusal = await result.clone().json();
+            return result;
+          }
+          lost.committed = true;
+          throw new TypeError('receipt lost');
+        }
+        if (lost.committed && ++lost.reads === 2) throw new TypeError('read offline');
+      }
+      return request(url, init);
+    };
+  })()`);
   for (const use of ["fallback", "voice"]) {
     const backup = use === "fallback";
     const path = backup ? "/api/settings/model-preferences" : "/api/voice/settings";
@@ -302,9 +317,24 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     const check = `[data-model-${use}-error] [data-molis-failure-step="check_result"]`;
     const stored = async () => backup ? await saved() : (await web.get<{ chosen: { model_id: string } | null }>(path)).chosen;
     await waitFor("!" + field + ".disabled");
-    await evaluate(`window.lostChoice = { path: '${path}', reads: 0, writes: 0 }`);
+    await evaluate(`window.lostChoice = { path: '${path}', reads: 0, writes: 0, send: ${backup} && Promise.withResolvers() }; void 0`);
+    const confirm = `[data-model-${use}-confirm] [value="confirm"]`;
     await choose(1, field);
-    await click(`[data-model-${use}-confirm] [value="confirm"]`);
+    await click(confirm);
+    if (backup) {
+      // A replacement read the old value, then went into the cache before the first panel's POST arrived.
+      await waitFor("lostChoice.writes === 1");
+      await evaluate(`molisWorkRereadSettings(${field})`);
+      await waitFor(enabled + " && " + field + ".selectedIndex === 0");
+      await evaluate(`lostChoice.cached = ${field}; void 0`);
+      await section("appearance");
+      await waitFor("!lostChoice.cached.isConnected && document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+      await evaluate("lostChoice.send.resolve()");
+      await waitFor("lostChoice.committed");
+      assert.equal(await evaluate("lostChoice.reads"), 0);
+      await section("models");
+      await waitFor("lostChoice.cached.isConnected");
+    }
     await waitFor(`lostChoice.reads === 1 && !${field}.disabled`);
     assert.equal(await evaluate(field + ".selectedIndex"), 1);
     assert.equal((await stored())?.model_id, backup ? "backup" : "one");
@@ -317,6 +347,17 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     assert.deepEqual(await evaluate(`[lostChoice.writes, lostChoice.reads, ${field}.selectedIndex,
       document.querySelector('[data-model-${use}-error]').hidden]`), [2, 3, 0, true]);
     assert.deepEqual(await stored(), backup ? {} : null);
+
+    if (!backup) {
+      await choose(1, field);
+      await studio(false);
+      await click(confirm);
+      const error = "document.querySelector('[data-model-voice-error]')";
+      await waitFor(`${error}.checkVisibility() && !${field}.disabled`);
+      assert.deepEqual(await evaluate(`[lostChoice.refusal.code, ${error}.textContent.includes(lostChoice.refusal.error),
+        lostChoice.writes, lostChoice.reads, ${field}.selectedIndex]`), ["voice.service_unavailable", true, 3, 3, 0]);
+      assert.equal(await stored(), null);
+    }
   }
 });
 

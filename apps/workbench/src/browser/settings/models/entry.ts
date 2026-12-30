@@ -9,6 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ModelSettingsManaged } from "../../../settings-models.js";
 import { updateConnectionProgress } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
@@ -387,7 +388,9 @@ async function readPage(query = ""): Promise<HTMLElement | null> {
 function writeUnconfirmed(error: unknown) {
   const failure = error as Partial<UiRequestFailure>;
   const status = failure?.status ?? 0;
-  const refused = status >= 400 && (status < 500 || failure.recovery === "retry") && failure.recovery !== "check_result";
+  // The voice service is checked before the host records permission, even though a missing service returns 503.
+  const refused = status >= 400 && failure.recovery !== "check_result" &&
+    (status < 500 || failure.recovery === "retry" || failure.code === "voice.service_unavailable");
   return !refused || failure.code === "ui_host.outcome_unknown" || failure.code === "ui_host.invalid_response" ||
     failure.code === "actions.outcome_unknown";
 }
@@ -430,13 +433,18 @@ function choiceRequests<T>(
     if (use === "voice") row.hidden = false;
     error.hidden = false;
     molisWorkRequest.show(error, failure, undefined, pending ? { retry, check_result: retry } : undefined);
+    if (pending?.failure && !stepOf(failure)) {
+      const read = actionButton(globalThis.t.text("common.recovery.check-result"));
+      read.addEventListener("click", retry);
+      error.append(" ", read);
+    }
   };
   const reload = (change?: ChoiceChange) => {
     if (!live()) return;
     const seen = change?.revision !== undefined && saved && revision?.(saved) === change.revision;
     if (change && !seen) pending = change;
     // Leave an open confirmation or a newer write in charge until it settles.
-    if (busy || !pending) return;
+    if (busy || !pending || (change && !current(view))) return;
     const request = pending;
     pending = undefined;
     const ticket = ++version;
@@ -453,7 +461,7 @@ function choiceRequests<T>(
       failure => {
         if (!live() || ticket !== version) return;
         pending = request;
-        fail(request.failure ?? failure);
+        fail(stepOf(request.failure) === "check_result" ? request.failure : failure);
       },
     );
   };
@@ -489,9 +497,8 @@ function choiceRequests<T>(
     const change = result ? { revision: revision?.(result) } : { failure };
     if (!result) pending = change;
     if (!row.isConnected) {
-      // Manual refresh replaces a row. Reopening settings can replace the whole panel.
-      const panels = root.isConnected ? [view] : [view, ...peers(view).filter(current)];
-      for (const panel of panels) {
+      // The replacement may already be in the panel cache. It will read on return.
+      for (const panel of peers(view)) {
         const next = panel.root.querySelector<HTMLElement>(`[data-model-${use}]`);
         if (next && next !== row) reloadChoice.get(next)?.(change);
       }

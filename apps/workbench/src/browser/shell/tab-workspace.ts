@@ -380,6 +380,7 @@ function bindWorkspaceRuntimeEvents(
       workspace.directory = readClientPluginDirectory((event as CustomEvent).detail.next);
     refreshPluginTitles();
     workspace.clones.dropRemovedTemplates((event as CustomEvent).detail?.gone);
+    for (const surface of (event as CustomEvent).detail?.replaced ?? []) workspace.clones.surfaceTemplates.delete(surface);
     workspace.clones.captureSurfaceTemplates();
     workspace.panes.apply();
   });

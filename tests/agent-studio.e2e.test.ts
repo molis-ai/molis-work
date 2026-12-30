@@ -950,6 +950,21 @@ test("Studio preview runs a page on the installed page's own host: words, first 
     own: { rows: ["from the page"], refreshes: [] },
     after: { rows: ["from the page", "from elsewhere"], refreshes: [{ keys: ["signal", "target", "trigger"], trigger: "invalidated", topics: ["self"], live: true }] },
   });
+  // Another version goes in while the page shows something else: opened after that, the plugin's page is the new one's, with nothing to load again.
+  const tile = (id: string) => evaluate(`document.querySelector('[data-work-surface-open="${id}"]').click()`);
+  await evaluate("addEventListener('pagehide', () => { localStorage.clear(); sessionStorage.clear(); })");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openSurface=artifacts` }, sessionId));
+  const held = `document.querySelector('[data-surface-pool] [data-work-surface="${plugin_uuid}"]')?.dataset.pluginPageSource`;
+  await waitFor(`Boolean(${held})`, WAIT_MS);
+  const before = await evaluate<string>(held), declared = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
+  await writeFile(join(root, "manifest.json"), JSON.stringify({ ...declared, summary: "Its second version" }));
+  await writeFile(join(root, "src/client.ts"), PARITY_CLIENT + "\nglobalThis.version = 2;\n");
+  assert.ok((await actions.invoke(studio.build, { build_uuid })).ok);
+  const next = await project.invoke(installer, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: (await actions.invoke(studio.package, { build_uuid })).bundle }) as { preview_id: string };
+  await project.invoke(installer, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: next.preview_id, consent: true });
+  await waitFor(`Boolean(${held}) && ${held} !== ${JSON.stringify(before)}`, WAIT_MS);
+  await tile(plugin_uuid);
+  await installedPage.waitFor("globalThis.version === 2", WAIT_MS);
 });
 
 test("Studio preview says why a page could not open, in the person's language", async t => {

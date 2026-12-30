@@ -47,13 +47,26 @@ export function capture(): CapturedOutline {
     }
     out.push({ element: el, role, name: nameOf(el), value, states, ...point, href });
   }
-  const text: string[] = [], seen = new Set<string>();
-  for (const el of document.querySelectorAll<HTMLElement>("h1,h2,h3,h4,p,li,td,th,dt,dd,blockquote,figcaption,[role=heading],[role=alert],[role=status]")) {
+  const text: string[] = [], seen = new Set<string>(), blocks = "h1,h2,h3,h4,p,li,td,th,dt,dd,blockquote,figcaption,[role=heading],[role=alert],[role=status]";
+  // Much of what a page says stands in no such element: rows, cards and figures are made of plain ones. Those say what is written directly in them.
+  const plain = "div,span,b,strong,em,i,small,time,output,label,legend,caption,header,footer,section,article,aside,main";
+  let line: { right: number; middle: number } | null = null;
+  for (const el of document.querySelectorAll<HTMLElement>(`${blocks},${plain}`)) {
     const r = el.getBoundingClientRect();
     if (r.height < 1 || r.bottom < 0 || r.top > vh) continue;
-    const line = clean(el.innerText);
-    if (!line || seen.has(line)) continue;
-    seen.add(line); text.push((/^H[1-4]$/u.test(el.tagName) ? "# " : "") + line);
+    if (el.matches(blocks)) {
+      const words = clean(el.innerText);
+      if (!words || seen.has(words)) continue;
+      seen.add(words); line = null; text.push((/^H[1-4]$/u.test(el.tagName) ? "# " : "") + words);
+      continue;
+    }
+    const words = clean([...el.childNodes].filter(({ nodeType }) => nodeType === 3).map(({ nodeValue }) => nodeValue).join(" "));
+    // A block above it has said it already, and what can be pressed is listed by its name.
+    if (!words || el.closest(blocks) || el.closest(selector) || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    // What stands beside the last words, as in a row, is on their line.
+    const middle = (r.top + r.bottom) / 2, beside: boolean = line !== null && Math.abs(line.middle - middle) < 6 && r.left >= line.right - 1;
+    if (beside) text.push(`${text.pop()} · ${words}`); else text.push(words);
+    line = { right: r.right, middle };
   }
   const page = document.scrollingElement || document.documentElement;
   return { document, path: location.origin + location.pathname, title: document.title, vw, vh, sy: Math.round(scrollY), max: Math.max(0, Math.round(page.scrollHeight - vh)), elements: out, text: text.join("\n") };

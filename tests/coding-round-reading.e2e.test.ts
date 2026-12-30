@@ -426,6 +426,7 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   await visible("[data-review-do=needs-work]");
   assert.match(await frame.evaluate<string>(words("#coding-change-title")), /第 1 轮/);
   await visible("[data-review-do=source]");
+  assert.equal(await frame.evaluate(`!!document.querySelector('${turn}')`), false, "opening the review did not insert a turn from its summary");
   await frame.click("[data-review-do=needs-work]");
   await visible("[data-coding-dialogue]");
   await visible("[data-coding-earlier]");

@@ -182,7 +182,8 @@ function mountReview(page: Page) {
     onRead: (runId, files, netGroups) => {
       // The reader reads again on every switch of file or layout: the conversation redraws only when the count changed.
       const run = noteChangeTally(page, s.current, runId, files, netGroups) && s.allRuns.find(item => item.ref.run_id === runId);
-      if (run) renderRuns(page, [run], s.allRuns);
+      // An unopened turn has only a summary. Its first render will pick up the saved line counts.
+      if (run && !run.light) renderRuns(page, [run], s.allRuns);
     },
     send: (text, landed) => sendBeside(page, s.current, text, landed), failed: error => status(page, { error }),
   });

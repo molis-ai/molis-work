@@ -556,9 +556,7 @@ export interface GoalInputBindingsApi {
 
 /** A Plugin object bound to a Goal (source_type `plugin_object`): the owner's subject kind and id, in the Goal's project. */
 export const GOAL_PLUGIN_OBJECT_SOURCE = "plugin_object";
-export function goalPluginObjectRef(subject: { kind: string; id: string }): string {
-  return JSON.stringify([subject.kind, subject.id]);
-}
+export { actionSubjectKey as goalPluginObjectRef } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * A version the platform's materials service fixed (a snapshot or a quote of a project-folder file, source_type `material_snapshot`),
  * kept by its process-item version UUID only: never a path. What file it stands for is read back from that version under the

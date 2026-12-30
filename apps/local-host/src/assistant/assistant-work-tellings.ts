@@ -1,5 +1,5 @@
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_SCHEDULED_KIND, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -19,7 +19,7 @@ export async function announceAssistantWorkChanged(homeDirectory: string, store:
     let work;
     try { work = store.get(actorId, workId); } catch { return; }
     const id = identity(work);
-    const objects = new Map(store.relations.forWork(id).map(row => [JSON.stringify([row.object.kind, row.object.id]), row.object]));
+    const objects = new Map(store.relations.forWork(id).map(row => [actionSubjectKey(row.object), row.object]));
     if (!objects.size) return;
     for (const { projectId, platform } of await runningProjectPlatforms(homeDirectory)) {
       if (projectId !== id.project_id) continue;

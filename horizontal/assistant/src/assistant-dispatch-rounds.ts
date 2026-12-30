@@ -199,7 +199,9 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   const assertLifetime = intent?.delivery === "after-run" ? undefined : await holdAssistantWorkLifetime(host, work);
   const namedSkills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
     ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
-  const autoSkills = intent?.auto_skills !== false;
+  // What goes on from a round the person wanted without automatic Skills is without them too, until they speak again (as a plugin's: `startedLike`).
+  const goesOn = intent?.resume_answer?.run_id ?? (intent?.byHost ? intent.continued_from?.run_id ?? intent.goes_on_from?.at(-1) : undefined);
+  const autoSkills = intent?.auto_skills !== false && !(goesOn !== undefined && work.session_id && (await adapter.read({ session_id: work.session_id, run_id: goesOn })).frozen.auto_skills === false);
   const files = intent?.byHost || writtenBy ? [] : materials.flatMap(item => {
     const file = chosenFile(item);
     return file ? [structuredClone(file)] : [];

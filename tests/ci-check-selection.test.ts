@@ -196,6 +196,9 @@ test("CIP-12 the workflow narrows gate self-tests only for a successful PR or me
   const security = stepOf(checks, "Build product contracts hold");
   assert.equal(stepCondition(security), "needs.build.result == 'success'");
   assert.ok(security.includes("tests/secret-scan.test.ts"));
+  for (const name of ["style-has-scope", "soft-workbench-refinement", "fill-message", "sdk-ui-markup", "project-deletion-declarations", "system-action-words"])
+    assert.ok(security.includes(`tests/${name}.test.ts`), `${name} runs before a merge (CIP-20)`);
+  assert.ok(!security.includes("style-source-rules"), "a scan of source text stays in the full suite");
   const step = stepOf(checks, "Guardrail and CI script tests");
   assert.ok(step.includes('run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS"'));
   const stepCond = stepCondition(step);

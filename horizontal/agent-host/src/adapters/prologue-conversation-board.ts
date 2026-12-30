@@ -395,6 +395,17 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
 }
 
 /**
+ * A plan the person confirmed is theirs: the AI changes neither the order of its steps nor who does them, puts none of them down and adds none among
+ * them. What it listed itself it rearranges as the work turns out.
+ */
+export function registerPlanKept({ runtime, state }: { readonly runtime: Runtime; readonly state: Pick<RoundState, "activeRuns"> }): void {
+  runtime.hooks.register({ id: "molis-plan-kept", event: "tool-before", blocking: true, toolFilter: ["board-revise"], handler: ({ input, origin }) => {
+    const { node } = (input ?? {}) as { node?: unknown };
+    return typeof node === "string" && planOfCell(node) ? { kind: "deny", why: toolReply(TOOL_PROMPTS.planKept, origin?.run === undefined ? undefined : state.activeRuns.get(origin.run)?.selectPrompt) } : { kind: "allow" };
+  } });
+}
+
+/**
  * A step the AI reported blocked waits for the person or for something outside, and the board lets nobody take up a blocked step. So when
  * this conversation takes its own up again, because what it waited for is here, the Host makes it ready first. Only a step it was working
  * on when it blocked: one that is blocked because a step before it failed stays the person's, and so do a confirmed plan's. The runtime

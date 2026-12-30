@@ -4,6 +4,8 @@ import { materialsActions } from "@molis-ai/molis-work-contracts/platform/projec
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { ownRefusalWords } from "@molis-ai/molis-work-host-base";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { agentErrors } from "../errors.js";
 import { within } from "../within.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -239,19 +241,27 @@ export interface ActionToolExecution {
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
-// Only feedback written for the model can accompany a keyed refusal into a tool result.
-// A provider cannot turn a private diagnostic into instructions by choosing a particular message or code.
+// A keyed refusal's message is for developers and never reaches the model. What does is the sentence the person and an MCP client read for it,
+// and feedback written for the model. A provider cannot turn a private diagnostic into instructions by choosing a particular message or code.
 const TOOL_FEEDBACK = Symbol("tool feedback");
 
 export function toolFeedback(error: ActionError): ActionError {
   return Object.assign(error, { [TOOL_FEEDBACK]: true });
 }
 
+// Whose words a key names is known only of the refusal as it was raised, so they are read before it is rebuilt.
+const PERSON_WORDS = Symbol("the person's words");
+
+/** One refusal, one sentence: what the person reads for it, or null when it says nothing beyond its kind. */
+function personWords(error: Pick<ActionError, "code">): string | null {
+  return PERSON_WORDS in error ? error[PERSON_WORDS] as string | null : ownRefusalWords(error);
+}
+
 function codeForModel(error: ActionError): ActionError {
-  return new ActionError(error.code, error.code, {
+  return Object.assign(new ActionError(error.code, error.code, {
     kind: error.kind, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "invalid"],
     text_args: error.text_args, recovery: error.recovery,
-  });
+  }), { [PERSON_WORDS]: personWords(error) });
 }
 
 export function unavailableAction(view: Pick<ActionView, "provider">, blocked: Extract<ActionView["availability"], { available: false }>): ActionError {
@@ -284,7 +294,8 @@ export function actionClientFailure(view: ActionView, error: unknown, dispatched
     && (error.text_key || view.provider.kind === "system") && error.code !== "service.review_required") {
     const ownerDenied = error.kind === "forbidden" && !platformErrorKind(error.code);
     if (ownerDenied || error.code === "actions.forbidden") {
-      const message = (ownerDenied ? `${error.kind}. ` : "") + say("readDenied");
+      const words = refusalSentence(error);
+      const message = (ownerDenied ? `${error.kind}. ` : "") + (words ? `${words} ` : "") + say("readDenied");
       return Object.assign(codeForModel(error), { message, [TOOL_FEEDBACK]: "readDenied" });
     }
   }
@@ -298,21 +309,34 @@ export function actionClientFailure(view: ActionView, error: unknown, dispatched
   return new ActionError(code, code, { text_key: code === "actions.outcome_unknown" ? "common.error.outcome-unknown" : "common.error.internal" });
 }
 
-/** Review failures are local diagnostics even when they have no display key. */
+/** Whose message stays with the developers. Review failures are local diagnostics even when they have no display key. */
 function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
   return error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open" || (!!error.text_key && !(TOOL_FEEDBACK in error));
 }
 
-/** An owner's own code need not say whether the call was refused or may be tried later, so the sort its owner declared goes with it. */
+/** The longest sentence the model is given: a value in it (a title) can be of any length. */
+const REFUSAL_SENTENCE_CHARS = 600;
+
+function refusalSentence(error: Pick<ActionError, "code">): string | null {
+  const words = personWords(error);
+  return words && cutCharacters(words, REFUSAL_SENTENCE_CHARS);
+}
+
+/**
+ * What the model reads of a refusal: its code, the sort its owner declared (an owner's own code need not say whether it was refused or may be
+ * tried later), and the sentence the person reads for it. Never the developer's message of a refusal that has words of its own.
+ */
 export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key" | "kind">): string {
   if (!codeOnly(error)) return `${error.code}: ${error.message}`;
-  return error.kind && !platformErrorKind(error.code) ? `${error.code}: ${error.kind}` : error.code;
+  const words = refusalSentence(error), refused = error.kind && !platformErrorKind(error.code) ? `${error.code}: ${error.kind}` : error.code;
+  if (!words) return refused;
+  return refused === error.code ? `${refused}: ${words}` : `${refused}. ${words}`;
 }
 
 /** Fixed actions bypass the gateway. The SDK shortens ordinary errors and discards their host code.
- * Only the host-authored denial above is safe to expose as a complete SDK message. */
+ * A keyed refusal and the host-authored denial above are said as the gateway says them; both are safe as a complete SDK message. */
 export function rethrowFixedFailure(error: unknown): never {
-  if (error instanceof ActionError && TOOL_FEEDBACK in error && error[TOOL_FEEDBACK] === "readDenied") {
+  if (error instanceof ActionError && (codeOnly(error) || TOOL_FEEDBACK in error && error[TOOL_FEEDBACK] === "readDenied")) {
     throw createPrologueError("HOST_RESPONSE_INVALID", modelActionFailure(error));
   }
   throw error;

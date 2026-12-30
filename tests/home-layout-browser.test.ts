@@ -11,7 +11,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { createAsking } from "../apps/workbench/src/browser/home/asking.js";
 import { arrangedBlocks, changesBetween, placesOf, withoutChange } from "../apps/workbench/src/browser/home/proposal.js";
 import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
-import { strokePath } from "../apps/workbench/src/browser/home/ink.js";
+import { inkPath } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import { editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
@@ -94,9 +94,9 @@ test("a suggestion is what the page would become, and each of its changes can be
 });
 
 test("a stroke is a line through its points, and one point is a dot", () => {
-  assert.equal(strokePath({ points: [10, 20] }), "M10 20l.01 0");
-  assert.equal(strokePath({ points: [0, 0, 10, 0] }), "M0 0L10 0");
-  assert.equal(strokePath({ points: [0, 0, 10, 0, 10, 10] }), "M0 0Q10 0 10 5L10 10");
+  assert.equal(inkPath([10, 20]), "M10 20l.01 0");
+  assert.equal(inkPath([0, 0, 10, 0]), "M0 0L10 0");
+  assert.equal(inkPath([0, 0, 10, 0, 10, 10]), "M0 0Q10 0 10 5L10 10");
 });
 
 test("HOME-CUT1B browser layout editor updates and reads row_overrides cleanly", () => {

@@ -329,7 +329,7 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks } = {}): { process: string; after: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks } = {}): { process: string; after: string; originalReply?: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
   const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made, ...presentChecks(more.checks) };
@@ -349,6 +349,10 @@ test("a round in a folder says which of the person's checks stopped a step and w
     assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」出错了，没有拦/, "what it let by went by, whatever it judged of the next step");
     assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令改的文件没查 后台命令改的/);
     assert.doesNotMatch(read([wrote("a", "completed")], { runs: [ran("passed")] }), /类型检查/, "nothing amiss, nothing to say");
+    // What the AI says of a check of the person's, or of a file kept from it, stays open; a step that failed by itself still comes before its words.
+    const folded = (step: Parameters<typeof presentActivity>[0][number], checks: AgentRoundChecks) => readRound(presentActivity([step], true, undefined, checks), { checks }).originalReply !== undefined;
+    assert.deepEqual([folded(wrote("a", "completed"), { runs: [ran("failed", { exit_code: 2 })] }), folded(wrote("a", "failed"), { runs: [guard("stopped-step", "a")] }), folded({ ...wrote("a", "failed"), error_code: "ROOT_PATH_PROTECTED" }, { runs: [] }),
+      folded(wrote("a", "failed"), { runs: [] }), folded(wrote("a", "failed"), { runs: [guard("not-run", "a", { reason: "turned-off" })] })], [false, false, false, true, true]);
   });
 });
 

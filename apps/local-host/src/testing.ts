@@ -91,7 +91,8 @@ export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.j
 export { seedUseRules, withFunctionsService } from "./judgment-rules-host.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
-export { pluginPackageExport, pluginInstallProvider } from "./plugin-install-composition.js";
+export { pluginStudioAttachments } from "./plugin-studio/attachments.js";
+export { pluginPackageExport, pluginInstallProvider, pluginRoomInstallOf, pluginTrialRenewalOf } from "./plugin-install-composition.js";
 export { pluginAgentRegistration } from "./plugin-instructions.js";
 export { agentMcpKitEntries } from "./kit-actions.js";
 export { promptOverrideActions } from "./agent-definitions/kit-report.js";
@@ -306,9 +307,11 @@ export { ExtensionHost, type ExtensionHostOptions, homeExtensionHost, closeHomeE
 export { StudioQaBrowser } from "./plugin-studio/qa-browser.js";
 export { PluginStudioRounds, type PluginStudioAgentPorts } from "./plugin-studio/rounds.js";
 export {
-  closePluginStudioSandbox, pluginStudioSandboxFor, stageStudioBuild, studioSandboxLibraryScope, STUDIO_SANDBOX_DIRECTORY,
+  closePluginStudioSandbox, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY,
 } from "./plugin-studio/sandbox.js";
+export { studioSandboxLibraryScope } from "./plugin-studio/sandbox-space.js";
 export { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio/preview.js";
+export { handlePluginStudioQaViewHttp } from "./plugin-studio/qa-view.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/marshal.js";
 export {
   assertCodeRoots, PREINSTALLED_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch,

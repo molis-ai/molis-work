@@ -5,13 +5,12 @@ import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentActionClient, AgentChosenTaker, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { followedJobKey, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { readsInside } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantErrors, reportedTask } from "./assistant-errors.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { followedJobKey } from "./assistant-jobs.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BindRoundReport } from "./assistant-inputs.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";

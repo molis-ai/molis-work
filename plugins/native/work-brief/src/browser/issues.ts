@@ -60,7 +60,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (!view.rhythms.length && !state.draft) state.draft = firstDraft();
       const rhythm = show && view.rhythms.some(one => one.rhythm_id === show) ? show : undefined;
       if (rhythm) state.fold = rhythm; else if (show) { state.shown = show; state.ready = null; }
-      const all = entries(), newest = newestOf(all)?.id ?? null, writing = view.runs.some(run => run.state === "writing");
+      const all = entries(), newest = newestOf(all)?.id ?? null;
       // One the person pressed for is turned to as it comes. One that came by itself waits: they may be reading.
       const came = known !== undefined && newest !== known && newest !== null;
       if (came && (state.asked || pressed === newest || known === null)) { state.shown = null; pressed = null; }
@@ -84,13 +84,18 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       }
       page.render();
       if (turned) arrive();
-      if (writing) timer = setTimeout(() => { if (document.visibilityState === "visible" && !editing()) void load(); else if (!scope.signal.aborted) void look(); }, LOOK_MS);
       return true;
     } catch (error) {
       if (!current() || isAbort(error)) return false;
       // What is on the page stays; only a first read that fails has nothing else to show.
       if (state.view) page.failure(error); else { state.error = error; page.render(); }
       return false;
+    } finally {
+      // Also after a read that was given up or failed: the last one is who looks again.
+      if (turn === reads && !scope.signal.aborted && state.view?.runs.some(run => run.state === "writing")) {
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (document.visibilityState === "visible" && !editing()) void load(); else if (!scope.signal.aborted) void look(); }, LOOK_MS);
+      }
     }
   }
   /** Out of sight, or under the person's hands: it looks again once that is over. */

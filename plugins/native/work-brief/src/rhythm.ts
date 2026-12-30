@@ -1,12 +1,12 @@
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
-import { dateArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, t, uiTextOrFallback } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IssueFacts, IssueKind } from "./model.js";
 
 export const KIND_NAME = { daily: "work-brief.kind.daily", weekly: "work-brief.kind.weekly", monthly: "work-brief.kind.monthly", quarterly: "work-brief.kind.quarterly", yearly: "work-brief.kind.yearly" } as const satisfies Record<IssueKind, string>;
 export const nameOf = (kind: IssueKind) => t.text(KIND_NAME[kind]);
-/** What an issue is called, in the language it is read in: which one it is, and its day. */
-export const issueTitle = ({ kind, to }: Pick<IssueFacts, "kind" | "to">) => t.text("work-brief.issue.title", { name: nameOf(kind), date: dateArg(to, "date") });
+/** What an issue is called, in the language it is read in: which one it is, and its day. Work done with nobody reading (putting right what a stop left) has no language and no use for it. */
+export const issueTitle = ({ kind, to }: Pick<IssueFacts, "kind" | "to">) => uiTextOrFallback("", () => t.text("work-brief.issue.title", { name: nameOf(kind), date: dateArg(to, "date") }));
 
 const DAY_MS = 86_400_000;
 

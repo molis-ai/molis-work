@@ -98,9 +98,10 @@ function readsList({ reads, joined }: IssuesView, busy: boolean): string {
     renderSwitch({ checked: on, disabled: busy, attrs: { "data-wi-read": permission, "data-wb-focus": `read:${permission}` } }))).join("")}</ul>`;
 }
 export const readName = (permission: PrivateRead) => uiText.text(READS[permission][0]);
-function readsShort(view: IssuesView, { reads: open, busy }: IssuesState): string {
+/** `plugins`: others that set the rhythm. They are given what is written, so nothing is read for it that they may not read themselves. */
+function readsShort(view: IssuesView, { reads: open, busy }: IssuesState, plugins: NonNullable<RhythmView["for"]>): string {
   const off = view.reads.filter(one => !one.on), count = view.reads.length - off.length;
-  const words = off.length ? uiText.text(view.joined === undefined ? "work-brief.issues.reads-withheld" : "work-brief.issues.reads-withheld-personal", { count, names: namesOf(off.map(one => readName(one.permission))) })
+  const words = plugins.length ? uiText.text("work-brief.issues.for", { plugin: namesOf(plugins.map(one => one.name ?? uiText.text("work-brief.issues.other-plugin"))) }) : off.length ? uiText.text(view.joined === undefined ? "work-brief.issues.reads-withheld" : "work-brief.issues.reads-withheld-personal", { count, names: namesOf(off.map(one => readName(one.permission))) })
     : uiText.text(view.joined === undefined ? "work-brief.issues.reads-short" : "work-brief.issues.reads-short-personal", { count });
   return `<p class="wi-note">${esc(words)} <button type="button" class="wi-link" data-wb-act="reads" data-wb-focus="reads:" aria-expanded="${open}">${esc(uiText.text("work-brief.issues.choose-reads"))}</button></p>${open ? `<div class="wi-reads">${readsList(view, busy)}<p class="wi-note">${esc(uiText.text("work-brief.issues.reads-all"))}</p></div>` : ""}`;
 }
@@ -118,14 +119,12 @@ function firstTimeHere(view: IssuesView, draft: RhythmDraft, { menu, pattern, bu
 function rhythms(view: IssuesView, state: IssuesState): string {
   const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0];
   const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(one.enabled ? kindName(one.kind) : uiText.text("work-brief.issues.off"))}</span>${icon("chevron-down")}</button>`;
-  /** Another plugin set it: it is given what is written, so nothing is read for it that it may not read itself. */
-  const forNote = ({ for: plugins = [] }: RhythmView) => plugins.length ? `<p class="wi-note">${esc(uiText.text("work-brief.issues.for", { plugin: namesOf(plugins.map(one => one.name ?? uiText.text("work-brief.issues.other-plugin"))) }))}</p>` : "";
-  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "", note = "") => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${note}${readsShort(view, state)}${joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
+  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "", plugins: RhythmView["for"] = []) => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view, state, plugins)}${joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
   const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div class="wi-fold__in">${body}</div></div>`;
   return `<div class="wi-line">${view.rhythms.map(chip).join("")}<button type="button" class="wi-chip wi-chip--add" data-wb-act="add" data-wb-focus="add:" aria-expanded="${fold === "+"}">${icon("plus")}<span>${esc(uiText.text("work-brief.issues.add"))}</span></button>${spacer}
     <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text(view.rhythms.length ? "work-brief.issues.all-off" : "work-brief.issues.no-times"))}</span></div>
     ${view.rhythms.map(one => under(one.rhythm_id, panel(one.rhythm_id, { repeat: one.timing, length: one.length, focus: one.focus }, act(uiText.text("work-brief.issues.delete"), "delete", { value: one.rhythm_id, variant: "ghost", disabled: busy }),
-      renderSwitch({ checked: one.enabled, disabled: busy, attrs: { "data-wi-switch": one.rhythm_id, "data-wb-focus": `switch:${one.rhythm_id}`, "aria-label": uiText.text("work-brief.issues.switch", { name: kindName(one.kind) }) } }), forNote(one)))).join("")}
+      renderSwitch({ checked: one.enabled, disabled: busy, attrs: { "data-wi-switch": one.rhythm_id, "data-wb-focus": `switch:${one.rhythm_id}`, "aria-label": uiText.text("work-brief.issues.switch", { name: kindName(one.kind) }) } }), one.for))).join("")}
     ${draft ? under("+", panel("+", draft, `${act(uiText.text("work-brief.issues.on"), "add-on", { variant: "primary", disabled: busy })}${act(uiText.text("work-brief.issues.cancel"), "add-off")}<span class="wi-note">${esc(uiText.text("work-brief.issues.first-at", { at: comes(firstTime(draft.repeat)) }))}</span>`)) : ""}`;
 }
 

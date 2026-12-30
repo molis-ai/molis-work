@@ -273,7 +273,7 @@ export class BriefStore {
     }
     const issue = row.issue_json === null ? undefined : parseJson<IssueFacts>(row.issue_json, undefined!);
     // An issue is called by what it is, in the language it is read in; its row keeps no words for that.
-    return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, get title() { return issue ? issueTitle(issue) : str(row.title); }, current_version: Number(row.current_version),
+    return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, title: issue ? issueTitle(issue) : str(row.title), current_version: Number(row.current_version),
       revision: Number(row.version), created_at: str(row.created_at), updated_at: str(row.updated_at), fixed,
       ...(issue ? { issue } : {}) };
   }

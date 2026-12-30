@@ -377,10 +377,12 @@ test("U-01 what another plugin sets, changes, turns on or has written is written
   assert.deepEqual([await named(mine), await named(theirs)], [undefined, ["x"]]);
   // By the time it comes nobody stands behind Work Brief but itself.
   await b.at(morning(17));
-  assert.deepEqual([...b.works.values()].map(work => work.input.for_plugins), [undefined, ["x"]]);
-  await b.handIn(undefined, b.last()); await b.ends();
+  // Both come at the same moment, in either order.
+  const own = [...b.works.values()].find(work => !work.input.for_plugins)!, other = [...b.works.values()].find(work => work !== own)!;
+  assert.deepEqual([b.works.size, other.input.for_plugins], [2, ["x"]]);
+  await b.handIn(undefined, other); await b.ends("succeeded", {}, other);
   assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ permission: "feed:read", since: morning(16) }], "and says what was not read for it");
-  await b.handIn(undefined, b.works.get("work-1")!); await b.ends("succeeded", {}, b.works.get("work-1")!);
+  await b.handIn(undefined, own); await b.ends("succeeded", {}, own);
   await as("y", () => b.call(issueActions.write, { rhythm_id: mine }));
   assert.deepEqual([asked(), await named(mine)], [["y"], undefined], "one it had written, and no more than that one");
   await b.handIn(); await b.ends();

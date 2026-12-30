@@ -174,3 +174,11 @@ test("C-09 in the personal space, a project ticked and unticked again while the 
   const { issues, runs } = await w.settled();
   assert.deepEqual([issues.items, runs.map(run => run.problem?.text.key)], [[], ["workbench.assistant.scheduled.taken-back"]]);
 });
+
+test("C-11 what the person has left alone is not read for an issue, and the issue says so", { timeout: 120_000 }, async t => {
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday." }] } }), body => { assert.match(JSON.stringify(body.messages.at(-1)), /kept/u); return "Handed in."; }]), { rhythm_id } = await w.rhythm();
+  assert.deepEqual((await w.action.invoke(issueActions.read_from, { permission: "feed:read", on: false })).reads.filter(one => !one.on).map(one => one.permission), ["feed:read"]);
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  const { issues: { items: [line] }, runs } = await w.settled();
+  assert.deepEqual([runs, line?.opening, line?.issue.gaps.map(gap => "permission" in gap ? gap.permission : gap.source)], [[], "The north gate is closed on Friday.", ["feed:read"]]);
+});

@@ -39,7 +39,7 @@ const rhythmOf = (row: PluginSqlRow): Rhythm => ({ rhythm_id: String(row.id), ti
 const runOf = (row: PluginSqlRow): IssueRun => {
   const facts = JSON.parse(String(row.facts_json)) as IssueRun["facts"];
   return { run_id: String(row.id), rhythm_id: String(row.rhythm_id), due_at: String(row.due_at), asked: String(row.asked) as IssueRun["asked"], state: String(row.state) as IssueRun["state"],
-    get title() { return issueTitle(facts); }, facts, for_plugins: JSON.parse(String(row.for_plugins_json)) as string[], work_id: text(row.work_id), problem: row.problem_json === null ? null : JSON.parse(String(row.problem_json)) as IssueRun["problem"],
+    title: issueTitle(facts), facts, for_plugins: JSON.parse(String(row.for_plugins_json)) as string[], work_id: text(row.work_id), problem: row.problem_json === null ? null : JSON.parse(String(row.problem_json)) as IssueRun["problem"],
     started_at: String(row.started_at), finished_at: text(row.finished_at) };
 };
 

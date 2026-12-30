@@ -17,8 +17,12 @@ interface LinkScope { readonly db: DatabaseSync; readonly actorId: string; reado
 export interface LinkRow { relation_id: string; item_a: string; item_b: string; first_item: string | null; relation: string; decided_at: string }
 export interface StoredLink { readonly relation_id: string; readonly first: string | null; readonly relation: BareRelation }
 
-/** The records it would be found from again are gone by then. */
+/**
+ * The records it would be found from again are gone by then. What an assistant read is found again for as long as it is kept: its answer stays with it.
+ * That two things need not be in one matter is said of the two for good.
+ */
 const DISMISSED_KEPT_MS = 90 * 24 * 3_600_000;
+const OF_THE_TWO = "json_extract(relation, '$.code') = 'opened_together'";
 const COLUMNS = "relation_id, item_a, item_b, first_item, relation, decided_at";
 
 export const readLinks = ({ db, actorId, projectId }: LinkScope): StoredLink[] =>
@@ -46,12 +50,29 @@ function circular(scope: LinkScope, relationId: string, relation: Pick<BareRelat
 }
 
 /** Keeps the person's answer. An order that would make a matter wait for itself in the end is refused. */
-export function writeLink(scope: LinkScope, relation_id: string, relation: BareRelation, first: string | null, now: string, changed: () => void): void {
+export function writeLink(scope: LinkScope, relation_id: string, relation: BareRelation, first: string | null, now: string, changed: () => void, across = false): void {
   homeTransaction(scope.db, () => {
+    if (!across) {
+      const present = new Set((scope.db.prepare("SELECT item_id FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id IN (?, ?)")
+        .all(scope.actorId, scope.projectId, relation.a, relation.b) as Array<{ item_id: string }>).map(row => row.item_id));
+      if (!present.has(relation.a) || !present.has(relation.b)) {
+        throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+      }
+      if (first !== null) {
+        const arranged = scope.db.prepare("SELECT arrangement FROM mainline_arrangements WHERE owner_actor_id = ? AND project_id = ?")
+          .get(scope.actorId, scope.projectId) as { arrangement: string } | undefined;
+        const groups = arranged ? (JSON.parse(arranged.arrangement) as { groups?: Array<{ items: Array<{ item_id: string }> }> }).groups ?? [] : [];
+        const open = new Set(groups.flatMap(group => group.items.map(entry => entry.item_id)));
+        if (!open.has(relation.a) || !open.has(relation.b)) {
+          throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+        }
+      }
+    }
     if (first !== null && circular(scope, relation_id, relation, first)) {
       throw mainlineErrors.relation_circular("The order would make a matter wait for itself", { key: "workbench.mainline.error.relation-circular" });
     }
-    scope.db.prepare("DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NULL AND decided_at < ?")
+    scope.db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NULL AND decided_at < ? AND NOT ${OF_THE_TWO}
+      AND NOT EXISTS (SELECT 1 FROM mainline_suggestions said WHERE said.owner_actor_id = mainline_links.owner_actor_id AND said.project_id = mainline_links.project_id AND said.relation_id = mainline_links.relation_id)`)
       .run(scope.actorId, scope.projectId, new Date(Date.parse(now) - DISMISSED_KEPT_MS).toISOString());
     insert(scope, { relation_id, item_a: relation.a, item_b: relation.b, first_item: first, relation: JSON.stringify(relation), decided_at: now });
     changed();
@@ -66,10 +87,10 @@ export function dropLink({ db, actorId, projectId }: LinkScope, relationId: stri
   });
 }
 
-/** A matter that is taken out takes what was settled about it along, the latest first, and brings it back with it. */
+/** A matter that is taken out takes what was settled about it along, the latest first, and brings it back with it. What is said of two things for good stays: they may go into other matters. */
 export function takeLinksOf({ db, actorId, projectId }: LinkScope, itemId: string): LinkRow[] {
-  const rows = db.prepare(`SELECT ${COLUMNS} FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b) ORDER BY decided_at DESC, relation_id`).all(actorId, projectId, itemId) as unknown as LinkRow[];
-  db.prepare("DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b)").run(actorId, projectId, itemId);
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b) AND NOT ${OF_THE_TWO} ORDER BY decided_at DESC, relation_id`).all(actorId, projectId, itemId) as unknown as LinkRow[];
+  db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b) AND NOT ${OF_THE_TWO}`).run(actorId, projectId, itemId);
   return rows.map(row => ({ ...row }));
 }
 /** An order that meanwhile runs the other way round stays out: the later answer is the person's. */

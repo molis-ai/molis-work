@@ -83,7 +83,7 @@ test("deduplication and the three-suggestion limit count only this project's own
   const elsewhere = [];
   for (const [index, text] of ["项目部署按阶段核验", "办公室位于河东", "采购窗口在周五"].entries())
     elsewhere.push(await memory.propose({ ...person, project_id: "project-b", work, operation_id: `elsewhere-${index}` }, input(text)));
-  const recipe = await memory.forRun({ ...worker("recipe"), session_id: "proposal-session" }, { query: "核对约定" });
+  const recipe = await memory.forRun({ ...worker("recipe"), session_id: "proposal-session" }, {});
   assert.ok(recipe);
   const caller: MemoryCaller = { ...worker("allowed-one"), source_use: "explicit", purpose: "task", session_id: "proposal-session", spaces: recipe.spaces, work };
   const allowed = await memory.propose(caller, input(elsewhere[0]!.text));
@@ -136,7 +136,7 @@ for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonica
   let memory = await env.open();
   const input = { text: "候选原件必须保留", kind: "fact" as const, basis: "inferred" as const, why: "核对事实", from: "gate" as const };
   const candidate = await memory.propose({ ...person, operation_id: "original" }, input);
-  const recipe = await memory.forRun({ ...worker("prepare"), session_id: "original-session" }, { query: "核对约定" }); assert.ok(recipe);
+  const recipe = await memory.forRun({ ...worker("prepare"), session_id: "original-session" }, {}); assert.ok(recipe);
   const caller: MemoryCaller = { ...worker("retry-proposal"), source_use: "explicit", purpose: "task", session_id: "original-session",
     spaces: recipe.spaces };
   const notes = env.ledger().candidates(person.actor_id);
@@ -272,7 +272,7 @@ test("closing the person's own memory during the last reread prevents dispatch o
     return entries;
   } }));
   const service = new MemoryService({ access: openAccess, backend, ledger: env.ledger() });
-  const caller = worker("read-revoked"), recipe = await memory.forRun(caller, { query: text });
+  const caller = worker("read-revoked"), recipe = await memory.forRun(caller, {});
   const pending = service.learnFromWork({ ...caller, spaces: recipe!.spaces }, { said: [text], sources: [sources.add("read-revoked-source", text)] });
   await waiting.promise;
   savePrefs(memory, person, "personal", { enabled: false });
@@ -301,7 +301,7 @@ test("a memory taken off this project during extraction is not suggested to be r
     } } });
   const memory = await env.open();
   const original = (await memory.write(person, { kind: "fact", text: "本项目交付日为周五" })).memory!; originalId = original.memory_id;
-  const caller = worker("replacement-moved"), recipe = await memory.forRun(caller, { query: text });
+  const caller = worker("replacement-moved"), recipe = await memory.forRun(caller, {});
   const pending = memory.learnFromWork({ ...caller, spaces: recipe!.spaces }, { said: [text], sources: [sources.add("replacement-moved-source", text)] });
   await waiting.promise;
   await memory.change({ ...person, project_id: null }, { action: "spaces", memory_id: originalId, expected_version: original.version, spaces: ["project-b"] });
@@ -337,7 +337,7 @@ test("switching forming off after extraction, before the commit, leaves no durab
   const source = sources.add("final-commit-source", text), originals = structuredClone([...sources.entries]);
   const service = new MemoryService({ access: openAccess, backend: prologueMemoryBackend(async () => env.memory()), ledger: env.ledger() });
   const caller = worker("destination-revoked-at-host-commit");
-  const recipe = await memory.forRun(caller, { query: text });
+  const recipe = await memory.forRun(caller, {});
   const result = await service.learnFromWork({ ...caller, spaces: recipe!.spaces }, { said: [text], sources: [source] });
   assert.equal(closed, true, "the real SDK rechecked canonical sources after extraction");
   assert.equal(result.formation.extraction.calls, 1);

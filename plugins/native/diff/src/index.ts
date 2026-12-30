@@ -42,5 +42,6 @@ export {
   diffActions,
   diffManifest,
   diffUiContribution,
+  diffUiDescriptor,
 } from "./manifest.js";
 export { createDiffPlugin, type DiffPluginPorts } from "./plugin.js";

@@ -251,3 +251,27 @@ test("122-3 the Assistant is told which day is only a plan, so it calls nothing 
   const { now, ahead } = lineOrder({ done: [], idle: [], now: [{ ...step, reason: { code: "due", at: day, planned: true } }, { ...step, reason: { code: "due", at: day } }], ahead: [{ ...step, way: { code: "dated", at: day }, event: { planned: true } as never }, { ...step, way: { code: "dated", at: day } }] });
   assert.deepEqual([...now, ...ahead].map(one => [one.day, one.planned]), [[day, true], [day, undefined], [day, true], [day, undefined]]);
 });
+
+test("readPersonPath keeps pure YYYY-MM-DD due dates on their calendar day under negative UTC offsets", async () => {
+  const prevTz = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    const fakePerson = {
+      invoke: async (action: { capability_id: string }) => {
+        if (action.capability_id === mainlineItemActions.read.capability_id) {
+          return { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, counts: { subject_items: [] }, sources: [{ kind: "todo_item", complete: true }] };
+        }
+        return {
+          events: [{ event_id: "e1", id: "e1", subject: { kind: "todo_item", id: "t1" }, title: "交表", summary: "", content: "", facts: [], category: "personal", placement: "active", occurred_at: "2026-12-28T09:00:00.000Z", scheduled_at: "2026-12-28", needs_attention: false, open: null, source: { capability_id: "todo.events", provider_id: "todo" }, origin: { surface: "todo", title: "待办", icon: "check" }, wing: "next", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] } }],
+          issues: [],
+          table: { tasks: [], issues: [] },
+        };
+      },
+    };
+    const { path } = await readPersonPath(fakePerson as never, [], now);
+    assert.equal(path.now[0]?.reason.code, "due", "pure YYYY-MM-DD stays due today instead of shifting to overdue");
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ; else process.env.TZ = prevTz;
+  }
+});

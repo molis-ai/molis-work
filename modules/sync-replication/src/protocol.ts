@@ -1,7 +1,7 @@
 import { SYNC_NAMESPACE_BYTES, type SpaceSyncPolicy, type SyncDevicePreference } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { DEFAULT_LOCAL_SERVICE_PORTS, isLocalServiceOrigin, isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
 import type { SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { isRecord, splitFields } from '@molis-ai/molis-work-plugin-sdk';
+import { splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { atomicWriteFileSync } from '@molis-ai/molis-work-storage';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,11 +12,11 @@ const SELECTION_KEYS = ['plugin_uuid', 'collection_id', 'cascade_children'] as c
 function invalidPolicy(): never { throw syncError('invalid', 'sync.policy_invalid'); }
 
 function extractPolicySource(raw: unknown) {
-  const top = isRecord(raw) ? splitFields(raw, POLICY_KEYS, invalidPolicy) : undefined;
+  const top = raw && typeof raw === 'object' && !Array.isArray(raw) ? splitFields(raw, POLICY_KEYS, invalidPolicy) : undefined;
   const selections = new Map<string, Record<string, unknown>>();
   if (Array.isArray(top?.fields.selections)) {
     for (const item of top.fields.selections) {
-      if (!isRecord(item)) continue;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const { fields: row, rest } = splitFields(item, SELECTION_KEYS, invalidPolicy);
       if (typeof row.plugin_uuid === 'string' && typeof row.collection_id === 'string') {
         selections.set(syncNamespace({ plugin_uuid: row.plugin_uuid, collection_id: row.collection_id }), rest);
@@ -86,10 +86,12 @@ export function parseSpaceSyncPolicy(input: unknown, expectedSpaceId: string): S
 /** Never interpret a malformed/missing head as a successful empty collection. Unknown extra fields are ignored (Postel / P1-09). */
 export function parseSyncRound(value: unknown, spaceId: string, team = false, includeQuota = true) {
   const fail = (): never => { throw syncError('invalid', 'sync.round_invalid'); };
-  const { fields } = splitFields(value, ['format', 'policy', 'quota', 'heads', 'readOnly'], fail);
+  const { fields } = splitFields(value, ['format', 'policy', 'quota', 'heads', 'readOnly', 'projectScope'], fail);
   if (!('policy' in fields) || !('quota' in fields) || !Array.isArray(fields.heads)) return fail();
   if ('format' in fields && (typeof fields.format !== 'number' || !Number.isSafeInteger(fields.format) || fields.format < 1)) return fail();
   if (team && typeof fields.readOnly !== 'boolean') return fail();
+  const projectScope = fields.projectScope;
+  if (team && projectScope !== undefined && (typeof projectScope !== 'string' || !/^[a-f0-9]{64}$/u.test(projectScope))) return fail();
   const { policy, wire: rawPolicy } = preserveSpaceSyncPolicy(fields.policy, spaceId);
   const quota = !includeQuota && fields.quota === null ? null : parseSyncQuota(fields.quota);
   const selected = new Set(policy.selections.map(syncNamespace)), heads = new Map<string, number>(), purgedCounts = new Map<string, number>();
@@ -104,7 +106,7 @@ export function parseSyncRound(value: unknown, spaceId: string, team = false, in
     }
     heads.set(entry.namespace, entry.revision);
   }
-  return { policy, rawPolicy, quota, heads, purgedCounts, ...(team && { readOnly: fields.readOnly === true }) };
+  return { policy, rawPolicy, quota, heads, purgedCounts, ...(team && { readOnly: fields.readOnly === true }), ...(team && typeof projectScope === 'string' && { projectScope }) };
 }
 
 /**

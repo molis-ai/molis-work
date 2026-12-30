@@ -241,7 +241,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
   let alive = true;
   let service!: MemoryService;
   const owner: MemoryRuntimePolicyOwner = {
-    alive: () => alive,
+    skipped: () => [], alive: () => alive,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess, gives: () => true }, automatic),
     forgettingPhase: () => service.forgettingPhase(),

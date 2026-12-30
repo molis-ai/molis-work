@@ -33,6 +33,8 @@ export interface MwProcessLineOptions {
   readonly since?: string;
   readonly steps: readonly MwProcessStep[];
   readonly open?: boolean;
+  /** Its words are someone's own and may run long: it keeps to one line, and they are read whole behind it. */
+  readonly brief?: boolean;
   /** The last lines a running command printed, shown while the line is closed. */
   readonly tail?: readonly string[];
   readonly attrs?: Attrs;
@@ -58,7 +60,7 @@ export function renderProcessLine(options: MwProcessLineOptions): string {
     + (options.amiss ? `<span class="mw-process__amiss">${escapeHtml(options.amiss)}</span>` : "")
     + (options.declined ? `<span class="mw-process__declined">${escapeHtml(options.declined)}</span>` : "")
     + (options.time && options.state === "ended" ? `<time>${escapeHtml(options.time)}</time>` : options.since && options.state === "live" ? `<time data-reading-since="${escapeHtml(options.since)}"></time>` : "") + "</span>";
-  const attrs = ` data-state="${options.state}"${renderAttrs(options.attrs ?? {})}`, tail = options.tail?.length ? renderProcessTail(options.tail) : "";
+  const attrs = ` data-state="${options.state}"${options.brief ? " data-brief" : ""}${renderAttrs(options.attrs ?? {})}`, tail = options.tail?.length ? renderProcessTail(options.tail) : "";
   // Nothing behind the line yet: words only, not a control that opens on nothing.
   if (!options.steps.length) return `<div class="mw-process"${attrs}><div class="mw-process__line">${line}</div>${tail}</div>`;
   return `<div class="mw-process"${attrs}><details${options.open ? " open" : ""}><summary class="mw-process__line">${line}</summary>`

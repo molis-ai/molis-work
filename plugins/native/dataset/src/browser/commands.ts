@@ -294,8 +294,9 @@ async function rollBack(page: DatasetPage, versionId: string | undefined): Promi
 async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void> {
   const { el, s } = page;
   const seq = s.editorSeq, table = s.selected!, discard = found.hasAttribute("data-stage-discard-new");
-  const same = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === table.id
-    && (!discard || el.bench.hasAttribute("data-stage-new"));
+  let removed = false;
+  const sameEditor = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === table.id;
+  const same = () => sameEditor() && (!discard || el.bench.hasAttribute("data-stage-new"));
   if (!await page.ask(uiText.text("dataset.dialog.delete-confirm", { title: datasetDisplayTitle({ ...table, title: el.titleInput.value }) }), uiText.text("dataset.action.delete"), async () => {
     if (same()) {
       clearTimeout(s.saveTimer);
@@ -305,9 +306,16 @@ async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void>
       if (discard) throw new Error(uiText.text("dataset.error.discard-changed"));
       return;
     }
-    await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
-  })) return;
-  if (same()) page.closeEditor();
+    try {
+      await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
+    } catch (error) {
+      if (discard && sameEditor() && (statusOf(error) === 409 || (error as Failure).code === "dataset.conflict"))
+        el.bench.removeAttribute("data-stage-new");
+      throw error;
+    }
+    removed = true;
+  }) || !removed) return;
+  if (sameEditor()) page.closeEditor();
   if (page.scope.alive) await page.loadList();
 }
 

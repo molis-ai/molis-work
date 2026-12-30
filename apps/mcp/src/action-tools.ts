@@ -1,5 +1,5 @@
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import { actionSchemaForModel, ActionError, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatMcpToolError, mcpRefusalWords, type McpProtocolPorts, type McpToolDefinition } from "./protocol.js";
@@ -8,7 +8,7 @@ import { formatMcpToolError, mcpRefusalWords, type McpProtocolPorts, type McpToo
 export function actionMcpToolName(reference: ActionReference): string {
   const raw = reference.capability_id;
   if (/^[a-zA-Z0-9_.-]{1,128}$/u.test(raw)) return raw;
-  const suffix = sha256Hex(raw).slice(0, 16);
+  const suffix = createHash("sha256").update(raw).digest("hex").slice(0, 16);
   return `${raw.replace(/[^a-zA-Z0-9_.-]/gu, "_").slice(0, 110)}_${suffix}`;
 }
 

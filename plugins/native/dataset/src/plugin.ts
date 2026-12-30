@@ -13,7 +13,20 @@ import { promptBodies } from "./native-markdown.js";
  */
 export function createDatasetPlugin(): PluginDefinition {
   return { manifest: datasetManifest,
-    syncProjection: () => ({ aggregates: datasetAggregates }),
+    syncProjection: () => ({
+      aggregates: datasetAggregates,
+      workProduct(value) {
+        const {record,children} = value as {record:{title:string;columns_json:string};
+          children:{dataset_rows:{source_item_key:string|null;cells_json:string}[]}};
+        const columns = JSON.parse(record.columns_json) as {name:string;id:string}[];
+        // A source row may carry extracted cells. Exclude it and every historical snapshot.
+        const rows = children.dataset_rows.filter(row=>row.source_item_key===null).map(row=>{
+          const cells=JSON.parse(row.cells_json);
+          return columns.map(column=>cells[column.id] ?? "");
+        });
+        return {kind:"table",title:record.title,content:JSON.stringify([columns.map(c=>c.name),...rows])};
+      },
+    }),
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;

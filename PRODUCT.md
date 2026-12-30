@@ -38,7 +38,7 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **Coding 是参照应用。** 围绕代码的讨论、执行、委派与审查保留连续的任务记录，能在沙箱仓库里开真实 PR。
 - **一处搜索全部内容。** 工作台 ⌘K、个人助理、工作流和外部 MCP 客户端都用同一个 `search.query`，按“本项目与个人 / 仅本项目 / 仅个人”搜索已接入插件的真实内容（包括没打开过的对象），只返回调用者当前能读的来源；本人在工作台按 ⌘K 时默认是「全部」：所有打开着的项目加个人内容，没打开的项目列名说明这次没搜（这项跨项目只给本人，助理、工作流、MCP 与插件不能用）。点击结果先由原插件核对再打开并定位命中，别的项目里的结果直接跳到那个项目打开。索引是可重建的本地缓存，不是任何事实的来源（`specs/archive/system-search/spec.md`）。
 - **用户可以做自己的插件。** 插件创作台是平台能力，已有自然语言设计与沙箱构建入口。完整的试用、修正、安装及独立使用体验仍待端到端验收。旧炼金术士已在[第 44B 批](https://github.com/molis-ai/molis-work/pull/2279)删除，原 BL-377 所涉及的研究场景按[第 114 批创作台专项](specs/post-anticorruption-roadmap/reference/batches/114.md)重新建设。
-- **界面**采用默认皮肤 `pure-studio@1`（纯白/暗色连续工作面，视觉规范见 [DESIGN.md](docs/design/DESIGN.md)）。顶部切换项目与事项、打开插件和管理标签，底部[事项线](specs/work-line/spec.md)承载助理输入与待处理事项。
+- **界面**采用默认皮肤 `garden-pottery@1`（视觉规范与色板见 [DESIGN.md](docs/design/DESIGN.md)）。顶部切换项目与事项、打开插件和管理标签，底部[事项线](specs/work-line/spec.md)承载助理输入与待处理事项。
 
 ## Positioning
 
@@ -154,7 +154,7 @@ Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询
 
 语言必须直接、具体、简洁、专业：状态名用“进行中”“等待”“需要你”“受阻”这类短标签，需要解释时再说完整句子；避免幼稚化、过度解释，也避免“赋能、范式、编排中枢、智能协同”等空泛表达。视觉可以有鲜明个性，但不能牺牲任务、状态和操作的可读性。
 
-工作台当前默认皮肤为 `pure-studio@1`（`packages/design-system/resources/skins/pure-studio.json`，视觉规范见 [DESIGN.md](docs/design/DESIGN.md)）：浅色为纯白连续工作面（`#ffffff`）与 `#3358d4` 主操作强调色、克制的层次与统一控件（替代早期 Soft Workbench 方向）。顶部负责导航，底部保留事项线，临时操作尽量贴近原内容。新建 Goal 与 Frame 内容选择用居中弹窗；Feed 的任务配置在 Feed 页面内的设置面板里；设置里的关系与交接编辑贴靠右侧边缘；临时编辑仍保留模态焦点保护和取消返回。搜索和确认可以保留紧凑弹窗，空间画布节点保留真实卡片形态。
+工作台当前默认皮肤为 `garden-pottery@1`（`packages/design-system/resources/skins/garden-pottery.json`，色板与浅深视觉规范见 [DESIGN.md](docs/design/DESIGN.md)），保持连续工作面、克制的层次与统一控件（保留 `pure-studio`、`soft-workbench`、`warm-atelier`、`folio` 可选皮肤）。顶部负责导航，底部保留事项线，临时操作尽量贴近原内容。新建 Goal 与 Frame 内容选择用居中弹窗；Feed 的任务配置在 Feed 页面内的设置面板里；设置里的关系与交接编辑贴靠右侧边缘；临时编辑仍保留模态焦点保护和取消返回。搜索和确认可以保留紧凑弹窗，空间画布节点保留真实卡片形态。
 
 目前没有确认的 Logo、品牌字体、客户案例或商业数据，不得虚构。
 

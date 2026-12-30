@@ -41,7 +41,7 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     & .assistant-card[data-review] .assistant-card-kicker,
     & .mw-ix-question .mw-ix-badge:not(:empty) { font-size:12px; color:var(--amber); background:none; padding:0 }
     & .assistant-card[data-review] .assistant-state-ring { border-radius:50%; background:var(--amber-soft); width:26px; height:26px }
-    & .assistant-card-actions > .mw-btn, & .mw-ix-question .mw-btn--primary { min-height:34px; padding-inline:14px; border-radius:10px }
+    & .assistant-card-actions > .mw-btn, & .mw-ix-question .mw-btn--primary { min-height:var(--compact-h); padding-inline:10px }
     & .mw-ix-question .mw-ix-label { white-space:pre-line; line-height:1.6; color:var(--ink-soft) }
     & .mw-ix-question .mw-ix-options { grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); margin-block:4px }
     & .mw-ix-question .mw-ix-option { border-radius:11px }

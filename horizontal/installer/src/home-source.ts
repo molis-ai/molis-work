@@ -6,7 +6,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
-import { readJsonIfPresent, readText as readSourceFile, REQUIRED_RELEASE_FILES, type InspectedSource, type RuntimeDependencyPackage } from "./home-contract.js";
+import { lstatContained, readJsonIfPresent, readText as readSourceFile, REQUIRED_RELEASE_FILES, type InspectedSource, type RuntimeDependencyPackage } from "./home-contract.js";
 
 // ── Build fingerprinting ─────────────────────────────────────────────────────
 
@@ -325,7 +325,7 @@ export async function inspectSource(sourceDirectory: string, requestedVersion: s
   safeReleaseName(version);
 
   for (const asset of REQUIRED_RELEASE_FILES) {
-    if (!(await lstatOrNull(path.join(sourceDirectory, asset)))?.isFile()) {
+    if (!(await lstatContained(sourceDirectory, asset))?.isFile()) {
       throw installerErrors["installer.source.asset_missing"](`Missing or invalid installation file ${asset}`, { key: "workbench.installer.error.source-incomplete" });
     }
   }
@@ -333,8 +333,9 @@ export async function inspectSource(sourceDirectory: string, requestedVersion: s
   const removed = await removedByOverrides(sourceDirectory);
   const runtimeDependencies = await collectRuntimeDependencies(packageJson, packageMetadata, removed);
   const bundledNodeCandidate = path.join(sourceDirectory, "runtime", "node");
-  const bundledNodeState = await lstatOrNull(bundledNodeCandidate);
-  if (bundledNodeState && !bundledNodeState.isFile()) {
+  const rawBundledNode = await lstatOrNull(bundledNodeCandidate);
+  const bundledNodeState = rawBundledNode ? await lstatContained(sourceDirectory, "runtime/node") : null;
+  if (rawBundledNode && !bundledNodeState?.isFile()) {
     throw installerErrors["installer.source.invalid"]("Bundled Node is not a file", { key: "common.error.invalid" });
   }
   const bundledNodePath = bundledNodeState ? bundledNodeCandidate : null;

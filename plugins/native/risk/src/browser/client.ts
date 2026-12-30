@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_HOST_CLIENT_CODES, type UiFailureSteps, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -120,6 +120,11 @@ function focusCalendarDay(calendar: ParentNode, target: HTMLButtonElement): void
   target.focus();
 }
 
+// invokeAction uses POST even for queries. Only a lost read can be repeated without checking for a write.
+function readFailure(error: unknown): unknown {
+  return statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown ? { recovery: "retry" } : error;
+}
+
 function showReadFailure(page: RiskPage): void {
   const alert = page.body.querySelector<HTMLElement>("[data-rk-failure]");
   if (!alert) return;
@@ -130,7 +135,7 @@ function showReadFailure(page: RiskPage): void {
   alert.append(words);
   const fallback = part === "overview" ? globalThis.t.text("risk.overview.failed-body")
     : part === "record" && statusOf(failure.error) === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
-  molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
+  molisWorkRequest.show(words, readFailure(failure.error), failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
     else if (part === "record") await openRecord(page, state.recordId);
@@ -235,11 +240,12 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal)
 async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
   const { state } = page;
   leaveForm(page);
+  const same = state.record?.risk.risk_id === riskId;
+  if (!same) leaveNote(page);
   state.overviewEpoch += 1;
   const epoch = ++state.recordEpoch;
   const current = () => !options.refresh?.aborted && page.scope.alive && state.recordEpoch === epoch && state.view === "record"
     && (!options.refresh || (!state.editing && !state.pop && !state.busy));
-  const same = state.record?.risk.risk_id === riskId;
   Object.assign(state, { view: "record", recordError: null, editing: false, pop: "",
     ...(same ? {} : { record: null, review: null, reviewError: null, noteDraft: "" }), recordId: riskId });
   page.render(Boolean(options.refresh));
@@ -468,7 +474,7 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
     } catch (error) {
       if (!current() || isAbort(error)) return;
       if (button) { button.disabled = false; page.failure(error); }
-      else molisWorkRequest.show(list, error, failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
+      else molisWorkRequest.show(list, readFailure(error), failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
         if (current()) { list.replaceChildren(); page.run(() => read(cursor)); }
       } });
     }
@@ -493,14 +499,15 @@ const leaveRecord = (page: RiskPage) => { page.state.recordEpoch += 1; page.stat
  * What is typed into the edit or the new-risk form stays until it is saved or cancelled: Esc, or going to another risk, only puts the form
  * away, and opening it again gives the words back.
  */
-function openForm(page: RiskPage, kind: "edit" | "new", key: string): void {
+function openForm(page: RiskPage, kind: "edit" | "new", key: string, field = "title"): void {
   leaveForm(page);
   // The two choices are pressed, not typed: the drafts keep words only.
   page.draft = { ...page.draft, ...page.levels.get(key) };
   page.formKey = key;
   page.render();
   const form = page.form = formDraft(page.drafts, key, page.body, { form: `form[data-rk-form="${kind}"]` });
-  page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus();
+  const target = field === "impact" ? "[data-rk-act=draft-impact][aria-pressed=true]" : `[name="${CSS.escape(field)}"]`;
+  page.body.querySelector<HTMLElement>(target)?.focus();
   void form.restore().then(back => { if (back && page.scope.alive && page.form === form) page.render(); });
 }
 function leaveForm(page: RiskPage): void {
@@ -556,7 +563,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       page.render();
       return;
     }
-    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; openForm(page, "edit", `edit:${risk.risk_id}`); } return;
+    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; openForm(page, "edit", `edit:${risk.risk_id}`, value || "title"); } return;
     case "cancel-edit": void forget(page); closeEdit(page); return;
     case "pop":
       state.pop = state.pop === value ? "" : value as typeof state.pop;
@@ -655,6 +662,26 @@ function onCalendarKey(page: RiskPage, key: KeyboardEvent): boolean {
   return true;
 }
 
+function hasUnsavedEdit(page: RiskPage): boolean {
+  const { state } = page;
+  if (state.view === "new") {
+    const form = page.body.querySelector<HTMLFormElement>('form[data-rk-form="new"]');
+    if (form) readDraft(page, form);
+    const blank = blankDraft();
+    return (Object.keys(blank) as (keyof RiskDraft)[]).some(key => page.draft[key] !== blank[key]);
+  }
+  if (state.editing && state.record) {
+    const form = page.body.querySelector<HTMLFormElement>('form[data-rk-form="edit"]');
+    if (form) readDraft(page, form);
+    return Object.keys(changes(state.record.risk, page.draft)).length > 0;
+  }
+  if (state.view === "record") {
+    const note = page.body.querySelector<HTMLInputElement | HTMLTextAreaElement>('form[data-rk-form="note"] [name="note"]');
+    if ((note?.value ?? state.noteDraft).trim()) return true;
+  }
+  return page.drafts.unsaved;
+}
+
 function bindEvents(page: RiskPage): void {
   const { scope, root, body } = page;
   scope.listen(body, "click", event => {
@@ -724,8 +751,19 @@ function bindEvents(page: RiskPage): void {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
-    const itemId = detail.itemId;
-    page.run(() => openRecord(page, itemId, { quiet: detail.quiet === true }));
+    const { state } = page, itemId = detail.itemId, quiet = detail.quiet === true;
+    if (state.busy) return;
+    const same = state.view === "record" && state.recordId === itemId;
+    const activeLayer = state.editing || state.view === "new" || Boolean(state.pop);
+    if ((quiet || same) && (activeLayer || hasUnsavedEdit(page))) return;
+    page.run(async () => {
+      if (hasUnsavedEdit(page)) {
+        const leave = await confirmDanger(page, globalThis.t.text("risk.leave.confirm-title"),
+          globalThis.t.text("risk.leave.confirm-body"), globalThis.t.text("risk.leave.confirm-action"));
+        if (!leave || !page.scope.alive || state.busy) return;
+      }
+      await openRecord(page, itemId, { quiet });
+    });
   });
 }
 

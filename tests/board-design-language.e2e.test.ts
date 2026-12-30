@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hoverBoardControl } from "./control-hover.js";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
 // Take the expected ratio from the pixels in each cell, independently of the board’s observers.
@@ -22,6 +23,22 @@ const readings = `Array.from(document.querySelectorAll("[data-lang-contrast]"), 
   };
 })`;
 type Reading = { expected: string; displayed: string };
+
+test("hovering the current page preserves the selected fill and readable number", { timeout: 60_000 }, async t => {
+  const board = await openBoardBrowser(t, "empty", undefined, null);
+  if (!board) return;
+  const { navigate, command, sessionId, origin, evaluate, waitFor } = board;
+  await board.setViewport(1024, 800);
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=zh` }, sessionId));
+  const current = "[data-pagination=page][aria-current=page]";
+  const page = `document.querySelector('${current}')`;
+  await waitFor(`document.readyState === 'complete' && ${page}?.checkVisibility()`);
+  const colors = `(() => { const style = getComputedStyle(${page}); return [style.backgroundColor, style.color]; })()`;
+  const resting = await evaluate<string[]>(colors);
+  assert.notEqual(resting[0], resting[1]);
+  await hoverBoardControl(board, current);
+  assert.deepEqual(await evaluate(colors), resting);
+});
 
 test("board language, live appearance, calendar and composition examples follow the person’s actions", { timeout: 110_000 }, async t => {
   const board = await openBoardBrowser(t, "empty", undefined, null);

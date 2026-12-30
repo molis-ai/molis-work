@@ -1,5 +1,5 @@
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { formationInput, formationView, mostRecalled, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
+import { formationInput, formationView, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
@@ -10,6 +10,7 @@ import { ActionError, exactBoundActionView, requireSynchronous, type ActionView,
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologuePhaseOf } from "./prologue-stream.js";
 import type { RunRecord } from "./prologue-run-store.js";
+import { assertMemoryLookupCurrent, assertRoundMemories, inheritRoundMemories, registerStrictHandOver } from "../rounds/going-on.js";
 
 /**
  * The platform memory port over the runtime's memory and candidate stores, and the exact references of the memories the
@@ -284,7 +285,11 @@ async function waitWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise
   return signal ? untilAborted(work, signal) : work;
 }
 
-export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, beforeDispatch?: AgentStartExecution["beforeDispatch"]): RunMemoryBinding {
+export function createRunMemoryBinding(
+  recipe: AgentRecalledMemory | undefined,
+  beforeDispatch?: AgentStartExecution["beforeDispatch"],
+  assertBeforeDispatch?: () => void,
+): RunMemoryBinding {
   let resolveReady!: (held: { record: RunRecord; memory: AgentMemoryControl } | undefined) => void;
   const ready = new Promise<{ record: RunRecord; memory: AgentMemoryControl } | undefined>(resolve => { resolveReady = resolve; });
   let held: { record: RunRecord; memory: AgentMemoryControl } | undefined;
@@ -318,20 +323,51 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     return receipt;
   };
   /** The round's own look-ups: the runtime brings the words, and what it brought is the conversation's from then on. */
-  const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => ({ ...tools, hand_over: async (memoryIds, signal) => {
-    const receipt = await expand(memoryIds.map(memory_id => ({ memory_id })), signal);
-    if (receipt.outcome === "cancelled") throw new ActionError("actions.unavailable", "Memory expansion was cancelled", { text_key: "common.error.unavailable" });
-    // What it left out it has already, or has no room for: the last request says which, and what was handed over since.
-    const last = held?.record.state.memory_recalled?.contexts.at(-1), given = receipt.queued.map(one => one.ref.id);
-    if (since.call !== last?.call_id) since = { call: last?.call_id, ids: new Set() };
-    const has = new Set([...last?.references.map(one => one.memory_id) ?? [], ...since.ids]), above = receipt.omitted.map(one => one.ref.id).filter(id => has.has(id));
-    for (const id of given) { since.ids.add(id); handed.add(id); }
-    // The conversation's from now on, also what this round had no room for. The next one takes the latest first, so what the runtime brought is said last,
-    // that of an earlier look-up too: its words are this round's only, while the others' stay in the look-up's own answer until that is cleared or compacted.
-    const brought = new Set([...above, ...handed]);
-    tools.opened?.([...memoryIds.filter(id => !brought.has(id)), ...brought]);
-    return { given, above };
-  } });
+  const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => {
+    const handOver = async (memoryIds: readonly string[], signal: AbortSignal, verifyLive?: (ids: readonly string[]) => Promise<boolean>) => {
+      const receipt = await expand(memoryIds.map(memory_id => ({ memory_id })), signal);
+      // What it left out it has already, or has no room for: the last request says which, and what was handed over since.
+      const last = held?.record.state.memory_recalled?.contexts.at(-1), given = receipt.queued.map(one => one.ref.id);
+      if (since.call !== last?.call_id) since = { call: last?.call_id, ids: new Set() };
+      const has = new Set([...last?.references.map(one => one.memory_id) ?? [], ...since.ids]);
+      const prior = new Set([...has, ...handed]);
+      const storageConflictWithPrior = receipt.outcome === "failed" && receipt.errorCode === "STORAGE_CONFLICT" && prior.size > 0 && Boolean(verifyLive);
+      const allowed = receipt.outcome === "queued" || receipt.outcome === "none"
+        || (receipt.outcome === "failed" && (receipt.errorCode === "CONTEXT_BUDGET_EXCEEDED" || storageConflictWithPrior));
+      if (!allowed)
+        throw new ActionError("actions.unavailable", `Memory expansion ${receipt.outcome}`, { text_key: "common.error.unavailable" });
+      const omittedIds = receipt.omitted.map(one => one.ref.id);
+      const accounted = new Set([...given, ...omittedIds]);
+      if (receipt.outcome !== "failed" && memoryIds.some(id => !accounted.has(id))) {
+        // Fail closed when memory.recall drops/withholds a requested ID (in neither queued nor omitted) (S-memory-spaces / C-09).
+        await current(signal);
+        assertBeforeDispatch?.();
+        assertRoundMemories(tools, memoryIds);
+        throw new ActionError("actions.unavailable", "Memory expansion omitted requested memories", { text_key: "common.error.unavailable" });
+      }
+      const above = omittedIds.filter(id => has.has(id));
+      const restIds = memoryIds.filter(id => !given.includes(id) && !above.includes(id));
+      if (restIds.length || receipt.outcome !== "queued") {
+        // Fail closed before any memory text can be returned inline in a persistent tool-result (S-memory-spaces / C-09).
+        await current(signal);
+        assertBeforeDispatch?.();
+        assertRoundMemories(tools, storageConflictWithPrior ? [...prior, ...memoryIds] : memoryIds);
+      }
+      if (storageConflictWithPrior) {
+        // A previously admitted memory changed mid-round: prove none of the requested memories disappeared or changed concurrently (e.g. memory.erase).
+        assertMemoryLookupCurrent(await verifyLive!(memoryIds));
+      }
+      for (const id of given) { since.ids.add(id); handed.add(id); }
+      // The conversation's from now on, also what this round had no room for. The next one takes the latest first, so what the runtime brought is said last,
+      // that of an earlier look-up too: its words are this round's only, while the others' stay in the look-up's own answer until that is cleared or compacted.
+      const brought = new Set([...above, ...handed]);
+      tools.opened?.([...memoryIds.filter(id => !brought.has(id)), ...brought]);
+      return { given, above };
+    };
+    const wrapped = inheritRoundMemories({ ...tools, hand_over: (memoryIds, signal) => handOver(memoryIds, signal) }, tools);
+    registerStrictHandOver(wrapped, handOver);
+    return wrapped;
+  };
   const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({
     ...base, ...(base.memory ? { memory: handingOver(base.memory) } : {}),
     invoke: async (reference, input, signal, memorySelection, review, holdRead, step) => {
@@ -354,10 +390,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
       assertCurrent();
       // The ActionService still validates its original body-bearing output before this tool-only projection.
       const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: (Identity & { text: string })[]; directory?: MemoryListResponse["directory"] };
-      // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
+      // Asked for nothing in particular, the answer is the directory: what the cards are called and when to look, no memory's text.
       const { items, directory } = result;
       if (directory && !items.length) return { directory };
-      const receipt = await expand(definition === memoryActions.recall ? mostRecalled(items.map(one => one.text)).map(at => items[at]!) : items, signal);
+      const receipt = await expand(items, signal);
       return { ...(directory ? { directory } : {}), receiptId: receipt.receiptId, outcome: receipt.outcome, tokens: receipt.tokens, basis: receipt.basis, remainingTokens: receipt.remainingTokens,
         ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}) };
     },
@@ -368,7 +404,7 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     assertCurrent,
     client: wrapClient,
     role: role => ({ ...role, ...(role.actions ? { actions: { ...role.actions, client: wrapClient(role.actions.client, role.actions.tools) } } : {}),
-      ...(role.action_gateway ? { action_gateway: { ...role.action_gateway, client: wrapClient(role.action_gateway.client) } } : {}) }),
+      ...(role.action_gateway ? { action_gateway: { ...role.action_gateway, client: wrapClient(role.action_gateway.client) } } : {}), ...(role.memory_lookup ? { memory_lookup: handingOver(role.memory_lookup) } : {}) }),
   };
 }
 

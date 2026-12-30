@@ -54,7 +54,7 @@ export function renderDirectoryViews(views: {
   countAttrs?: Record<string, AttrValue>;
   actions?: string;
 }): string {
-  return `<nav class="mw-toggle-group mw-directory-views" data-slot="toggle-group" data-overflow-fade aria-label="${escapeHtml(views.label)}">
+  return `<nav class="mw-toggle-group mw-directory-views" data-slot="toggle-group" data-view-switch data-overflow-fade aria-label="${escapeHtml(views.label)}">
     ${views.choices.map(choice => {
       const count = choice.count === undefined ? "" : `<small class="mw-num"${renderAttrs(views.countAttrs)}>${choice.count}</small>`;
       return `<button class="${cx("mw-toggle", choice.active && "is-current")}" type="button"${renderAttrs(choice.attrs)} aria-pressed="${choice.active}"><span>${escapeHtml(choice.label)}</span>${count}</button>`;

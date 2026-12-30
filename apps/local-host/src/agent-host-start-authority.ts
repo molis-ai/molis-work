@@ -20,11 +20,12 @@ import { materialsActions } from "@molis-ai/molis-work-contracts/platform/projec
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { isMemoryLookUp } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
-import type { AgentMaterialReaders, AgentStartAuthority, TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
+import { roundMemory, type AgentMaterialReaders, type AgentStartAuthority, type TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { currentNamedSkills, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-continuation-starts.js";
 import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
@@ -42,6 +43,7 @@ import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertMemories, memoryForAgentRun, openedMemories } from "./memory/memory-host.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { servicePermission } from "./permission-host.js";
 import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
@@ -238,7 +240,7 @@ export async function startAuthority(
     ...(caller && record && asPlugin ? roundSkills({ client: localHost.actionClient(reference), plugin: asPlugin,
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
-      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) : {}),
+      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }, homeDirectory) : {}),
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants, marked `for_model` so pieces kept from AI are refused.
     ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
       sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
@@ -255,7 +257,7 @@ export async function startAuthority(
     ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
-    memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, session_id: context.session_id, task, plugin_id: pluginId,
+    memory: context => memoryForAgentRun(localHost, { project_id: runtime.project_id, session_id: context.session_id, plugin_id: pluginId,
       ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context.character ? { character: context.character } : {}),
       // The use is named by the plugin doing the work: the person's request is never cut into a label (decision 91).
       used_for: manifest?.name ?? pluginId }),
@@ -288,7 +290,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
     const answers = new Set([...given, ...(session ? await answered?.(runtimeId, sent_from ?? session.session_id) ?? [] : [])]);
     answers.delete(pluginId);
     const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}) };
-    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
+    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces], ...(memory.skipped ? { skipped: [...memory.skipped] } : {}) } : undefined;
     // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
     // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
     // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
@@ -326,6 +328,17 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
       const authorized = await authorizeMcpAction(source, { ...baseCaller(signal, memorySelection), ...asks }, action, reference, checkBefore, checkSync(signal, memorySelection));
       return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
     };
+    // A narrowed round is told of the person's memory cards as any other and opens them itself. That look-up is the platform's, handed to the round beside
+    // its actions and authorized alone: it is no action of the round's, and nothing the round calls is given the right to it (S-task-grant-subjects).
+    const alone = scopedRoundHost(localHost, view => isMemoryLookUp({ capability_id: view.capability_id, provider_id: view.provider.provider_id }));
+    const look = async (action: ActionReference, signal?: AbortSignal, memorySelection?: { assert_current(): void }) => {
+      const { service, context } = await authorizeMcpAction(alone, baseCaller(signal, memorySelection), action, reference, checkBefore, checkSync(signal, memorySelection));
+      return { service, context: withoutSkillRound(context) };
+    };
+    const ownMemory = narrowed && runtimeMemory ? await roundMemory({
+      discoverOne: async action => { const { service, context } = await look(action); return service.discoverOne(context, action); },
+      invoke: async (action, input, signal, memorySelection) => { memorySelection?.assert_current(); const { service, context } = await look(action, signal, memorySelection); return service.invoke(context, action, input); },
+    }, runtime.project_id) : undefined;
     const lookUp = async (action: ActionReference) => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); };
     /** A change runs without asking only while its undo is offered as well: that is looked up with it. */
     const withUndo = async (view: ActionView | undefined) => {
@@ -336,6 +349,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
       return view;
     };
     return {
+      ...(ownMemory ? { memory: ownMemory } : {}),
       ...(report && caller && session ? { bindRoundReport: () => bindRoundReport(localHost, caller, reference,
         { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
         { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),
@@ -404,6 +418,8 @@ function pluginSourceStands(actions: BoundActionClient): NonNullable<AgentStartA
 }
 
 /** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */
-function roundSkills(readers: RoundSkillReaders) {
-  return { skillCatalog: roundSkillCatalog(readers), roleSkills: roundRoleSkills(readers) };
+function roundSkills(readers: RoundSkillReaders, home: string | undefined) {
+  const sceneSkills = readers.consumer === "agent" || !readers.plugin.permissions.includes(SKILLS_READ_PERMISSION) ? [] :
+    homeAgentDefinitions(home ?? resolveConfiguredHome()).skills.scene(readers.plugin.project_id ?? "home", readers.consumer).skills;
+  return { skillCatalog: roundSkillCatalog(readers), roleSkills: roundRoleSkills(readers), sceneSkills };
 }

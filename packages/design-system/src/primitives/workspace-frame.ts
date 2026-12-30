@@ -1,6 +1,6 @@
 // The workbench's frame as decision 101 draws it (docs/design/whole-product; on the board, 「工作台骨架」). The top only says how
 // pages are laid out; what is at hand all the time is at the bottom: three circles, the input, six tools. The left is one quiet
-// list of words, closed until asked for. The right holds several blocks one under another; the sheet gives way and nothing is
+// list of words, closed until asked for. The right holds the selected tool; the sheet gives way and nothing is
 // covered. These draw the static parts; the product's shell takes them over in 91B-1 and owns what they do.
 import type { DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { type AttrValue, cx, escapeHtml, format, icon, renderAttrs, renderMenu, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -94,8 +94,11 @@ export function renderTextDirectory(options: { label: string; top: readonly Text
  * One block of the right column: its name, what it lets the person do (`tools`), and ×. `fill` takes the height the others leave;
  * folded, only its name is left and the name opens it again. `flush` is a body that brings its own edges and scrolling.
  */
-export function renderSideBlock(options: { id: string; title: string; body: string; closeLabel: string; tools?: string; folded?: boolean; fill?: boolean; flush?: boolean; attrs?: Attrs; bodyAttrs?: Attrs }): string {
-  return `<section class="mw-side-block" data-side-block="${escapeHtml(options.id)}"${options.folded ? " data-folded" : ""}${options.fill ? " data-fill" : ""}${options.flush ? " data-flush" : ""} aria-label="${escapeHtml(options.title)}"${renderAttrs(options.attrs)}><header><button type="button" class="mw-side-block__title" aria-expanded="${options.folded ? "false" : "true"}" data-side-fold>${escapeHtml(options.title)}</button>${options.tools ? `<span class="mw-side-block__tools">${options.tools}</span>` : ""}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--sm" data-side-close aria-label="${escapeHtml(options.closeLabel)}">${icon("x")}</button></header><div class="mw-side-block__body"${renderAttrs(options.bodyAttrs)}>${options.body}</div></section>`;
+export function renderSideBlock(options: { id: string; title: string; body: string; closeLabel: string; tools?: string; switchIcon?: PluginIconName; folded?: boolean; fill?: boolean; flush?: boolean; attrs?: Attrs; bodyAttrs?: Attrs }): string {
+  const title = options.switchIcon
+    ? `<button type="button" class="mw-side-block__title" aria-haspopup="menu" aria-expanded="false" data-side-switch>${icon(options.switchIcon)}<span data-side-label>${escapeHtml(options.title)}</span>${icon("chevron-down")}</button>`
+    : `<button type="button" class="mw-side-block__title" aria-expanded="${options.folded ? "false" : "true"}" data-side-fold>${escapeHtml(options.title)}</button>`;
+  return `<section class="mw-side-block" data-side-block="${escapeHtml(options.id)}"${options.folded ? " data-folded" : ""}${options.fill ? " data-fill" : ""}${options.flush ? " data-flush" : ""} aria-label="${escapeHtml(options.title)}"${renderAttrs(options.attrs)}><header>${title}${options.tools ? `<span class="mw-side-block__tools">${options.tools}</span>` : ""}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--sm" data-side-close aria-label="${escapeHtml(options.closeLabel)}">${icon("x")}</button></header><div class="mw-side-block__body"${renderAttrs(options.bodyAttrs)}>${options.body}</div></section>`;
 }
 
 export function renderSideColumn(options: { label: string; blocks: readonly string[]; attrs?: Attrs }): string {

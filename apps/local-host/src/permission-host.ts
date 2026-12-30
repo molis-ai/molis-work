@@ -1,3 +1,4 @@
+import { projectAccessFor } from "./team-project-scope.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -97,6 +98,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export interface HostPermissionAnswersOptions {
+  readonly projectAllows?: PermissionHost["projectAllows"];
   /** Synchronous lookup of authorized `workspaces.canonical_path` roots for a partition (or specific workspace id). */
   readonly workspaceRoots?: (partitionId: string, workspaceId?: string) => readonly string[];
   /** Synchronous lookup of whether an external MCP server is enabled in the Home/scope. */
@@ -144,6 +146,7 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
     set !== undefined && (set.enabledPluginIds(pluginUuid).includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
+    ...(options?.projectAllows ? { projectAllows: options.projectAllows } : {}),
     ...(options?.publishing ? { publishing: options.publishing } : {}),
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
@@ -288,7 +291,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(
       { partition: () => [], home: () => undefined },
-      { workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
+      { projectAllows: projectAccessFor(directory), workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
     ),
     callEnded: onCallEnded,
     invalidations: (stale: () => void) => {
@@ -314,6 +317,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   let stopCallEnded: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
   const hostOptions: HostPermissionAnswersOptions = {
+    projectAllows: projectAccessFor(home),
     workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
     mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
     publishing: home ? (partitionId, assetUuid) => recordedPublishing(home, partitionId, assetUuid)?.state : undefined,

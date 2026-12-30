@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,10 +10,9 @@ import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectio
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
+import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createWorkbenchExport, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
-import { createSyncConflictIndex, sha256Json, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createSyncConflictIndex, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "@molis-ai/molis-work-service-attention";
@@ -32,6 +32,7 @@ export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { reado
 
 /** Authority belongs to a synchronization/copy operation, never to a plugin's start or saved configuration. */
 export interface PluginSyncAuthority {
+  readonly workbenchExport?: true;
   readonly home: string;
   readonly context: AggregateReplicaContext;
   assertCollection(identity: PluginSyncCollectionIdentity): void;
@@ -278,7 +279,7 @@ export function pluginSyncNamespace(manifest: PluginManifest, collectionId: stri
 }
 
 function journalNamespace(manifest: PluginManifest, collectionId: string): string {
-  return 'sync_' + sha256Json([manifest.plugin_uuid, collectionId]).slice(0, 28);
+  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, collectionId])).digest('hex').slice(0, 28);
 }
 
 // Plugin collection ids must start with a letter. Only the Host can bind this namespace, even for an owner without business sync.
@@ -341,7 +342,7 @@ CREATE TRIGGER ${namespace}_gone AFTER DELETE ON ${FIXED_VERSIONS_TABLE} BEGIN $
 
 const shapes = new Map<string, ReturnType<typeof describeSqliteBaseline>>();
 function businessShape(declaration: PluginDatabaseDeclaration) {
-  const cacheKey = sha256Hex(declaration.schema);
+  const cacheKey = createHash('sha256').update(declaration.schema).digest('hex');
   let shape = shapes.get(cacheKey);
   if (!shape) { shape = describeSqliteBaseline(declaration); shapes.set(cacheKey, shape); }
   return shape;
@@ -590,7 +591,10 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
       prepare(sql: string) { return outlivesCall(business.prepare(sql), until); },
     }, until);
   };
-  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
+  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => {
+    const open = current.getStore()?.authority.workbenchExport ? createWorkbenchExport : createAggregateReplica;
+    return open(db, dependencies(definitions, context.authorize), context);
+  }, () => 'library');
   const service = createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context, until) => {
       const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));

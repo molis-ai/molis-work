@@ -22,6 +22,7 @@ import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/mo
 import { MemoryService, type MemoryServicePorts, memoryInputSnapshots } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { answeringTitles, titleReply } from "./fixtures/background-calls.js";
@@ -52,14 +53,14 @@ async function originalWork(memory: MemoryService, adapter: Awaited<ReturnType<t
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
   const run = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
     role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
-      memory: (await memory.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
+      memory: (await memory.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, {})) ?? undefined } });
   await until(async () => (await adapter.read(run.ref)).phase === "completed", "accepted canonical original");
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: original_input.occurred_at });
   return work;
 }
 
 async function toolsFor(service: AssistantService, work: Parameters<AssistantService["memory"]["memoryTools"]>[0]) {
-  await service.memory.memoryForRound(work, work.title);
+  await service.memory.memoryForRound(work);
   return service.memory.memoryTools(work)!;
 }
 
@@ -178,14 +179,16 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ work: input.work.work_id, said: input.said, sources: input.sources }) }, LOCAL_PERSON_ACTOR_ID);
-  const round = async (text: string, project: typeof projectA | null, request: string, workId?: string) => {
+  /** `then`: the last request of the round. `opens`: its AI opens what is on no card before it answers. */
+  const round = async (text: string, project: typeof projectA | null, request: string, workId?: string, opens = false) => {
     const before = requests.length;
+    if (opens) script.push(() => reply(OPENS_UNFILED));
     const sent = await sendAsPerson(service, { text, request_id: request, ...(workId ? { work_id: workId } : {}) }, project ? { project_ref: project } : {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && requests.length > before ? view : undefined; }, request);
-    return { work: sent.work, first: requests[before] };
+    return { work: sent.work, first: requests[before], then: requests.at(-1) };
   };
   const recalled = (body: any) => JSON.stringify(body.messages);
   const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
@@ -225,11 +228,10 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.doesNotMatch(kept[0]!.origin, /Work "/, "used beyond the project it was said in, its origin names no work of it");
     assert.match(kept[1]!.origin, /Work "项目甲里 NSM 指北极星指标"/);
 
-    // Resident starts empty: an unrelated task gets neither preference nor project convention.
+    // Nothing opened yet: an unrelated task gets neither preference nor project convention, only which cards there are.
     const unrelated = await round("把 banana 转成大写，只返回结果", projectB, "req-memory-unrelated");
     assert.doesNotMatch(JSON.stringify(unrelated.first), /回答用要点列表|北极星指标/);
-    // The system prompt explains the name memory-recall even with no recalled item; actual Context data is in messages.
-    assert.doesNotMatch(recalled(unrelated.first), /memory-recall/);
+    assert.ok(!recalled(unrelated.first).includes(JSON.stringify('{"source":"memory-recall"').slice(1, -1)), "actual Context data is in messages");
     const unrelatedView = await service.read(unrelated.work.work_id);
     const unrelatedRun = await adapter.read({ session_id: unrelatedView.work.session_id!, run_id: unrelatedView.rounds[0]!.run_id });
     assert.equal(unrelatedRun.phase, "completed");
@@ -239,9 +241,10 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.deepEqual(unrelatedView.rounds[0]!.memories_used?.used ?? [], []);
 
     // A relevant task in another project sees the personal preference, never project A's convention.
-    const inB = await round("用要点列表总结本周进展", projectB, "req-memory-002");
-    assert.match(recalled(inB.first), /memory-recall[\s\S]{0,400}回答用要点列表/, "the personal memory reaches the round as Prologue memory-recall data");
-    assert.doesNotMatch(recalled(inB.first), /NSM/);
+    const inB = await round("用要点列表总结本周进展", projectB, "req-memory-002", undefined, true);
+    assert.doesNotMatch(recalled(inB.first), /回答用要点列表/, "it is told of the card, not of what is on it");
+    assert.match(recalled(inB.then), /memory-recall[\s\S]{0,400}回答用要点列表/, "the personal memory reaches the round as Prologue memory-recall data");
+    assert.doesNotMatch(recalled(inB.then), /NSM/);
     assert.deepEqual((await service.memory.memories("project-b")).map(item => item.text), ["回答用要点列表"]);
     // The panel sees what each round was given, and what the work kept (specs/archive/memory-system §7.3, §10.3).
     const inBView = await service.read(inB.work.work_id);
@@ -252,13 +255,13 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.deepEqual(firstView.memory_changes?.map(change => [change.text, change.spaces, change.now]).sort(),
       [["回答用要点列表", ["project-a"], ["*"]], ["项目甲里 NSM 指北极星指标", ["project-a"], ["project-a"]]], "the line under the answer says where it is used now");
     // Project A's work sees both.
-    const inA = await round("NSM 这周怎么样", projectA, "req-memory-003");
-    assert.match(recalled(inA.first), /memory-recall[\s\S]{0,400}项目甲里 NSM 指北极星指标/);
+    const inA = await round("NSM 这周怎么样", projectA, "req-memory-003", undefined, true);
+    assert.match(recalled(inA.then), /memory-recall[\s\S]{0,400}项目甲里 NSM 指北极星指标/);
 
     // Switched off: kept, but not used; switched on again: used again.
     const disabled = await actions.invoke(personCaller, memoryActions.change, { memory_id: kept[0]!.memory_id, expected_version: kept[0]!.version, action: "disable" });
-    const off = await round("用要点列表再总结一次", projectA, "req-memory-004");
-    assert.doesNotMatch(recalled(off.first), /回答用要点列表/);
+    const off = await round("用要点列表再总结一次", projectA, "req-memory-004", undefined, true);
+    assert.doesNotMatch(recalled(off.then), /回答用要点列表/);
     assert.equal((await service.memory.memories("project-a")).find(item => item.memory_id === kept[0]!.memory_id)!.disabled, true);
     await actions.invoke(personCaller, memoryActions.change, { memory_id: kept[0]!.memory_id, expected_version: disabled.memory!.version, action: "enable" });
 
@@ -269,8 +272,8 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.disabled]).sort(), [["回答用要点列表", false], ["项目甲里 NSM 指北极星指标", true]]);
     const forgot = (await service.read(forgetting.work.work_id)).memory_changes!.find(change => change.kind === "disabled")!;
     assert.deepEqual([forgot.by, forgot.undoable, forgot.work?.work_id], ["assistant", true, forgetting.work.work_id]);
-    const after = await round("NSM 是什么", projectA, "req-memory-006");
-    assert.doesNotMatch(recalled(after.first), /北极星/);
+    const after = await round("NSM 是什么", projectA, "req-memory-006", undefined, true);
+    assert.doesNotMatch(recalled(after.then), /北极星/);
     // Taking it back is the person's: the memory is used again.
     await memory.undo({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true }, forgot.change_id);
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.disabled), [false, false]);
@@ -285,13 +288,13 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
 
     // Forming memories switched off: the round is not given the tools at all; what is kept is still used.
     savePrefs(memory, manager, "personal", { form: false });
-    const noForm = await round("以后都用英文回答，用要点列表总结本周进展", projectA, "req-memory-008");
+    const noForm = await round("以后都用英文回答，用要点列表总结本周进展", projectA, "req-memory-008", undefined, true);
     assert.ok(!noForm.first.tools.some((tool: { name: string }) => tool.name === "remember"));
-    assert.match(recalled(noForm.first), /回答用要点列表/);
+    assert.match(recalled(noForm.then), /回答用要点列表/);
     // The person's own memory off: nothing used everywhere comes back.
     savePrefs(memory, manager, "personal", { form: true, enabled: false });
-    const noPersonal = await round("用要点列表再总结一次", projectA, "req-memory-009");
-    assert.doesNotMatch(recalled(noPersonal.first), /回答用要点列表/);
+    const noPersonal = await round("用要点列表再总结一次", projectA, "req-memory-009", undefined, true);
+    assert.doesNotMatch(recalled(noPersonal.then), /回答用要点列表/);
     // MEM-24: with memory off in both places a round is given no memory tools.
     savePrefs(memory, manager, "personal", "off"); savePrefs(memory, manager, "project", "off");
     assert.equal(service.memory.memoryTools(store.get(LOCAL_PERSON_ACTOR_ID, first.work.work_id)), undefined);
@@ -319,7 +322,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const tools = (body: any) => (body.tools as Array<{ name: string }>).map(tool => tool.name);
   const lesson = { text: "项目甲的周报先写风险，再写进展", why: "这次和上次你都把风险挪到了最前面", applies: "写项目甲的周报时" };
@@ -395,16 +398,17 @@ test("memory switches hold the same when a Character carries the round; turning 
     members: [{ title: editor.title, availability: { available: true }, role: { current: editor.ref } }] };
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task), resolveCharacter: () => structuredClone(editor) as never, readCharacter: () => structuredClone(editor) as never }),
+      memory: () => service.memory.memoryForRound(work), resolveCharacter: () => structuredClone(editor) as never, readCharacter: () => structuredClone(editor) as never }),
     characters: async () => structuredClone(catalog) as never,
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const tools = (body: any) => (body.tools as Array<{ name: string }>).map(tool => tool.name);
-  const round = async (input: { text: string; request_id: string; work_id?: string; character?: typeof editorRef }, rounds: number) => {
+  const round = async (input: { text: string; request_id: string; work_id?: string; character?: typeof editorRef }, rounds: number, opens = false) => {
     const before = requests.length;
+    if (opens) script.push(() => reply(OPENS_UNFILED));
     const sent = await sendAsPerson(service, input, input.work_id ? {} : { project_ref: project });
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === rounds && view.work.state === "completed" && requests.length > before ? view : undefined; }, input.request_id);
-    return { work: sent.work, first: requests[before] };
+    return { work: sent.work, first: requests[before], then: requests.at(-1) };
   };
   try {
     script.push(() => reply({ name: "remember", input: { text: "回答用要点列表", said: "回答用要点列表" } }), () => reply(undefined, "记下了。"));
@@ -415,21 +419,21 @@ test("memory switches hold the same when a Character carries the round; turning 
     await memory.change(manager, { memory_id: told!.memory_id, expected_version: told!.version, action: "spaces", spaces: ["*"] });
 
     // With a Character: while the switches allow it, the same memory and tools reach its round.
-    const on = await round({ text: "用要点列表看看这段说明", request_id: "req-mc-2", character: editorRef }, 1);
+    const on = await round({ text: "用要点列表看看这段说明", request_id: "req-mc-2", character: editorRef }, 1, true);
     assert.match(JSON.stringify(on.first), /每次回答先列出三处可改进的地方/, "the Character carries the round");
     assert.ok(tools(on.first).includes("remember"));
-    assert.match(JSON.stringify(on.first.messages), /回答用要点列表/);
+    assert.match(JSON.stringify(on.then.messages), /回答用要点列表/);
 
     // The Character keeps something of its own: used in work it carries, never in work without it (spec M5).
     script.push(() => reply({ name: "remember", input: { text: "先列问题再给改法", for_character: true, said: "先列问题再给改法" } }), () => reply(undefined, "记下了。"));
     await round({ text: "先列问题再给改法", request_id: "req-mc-2b", work_id: on.work.work_id }, 2);
     const own = (await memory.list(manager)).items.find(item => item.character_id !== null);
     assert.deepEqual([own?.text, own?.character_id, own?.spaces], ["先列问题再给改法", "editor", ["project-a"]]);
-    const withIt = await round({ text: "用要点列表再看看这段问题说明", request_id: "req-mc-2c", character: editorRef }, 1);
-    assert.match(JSON.stringify(withIt.first.messages), /先列问题再给改法/, "a new work carried by the same Character recalls it");
-    const without = await round({ text: "用要点列表再看看这段问题说明", request_id: "req-mc-2d" }, 1);
-    assert.doesNotMatch(JSON.stringify(without.first.messages), /先列问题再给改法/, "work no Character carries never gets it");
-    assert.match(JSON.stringify(without.first.messages), /回答用要点列表/);
+    const withIt = await round({ text: "用要点列表再看看这段问题说明", request_id: "req-mc-2c", character: editorRef }, 1, true);
+    assert.match(JSON.stringify(withIt.then.messages), /先列问题再给改法/, "a new work carried by the same Character reads it");
+    const without = await round({ text: "用要点列表再看看这段问题说明", request_id: "req-mc-2d" }, 1, true);
+    assert.doesNotMatch(JSON.stringify(without.then.messages), /先列问题再给改法/, "work no Character carries never gets it");
+    assert.match(JSON.stringify(without.then.messages), /回答用要点列表/);
 
     // Switched off: choosing the Character does not get around either switch.
     savePrefs(memory, manager, "personal", { form: false, enabled: false });
@@ -459,9 +463,8 @@ test("a round with no configured model never prepares memory or sends a model re
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const { storageOwner, memory, memoryPolicy, store, memoryForCall, actions } = platformMemory(host, home, t);
   const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
-  const queries: Array<string | undefined> = [], preparedRecipes: Array<NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>> = [], forRun = memory.forRun.bind(memory);
+  const preparedRecipes: Array<NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>> = [], forRun = memory.forRun.bind(memory);
   t.mock.method(memory, "forRun", async (...args: Parameters<MemoryService["forRun"]>) => {
-    queries.push(args[1].query);
     const recipe = await forRun(...args);
     if (recipe) preparedRecipes.push(recipe);
     return recipe;
@@ -471,7 +474,7 @@ test("a round with no configured model never prepares memory or sends a model re
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
     script.push(() => reply({ name: "remember", input: { text: "回答用要点列表", said: "回答用要点列表" } }), () => reply(undefined, "记下了。"));
@@ -480,7 +483,6 @@ test("a round with no configured model never prepares memory or sends a model re
     await until(async () => (await service.read(workId)).work.state === "completed", "first round");
     const [kept] = await service.memory.memories("project-a");
 
-    assert.equal(queries[0], first.work.title, "recall searches for the first request once, without repeating its temporary title");
     // forRun is only a recipe: missing model configuration fails before SDK preparation, so it neither reads nor claims use.
     flags.model = false;
     const sentBefore = modelRequests, usedBefore = memoryUses(home, { work_id: workId }).map(use => use.at), preparedBefore = preparedRecipes.length;
@@ -488,7 +490,6 @@ test("a round with no configured model never prepares memory or sends a model re
     assert.equal(modelRequests, sentBefore, "no model request was dispatched for the rejected start");
     assert.deepEqual(memoryUses(home, { work_id: workId }).map(use => use.at), usedBefore, "a start that asked no model is not a use");
     assert.equal(preparedRecipes.length, preparedBefore + 1);
-    assert.equal(queries.at(-1), "总结一下 " + first.work.title, "a distinct title still provides context for a follow-up");
 
     // The memory is switched off, and the next send gets a new recipe; the failed attempt's is never reused.
     await actions.invoke(personCaller, memoryActions.change, { memory_id: kept!.memory_id, expected_version: kept!.version, action: "disable" });
@@ -712,7 +713,7 @@ test("remember cannot turn a memory the gate kept itself into the person's words
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("91-2: the helper of a round reads the parent's memories, within its child tool grant; a child role named for the work does not", { timeout: 60_000 }, async t => {
+test("91-2: the helper of a round is given what its conversation opened, within its child tool grant; a child role named for the work does not", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-clone-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project-a", storage_key: "memory:a" };
@@ -730,8 +731,9 @@ test("91-2: the helper of a round reads the parent's memories, within its child 
       return reply(undefined, "整理好了。");
     }
     parents.push(body);
-    if (parents.length === 1) return reply({ name: "delegate-work", input: { subagent: { instruction: "整理材料", idempotencyKey: "clone" } } });
-    if (parents.length === 2) {
+    if (parents.length === 1) return reply(OPENS_UNFILED);
+    if (parents.length === 3) return reply({ name: "delegate-work", input: { subagent: { instruction: "整理材料", idempotencyKey: "clone" } } });
+    if (parents.length === 4) {
       const character = JSON.stringify(body.system).match(/molis-child-[a-f0-9-]+/)?.[0];
       assert.ok(character);
       return reply({ name: "delegate-work", input: { subagent: { character, instruction: "检查材料", idempotencyKey: "named" } } });
@@ -747,7 +749,7 @@ test("91-2: the helper of a round reads the parent's memories, within its child 
       const own = await assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work));
       // The Assistant declares no child role of its own; an Agent that does names it.
       return { ...own, manifest: { ...own.manifest, subagents: { parent_role_ids: ["assistant"], roles: [{ role_id: "assistant-delegated", name: "Checker", execution: "operate" as const, host_tools: ["ask-user", "board-read", "board-open", "board-plan", "board-revise", "board-report"] }] } },
-        memory: (task: string) => service.memory.memoryForRound(work, task) };
+        memory: () => service.memory.memoryForRound(work), openedMemories: ({ session_id }, ids) => memory.noteOpened(LOCAL_PERSON_ACTOR_ID, session_id, ids) };
     },
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
@@ -755,7 +757,9 @@ test("91-2: the helper of a round reads the parent's memories, within its child 
     const preference = "周报偏好按风险排序", fact = "周报里的 NSM 指北极星指标";
     await memory.write(person, { spaces: ["*"], text: preference });
     await memory.write(person, { text: fact });
-    const sent = await sendAsPerson(service, { text: "整理周报里的 NSM 和周报偏好", request_id: "clone-parent" }, { project_ref: project });
+    const opening = await sendAsPerson(service, { text: "先看看周报怎么写", request_id: "clone-opening" }, { project_ref: project });
+    await until(async () => (await service.read(opening.work.work_id)).work.state === "completed", "the round that opens them");
+    const sent = await sendAsPerson(service, { text: "整理周报里的 NSM 和周报偏好", request_id: "clone-parent", work_id: opening.work.work_id }, {});
     await until(async () => {
       for (const review of queue.list(project.project_id, "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: person.actor_id, decision: "approve" });
       return (await service.read(sent.work.work_id)).work.state === "completed";
@@ -771,10 +775,10 @@ test("91-2: the helper of a round reads the parent's memories, within its child 
       { beforeEffect: async () => {}, assertCurrent() {}, original: { input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
     await until(async () => children.length === 4 && (await service.sdkSubtasks.list(sent.work.work_id)).every(task => task.state === "completed"), "clone continuation");
     for (const text of [preference, fact]) {
-      assert.ok(JSON.stringify(parents[0]!.messages).includes(text), "the parent recalled " + text);
-      assert.ok(JSON.stringify(children[0]!.messages).includes(text), "the clone recalled " + text);
-      assert.ok(!JSON.stringify(children[2]!.messages).includes(text), "the named role has no automatic recall");
-      assert.ok(JSON.stringify(children[3]!.messages).includes(text), "the continuation recalled " + text);
+      assert.ok(JSON.stringify(parents[2]!.messages).includes(text), "the parent has " + text);
+      assert.ok(JSON.stringify(children[0]!.messages).includes(text), "the clone has " + text);
+      assert.ok(!JSON.stringify(children[2]!.messages).includes(text), "the named role is given none");
+      assert.ok(JSON.stringify(children[3]!.messages).includes(text), "the continuation has " + text);
     }
     const names = (request: Request) => request.tools.map(tool => tool.name);
     const parent = names(parents[0]!);
@@ -821,7 +825,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and in a
     // As the Host composes it (assistant-http): a round the Host started itself is given no erase, only the tool that refuses.
     authority: async (work, origin) => { origins.push(origin);
       return { ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, service.memory.memoryTools(work, origin?.source === "host")),
-        memory: (task: string) => service.memory.memoryForRound(work, task) }; },
+        memory: () => service.memory.memoryForRound(work) }; },
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const origins: unknown[] = [];
   try {
@@ -864,7 +868,7 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
   t.after(() => clock.close());
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", due: clock.port, memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ work: input.work.work_id, said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
@@ -922,7 +926,7 @@ test("G13: a supplement the person types while a round runs is theirs: remember 
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);
   try {
@@ -960,7 +964,7 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ said: input.said, run: input.run_id, sources: input.sources }) }, LOCAL_PERSON_ACTOR_ID);
   try {
@@ -1060,7 +1064,7 @@ test("a full round: the model asks to remember a text with a superscript where t
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
     script.push(
@@ -1111,7 +1115,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+      memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
@@ -1185,7 +1189,7 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
     assert.deepEqual([item!.text, item!.source, item!.expires_at && Date.parse(item!.expires_at)], ["这周的周报都抄送老王", "said", Date.parse(end)], "the end the person named is kept");
 
     savePrefs(memory, person, "personal", { form: false });
-    await service.memory.memoryForRound(work, work.title);
+    await service.memory.memoryForRound(work);
     const readOnlyFormation = service.memory.memoryTools(work);
     assert.equal(readOnlyFormation?.remember, undefined, "the project's own 允许记住 cannot reopen formation");
     assert.equal(readOnlyFormation?.propose, undefined);

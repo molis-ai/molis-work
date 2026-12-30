@@ -7,7 +7,7 @@
 ## Provides
 
 - **Providers and setup (`model-provider-store.ts`, `model-provider-setup.ts`, `model-provider-test.ts`)**: owns `model_providers` and `model_preferences` in `projects/catalog.db`, connectivity checks, pricing metadata, and the same-origin / manual-edit secret movement rules (`S-model-key-follows`).
-- **Platform-managed models and settings (`managed-models.ts`, `model-settings.ts`)**: owns `model_settings` and `model_setting_receipts` in `home/home.db`, `models.preferences.{read,write}` actions, account-billed managed model selection, and backup/idle preferences.
+- **Platform-managed models and settings (`managed-models.ts`, `model-settings.ts`)**: owns `model_settings` and `model_setting_receipts` in `home/home.db`, `models.preferences.{read,write}` actions, account-billed managed model selection, and backup/idle preferences. In the shared local space, platform-credit authorization and model selection are isolated per signed-in Molis account (never spent across accounts, and session loss or revocation never falls back silently to a shared BYOK key).
 - **Unified selection and single text call (`configured-models.ts`, `host-complete-text.ts`)**: resolves candidate order (`textModelCandidates`, `configuredRunModel`, `selectConfiguredTextModel`), send-binding comparisons (`modelSendBinding`), and `hostTextGeneration` over the bound Prologue inference service.
 
 ## Does not own

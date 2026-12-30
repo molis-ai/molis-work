@@ -12,6 +12,11 @@ const load = () => loading ??= globalThis.molisMemorySide ? Promise.resolve() : 
   script.onerror = () => { loading = undefined; script.remove(); reject(new Error(globalThis.t.text("common.child.view-code-not-fetched"))); };
   document.head.append(script);
 });
+/** Opened in a conversation, the memories an answer was given are drawn where its line stands (`looked.ts`). */
+globalThis.molisLookedMemories = (place, about, signal, opened) => {
+  place.textContent = globalThis.t.text("workbench.memory-page.reading");
+  void load().then(() => { if (!signal.aborted) globalThis.molisMemoryLooked!(place, about, signal, opened); }, error => { place.textContent = molisWorkRequest.text(error); });
+};
 // A memory named in a conversation opens in the block beside it.
 document.addEventListener("click", event => { const named = (event.target as Element | null)?.closest?.<HTMLElement>("[data-memory-open]"); if (named) openSide({ view: "one", id: named.dataset.memoryOpen! }); });
 let last: SideTarget | undefined;

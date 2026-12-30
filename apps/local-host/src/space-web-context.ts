@@ -1,8 +1,9 @@
 import fs from "node:fs";
+import { bindDeskMember, deskMember, deskIdentity } from "./team-workbench-files.js";
 import type http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, resetSecretStoreCache, runWithMolisWorkHome, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
@@ -25,10 +26,10 @@ import { bindHomeSyncReadSource, sendTeamReadOnly } from "./space-sync-http.js";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
-import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
+import { markTeamRevoked, recoverRevokedProject, resumeTeamEvictions } from "./team-spaces.js";
 import { accountDraftOwner, accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
 import { localizeActionErrorResponse, readErrorWord, webPageScope, webSurfaceSession, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
-import { requestHost, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
+import { requestHost, sendLocalWebNotFound, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { WebServerOptions } from "./web-routing.js";
 import { resolveWebControlToken } from "./web-control-token.js";
@@ -48,6 +49,7 @@ export interface SpaceWebSurface {
   projectSyncLifecycle?: ProjectDeletionService;
   withSyncCatalog?: LocalWebCatalogRunner;
   readSyncCatalog?: SyncCatalogReader;
+  discoverWorkbench?(authorize: () => void): Promise<readonly import("./runtime-sync-discovery.js").LocalSyncRegistration[]>;
   discoverSync?(authorize: () => void): Promise<readonly SyncRegistration[]>;
   matchesNativeAccountCallback?(url: URL, origin?: string): boolean;
   activeWorkCount?(): number;
@@ -59,6 +61,8 @@ export interface Surface {
   token: string;
   server: SpaceWebSurface;
   readOnly(): boolean;
+  teamStatus?(): TeamSpaceStatus | null;
+  uploadEpoch?: string;
   owner: AbortSignal;
   teamRealtime?: PluginRealtimeRooms;
   releaseAuthority?: () => void;
@@ -83,9 +87,24 @@ export function disconnectTeamWriters(entry: Surface): void {
 }
 
 export function refuseTeamWrite(entry: Surface, request: IncomingMessage, response: ServerResponse, url: URL): boolean {
-  if (!entry.readOnly() || ["GET", "HEAD"].includes(request.method ?? "")) return false;
+  const part = /^\/projects\/([^/]+)(?:\/|$)/u.exec(url.pathname)?.[1];
+  let viewOnly = false;
+  if (entry.teamStatus && part) {
+    let id: string;
+    try { id = decodeURIComponent(part); }
+    catch { sendLocalWebNotFound(request, response); return true; }
+    // The authenticated account's reserved partition has no project grant. The
+    // surface's read-only rules and ordinary partition checks still apply.
+    if (id !== PERSONAL_SPACE_PROJECT_ID) {
+      const access = entry.teamStatus()?.projectAccess.find(p => p.projectId === id && !p.deleted);
+      if (!access) { sendLocalWebNotFound(request, response); return true; }
+      viewOnly = access.role === "viewer";
+    }
+  }
+  if ((!entry.readOnly() && !viewOnly) || ["GET", "HEAD"].includes(request.method ?? "")) return false;
   const route = url.pathname.replace(/^\/projects\/[^/]+(?=\/api\/)/u, "");
   if (request.method === "POST") {
+    if (viewOnly && !entry.readOnly() && route.endsWith("/read") && route.startsWith("/api/cloud-im/")) return false;
     if (route === "/api/settings/projects" || /^\/api\/settings\/projects\/[^/]+\/rename$/u.test(route)) return false;
     if (route === ACTION_GATEWAY_PATH && ["discover", "discoverOne", "invoke"].includes(actionGatewayOperation(request) ?? "")) return false;
     if (["/api/host/plugin-page-actions", "/api/host/plugin-pages", "/api/host/plugin-page-check", "/api/host/plugin-page-files",
@@ -294,6 +313,28 @@ async function handleTeamRevocation(state: SpaceState, lease: PersonalAccountLea
   }
 }
 
+async function reconcileTeamProjects(state: SpaceState, lease: PersonalAccountLease, entry: Surface, status: TeamSpaceStatus) {
+  const check = () => {
+    lease.assertCurrent();
+    if (state.stopping || entry.teamStatus?.() !== status || state.surfaces.get(entry.space.spaceId) !== entry) throw spaceChangedError();
+  };
+  const personal = accountSpace(lease);
+  const epochs = new Map(status.projectAccess.filter(p => p.revision > 0).map(p => [p.projectId, JSON.stringify([status.membershipId, p.epoch])]));
+  const visible = new Set(epochs.keys());
+  await entry.server.projectSyncLifecycle?.evictRevokedProjects(entry.home, visible, check, async (projectId, readable) => {
+    // Never discard a newly admitted key just because an earlier status read preceded its create.
+    const current = await readTeamStatus(lease, status.teamId);
+    check();
+    const access = current.projectAccess.find(p => p.projectId === projectId);
+    if (current.membershipId !== status.membershipId || current.projectEpoch !== status.projectEpoch ||
+      (access && epochs.get(projectId) !== JSON.stringify([current.membershipId, access.epoch]))) throw spaceChangedError();
+    await recoverRevokedProject({ teamHome: entry.home, userId: lease.userId, assertCurrent: check,
+      personalHome: accountReplicaHome(state.home, lease, personal), personalOwner: state.surfaces.get(personal.spaceId)?.server.storageOwner?.() }, projectId, readable);
+  }, epochs);
+  check();
+  entry.uploadEpoch = status.projectEpoch;
+}
+
 async function refreshSpaceTeam(state: SpaceState, lease: PersonalAccountLease, afterPending = false): Promise<void> {
   const choice = state.teamChoice;
   if (!choice || choice.owner !== lease.signal) return;
@@ -309,17 +350,39 @@ async function refreshSpaceTeam(state: SpaceState, lease: PersonalAccountLease, 
       if (state.teamChoice !== choice) return;
       const entry = state.surfaces.get(selectedAccountSpace(state, lease).spaceId);
       const wasReadOnly = choice.status?.readOnly !== false;
-      choice.status = status;
+      const previous = choice.status;
+      if (previous && deskIdentity(previous) !== deskIdentity(status)) {
+        await handleTeamRevocation(state, lease, accountSpace(lease, choice.id));
+        return;
+      }
+      const local = previous?.membershipId === status.membershipId ? previous.projectAccess.filter(p =>
+        p.revision === 0 && !status.projectAccess.some(g => g.projectId === p.projectId)) : [];
+      const nextStatus = local.length ? { ...status, projectAccess: [...status.projectAccess, ...local] } : status;
+      choice.status = nextStatus;
+      if (entry && previous) {
+        const changed = new Set(previous.projectAccess.filter(old => {
+          const next = nextStatus.projectAccess.find(p => p.projectId === old.projectId);
+          return !next || next.deleted !== old.deleted || old.role !== next.role || old.epoch !== next.epoch;
+        }).map(p => p.projectId));
+        if (changed.size) {
+          for (const response of entry.responses.keys()) {
+            const path = response.req.url?.split("?")[0] ?? "";
+            if ([...changed].some(id => path.startsWith("/projects/" + encodeURIComponent(id) + "/"))) response.destroy();
+          }
+          entry.teamRealtime?.refreshMode(changed);
+        }
+      }
       if (entry && status.readOnly !== wasReadOnly) {
         entry.teamRealtime?.refreshMode();
         if (status.readOnly) disconnectTeamWriters(entry);
       }
+      if (entry) await reconcileTeamProjects(state, lease, entry, nextStatus);
     } catch (error) {
       if (state.teamChoice !== choice || lease.signal.aborted) return;
       if (error instanceof TeamAccessRevoked) { await handleTeamRevocation(state, lease, accountSpace(lease, choice.id)); return; }
       if (error instanceof TeamSeatUnconfirmed) {
         const entry = state.surfaces.get(selectedAccountSpace(state, lease).spaceId);
-        choice.status = null;
+        choice.status = choice.status ? { ...choice.status, readOnly: true } : null;
         if (entry) { entry.teamRealtime?.refreshMode(); disconnectTeamWriters(entry); }
       }
       throw error;
@@ -360,6 +423,7 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
   }) : undefined;
   const coreOptions = space.kind === "local" ? { ...state.options, homeDirectory: directory } : { homeDirectory: directory };
   const token = tokenForSpace(state, selected);
+  if (teamId && state.teamChoice?.status) bindDeskMember(directory, deskIdentity(state.teamChoice.status));
   const releaseManaged = bindManagedAccount(directory, { lease: surfaceLease, assertCurrent: assertAccountCurrent });
   let core: SpaceWebSurface;
   try {
@@ -381,7 +445,8 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
     releaseManaged();
     throw error;
   }
-  const result: Surface = { home: directory, space, token, server: core, readOnly, owner: initialLease.signal, teamRealtime, users: new Map(), connections: new Map(), responses: new Map() };
+  const result: Surface = { home: directory, space, token, server: core, readOnly,
+    ...(teamId && { teamStatus: () => state.teamChoice?.owner === initialLease.signal && state.teamChoice.id === teamId ? state.teamChoice.status : null }), owner: initialLease.signal, teamRealtime, users: new Map(), connections: new Map(), responses: new Map() };
   if (space.kind === "local") result.releaseAuthority = () => { retired.abort(); releaseManaged(); };
   else {
     let bootstrapping = true;
@@ -401,7 +466,24 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
         if (page.aborted) throw spaceChangedError();
       },
     }) : undefined;
-    const releaseCatalog = teamId ? bindTeamCatalogAuthority(directory, { readStatus: () => readTeamStatus(surfaceLease, teamId), assertCurrent: assertAccountCurrent }) : undefined;
+    const releaseCatalog = teamId ? bindTeamCatalogAuthority(directory, {
+      currentStatus: result.teamStatus, readStatus: () => readTeamStatus(surfaceLease, teamId), assertCurrent: assertAccountCurrent,
+      uploadEpoch() {
+        assertAccountCurrent();
+        const current = result.teamStatus?.();
+        if (!current || result.uploadEpoch !== current.projectEpoch) throw spaceChangedError();
+        return current.projectEpoch;
+      },
+      created(projectId) {
+        const choice = state.teamChoice, status = result.teamStatus?.();
+        if (!status || !choice || choice.status !== status || status.readOnly || !status.abilities.createProject ||
+          status.projectAccess.some(p => p.projectId === projectId)) return;
+        // The creator can open this local draft. Sharing, model calls and online
+        // changes still need a real server-side grant created with the first sync.
+        choice.status = { ...status, projectAccess: [...status.projectAccess,
+          { projectId, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 0, revision: 0 }] };
+      },
+    }) : undefined;
     const releaseSyncRead = bindHomeSyncReadSource(directory, {
       local: false,
       team: space.kind === "team",
@@ -542,6 +624,7 @@ async function createSpaceSyncFor(state: SpaceState, selected: SelectedSpace, re
     const check = () => { if (!active()) throw new Error("SYNC_ACCOUNT_CHANGED"); };
     const service = await createPersonalSync(selected.directory, selected.space, lease, core.withSyncCatalog ?? state.withCatalog!, check, core.discoverSync, core.projectSyncLifecycle, core.readSyncCatalog,
       selected.space.kind === "team" ? {
+        discoverWorkbench: core.discoverWorkbench,
         revoke: () => handleTeamRevocation(state, owner, selected.space),
         readOnly: () => {
           const choice = state.teamChoice;
@@ -618,8 +701,16 @@ export function createSpaceContext(
     if (!session || state.transition || state.activeLease?.signal !== lease.signal) throw spaceChangedError();
     const previous = state.teamChoice, wasLocal = state.account.localSelected(lease);
     const space = target.kind === "local" ? state.local : accountSpace(lease, teamId ?? undefined);
-    if (state.activeSpaceId === space.spaceId) return;
     const directory = space.kind === "local" ? home : accountReplicaHome(home, lease, space);
+    if (status) {
+      const previousMember = deskMember(directory);
+      if (previousMember && previousMember !== deskIdentity(status)) {
+        await handleTeamRevocation(state, lease, space);
+        await recoverMarkedTeams(state, lease);
+        assertPrepared();
+      }
+    }
+    if (state.activeSpaceId === space.spaceId) return;
     let prepared: Surface;
     state.account.selectLocal(lease, target.kind === "local");
     state.teamChoice = status ? { owner: lease.signal, id: status.teamId, status } : undefined;
@@ -640,6 +731,7 @@ export function createSpaceContext(
     prepared.users.set("current-account", () => !lease.signal.aborted && selectedAccountSpace(state, lease).spaceId === space.spaceId);
     await settleSpaceAccount(state, true, prepared);
     lease.assertCurrent();
+    if (status) await reconcileTeamProjects(state, lease, prepared, status);
   };
   state.account = runWithMolisWorkHome(home, () => createPersonalAccountHttp(native, {
     ready: retry => settleSpaceAccount(state, retry),
@@ -660,6 +752,7 @@ export function createSpaceContext(
   }));
   return {
     home, local, native, account: state.account, rootToken, mutations: state.mutations, surfaces: state.surfaces, retiring: state.retiring,
+    refreshTeam: (lease: PersonalAccountLease) => refreshSpaceTeam(state, lease, true),
     tokenFor: (selected: SelectedSpace) => tokenForSpace(state, selected),
     surface: (selected: SelectedSpace) => resolveSurfaceFor(state, selected),
     selection: (request: IncomingMessage) => selectRequestSpace(state, request),
@@ -688,17 +781,23 @@ export function createSpaceContext(
     isSpaceTransitioning: () => Boolean(state.transition) || state.account.preparing() || state.retiring.size > 0,
     activeSurface: () => state.activeSpaceId ? state.surfaces.get(state.activeSpaceId) : undefined,
     isStopping: () => state.stopping,
-    async teamSpaces(selected: SelectedSpace) {
+    async teamSpaces(selected: SelectedSpace, directoryOnly = false) {
       const lease = accountSurfaceLease(home, selected);
       const [teams, status] = await Promise.allSettled([
         listTeamSpaces(selected.session!),
-        selected.space.kind === "team" ? refreshSpaceTeam(state, lease) : Promise.resolve(),
+        // Reading a name for the title bar must not refresh permissions or change the project catalogue.
+        !directoryOnly && selected.space.kind === "team" ? refreshSpaceTeam(state, lease) : Promise.resolve(),
       ]);
       lease.assertCurrent();
       if (selectedAccountSpace(state, lease).spaceId !== selected.space.spaceId) throw spaceChangedError();
-      return {
+      const directory = {
         current: selected.space,
         teams: teams.status === "fulfilled" ? teams.value : [],
+        unavailable: teams.status === "rejected",
+      };
+      if (directoryOnly) return directory;
+      return {
+        ...directory,
         status: state.teamChoice?.owner === lease.signal ? state.teamChoice.status : null,
         unavailable: teams.status === "rejected" || status.status === "rejected",
         seatUnconfirmed: status.status === "rejected" && status.reason instanceof TeamSeatUnconfirmed,

@@ -448,7 +448,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
 
   host.suggestions?.changed(() => cardStack.paint());
   host.suggestions?.stand({ circle: state, input: state.closest<HTMLElement>(".work-line-input")!, show: id => cardStack.open(`suggestion:${id}`), close: () => cardStack.close(),
-    free: () => pop.hidden && dialog.hidden && !bar.contains(document.activeElement?.closest("[data-composing]") ?? null) && ![...bar.querySelectorAll<HTMLTextAreaElement>("textarea")].some(field => field.value.trim()) });
+    free: () => pop.hidden && dialog.hidden && ![...bar.querySelectorAll<HTMLTextAreaElement>("textarea")].some(field => field.value.trim()) });
   const paintKey = () => { if (!dialog.hidden) unread = false; paintExpand(unread); };
   const paintExpand = bindWorkBarDialog(keys, dialog, host, () => {
     paintKey();

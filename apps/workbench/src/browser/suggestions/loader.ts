@@ -12,6 +12,8 @@ export const SUGGESTION = "proactive-suggestion";
 const AFTER_OPEN_MS = 1500, ASK_AGAIN_MS = 30 * 60_000;
 /** The page hears of every change in the project; these are read again no more often than this. */
 const READ_GAP_MS = 4000;
+/** In a quiet time nothing is said; whether it is over is asked this much later, when the page next has a reason to look. */
+const QUIET_AGAIN_MS = 10 * 60_000;
 
 export interface SuggestionsHost {
   route(path: string): string;
@@ -52,6 +54,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   let stage: SuggestionStage | undefined, open = false, loading: Promise<SuggestionProgram> | undefined;
   /** What became of one, in its place until the list is closed. */
   const settled = new Map<string, Settled>();
+  const asked = new Map<string, number>();
   const listeners = new Set<() => void>(), told = () => { for (const run of listeners) run(); };
   const at = (path: string) => host.route(`/api/assistant/proactive${path}`), post = <T>(path: string, body: object) => molisWorkRequest<T>(at(path), { method: "POST", body });
   const change = <T = { ok: true }>(body: ProactiveChange) => post<T>("/change", body);
@@ -82,10 +85,11 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     speak: lines => speak(lines),
   }), error => { loading = undefined; throw error; });
 
-  /** What has not spoken up yet, each by the id its row has. */
-  const unspoken = (): SpokenLine[] => [...list.filter(one => one.unspoken && !settled.has(one.suggestion_id)).map(one => ({ id: one.suggestion_id, words: one.words })),
-    ...(project?.unspoken && !settled.has(project.card_id) ? [{ id: project.card_id, words: projectWords(project) }] : [])];
+  /** What has not spoken up yet, each by the id its row has; one this window asked for is said by now, or held back for a while. */
+  const unspoken = (): SpokenLine[] => [...list.filter(one => one.unspoken).map(one => ({ id: one.suggestion_id, words: one.words })), ...(project?.unspoken ? [{ id: project.card_id, words: projectWords(project) }] : [])]
+    .filter(({ id }) => !settled.has(id) && Date.now() - (asked.get(id) ?? 0) > QUIET_AGAIN_MS);
   const speak = (lines: readonly SpokenLine[]) => {
+    for (const { id } of lines) asked.set(id, Date.now());
     const card_id = lines.find(({ id }) => id === project?.card_id)?.id;
     return change<{ speaks: string[] }>({ do: "speak", suggestion_ids: lines.map(({ id }) => id).filter(id => id !== card_id), ...(card_id ? { card_id } : {}), surface: host.surface() }).then(({ speaks }) => speaks, () => []);
   };
@@ -154,7 +158,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       return { update: () => card?.update(), destroy() { over = true; card?.destroy(); } };
     },
     stand(now) { stage = now; speakUp(); },
-    opened() { open = true; void read(); void loading?.then(now => now.quiet()); speakUp(); },
+    opened() { open = true; void read(); void loading?.then(now => now.quiet(), () => { /* It never came, so it says nothing. */ }); speakUp(); },
     closed() { open = false; if (settled.size) { settled.clear(); void read(); } },
     changed(run) { listeners.add(run); },
   };

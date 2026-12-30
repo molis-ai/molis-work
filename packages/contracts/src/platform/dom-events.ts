@@ -308,6 +308,11 @@ export const DOM_EVENTS = [
     summary: "The project's plugins changed in place; plugins whose pages fill when the project has them fill them from next.",
   },
   {
+    name: "molis-work:proactive-changed", kind: "announcement", owner: "settings-directory", on: "document",
+    detail: "none",
+    summary: "The person changed proactive help in this window's settings; what stands under Suggestions is read again.",
+  },
+  {
     name: "molis-work:record-gone", kind: "request", owner: "tab-workspace", on: "document",
     detail: "{ plugin, itemId }",
     summary: "A record a tab opens is no longer there: strike its tab through and say so in its pane, with a way to close it. Sent by a plugin's page when its read of the record answers 404.",

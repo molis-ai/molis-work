@@ -14,11 +14,11 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 
 /** The two actions over a real conversation store; what the model runtime would say of a round is the test's. */
 function bench() {
-  const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
+  const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [], held: unknown[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
   const works = createScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
     // Skills, a report and a stop are asked for in tests/security-invariants-scheduled-hand-in.test.ts.
-    skills: async () => [], stop: async () => {}, stillReads: () => true, reportTo: () => { throw new Error("No report is asked for here"); },
+    skills: async () => [], stop: async () => {}, stillReads: () => true, pluginTitle: id => id === OTHER ? "Other" : undefined, reportTo: () => { throw new Error("No report is asked for here"); },
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();
@@ -28,11 +28,11 @@ function bench() {
       return { work, run_id: "run-1" } as never;
     } });
   const addRound = (workId: string, runId: string) => store.addRound(workId, { run_id: runId, text: "", materials: [], context: null, started_at: "2026-12-14T01:00:00.000Z" } as never);
-  const { handlers } = assistantScheduledRegistration(() => works, async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), () => undefined);
+  const { handlers } = assistantScheduledRegistration(() => works, async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), (_project, given) => { held.push(given); return undefined; });
   const call = async <O>(definition: { capability_id: string }, input: unknown, plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}): Promise<O> =>
     await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: "person", project_id: PROJECT, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin },
       host_plugin: { plugin_id: plugin }, permissions: ["agent:run"], beforeEffect: async () => {}, ...caller } as unknown as ActionExecutionContext, input) as O;
-  return { store, world, started, addRound, call,
+  return { store, world, started, held, addRound, call,
     run: (request_id = "one", plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}, more = {}) => call<{ work_id: string }>(assistantScheduledActions.run, { request_id, title: "周报", text: "写三句话。", ...more }, plugin, caller),
     read: async (work_id: string, plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}) => (await call<{ works: AssistantScheduledWork[] }>(assistantScheduledActions.read, { work_ids: [work_id], with_reply: true }, plugin, caller)).works[0]! };
 }
@@ -98,7 +98,7 @@ test("125-3a S-notification-source the first round's end is told under the plugi
   // It has ended once nothing it handed out is still to come back, which is looked up: told a moment later.
   let partsOut: "running" | null = "running";
   const looked = () => new Promise(resolve => setImmediate(resolve));
-  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { rewinding: new Set(), phases: new Map(), assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { rewinding: new Set(), phases: new Map(), assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut }, scheduled: { lost: (work: { hands_in?: { over?: true } }) => work.hands_in?.over === true } } as never, new AbortController().signal);
   const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
   const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
 
@@ -118,4 +118,20 @@ test("125-3a S-notification-source the first round's end is told under the plugi
   const other = () => b.store.get("person", broken.work_id)!;
   notices.notice(other(), "running"); notices.notice(other(), "failed");
   assert.deepEqual(told()[0], own("broke", "strong", broken.work_id));
+
+  // Handed in, and then what it read by was taken back: nothing of it is kept, so it is not told of as done.
+  const voided = await b.run("three", KEEPER, keeper, { tell: { done: "ran", failed: "broke" } });
+  b.store.update("person", voided.work_id, null, { hands_in: { permissions: [], ticks: [], over: true } }, false);
+  notices.notice(b.store.get("person", voided.work_id), "running"); notices.notice(b.store.get("person", voided.work_id), "completed"); await looked();
+  assert.deepEqual(told()[0], own("broke", "strong", voided.work_id));
+});
+
+test("U-01 whoever stands behind a call that sets a time is named to its keeper, and what is left alone holds for every round there and for the folder", async () => {
+  const b = bench(), behind = async (caller: Partial<ActionExecutionContext>, input = {}) => (await b.call<{ plugins: unknown[] }>(assistantScheduledActions.behind, input, KEEPER, caller)).plugins;
+  assert.deepEqual(await behind({}), [], "the person alone");
+  // By its own call, one it handed on, and a round the Assistant does for it.
+  for (const caller of [{ enclosing_plugins: [OTHER] }, { delegated_by: OTHER }, { answers_plugins: [KEEPER, OTHER] }]) assert.deepEqual(await behind(caller), [{ plugin_id: OTHER, name: "Other" }], JSON.stringify(caller));
+  assert.deepEqual(await behind({ enclosing_plugins: [OTHER] }, { plugins: ["gone"] }), [{ plugin_id: "gone", name: null }], "those kept from before, by name now");
+  const { work_id } = await b.run("one", KEEPER, {}, { without: ["workspace:read"] }), given = { answers_plugins: [KEEPER], reads_without: ["workspace:read"] }, { answers_plugins, reads_without } = assistantActionContext(b.store.get("person", work_id));
+  assert.deepEqual([b.held, { answers_plugins, reads_without }, (await b.read(work_id)).without], [[given], given, ["workspace:read"]]);
 });

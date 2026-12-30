@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +39,8 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   const works = new Map<string, AssistantScheduledWork & { input: AssistantScheduledRunInput }>(), told: PluginNotificationPost[] = [], stopped: string[] = [], failures: unknown[] = [];
   const world = {
     open: async (): Promise<void> => {}, authority: () => {}, withheld: new Set<string>(),
+    /** The other plugins that stand behind the calls made now, and what those may not read of the person's own. */
+    behind: [] as string[], lacks: [] as string[],
     /** Actions Work Brief may not call now. */
     refused: new Set<string>(),
     /** Others that offer something to look up and no overview of their own. */
@@ -46,9 +49,17 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   };
   const overviews = (id: string) => ({ ...definePresentationOverviewAction(`s${id.slice(-2)}.overview`, "概况", []), id });
   const reader = defineSubjectContextAction("shop.subject.read", "thing", "thing", []);
+  /** Who asks, as the Host tells it: a plugin by itself is given no overviews, only what is offered to Agents. */
+  const asking = new AsyncLocalStorage<string>();
+  const lookup = (id: string) => ({ ...reader, capability_id: `${id}.look`, action: { ...reader.action, subject_kinds: [] } });
+  const stands = (read: () => unknown) => { try { read(); return { available: true as const }; } catch (error) { const { code, message, text_key } = error as ActionError; return { available: false as const, code, reason: message, text_key: text_key! }; } };
   const directory = {
-    discover: async () => [...world.offers.map(id => ({ ...reader, capability_id: `${id}.look`, action: { ...reader.action, subject_kinds: [] }, provider: { provider_id: id, kind: "system" as const, title: id }, availability: { available: true } })), ...[...world.sources].map(([id, source]) => ({ ...overviews(id), provider: { provider_id: id, plugin_id: id, kind: "plugin" as const, title: source.name, title_text: { literal: source.name }, text_prefix: "shop" }, availability: { available: true } })),
-      { ...reader, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }],
+    discover: async () => [...world.offers.map(id => ({ ...lookup(id), provider: { provider_id: id, kind: "system" as const, title: id }, availability: { available: true } })),
+      ...[...world.sources].flatMap(([id, source]) => {
+        const provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: source.name, title_text: { literal: source.name } };
+        return [{ ...lookup(id), provider, availability: stands(source.read) }, { ...overviews(id), provider, availability: { available: true } }];
+      }),
+      { ...reader, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }].filter(view => asking.getStore() !== "plugin" || view.action.audiences.some(audience => audience === "plugin" || audience === "agent")),
     invoke: async (ref: { capability_id: string; provider_id?: string }, input: { subject_id?: string }) => {
       if (ref.capability_id === reader.capability_id) return { subject: { kind: "thing", id: input.subject_id }, revision: "1", title: `事 ${input.subject_id}`, content: "" };
       const { subjects } = world.sources.get(ref.provider_id!)!.read();
@@ -62,11 +73,13 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       if (kept) return { work_id: kept.work_id };
       await world.open();
       const work_id = `work-${works.size + 1}`;
-      works.set(work_id, { work_id, state: "running", reply: null, input: asked });
+      const without = [...asked.without ?? [], ...(asked.for_plugins ?? []).length ? world.lacks : []];
+      works.set(work_id, { work_id, state: "running", reply: null, input: asked, ...(without.length ? { without } : {}) });
       return { work_id };
     }
+    if (definition.capability_id === assistantScheduledActions.behind.capability_id) return { plugins: ((input.plugins as string[] | undefined) ?? world.behind).map(plugin_id => ({ plugin_id, name: `Plugin ${plugin_id}` })) };
     if (world.refused.has(definition.capability_id)) throw new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" });
-    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map((id): AssistantScheduledWork => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
+    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map((id): AssistantScheduledWork => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back, without }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), ...(without ? { without } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
     if (definition.capability_id === assistantScheduledActions.stop.capability_id) { stopped.push(input.work_id as string); return { stopped: true }; }
     if (definition.capability_id === "work-brief.times.wake" || definition.capability_id === "work-brief.times.tell") return call(definition, input, itself("plugin"));
     throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`, { text_key: "common.error.unavailable" });
@@ -87,8 +100,8 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   const timer = new DueTimer(due, { now: () => new Date(clock.now), failed: (_entry, error) => { failures.push(error); },
     wake: async entry => { await instance.onDue!({ entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late: false }, { project_id: PROJECT, plugin_id: WORK_BRIEF_PLUGIN_ID, install_id: of.install_id, signal: new AbortController().signal, beforeEffect: () => world.authority() }); } });
   const call = async <O>(definition: Pick<ActionDefinition, "capability_id">, input: unknown, caller: Partial<ActionExecutionContext> = {}): Promise<O> =>
-    await (instance.actions as ActionHandlerBinding[]).find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" },
-      permissions: [], signal: new AbortController().signal, beforeEffect: async () => { world.authority(); }, ...caller } as unknown as ActionExecutionContext, input) as O;
+    await asking.run(caller.audience ?? "user", async () => await (instance.actions as ActionHandlerBinding[]).find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: [], signal: new AbortController().signal, beforeEffect: async () => { world.authority(); }, ...caller } as unknown as ActionExecutionContext, input)) as O;
   await start();
   t.after(async () => { Date.now = realNow; await timer.close(); due.close(); owner.close(); await rm(home, { recursive: true, force: true }); });
   const last = () => [...works.values()].at(-1)!;

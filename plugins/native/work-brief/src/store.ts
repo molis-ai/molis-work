@@ -10,6 +10,7 @@ import { arraySchema as array, createActionDefinition, defineErrorCodes, finishC
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ISSUE_TABLES, IssueRows } from "./issue-store.js";
+import { issueTitle } from "./rhythm.js";
 import { BRIEF_KIND, BRIEF_LIMITS, ISSUE_KINDS, ISSUE_LENGTHS, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type IssueFacts, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
 /** Work Brief's own error codes, every one `work_brief.<reason>`; the kind decides the status at the Host's edge (SDK `actionHttpStatus`). */
@@ -270,9 +271,11 @@ export class BriefStore {
         if (number && !pin.withdrawn_at) fixed[number] ??= briefFixed(pin);
       }
     }
-    return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, title: str(row.title), current_version: Number(row.current_version),
+    const issue = row.issue_json === null ? undefined : parseJson<IssueFacts>(row.issue_json, undefined!);
+    // An issue is called by what it is, in the language it is read in; its row keeps no words for that.
+    return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, get title() { return issue ? issueTitle(issue) : str(row.title); }, current_version: Number(row.current_version),
       revision: Number(row.version), created_at: str(row.created_at), updated_at: str(row.updated_at), fixed,
-      ...(row.issue_json === null ? {} : { issue: parseJson<IssueFacts>(row.issue_json, undefined!) }) };
+      ...(issue ? { issue } : {}) };
   }
 
   /** The partition's briefs, newest change first; its own (home) brief leads. */
@@ -335,9 +338,9 @@ export class BriefStore {
     return row ? this.briefOf(row) : null;
   }
 
-  create(input: { brief_id: string; scope: BriefScope; title: string; issue?: IssueFacts }, at: string): BriefRecord {
+  create(input: { brief_id: string; scope: BriefScope; title?: string; issue?: IssueFacts }, at: string): BriefRecord {
     this.tx.run("INSERT INTO briefs (id, sync_id, scope, title, created_at, updated_at, issue_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title, at, at, input.issue ? JSON.stringify(input.issue) : null]);
+      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title ?? "", at, at, input.issue ? JSON.stringify(input.issue) : null]);
     return this.get(input.brief_id);
   }
 
@@ -361,7 +364,7 @@ export class BriefStore {
   append(brief: BriefRecord, expectedRevision: number, body: BriefBody, producedBy: ProducedBy, at: string, title?: string): BriefRecord {
     const version = Number(this.db.get("SELECT COALESCE(MAX(version), 0) AS top FROM brief_versions WHERE brief_id = ?", [brief.brief_id])?.top ?? 0) + 1;
     const moved = this.tx.run("UPDATE briefs SET current_version = ?, version = version + 1, updated_at = ?, title = ? WHERE id = ? AND version = ?",
-      [version, at, title ?? brief.title, brief.brief_id, expectedRevision]);
+      [version, at, brief.issue ? "" : title ?? brief.title, brief.brief_id, expectedRevision]);
     if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("Brief revision changed before append", { key: "work-brief.error.changed" }, { brief_id: brief.brief_id });
     this.tx.run("INSERT INTO brief_versions (brief_id, version, edition_id, base_version, as_of, created_at, produced_by_json, body_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [brief.brief_id, version, crypto.randomUUID(), brief.current_version || null, at, at, JSON.stringify(producedBy), JSON.stringify(body)]);

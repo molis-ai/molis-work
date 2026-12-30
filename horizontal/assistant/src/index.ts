@@ -30,7 +30,7 @@ export {
 } from "./assistant-round-actions.js";
 export { assistantSetupMaterial } from "./assistant-round-materials.js";
 export { assistantRunningActions, assistantRunningRegistration } from "./assistant-running.js";
-export { assistantScheduledRegistration } from "./assistant-scheduled.js";
+export { assistantScheduledRegistration, scheduledWorksOf, type RoundReadsBy } from "./assistant-scheduled.js";
 export { assistantSearchAction, assistantSearchRegistration } from "./assistant-search.js";
 export type { AssistantWorkTitler } from "./assistant-send.js";
 export {

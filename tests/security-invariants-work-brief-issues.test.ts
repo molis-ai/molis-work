@@ -11,6 +11,7 @@ import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-pl
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { runningPartitionPlatformServices } from "../apps/local-host/dist/partition-platform-services.js";
 import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -140,4 +141,36 @@ test("C-09 in the personal space, a project the person unticks while the issue i
   go();
   const { issues, runs } = await w.settled();
   assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]]);
+});
+
+test("C-09 Work Brief turned off while an issue is written, and on again: neither the draft nor the whole answer is kept, the page says why at once, and the next one can be written", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), off = new Promise<void>(done => { go = done; });
+  t.after(() => go());
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "Handed in before." }] } }), async () => { asked(); await off; return "The whole answer, afterwards."; }, () => "The next one."]);
+  const { rhythm_id } = await w.rhythm(), at = w.project.project_id;
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await w.web.delete(`/api/settings/projects/${at}/plugins`, { plugin_id: WORK_BRIEF_PLUGIN_ID, expected_revision: await projectPluginRevision(w.web, at) });
+  await addProjectPlugin(w.web, at, WORK_BRIEF_PLUGIN_ID);
+  await w.f.host.inspectActions(w.by, w.project.reference);
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text.key])], [[], [["failed", "workbench.assistant.scheduled.taken-back"]]]);
+  go();
+  const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  assert.deepEqual((await w.settled()).issues.items.map(line => [line.brief_id, line.opening]), [[run.run_id, "The next one."]]);
+});
+
+test("C-09 in the personal space, a project ticked and unticked again while the issue is written ends it too", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), unticked = new Promise<void>(done => { go = done; });
+  const w = await world(t, [async () => { asked(); await unticked; return { name: "report-round", input: { changed: true, claims: [{ text: "The other project sold 206 tickets." }] } }; }, () => "The other project sold 206 tickets."], "personal");
+  const other = await w.f.project("Riverside"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body), { rhythm_id } = await w.rhythm();
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await ticks({ join: other.project_id });
+  await ticks({ project_id: other.project_id, project_enabled: false });
+  go();
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => run.problem?.text.key)], [[], ["workbench.assistant.scheduled.taken-back"]]);
 });

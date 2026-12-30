@@ -4,10 +4,10 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IssuesView, RhythmView, RunLine } from "../issue-actions.js";
-import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID } from "../model.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, type PrivateRead } from "../model.js";
 import type { BriefView } from "../store.js";
 import type { BriefPage } from "./brief.js";
-import { PATTERNS, entriesOf, issuesState, newestOf, renderIssues, type IssuesState, type RhythmDraft } from "./issues-view.js";
+import { PATTERNS, entriesOf, issuesState, newestOf, readName, renderIssues, type IssuesState, type RhythmDraft } from "./issues-view.js";
 
 const uiText = globalThis.t;
 /** While one is being written the page looks again this often, to say what it reads. Nothing else is asked for by the clock. */
@@ -122,6 +122,14 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     focus(state.fold === id ? `switch:${id}` : `fold:${id}`);
     toast(uiText.text(enabled ? "work-brief.issues.toast-on" : mid ? "work-brief.issues.toast-off-writing" : "work-brief.issues.toast-off"), () => page.call("work-brief.rhythms.enabled", { rhythm_id: id, enabled: !enabled }));
   }
+  /** One kind of the person's own content, for every issue from now on. What is being written has read it already, so that one goes. */
+  async function readFrom(permission: PrivateRead, on: boolean): Promise<void> {
+    const mid = !on && state.view?.runs.some(run => run.state === "writing"), name = readName(permission);
+    await change("work-brief.reads.save", { permission, on });
+    await load();
+    focus(`read:${permission}`);
+    toast(uiText.text(on ? "work-brief.issues.toast-read-on" : mid ? "work-brief.issues.toast-read-off-writing" : "work-brief.issues.toast-read-off", { name }), () => page.call("work-brief.reads.save", { permission, on: !on }));
+  }
   async function write(id: string): Promise<void> {
     const failures = () => state.view?.runs.filter(run => run.state === "failed" && run.rhythm_id === id).length ?? 0, before = failures();
     state.asked = id; state.ready = null;
@@ -179,13 +187,25 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       case "pattern": state.menu = ""; state.pattern = value; page.render(); return;
       case "pattern-off": state.pattern = ""; page.render(); focus(`menu:${value}:rule`); return;
       case "pattern-use": { const timing = editor?.value; state.pattern = ""; if (timing?.time) await keep(value, { repeat: timing as RecurrenceTiming }, `menu:${value}:rule`); return; }
-      case "fold": state.fold = state.fold === value ? "" : value; state.menu = state.pattern = ""; if (state.draft && state.view?.rhythms.length) state.draft = null; page.render(); return;
+      case "fold": state.fold = state.fold === value ? "" : value; state.menu = state.pattern = ""; page.render(); return;
+      // Closed without a word about it, what was set up there stays for when it is opened again.
       case "add":
-        if (state.fold === "+") { state.fold = ""; state.draft = null; page.render(); focus("add:"); return; }
-        state.draft = nextDraft(state.view!.rhythms); state.menu = state.pattern = ""; state.fold = ""; page.render();
+        if (state.fold === "+") { state.fold = ""; page.render(); focus("add:"); return; }
+        state.draft ??= nextDraft(state.view!.rhythms); state.menu = state.pattern = ""; state.fold = ""; page.render();
         // Drawn closed first, so that it opens like the others.
         requestAnimationFrame(() => { state.fold = "+"; page.render(); focus("menu:+:rule"); });
         return;
+      case "add-off": state.fold = state.pattern = ""; state.draft = null; page.render(); focus("add:"); return;
+      case "reads": state.reads = !state.reads; page.render(); focus("reads:"); return;
+      case "choose-reads": {
+        const { rhythms } = state.view!, issue = state.brief?.brief?.issue, at = rhythms.find(one => one.rhythm_id === issue?.rhythm_id) ?? rhythms[0];
+        state.reads = true; state.menu = state.pattern = "";
+        if (at) state.fold = at.rhythm_id; else { state.draft ??= firstDraft(); state.fold = "+"; }
+        page.render();
+        focus(`read:${issue?.gaps.flatMap(gap => "permission" in gap ? [gap.permission] : [])[0] ?? "feed:read"}`);
+        body.scrollTo?.({ top: 0, behavior: calm() ? "auto" : "smooth" });
+        return;
+      }
       case "add-on": {
         const { rhythm } = await change<{ rhythm: RhythmView }>("work-brief.rhythms.save", { ...state.draft!, enabled: true });
         state.draft = null; state.fold = "";
@@ -231,7 +251,6 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
         return;
       }
       case "model": { const outcome = await host.returns.go({ kind: "model" }, {}, { signal: scope.signal }).catch(error => { if (isAbort(error)) return null; throw error; }); if (outcome?.status === "ready") await write(value); return; }
-      case "permissions": document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: "/settings/authorizations" } })); return;
       case "projects": document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings` } })); return;
       case "main": await openMain(); return;
       default:
@@ -277,15 +296,16 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     } else if (event.key === "Escape" && !event.isComposing && (state.menu || state.pattern || state.fold)) {
       event.preventDefault(); event.stopPropagation();
       const back = state.menu ? state.menu === "write" ? "menu:write" : `menu:${state.menu}` : state.pattern ? `menu:${state.pattern}:rule` : state.fold === "+" ? "add:" : `fold:${state.fold}`;
-      if (state.menu) state.menu = ""; else if (state.pattern) state.pattern = ""; else { if (state.fold === "+") state.draft = null; state.fold = ""; }
+      if (state.menu) state.menu = ""; else if (state.pattern) state.pattern = ""; else state.fold = "";
       page.render();
       focus(back);
     }
   });
   scope.listen(document, "pointerdown", event => { if (state.menu && !(event.target as Element).closest?.(".wi-at")) { state.menu = ""; page.render(); } });
   scope.listen(body, "change", event => {
-    const target = event.target as HTMLInputElement | HTMLTextAreaElement, { wiSwitch, wiFocus, wiTime } = target.dataset;
-    if (wiSwitch) page.run(() => turn(wiSwitch, (target as HTMLInputElement).checked));
+    const target = event.target as HTMLInputElement | HTMLTextAreaElement, { wiSwitch, wiRead, wiFocus, wiTime } = target.dataset;
+    if (wiRead) page.run(() => readFrom(wiRead as PrivateRead, (target as HTMLInputElement).checked));
+    else if (wiSwitch) page.run(() => turn(wiSwitch, (target as HTMLInputElement).checked));
     else if (wiTime && !target.matches(":focus") && /^\d{2}:\d{2}$/u.test(target.value)) page.run(() => act("choose", `${wiTime}|time|${target.value}`));
     else if (wiFocus && wiFocus !== "+") page.run(() => keep(wiFocus, { focus: target.value }, `focus:${wiFocus}`));
   });

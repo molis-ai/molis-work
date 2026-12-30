@@ -507,7 +507,7 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
 }
 
-/** What a call made inside another carries of whom it answers: inside one that answers a model, plugins or the person alone, it answers those too, whoever it is made as and however long after (a job it keeps). */
-export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "person_only" | "answers_plugins"> | undefined): Pick<ActionCallContext, "for_model" | "person_only" | "answers_plugins"> {
-  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.person_only ? { person_only: true as const } : {}), ...(outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {}) };
+/** What a call made inside another carries of whom it answers: inside one that answers a model, plugins or the person alone, it answers those too, and goes without what that one does, whoever it is made as and however long after (a job it keeps). */
+export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "person_only" | "answers_plugins" | "reads_without"> | undefined): Pick<ActionCallContext, "for_model" | "person_only" | "answers_plugins" | "reads_without"> {
+  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.person_only ? { person_only: true as const } : {}), ...(outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {}), ...(outer?.reads_without?.length ? { reads_without: outer.reads_without } : {}) };
 }

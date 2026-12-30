@@ -20,7 +20,7 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import { doubtfulStep } from "./assistant-present.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
-import { assertSendCurrent, conversationOf, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
+import { assertSendCurrent, conversationOf, givenWith, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 
@@ -55,8 +55,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = work.executor.kind === "plugin" && work.executor.plugin_id;
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.pageInstruction || dispatch?.roles || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.answers_plugins?.length || dispatch?.own_words !== undefined
-      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work, answers_plugins: dispatch.answers_plugins } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.pageInstruction || dispatch?.roles || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.given || dispatch?.own_words !== undefined
+      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work, given: dispatch.given } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control, needs);
   }
 
@@ -176,7 +176,7 @@ export class AssistantDispatch {
       const had = intent?.default_folder || from?.report_only ? undefined : from?.folder ?? from?.no_folder;
       if (!intent?.default_folder && !had) return intent;
       const chosen = had && !had.default && !rounds.slice(at + 1).some(round => !round.written_by) ? had : undefined;
-      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work), work.opened_by);
+      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work), givenWith(work));
       if (!held) return { ...intent, no_folder: chosen ? { workspace_id: chosen.workspace_id, name: chosen.name } : { default: true } };
     }
     // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.

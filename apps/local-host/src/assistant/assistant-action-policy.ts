@@ -169,7 +169,7 @@ export function roundHanded(caller: ActionCallContext, { capability_id, install_
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
-  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...(handed.answers_plugins?.length ? { answers_plugins: handed.answers_plugins } : {}) }));
+  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...handed.given }));
   const used = { original: false, start: false };
   /** The executor's own installation behind this action, found again in the directory: another plugin's action takes nothing. */
   const installOf = async (definition: ActionDefinition, refusal: string) => {

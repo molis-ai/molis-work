@@ -100,7 +100,7 @@ export const TODO_STYLES = `
   .todo-side-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   /* What the letter asks about: a ticked thing is in it. */
   .todo-nudge-items { display: flex; flex-wrap: wrap; gap: 6px; }
-  .todo-nudge-item { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; max-width: 100%; padding: 0 11px 0 8px; border: 0; border-radius: 15px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+  .todo-nudge-item { display: inline-flex; align-items: center; gap: 6px; min-height: var(--compact-h); max-width: 100%; padding: 0 11px 0 8px; border: 0; border-radius: 15px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .todo-nudge-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .todo-nudge-item > svg { width: 13px; height: 13px; flex: none; }
   .todo-nudge-item[aria-pressed="true"] { background: var(--nav-active); }
@@ -120,7 +120,7 @@ export const TODO_STYLES = `
   .todo-section-head:first-child { margin-top: 6px; }
   .todo-section-head > strong { font-weight: 400; color: var(--ink-soft); white-space: nowrap; }
   .todo-section-hint { margin-left: auto; font-size: 12px; }
-  .todo-closed-fold { align-items: center; width: fit-content; min-height: 32px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-control); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+  .todo-closed-fold { align-items: center; width: fit-content; min-height: var(--compact-h); padding: 0 8px 0 4px; border: 0; border-radius: var(--r-control); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
   .todo-closed-fold > svg { width: 12px; height: 12px; transition: transform var(--dur-move) var(--ease-quint); }
   .todo-closed-fold[aria-expanded="true"] > svg { transform: rotate(90deg); }
   .todo-closed-fold:hover { background: var(--nav-hover); }
@@ -237,8 +237,8 @@ export const TODO_STYLES = `
   .todo-acts > .mw-btn { white-space: nowrap; }
   .todo-acts > [hidden] { display: none; }
   /* The status chip can be pressed, so it has a wash and an arrow; its colour follows the status. */
-  .todo-state { height: 28px; min-height: 28px; padding: 0 6px 0 8px; gap: 6px; border-radius: var(--r-control); font-size: 13px; cursor: pointer; transition: background-color var(--dur-move) var(--ease-quint), color var(--dur-move) var(--ease-quint); }
-  .todo-state:hover, .todo-state[aria-expanded="true"] { background: var(--status-bg, var(--rail)); box-shadow: inset 0 0 0 1px var(--status-tone); }
+  .todo-state { min-height: var(--compact-h); padding: 0 6px 0 8px; gap: 6px; border-radius: var(--r-control); font-size: 13px; cursor: pointer; transition: background-color var(--dur-move) var(--ease-quint), color var(--dur-move) var(--ease-quint); }
+  .todo-state:hover, .todo-state[aria-expanded="true"] { background-color: var(--status-bg, var(--rail)); box-shadow: inset 0 0 0 1px var(--status-tone); }
   .todo-state:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .todo-state > svg:last-child { width: 12px; height: 12px; opacity: .7; }
   .todo-state > .mw-state-ring { margin: 0; }
@@ -250,7 +250,6 @@ export const TODO_STYLES = `
   .todo-flag[hidden] { display: none; }
 
   /* More actions: a menu under its button; on a narrow page the button moves up into the bar. */
-  .todo-more > summary { width: 32px; min-width: 32px; min-height: 32px; padding: 0; justify-content: center; }
   .todo-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 232px; transform-origin: 100% 0; animation: craft-drop var(--dur-move) var(--ease-quint) both; }
 
   /* The writing column. */
@@ -413,7 +412,6 @@ export const TODO_STYLES = `
     .todo-more-menu, .todo-pop { position: absolute; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; z-index: 41; width: auto !important; min-width: 0; animation-name: mw-toast-in; }
     .todo-more[open]::before, .todo-pop-scrim:not([hidden]) { content: ""; display: block; position: absolute; inset: 0; z-index: 19; background: var(--scrim); animation: craft-fade-in var(--dur-move) var(--ease-quint) both; }
     .todo-more[open]::before { z-index: 40; }
-    .todo-state { height: 32px; min-height: 32px; }
     .todo-fact[data-optional] { display: none; }
     .todo-rail-group + .todo-rail-group { margin-top: 4px; padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--line); }
     .todo-prop, .todo-link, .todo-pop .mw-menu__item, .todo-more-menu .mw-menu__item { min-height: 44px; }
@@ -439,7 +437,8 @@ export const TODO_STYLES = `
     .todo-row { grid-template-columns: 44px 44px minmax(0, 1fr); }
     .todo-pick { position: relative; opacity: 1; }
     .todo-pick::before { content: ""; position: absolute; inset: -15px; }
-    .todo-chip, .todo-nudge-item { height: auto; min-height: 44px; }
+    .todo-state { min-width: 44px; border-block: 8px solid transparent; background-clip: padding-box; border-radius: 8px / 16px; }
+    .todo-chip { height: auto; min-height: 44px; }
     .todo-repeat { min-height: 44px; }
     .todo-chip-remove { width: 44px; height: 44px; flex: none; }
     .todo-done { width: 44px; height: 44px; }

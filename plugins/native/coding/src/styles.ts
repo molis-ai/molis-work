@@ -287,7 +287,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-command > div p.coding-command-recorded { margin-top:0; font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); overflow-wrap:anywhere; }
 .coding-command pre { max-height:320px; margin:0; overflow:auto; white-space:pre-wrap; font-size:12px; background:var(--rail); padding:12px; border-radius:8px; }
 /* Floats over the transcript's last lines, centred above the composer; its box nets to zero height in flow. */
-.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; height:30px; min-height:30px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
+.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
 .coding-dialogue .coding-jump svg { width:14px; height:14px; }
 @media (prefers-reduced-motion:no-preference) { .coding-dialogue .coding-jump:not([hidden]) { animation:craft-rise var(--dur-move) var(--ease-quint) both; } }
 [data-companion-open=true] .coding-stage { grid-template-columns:minmax(0,1fr); }

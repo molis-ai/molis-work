@@ -180,6 +180,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click(`${rowOf("明天前给王总回电话")} .todo-title`);
   await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '明天前给王总回电话'");
   assert.equal(await evaluate("JSON.parse(document.querySelector('[data-todo=workbench]').dataset.assistantContext).object.id"), call.id);
+  // The overflow key is a summary, on the same line as the ordinary actions in a wide pane.
+  const faces = await evaluate<number[]>(`[...document.querySelectorAll('[data-todo-pop-open=status], .todo-acts [data-todo-complete], .todo-more > summary')].map(el =>
+    matchMedia('(pointer: coarse)').matches ? el.clientHeight : el.offsetHeight)`);
+  assert.deepEqual(faces, [28, 28, 28], "status, complete and more");
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");

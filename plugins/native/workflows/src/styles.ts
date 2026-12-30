@@ -154,7 +154,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-between svg { width: 12px; height: 12px; }
   ${W} .wf-step:hover:not(:has(.wf-step:hover)) > .wf-between, ${W} .wf-between:is(:focus-visible, [data-open]) { opacity: 1; transform: none; }
   ${W} .wf-between:hover { box-shadow: 0 0 0 1px var(--ink); color: var(--ink); }
-  ${W} .wf-add { display: flex; align-items: center; gap: 14px; min-height: 34px; margin: -2px 0 0; padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; font-size: 15px; cursor: pointer; }
+  ${W} .wf-add { display: flex; align-items: center; gap: 14px; min-height: var(--compact-h); margin: -2px 0 0; padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; font-size: 15px; cursor: pointer; }
   ${W} .wf-add:hover { color: var(--ink); }
   ${W} .wf-add > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line); }
   ${W} .wf-add svg { width: 13px; height: 13px; }
@@ -187,7 +187,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-picker[data-inline] .wf-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }
   ${W} .wf-columns--flow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }
   ${W} .wf-pop .wf-columns--flow { grid-template-columns: minmax(0, 1fr); }
-  ${W} .wf-say-it { display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 6px 0 2px; padding: 0 10px; border: 0; border-radius: var(--radius-item, 8px); background: none; color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer; }
+  ${W} .wf-say-it { display: flex; align-items: center; gap: 8px; min-height: var(--compact-h); margin: 6px 0 2px; padding: 0 10px; border: 0; border-radius: var(--radius-item, 8px); background: none; color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer; }
   ${W} .wf-say-it > svg { width: 15px; height: 15px; }
   ${W} .wf-say-it:hover { background: var(--nav-hover); color: var(--ink); }
   ${W} .wf-away { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0 10px 8px; color: var(--muted); font-size: 13px; line-height: 1.7; }

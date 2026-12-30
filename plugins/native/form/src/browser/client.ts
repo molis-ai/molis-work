@@ -321,6 +321,8 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
 };
 
 function mountFormWorkbench(root: HTMLElement): void {
+  const addType = (type: FormQuestionType, label: string) =>
+    renderButton({ label, variant: "ghost", className: "form-add-type", attrs: { "data-form-add-question": type } });
   const edit = uiText("form.tab.edit"), preview = uiText("form.try.label"), results = uiText("form.tab.result");
   mountPluginStage(root, {
     label: uiText.text("form.directory.name"),
@@ -375,12 +377,12 @@ function mountFormWorkbench(root: HTMLElement): void {
         <div data-form-questions></div>
         <div class="form-add-row" data-form-add-row role="group" aria-label="${uiText("form.question.add-type")}">
           <strong>${uiText("form.question.add")}</strong>
-          <button class="form-add-type" type="button" data-form-add-question="text">${uiText("form.type.text")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="singleChoice">${uiText("form.type.single")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="multiChoice">${uiText("form.type.multi")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="dropdown">${uiText("form.type.dropdown")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="rating">${uiText("form.type.rating")}</button>
-          <button class="form-add-type" type="button" data-form-add-question="date">${uiText("form.type.date")}</button>
+          ${addType("text", uiText.text("form.type.text"))}
+          ${addType("singleChoice", uiText.text("form.type.single"))}
+          ${addType("multiChoice", uiText.text("form.type.multi"))}
+          ${addType("dropdown", uiText.text("form.type.dropdown"))}
+          ${addType("rating", uiText.text("form.type.rating"))}
+          ${addType("date", uiText.text("form.type.date"))}
         </div>
         <section class="form-assist">
           <div class="form-prompt">

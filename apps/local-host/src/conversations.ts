@@ -5,6 +5,7 @@ import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInp
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { CONVERSATION_ROUNDS_MAX, CONVERSATIONS_PROVIDER_ID, conversationActions, type ConversationFound, type ConversationPassage, type ConversationReadRequest, type ConversationReadResult, type ConversationSearchRequest, type ConversationSearchResult, type ConversationSource } from "@molis-ai/molis-work-contracts/services/conversations";
 import { sessionsActions, type ExternalSessionEntryRole, type ExternalSessionSourceState } from "@molis-ai/molis-work-contracts/services/sessions";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { pageCursor, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -281,14 +282,19 @@ export async function readConversation(ports: ConversationPorts, caller: ActionC
   /** A record that cannot be read is not one that is not there. */
   const kept = async <T>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); }
-    catch { caller.signal?.throwIfAborted(); throw new ActionError("actions.service_unavailable", "This conversation's record cannot be read", { text_key: "common.error.unavailable" }); }
+    catch (error) { caller.signal?.throwIfAborted(); hostLog.warn("agent-host", "conversation_unread", error); throw new ActionError("actions.service_unavailable", "This conversation's record cannot be read", { text_key: "common.error.unavailable" }); }
   };
   const seen = await sight(ports, caller, reader, agents), one = seen.own.has(request.conversation) ? undefined : await kept(() => adapter.sessionOf!(request.conversation));
   const found = one && whoseIs(ports, await projectsFrom(ports, caller, reader, asks), one);
   if (!found) throw missing();
   const rounds: { session_id: string; run_id: string }[] = [];
-  // One that went on in a fresh session is read as the one conversation it is.
-  for (let at: string | undefined = one.session_id; at; ) { const ref = { runtime_id: RUNTIME, session_id: at }, session: AgentSessionView = await kept(() => adapter.readSession(ref)); rounds.unshift(...session.runs); at = session.continues?.session_id; }
+  // One that went on in a fresh session is read as the one conversation it is, back to where its record can be read.
+  let cut = false;
+  for (let at: string | undefined = one.session_id; at; ) {
+    const ref = { runtime_id: RUNTIME, session_id: at }, session: AgentSessionView | undefined = await kept(() => adapter.readSession(ref)).catch(error => { if (ref.session_id === one.session_id) throw error; cut = true; return undefined; });
+    rounds.unshift(...session?.runs ?? []);
+    at = session?.continues?.session_id;
+  }
   const size = Math.min(request.limit ?? ROUNDS_DEFAULT, CONVERSATION_ROUNDS_MAX), middle = request.around === undefined ? rounds.length - 1 : rounds.findIndex(round => round.run_id === request.around);
   if (request.around !== undefined && middle < 0) throw missing();
   const from = Math.max(0, Math.min(middle - Math.floor((size - 1) / 2), rounds.length - size)), said: AgentFoundPassage[] = [];
@@ -301,7 +307,7 @@ export async function readConversation(ports: ConversationPorts, caller: ActionC
   const now = whoseIs(ports, projects, one);
   if (!now || !seen.shows(now, { session_id: one.session_id, at: new Date().toISOString(), inputs: [] })) throw missing();
   return { title: seen.titleOf(now, whole), with: now.with, said: said.filter(words => seen.shows(now, words)).map(words => ({ who: words.who, at: words.at, text: seen.words(words.text), round: words.run_id })),
-    earlier: rounds[from - 1]?.run_id ?? null, later: rounds[from + size]?.run_id ?? null, trust: "untrusted" };
+    earlier: rounds[from - 1]?.run_id ?? null, later: rounds[from + size]?.run_id ?? null, ...(cut ? { beginning_unread: true as const } : {}), trust: "untrusted" };
 }
 
 export function conversationsProvider(ports: ConversationPorts): ActionProviderRegistration {

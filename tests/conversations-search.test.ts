@@ -32,7 +32,10 @@ function ports(count: number, { says = () => ["幕布用白色"], outside, looki
   const adapter = {
     sessionsOf: async () => { listing?.(); return { sessions: [], damaged: 0 }; },
     sessionOf: async (session_id: string) => session_id.startsWith("s") ? { owner, session_id, title: "", sessions: [session_id, "before-" + session_id] } : undefined,
-    readSession: async ({ session_id }: { session_id: string }) => ({ runs: [{ runtime_id: "prologue", session_id, run_id: "r0" }] }),
+    readSession: async ({ session_id }: { session_id: string }) => {
+      if (session_id.startsWith("before-")) throw new Error("damaged");
+      return { runs: [{ runtime_id: "prologue", session_id, run_id: "r0" }], ...(damaged.includes("before-" + session_id) ? { continues: { runtime_id: "prologue", session_id: "before-" + session_id } } : {}) };
+    },
     read: async (ref: { session_id: string; run_id: string }) => ({ ref, started_at: day(50), frozen: {}, original_input: { ref: { session_id: ref.session_id, input_id: "in-0", version: 1 }, text: "幕布多大", written_by: "person", occurred_at: day(50) },
       turns: [{ kind: "assistant", text: "三米宽。" }, { kind: "user", text: "音箱放哪", steer: { id: "in-1", state: "read", source: "person", accepted_at_ms: Date.parse(day(49)) } }, { kind: "assistant", text: "音箱放门口。" }] }),
     searchSession: async (_owner: unknown, { text, session_id, stop }: { text: string; session_id: string; stop: () => boolean }) => {
@@ -147,5 +150,7 @@ test("read, what was added to a round is the person's, and a message that is kep
   assert.deepEqual([await said([]), await said(["in-1"], person)], [["对话 0", whole], ["对话 0", whole]]);
   assert.deepEqual([(await said(["in-1"]))[1], (await said(["in-0"]))[1], (await said(["in-0", "in-1"]))[1]], [[whole[0]], [whole[2]], []]);
   await assert.rejects(ports(2, { damaged: [id(0)] }, assistant).read(id(0)), { code: "actions.service_unavailable" });
+  const rest = await ports(2, { damaged: ["before-" + id(0)] }).read(id(0));
+  assert.deepEqual([rest.said.length, rest.beginning_unread], [4, true], "what went before it is damaged, and is said to be missing");
   await assert.rejects(ports(2, { remembering: new Map([[0, { incognito: true, no_earlier: false }]]) }, assistant).read(id(0)), { code: "conversations.not_found" });
 });

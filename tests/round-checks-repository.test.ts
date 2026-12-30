@@ -107,7 +107,7 @@ test("what commands changed is asked about and made up for like what the tools w
   const first = await round.start(TOOLS); await round.written(first.ref);
   const second = await round.start(TOOLS), only = await round.written(second.ref);
   assert.deepEqual([only.checks?.unseen, only.checks?.by_commands], [1, ["later.ts"]], "a round of commands alone is asked about too");
-  const { project_id, plugin_id, install_id, actor_id } = OWNER, saved = JSON.parse(await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, install_id, actor_id }, () => {}));
+  const { project_id, plugin_id, actor_id } = OWNER, saved = JSON.parse(await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {}));
   assert.deepEqual(saved.runs.map((one: { round: { checks?: unknown } }) => one.round.checks), [{ runs: [], unseen: 1 }, { runs: [], unseen: 1 }], "the copy that leaves the device carries no file names kept for later");
   await round.change({ decide: shown, shown });
   await round.adapter.checks!.catchUp(first.ref, shown); await round.adapter.checks!.catchUp(second.ref, shown);

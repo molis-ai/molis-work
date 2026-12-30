@@ -79,8 +79,9 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await page.wait(`!document.querySelector('${always}')`, { timeoutMs: 15_000 });
     await shot("let");
 
-    // Nobody presses anything from here on.
     await frame.click(act("run"));
+    await frame.click('dialog[data-page-dialog="confirm"] button[type="submit"]');
+    // After confirming this run, no more input is needed.
     await frame.waitFor("document.querySelector('[data-schedule-work]')", 30_000);
     const work_id = await frame.evaluate<string>("document.querySelector('[data-schedule-work]').dataset.scheduleWork");
     // The round waits for the part and goes on itself where that is quick, and the Host begins another where it is not: either way what is said last comes after the check.
@@ -95,8 +96,8 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await arrive();
     await frame.click("[data-schedule-row]");
     // The row is drawn at once from what the list knows; what was answered and who makes the changes are read after that.
-    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(CHECKED)}) && ${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
-    assert.ok((await frame.evaluate<string>("document.querySelector('.sch-runs').textContent")).includes(say("schedule.run.succeeded")));
+    await frame.waitFor(`document.querySelector('.sch-results')?.textContent.includes(${JSON.stringify(CHECKED)}) && ${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
+    assert.ok((await frame.evaluate<string>("document.querySelector('.sch-results').textContent")).includes(say("schedule.run.succeeded")));
     await shot("ran");
   } finally { await browser.close(); }
 });

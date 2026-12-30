@@ -51,7 +51,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => refreshes++);
   const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
-    document, CustomEvent, performance, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
+    document, CustomEvent, performance, URL, setTimeout, queueMicrotask, Element: Node_, t: { text: pageText("zh") },
     location: Object.assign(location, { assign(to: string) { location.href = new URL(to, location).href; } }),
     history: { replaceState(_state: unknown, _title: string, to: string) { location.href = new URL(to, location).href; } },
     molisWorkDiscussion: { showingPlace: options.showingPlace ?? (() => false) },

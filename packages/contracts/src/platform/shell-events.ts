@@ -1,4 +1,4 @@
-import { actionSubjectKey, type ActionSubject } from "./action-presentation.js";
+import type { ActionSubject } from "./action-types-meta.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
 import type { UiTransferHint } from "./ui-transfer.js";
 
@@ -52,7 +52,7 @@ export type ShellEventFrame =
 export function mergeInvalidateTargets(first: InvalidateTarget, next: InvalidateTarget): InvalidateTarget {
   const topics = [...new Set<InvalidateTopic>([...(first.topics ?? ["self"]), ...(next.topics ?? ["self"])])];
   const subjects = first.subjects && next.subjects
-    ? [...new Map([...first.subjects, ...next.subjects].map(subject => [actionSubjectKey(subject), subject])).values()]
+    ? [...new Map([...first.subjects, ...next.subjects].map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()]
     : undefined;
   return { topics, ...(subjects ? { subjects } : {}), ...(first.revision !== undefined && first.revision === next.revision ? { revision: first.revision } : {}) };
 }

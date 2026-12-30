@@ -6,9 +6,8 @@ import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-wor
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { agentDeclarationsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
+import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { notRunning } from "./agent-definitions/skill-settings.js";
-import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { pluginPackageText } from "./ui-text-provider.js";
@@ -159,6 +158,9 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
     rememberHeld(home, installId, installation, remaining ?? row);
   };
 }
+
+/** The Home's register with what ships in the Host already in it: the one plugins register into. */
+export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsFor(homeDirectory, builtinRegistrations);
 
 /** The Manifest's prompts with the bodies the package ships: the one way a plugin's prompts are declared, whoever made the plugin. */
 export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "prompt_bodies">): PromptDefinition[] {

@@ -1,4 +1,3 @@
-import { readLocalItem } from "../local-storage.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { closedPermissions, type PluginWithClosed } from "../closed-permissions.js";
 import { actionButton } from "../settings/elements.js";
@@ -12,6 +11,7 @@ const MISSING_PERMISSION: ReadonlySet<unknown> = new Set(["plugin.grant_denied",
 
 /** What the person last left off here, by the refusals they were shown: the same ones are not brought up again. */
 const leftOff = (route: (path: string) => string, pluginId: string) => `molis-work-closed-permissions:${route("")}:${pluginId}`;
+const remembered = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
 /**
  * A plugin's page was refused for want of a permission: when the person has turned something off for this plugin, the shell says so over the
@@ -31,7 +31,7 @@ export function closedPermissionNotice(root: HTMLElement, pluginId: string, rout
     void molisWorkRequest<{ plugins: PluginWithClosed[] }>(route("/api/plugin-trust/overview")).then(({ plugins }) => {
       const plugin = plugins.find(row => row.plugin_id === pluginId), key = leftOff(route, pluginId);
       const shown = plugin?.closed_permissions?.map(row => row.expected).sort().join(" ");
-      if (!plugin || !shown || !place.isConnected || readLocalItem(key) === shown) return;
+      if (!plugin || !shown || !place.isConnected || remembered(key) === shown) return;
       places.get(place)?.away?.();
       const holder = document.createElement("div"), lifetime = new AbortController();
       const away = () => { lifetime.abort(); holder.remove(); };

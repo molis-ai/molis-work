@@ -32,6 +32,8 @@
 
 第 40 批设置、判断规则与按需帮助的委托验收已通过，见 [BL-b40-governance-help-acceptance](../docs/qa/2026-12-27/eighth-pass.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页已通过委托验收，见 [BL-b91-0b-acceptance](../docs/qa/2026-12-27/eighth-pass.md)。第 91 批 `91-4` 的 Coding 手感、触屏、五秒看懂、引用往返和引用在真实模型下的残留见 [BL-b91-4-acceptance](backlog/BL-b91-4-acceptance.md)。
 
+[第十轮委托验收进度](../docs/qa/2026-12-29/tenth-pass.md)（2026-12-29 暂停）。41 项均已登记进度，其中 7 项优先代验。记忆右栏、风险复查和读取重试的本地修复已通过定向回归，尚待更新签名隔离包。5 个测试文件未通过，31 个尚未启动，详见记录中的复测清单。
+
 [第九轮委托验收](../docs/qa/2026-12-28/ninth-pass.md)逐条复核了第八轮剩余的 44 项。本轮已移除 3 项，另有 41 项仍有未完成的检查。
 
 按[第 01 批本人试用单](post-anticorruption-roadmap/reference/acceptance-01.md)逐项试：已有实现与前置条件分别写明。分项记录见[首轮委托验收](../docs/qa/2026-12-26/backlog-acceptance.md)与[第二轮复验](../docs/qa/2026-12-26/second-pass.md)。[第三轮复验](../docs/qa/2026-12-26/third-pass.md)已核实桌面多目录选择、角色停用确认和 Inbox 详情修复。多目录、场景设置撤销和第 123-6 步已代验通过。角色生效与 Feed 到文稿的完整流程仍保留。BL-010 仍需验证完整创作场景，BL-013 仍需真实团队试用，BL-929 留待真实 Home 体验。第 16 批外观、首屏与组件板已委托验收通过，见 [BL-b16-appearance-acceptance](../docs/qa/2026-12-27/eighth-pass.md)；第 19 批 Work Brief 本人验收见 [BL-b19-work-brief-acceptance](backlog/BL-b19-work-brief-acceptance.md)；第 41 批 Skill 选用与自写技能见 [BL-b41-acceptance](backlog/BL-b41-acceptance.md)；第 33 批 Coding 与材料恢复闭环本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)；第 32 批事项线、交办与结果回流、逐项认可见 [BL-b32-acceptance](backlog/BL-b32-acceptance.md)；第 34 批 Sessions 历史实现本人验收见 [BL-b34-sessions-acceptance](backlog/BL-b34-sessions-acceptance.md)。第 58 批子代理公共对话部件已通过委托验收，见 [BL-b58-subtask-acceptance](../docs/qa/2026-12-28/ninth-pass.md)。第 59 批助理与 Coding 的真实入口与恢复体验见 [BL-b59-subtask-acceptance](backlog/BL-b59-subtask-acceptance.md)。第 47 批创作台、安装和管理、损包恢复及跨空间隔离已按现行规则委托验收通过，见 [BL-b47-acceptance](../docs/qa/2026-12-27/eighth-pass.md)。不要把本节整体当作可立即验收或已获认可。

@@ -54,6 +54,11 @@ export function validToken(value: unknown): value is string {
   return typeof value === "string" && TOKEN.test(value);
 }
 
+/** A declaration version: a whole number from 1. */
+export function validVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+
 /**
  * Text from a third-party Manifest or package (a key, a path) as a reason shows it: quoted, so a control character or a separator
  * reads as written, and cut short, since the install preview and later an Agent read the reason.

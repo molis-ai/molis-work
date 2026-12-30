@@ -100,12 +100,6 @@ const methodName = (type: MethodType) => type === "EMAIL" || type === "PHONE" ? 
 type Mutation = { kind: "bind" | "unlink" | "password"; type?: MethodType; bindingId?: string; label?: string };
 const verification = (type: MethodType, current = false) => type === "EMAIL" ? current ? "EMAIL_PASSWORD" : "EMAIL_CODE" : type === "PHONE" ? "PHONE_OTP" : type;
 
-function resetPanel(form: AccountUi[0], node: AccountUi[3], message: AccountUi[2], title: string) {
-  form.onsubmit = e => e.preventDefault();
-  form.replaceChildren(node("h3", uiText.text(title)));
-  setMessage(message);
-}
-
 export function openAccountManagement(ui: AccountUi, user: UserView, back: () => Promise<void>) {
   const [form, dialog, message, node, field, button, request, perform] = ui;
   const handles = new Set<string>(); let active = true, disposeVerification: (() => void) | undefined;
@@ -113,11 +107,12 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
   const discard = () => { disposeVerification?.(); disposeVerification = undefined; for (const h of handles) void request("/auth/transactions/" + h + "/cancel", {}).catch(() => { /* Expiry also revokes abandoned proofs. */ }); handles.clear(); };
   const dispose = () => { active = false; discard(); form.onsubmit = null; dialog.removeEventListener("close", dispose); };
   dialog.addEventListener("close", dispose);
+  const reset = (title: string) => { form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); setMessage(message); };
   const returnToAccount = async () => { dispose(); await back(); };
   async function keep(tx: AccountReply) { if (!current()) { await request("/auth/transactions/" + tx.handle + "/cancel", {}); return false; } handles.add(tx.handle); return true; }
   async function refresh() { const view = await request<AccountView>("/session"); if (view.state !== "AUTHENTICATED") throw new Error(uiText.text("workbench.account.session-expired-please-sign-again")); user = view.user; }
   function profile() {
-    discard(); resetPanel(form, node, message, "workbench.account-management.profile");
+    discard(); reset("workbench.account-management.profile");
     if (user.avatarUrl) { const image = node("img"); image.src = user.avatarUrl; image.width = 72; image.height = 72; image.alt = uiText.text("workbench.account-management.current-avatar"); image.referrerPolicy = "no-referrer"; form.append(image); }
     const name = field("workbench.account.display-name", "name", "text", "name"); name.value = user.displayName;
     const avatar = field("workbench.account.avatar", "avatar", "file", "off"); avatar.accept = "image/png"; avatar.required = false;
@@ -136,7 +131,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     }); };
   }
   async function methods() {
-    discard(); const listed = await request<LoginMethodsView>("/login-methods"); if (!current()) return; resetPanel(form, node, message, "workbench.account-management.sign-methods-security");
+    discard(); const listed = await request<LoginMethodsView>("/login-methods"); if (!current()) return; reset("workbench.account-management.sign-methods-security");
     for (const method of listed.loginMethods) {
       const row = node("div", "", "account-method"); row.append(node("strong", methodName(method.type)), node("p", method.maskedLabel), node("p", uiText.text(method.usableForLogin ? "workbench.account-management.available-sign" : method.verified ? "workbench.account-management.verified-unavailable-sign" : "workbench.account-management.not-verified"), "mw-muted"));
       button("workbench.account.remove-method", () => choose({ kind: "unlink", type: method.type, bindingId: method.bindingId, label: method.maskedLabel }, listed), row); form.append(row);
@@ -145,7 +140,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     button("workbench.account.set-password", () => choose({ kind: "password" }, listed)); button("workbench.account.profile", profile); button("workbench.account.back-account", returnToAccount);
   }
   function choose(action: Mutation, listed: LoginMethodsView) {
-    discard(); resetPanel(form, node, message, "workbench.account-management.verify-current-account");
+    discard(); reset("workbench.account-management.verify-current-account");
     const select = node("select", "", "mw-select"); select.setAttribute("aria-label", uiText.text("workbench.account-management.verification-method"));
     for (const method of new Set(listed.loginMethods.filter(m => m.usableForLogin).map(m => verification(m.type, true)))) {
       const option = node("option", method === "EMAIL_PASSWORD" ? uiText.text("workbench.account-management.email-password") : method === "PHONE_OTP" ? uiText.text("workbench.account-management.phone-code") : method === "EMAIL_CODE" ? uiText.text("workbench.account-management.email") : methodName(method));
@@ -171,7 +166,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     });
   }
   function confirm(action: Mutation, listed: LoginMethodsView, reauthHandle: string, identityHandle?: string) {
-    resetPanel(form, node, message, action.kind === "password" ? "workbench.account-management.set-change-password" : "workbench.account-management.confirm-sign-method-update"); const key = crypto.randomUUID();
+    reset(action.kind === "password" ? "workbench.account-management.set-change-password" : "workbench.account-management.confirm-sign-method-update"); const key = crypto.randomUUID();
     if (action.kind === "password") { const password = field("workbench.account.new-password", "password", "password", "new-password"); password.minLength = 12; const again = field("workbench.account.confirm-password", "confirm", "password", "new-password"); again.minLength = 12; form.append(node("p", uiText.text("workbench.account-management.keeps-login-signs-out-all-other-products-devices"), "mw-muted")); }
     else form.append(node("p", action.kind === "unlink" ? uiText.text("workbench.account-management.confirm-unbind-named", { name: action.label ?? "" }) : uiText.text("workbench.account-management.verification-complete-confirm-sign-method-update")));
     accountActions(ui, action.kind === "unlink" ? "workbench.account.remove-method" : "workbench.account.confirm-save", () => perform(methods), action.kind === "unlink");
@@ -192,7 +187,7 @@ const tenantPath = (id: string) => "/tenants/" + encodeURIComponent(id);
 function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
   const [form, dialog, message, node, , , request, perform] = ui;
   let generation = 0, active = true;
-  const begin = (title: string) => { const own = ++generation; resetPanel(form, node, message, title); return () => active && own === generation && dialog.open; };
+  const begin = (title: string) => { const own = ++generation; form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); setMessage(message); return () => active && own === generation && dialog.open; };
   async function list<T>(path: string) {
     return collectPages<T>(
       async cursor => {

@@ -4,7 +4,7 @@ import { mountBoard, followBoard, showRound, tellColumn } from "./board.js";
 import { readCurrent, loadEarlier } from "./read.js";
 import { mountRecords, drawRecords, openRecord, showRecord } from "./records.js";
 import { openCodingItem, sayName, select, renderRuns, drawRounds, surfaceChanged } from "./select.js";
-import { detailOf, mountComposerParts, createPage, mountFoundations, mountForms } from "./mount-core.js";
+import { mountComposerParts, createPage, mountFoundations, mountForms } from "./mount-core.js";
 import { mountComposer, mountRefresh } from "./mount-submit.js";
 import { paintDiffs } from "./results-index.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -50,10 +50,20 @@ export function mountCoding(host: CodingHost): void {
   mountForms(page);
   mountPullStrip(page);
   mountComposer(page);
+  // A moved frame keeps its session. In the side column the bottom bar belongs to another page.
+  page.lifetime.observe(new MutationObserver(() => {
+    const id = page.s.current;
+    if (!id || !page.refs.draft.owns(id)) return;
+    mountCodingComposer(page, id);
+    drawComposer(page);
+  }), document.documentElement, { attributes: true, attributeFilter: ["data-page-side"] });
   mountRefresh(page);
 }
 
 // Merged from browser/main/mount-events.ts
+/** What a CustomEvent carries; the page reads it by shape, since an event made in another window is not an `instanceof CustomEvent` here. */
+const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomEvent<Detail | null>).detail ?? undefined;
+
 interface SelectDetail { readonly directory?: DirectoryPageQuery; readonly itemId?: string | null; readonly intent?: string }
 
 /** A tab of Coding is chosen or closed: the page shows that conversation, or the front page. */

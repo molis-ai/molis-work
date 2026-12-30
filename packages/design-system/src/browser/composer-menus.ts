@@ -106,8 +106,11 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     const active = kept && document.activeElement instanceof HTMLElement ? document.activeElement.dataset : null;
     menu.innerHTML = html;
     menu.hidden = false; c.open = menu;
-    // A menu rises from the composer: it is no taller than the room above it, so in a short window it scrolls instead of leaving the screen.
-    menu.style.setProperty("--mw-composer-menu-room", `${Math.max(96, Math.floor(shell.getBoundingClientRect().top - 14))}px`);
+    // The capsule includes earlier picks. Keep them visible while looking for the next @ mention.
+    const top = shell.getBoundingClientRect().top;
+    const edge = c.mention ? Math.min(top, shell.closest(".mw-capsule")?.getBoundingClientRect().top ?? top) : top;
+    menu.style.setProperty("--mw-composer-menu-lift", `${top - edge}px`);
+    menu.style.setProperty("--mw-composer-menu-room", `${Math.max(96, Math.floor(edge - 14))}px`);
     menu.parentElement?.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
     if (typedMenu()) activate(rows()[0]);
     else if (focus || kept) {

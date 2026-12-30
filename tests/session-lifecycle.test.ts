@@ -2,7 +2,7 @@ import { bench, until } from "./fixtures/assistant-bench.js";
 import "./fixtures/own-home.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -431,11 +431,11 @@ for (const how of ["archived under a caller's checks", "handed over"] as const) 
 
 test("MEM-V0-A4-L nonempty task memory stays current after start returns and the actual tool requests another dispatch", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
+  let opening = true;
   const f = await codingProductHost(t, request => {
     const given = request as Request;
-    const selection = memorySelectionAnswer(given);
-    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(given);
+    if (opening) return cogniaScriptedResponse(seen.length === 1 ? OPENS_UNFILED : undefined, "看过了。");
     if (seen.length === 1) {
       assert.ok(given.tools?.some(tool => tool.name === "read-capability"));
       return cogniaScriptedResponse({ name: "read-capability", input: { ...action, input: { scope: "project", query: "Release checklist" } } });
@@ -454,6 +454,10 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const action = { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
   const created = await f.call<{ session: { session_id: string } }>(row.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "Release checklist" });
+  // Its conversation opens it in one round, so the next one has it from the start.
+  const earlier = await f.call<{ run: AgentRunView }>(row.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
+    intent: "discuss", task: "先看看记着什么。", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal((await f.ended(earlier.body.run.ref)).phase, "completed"); opening = false; seen.length = 0;
   const started = await f.call<{ run: AgentRunView }>(row.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
     intent: "discuss", task: "Release checklist 核对发布清单并调用能力检查。", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body));

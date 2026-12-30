@@ -146,6 +146,11 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   await waitFor(`document.querySelector("${cite}")?.checkVisibility()`);
   assert.equal(await evaluate(`document.querySelector("${cite}").dataset.revision`), "1");
   await click(cite);
+  const source = "#cognia-proof [data-cognia-action=reference]";
+  await waitFor(`document.querySelector("${source}")?.checkVisibility()`);
+  assert.ok((await evaluate<string>("document.querySelector('#cognia-proof blockquote').innerText")).includes("1.4 metres"));
+  assert.ok(await evaluate(`document.querySelector("${cite}").checkVisibility()`), "the reviewed draft stays visible alongside the quote");
+  await click(source);
   await waitFor("document.querySelector('[data-cognia-action=edit-material]').checkVisibility()");
   // The library moves on while the cited version is read: that version stays, and says there is a newer one.
   await browser.web.post(`${path}/materials/${material.id}/update`, { title: "Fire rules", body: "The exit is 1.6 metres wide.", domain_id: null });
@@ -157,6 +162,7 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   await click("[data-cognia-action=back]");
   await waitFor(`document.querySelector("${cite}")?.checkVisibility()`);
   // Throwing a draft away cannot be undone, so it is asked first, as a danger.
+  await click("[data-cognia-bar=draft] summary");
   await click("[data-cognia-action=delete-draft]");
   const discard = "[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent.trim() === '丢弃草稿')";
   await waitFor(`Boolean(${discard})`);
@@ -189,7 +195,8 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
     const frame = await pluginFrameBrowser(t, browser, COGNIA_PLUGIN_ID);
     await frame.waitFor("document.querySelector('[data-cognia=workbench] [data-cognia-workspace]')");
     assert.equal(await frame.evaluate("document.querySelectorAll('[data-cognia=workbench]').length"), 1);
-    await frame.click("[data-cognia-action=import]");
+    await frame.click("#cognia-page-more-button");
+    await frame.click(".mw-menu__item[data-cognia-action=import]");
     await frame.waitFor("document.querySelector('[data-cognia-dialog]')?.open");
     return frame;
   };

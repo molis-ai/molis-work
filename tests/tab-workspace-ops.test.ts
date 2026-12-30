@@ -832,7 +832,7 @@ const sideViews = [
 ];
 const sideKeys = (state: WorkspaceState) => state.side.blocks.map((block) => block.itemId);
 
-test("PFG-22 several blocks are open at once in the order they were opened, and the state keeps them, their folds and the width", () => {
+test("PFG-22 switching tools preserves their identities, recent order and manual width", () => {
   const state = ops.create();
   assert.deepEqual(state.side, { id: "side", blocks: [], recent: [], open: false, width: null });
   ops.openSide(state, "browser", sideViews);
@@ -840,19 +840,18 @@ test("PFG-22 several blocks are open at once in the order they were opened, and 
   ops.openSide(state, "files", sideViews);
   assert.deepEqual(sideKeys(state), ["browser", SHELF, "files"]);
   assert.equal(state.side.open, true);
-  ops.foldSide(state, SHELF, true);
   ops.touchSide(state, "browser");
   ops.setSideWidth(state, 411.6);
   const saved: WorkspaceState = JSON.parse(JSON.stringify(state));
   assert.equal(isCurrentTabWorkspace(saved), true);
   assert.equal(saved.side.width, 412);
   assert.equal(ops.sideFront(saved).itemId, "browser", "the one touched last is in front, where it stands does not change");
-  assert.equal(saved.side.blocks[1].folded, true);
+  assert.deepEqual(saved.side.recent, [saved.side.blocks[1].id, saved.side.blocks[2].id, saved.side.blocks[0].id]);
   // Put away together and brought back as they were.
   ops.setSideOpen(saved, false);
   assert.deepEqual(sideKeys(saved), ["browser", SHELF, "files"]);
   ops.setSideOpen(saved, true);
-  assert.equal(saved.side.blocks[1].folded, true);
+  assert.deepEqual(saved.side.recent, [saved.side.blocks[1].id, saved.side.blocks[2].id, saved.side.blocks[0].id]);
   assert.equal(ops.setSideWidth(saved, null), null, "back to the page's own width");
 });
 
@@ -877,10 +876,9 @@ test("PFG-24 opening a view that is already there brings that block to the front
   const state = ops.create();
   const shelf = ops.openSide(state, SHELF, sideViews);
   ops.openSide(state, "browser", sideViews);
-  ops.foldSide(state, SHELF, true);
   assert.equal(ops.openSide(state, SHELF, sideViews).id, shelf.id);
   assert.deepEqual(sideKeys(state), [SHELF, "browser"]);
-  assert.equal(state.side.blocks[0].folded, undefined);
+  assert.equal(state.side.open, true);
   assert.equal(ops.sideFront(state).id, shelf.id);
   assert.equal(ops.openSide(state, "plugin:missing/view", sideViews), null, "a view the page does not offer is not opened");
 });

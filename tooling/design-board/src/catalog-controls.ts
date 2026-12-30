@@ -26,17 +26,13 @@ export function buttonSection(say: CatalogSay = resolveCatalogSay()): string {
     </div>`);
 }
 
-function goalNameField(say: CatalogSay): string {
-  return renderField({
+export function fieldSection(say: CatalogSay = resolveCatalogSay()): string {
+  const input = renderField({
     label: say("workbench.catalog-board.ds.ctrl-goal-name"),
     required: true,
     hint: say("workbench.catalog-board.ds.ctrl-goal-hint"),
     control: renderInput({ name: "catalog-title", placeholder: say("workbench.catalog-board.ds.ctrl-goal-placeholder"), required: true }),
   });
-}
-
-export function fieldSection(say: CatalogSay = resolveCatalogSay()): string {
-  const input = goalNameField(say);
   const invalid = renderField({
     label: say("workbench.catalog-board.ds.ctrl-invalid-label"),
     error: say("workbench.catalog-board.ds.ctrl-invalid-error"),
@@ -109,7 +105,12 @@ export function advancedFieldSection(say: CatalogSay = resolveCatalogSay()): str
 export function formSection(say: CatalogSay = resolveCatalogSay()): string {
   const primary = renderButton({ label: say("common.control.save"), variant: "primary" });
   const secondary = renderButton({ label: say("common.control.cancel"), variant: "secondary" });
-  const input = goalNameField(say);
+  const input = renderField({
+    label: say("workbench.catalog-board.ds.ctrl-goal-name"),
+    required: true,
+    hint: say("workbench.catalog-board.ds.ctrl-goal-hint"),
+    control: renderInput({ name: "catalog-title", placeholder: say("workbench.catalog-board.ds.ctrl-goal-placeholder"), required: true }),
+  });
   const form = renderForm({
     header: `<div><h2>${escapeHtml(say("workbench.catalog-board.ds.ctrl-form-title"))}</h2><p>${escapeHtml(say("workbench.catalog-board.ds.ctrl-form-subtitle"))}</p></div>`,
     body: input,
@@ -224,7 +225,12 @@ export function overlaySection(say: CatalogSay = resolveCatalogSay()): string {
   const secondary = renderButton({ label: say("common.control.cancel"), variant: "secondary" });
   const danger = renderButton({ label: say("workbench.catalog-board.ds.ctrl-delete"), variant: "danger" });
   const closeLabel = say("common.control.close");
-  const input = goalNameField(say);
+  const input = renderField({
+    label: say("workbench.catalog-board.ds.ctrl-goal-name"),
+    required: true,
+    hint: say("workbench.catalog-board.ds.ctrl-goal-hint"),
+    control: renderInput({ name: "catalog-title", placeholder: say("workbench.catalog-board.ds.ctrl-goal-placeholder"), required: true }),
+  });
   const sheet = renderSheet({
     labelledBy: "catalog-sheet-title",
     title: say("workbench.catalog-board.ds.ctrl-sheet-title"),
@@ -292,7 +298,7 @@ export function tabsSection(say: CatalogSay = resolveCatalogSay()): string {
       label: say("workbench.catalog-board.ds.ctrl-tabs-aria"),
       tabs: [{ id: "overview", label: say("workbench.catalog-board.ds.ctrl-tab-overview"), selected: true }, { id: "agenda", label: say("workbench.catalog-board.ds.ctrl-tab-schedule") }],
     })))}${mark("toolbar", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toolbar")), renderToolbar({ body: primary + ghost })))}${mark("toggle", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toggle")), renderToggle({ label: say("workbench.catalog-board.ds.ctrl-toggle-pin"), pressed: true })))}${mark("toggle-group", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toggle-group")), renderToggleGroup({
-      label: say("workbench.catalog-board.ds.ctrl-view-legend"),
+      viewSwitch: true, label: say("workbench.catalog-board.ds.ctrl-view-legend"),
       items: [{ value: "list", label: say("workbench.catalog-board.ds.ctrl-view-list"), current: true }, { value: "board", label: say("workbench.catalog-board.ds.ctrl-view-board") }, { value: "canvas", label: say("workbench.catalog-board.ds.ctrl-view-canvas") }],
     })))}${mark("collapsible", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-collapsible")), renderCollapsible({ summary: say("workbench.catalog-board.ds.ctrl-collapsible-summary"), body: `<p>${escapeHtml(say("workbench.catalog-board.ds.ctrl-collapsible-body"))}</p>` })))}${specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-disclosure")), `<details class="mw-disclosure"><summary>${escapeHtml(say("workbench.catalog-board.ds.ctrl-disclosure-summary"))}</summary></details>`)}${mark("combobox", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-combobox")), renderCombobox({
       placeholder: say("workbench.catalog-board.ds.ctrl-select-goal"),
@@ -380,7 +386,7 @@ export function composeSection(say: CatalogSay = resolveCatalogSay()): string {
   const newLabel = say("workbench.catalog-board.ds.compose-new-action");
   const composeToolbar = `<div class="mw-compose mw-compose--toolbar">${renderToolbar({ body: `
     <div class="mw-compose__search">${renderInputGroup({ start: icon("search"), control: renderInput({ type: "search", placeholder: say("workbench.catalog-board.ds.compose-search-placeholder") }) })}</div>
-    ${renderToggleGroup({ label: say("workbench.catalog-board.ds.compose-view-label"), items: [{ value: "list", label: say("workbench.catalog-board.ds.compose-view-list"), current: true }, { value: "board", label: say("workbench.catalog-board.ds.compose-view-board") }, { value: "canvas", label: say("workbench.catalog-board.ds.compose-view-canvas") }] })}
+    ${renderToggleGroup({ viewSwitch: true, label: say("workbench.catalog-board.ds.compose-view-label"), items: [{ value: "list", label: say("workbench.catalog-board.ds.compose-view-list"), current: true }, { value: "board", label: say("workbench.catalog-board.ds.compose-view-board") }, { value: "canvas", label: say("workbench.catalog-board.ds.compose-view-canvas") }] })}
     ${renderButton({ label: filterLabel, variant: "secondary", icon: "filter", attrs: { id: "compose-filter-button", "data-anchored-menu": true, popovertarget: "compose-filter-menu", "aria-controls": "compose-filter-menu", "aria-expanded": "false", "aria-haspopup": "menu" } })}${composeFilterMenu}
     <span class="mw-compose__spacer"></span>
     ${renderButton({ label: newLabel, variant: "primary", icon: "plus" })}` })}</div>`;

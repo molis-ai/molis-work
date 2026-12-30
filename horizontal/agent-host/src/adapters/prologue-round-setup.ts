@@ -1,6 +1,6 @@
 import { markDispatchRefusal } from "../inference.js";
 import type { SelectPrompt, Sent } from "../model-dispatch.js";
-import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveCheck, Runtime } from "@prologue/sdk";
+import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveBatchChecks, Runtime } from "@prologue/sdk";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
@@ -22,7 +22,6 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { afterWriteResolver, createPrologueWriteCheckers } from "./prologue-write-checks.js";
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { placeOf, type PlanPlace } from "./prologue-confirmed-plan.js";
@@ -151,25 +150,12 @@ export const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<s
     .map(tool => overrides?.get(tool) ?? prologueToolName(tool));
 
 /**
- * A round's after-write check (specs/prologue-adoption §6.0p.3): given to the SDK as `resolveCheck` when the round works in a
- * directory whose workspace has the person's checkers now. The checkers belong to the workspace, so every round writing there
- * is checked; without checkers nothing is asked.
+ * The person's checks of the folder a round works in (115-3), given to the SDK for the round and the children it hands work to. Which of them
+ * run is asked anew after every reply, so one turned on or off meanwhile counts from the next.
  */
-export async function roundChecks(deps: RunDeps, input: Pick<PrologueStartInput, "root_path" | "session_id" | "beforeDispatch" | "selectPrompt">, index: SessionIndex): Promise<ResolveCheck | undefined> {
-  const workspaceAt = deps.options.checks?.workspaceAt, projectId = index.owner.project_id, store = createPrologueWriteCheckers(deps.runtime);
-  const workspace = !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
-  if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;
-  return afterWriteResolver({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); } } : {}),
-    selectPrompt: runId => runId ? deps.state.activeRuns.get(runId)?.selectPrompt : input.selectPrompt,
-    // A round stopped while the index was being read keeps nothing either: the check is in the change itself, just before the write.
-    note: (about, note, signal) => deps.index.update(about.session?.id ?? input.session_id, saved => {
-      signal?.throwIfAborted();
-      // A dispatched child inherits the parent's resolver, so its check is answered here too: record it against the
-      // child's own attempt (named by the Run the SDK sends), never the parent's. A run without an id falls back to the
-      // latest attempt of its session.
-      const held = about.run === undefined ? saved.attempts.at(-1) : saved.attempts.find(item => item.run_id === about.run!.id) ?? saved.attempts.at(-1);
-      if (held) (held.write_checks ??= {})[about.operationKey] = note;
-    }) });
+export function roundChecks(deps: Pick<RunDeps, "folderChecks">, input: Pick<PrologueStartInput, "root_path" | "beforeDispatch">): ResolveBatchChecks | undefined {
+  if (!input.root_path || !deps.folderChecks) return undefined;
+  return deps.folderChecks.resolver(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); } } : {});
 }
 
 /**

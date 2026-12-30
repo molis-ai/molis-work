@@ -7,7 +7,7 @@ import { textRefProblems, tryOwnedTextRef, type TextOwner } from "./ui/text-look
 import { BLUEPRINT_ANSWER, type Blueprint, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
-import { isNonBlankText as isText } from "./json-value.js";
+import { isText } from "./action-declarations.js";
 import { childPath } from "./ui/file-reader.js";
 
 export type RoleTemplateInspectionOptions =

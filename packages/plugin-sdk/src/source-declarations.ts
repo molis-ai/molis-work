@@ -1,4 +1,4 @@
-import { canonicalJsonText, isNonBlankText as nonEmptyText, isRecord } from "./json-value.js";
+import { canonicalJsonText, isRecord } from "./json-value.js";
 import { DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, isArtifactContinueAction, isIrreversible, isSubjectReader, type ActionMetadata, type DeliveredMaterialKind, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, PLACEMENT_COPY_INPUT_TYPE, PLACEMENT_COPY_INPUT_SCHEMA, PLACEMENT_COPY_OUTPUT_TYPE, PLACEMENT_MOVE_INPUT_SCHEMA, PLACEMENT_MOVE_INPUT_TYPE, PLACEMENT_MOVE_OUTPUT_TYPE, PLACEMENT_RESULT_SCHEMA, SEARCH_SURFACE_SCHEMA, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, PLACEMENT_RELATION_ROLES, isFileContentSource, isFileEntriesSource, isObjectCopier, isObjectMover, isSearchEntriesSource, type FileSourceKind, type FragmentOfferChoice, type PlacementRelationRole, type SearchSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA, ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -19,9 +19,9 @@ const PLACES: ReadonlySet<string> = new Set(SURFACE_PLACES);
 
 const POSITIONS: ReadonlySet<string> = new Set(ITEM_ATTACH_POSITIONS);
 
-const words = (value: unknown, max: number): value is string => nonEmptyText(value) && value.length <= max;
+const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
-const optionalTextRef = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
+const words = (value: unknown, max: number): value is string => nonEmptyText(value) && value.length <= max;
 
 const ownId = (value: unknown): value is string => nonEmptyText(value) && ID_PATTERN.test(value);
 
@@ -30,7 +30,7 @@ const reference = (value: unknown): value is { capability_id: string } => isReco
 
 /** `places`, when declared, is a non-empty set of the places that exist. */
 function placesValid(value: unknown): boolean {
-  return value === undefined || (Array.isArray(value) && value.length > 0 && value.every(place => PLACES.has(String(place))) && new Set(value).size === value.length);
+  return value === undefined || (Array.isArray(value) && value.length > 0 && value.every(place => typeof place === "string" && PLACES.has(place)) && new Set(value).size === value.length);
 }
 
 function inputFields(action: Record<string, unknown>): Record<string, unknown> {
@@ -40,7 +40,8 @@ function inputFields(action: Record<string, unknown>): Record<string, unknown> {
 
 /** The part both declarations share: its words, the field that takes the selected text, and which places it applies in. */
 function destinationValid(value: Record<string, unknown>): boolean {
-  return nonEmptyText(value.title) && nonEmptyText(value.verb) && optionalTextRef(value.verb_text) && nonEmptyText(value.describe)
+  const key = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
+  return nonEmptyText(value.title) && nonEmptyText(value.verb) && key(value.verb_text) && nonEmptyText(value.describe)
     && (value.material_field === undefined || typeof value.material_field === "string")
     && (value.prepare === undefined || reference(value.prepare)) && placesValid(value.places);
 }
@@ -103,8 +104,9 @@ const isDraftsMaterial = (material: Record<string, unknown>) => Object.keys(mate
 function startValid(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isRecord(value) || Object.keys(value).some(field => !["title", "title_text", "hint", "hint_text", "icon", "open"].includes(field))) return false;
+  const key = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
   const open = value.open;
-  return nonEmptyText(value.title) && nonEmptyText(value.hint) && optionalTextRef(value.title_text) && optionalTextRef(value.hint_text)
+  return nonEmptyText(value.title) && nonEmptyText(value.hint) && key(value.title_text) && key(value.hint_text)
     && (value.icon === undefined || words(value.icon, 80))
     && (open === undefined || (isRecord(open) && words(open.view_id, 120) && words(open.panel, 120) && Object.keys(open).length === 2));
 }
@@ -116,11 +118,12 @@ function needProblems(key: string, action: Record<string, unknown>, needs: unkno
   if (needs === undefined) return [];
   if (!Array.isArray(needs) || needs.length === 0) return [`Action ${key} intake.needs must be a non-empty list, or omitted`];
   const fields = inputFields(action), required = isRecord(action.input_schema) && Array.isArray(action.input_schema.required) ? action.input_schema.required : [];
+  const text = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
   const problems: string[] = [], seen = new Set<unknown>();
   for (const need of needs as unknown[]) {
     const value = isRecord(need) ? need : {}, name = String(value.field ?? "");
-    if (!isRecord(need) || Object.keys(need).some(field => !NEED_FIELDS.includes(field)) || !nonEmptyText(value.field) || !nonEmptyText(value.title) || !optionalTextRef(value.title_text)
-      || !optionalTextRef(value.blank_text) || (value.blank !== undefined && !nonEmptyText(value.blank)) || (value.item_kind !== undefined && !words(value.item_kind, 80))) {
+    if (!isRecord(need) || Object.keys(need).some(field => !NEED_FIELDS.includes(field)) || !nonEmptyText(value.field) || !nonEmptyText(value.title) || !text(value.title_text)
+      || !text(value.blank_text) || (value.blank !== undefined && !nonEmptyText(value.blank)) || (value.item_kind !== undefined && !words(value.item_kind, 80))) {
       problems.push(`Action ${key} intake.needs entry ${name} is invalid: requires field and title, with optional title_text, blank, blank_text and item_kind`);
       continue;
     }
@@ -141,7 +144,7 @@ function intakeProblems(key: string, operation: unknown, action: Record<string, 
   if (!isRecord(intake)) return [`Action ${key} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and examples`];
   const accepts = intake.accepts;
   if (accepts !== undefined && !Array.isArray(accepts)) return [`Action ${key} intake.accepts must be an array of material kinds`];
-  const kinds = Array.isArray(accepts) ? accepts.map(material => isRecord(material) ? String(material.kind) : "") : ["text"];
+  const kinds = Array.isArray(accepts) ? accepts.map(material => isRecord(material) && typeof material.kind === "string" ? material.kind : "") : ["text"];
   const delivered = kinds.filter(kind => DELIVERED.has(kind));
   if (delivered.length && delivered.length !== kinds.length) return [`Action ${key} intake.accepts may only accept user-supplied materials or platform-delivered materials, not both`];
   return delivered.length ? deliveredIntakeProblems(key, operation, action, intake) : personIntakeProblems(key, operation, action, intake, kinds);
@@ -204,7 +207,7 @@ function attachProblems(key: string, operation: unknown, action: Record<string, 
   if (attach === undefined) return [];
   const value = isRecord(attach) ? attach : {};
   const positions = value.positions;
-  const positionsValid = positions === undefined || (Array.isArray(positions) && positions.length > 0 && positions.every(position => POSITIONS.has(String(position))) && new Set(positions).size === positions.length);
+  const positionsValid = positions === undefined || (Array.isArray(positions) && positions.length > 0 && positions.every(position => typeof position === "string" && POSITIONS.has(position)) && new Set(positions).size === positions.length);
   const valid = isRecord(attach) && destinationValid(value) && ownId(value.attach_id) && words(value.item_kind, 80) && positionsValid;
   const findable = !isRecord(attach) || attach.find === undefined || (attach.find === true && "id" in inputFields(action) && typeof value.material_field === "string"
     && !(isRecord(action.input_schema) && Array.isArray(action.input_schema.required) && action.input_schema.required.some(field => field !== "id" && field !== value.material_field)));
@@ -298,7 +301,7 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
     }
     problems.push(...draftPartProblems(key, action.intake, definitions));
     if (isRecord(action.intake) && Array.isArray(action.intake.accepts)) for (const material of action.intake.accepts) {
-      if (isRecord(material) && ONE_PER_MANIFEST.has(String(material.kind))) delivered.set(String(material.kind), [...delivered.get(String(material.kind)) ?? [], key]);
+      if (isRecord(material) && typeof material.kind === "string" && ONE_PER_MANIFEST.has(material.kind)) delivered.set(material.kind, [...delivered.get(material.kind) ?? [], key]);
     }
     const attach = action.attach;
     if (isRecord(attach) && typeof attach.item_kind === "string" && !kinds.has(attach.item_kind)) {
@@ -342,7 +345,7 @@ export function searchSourceDeclarationProblems(key: string, action: Record<stri
   const schemas = entries ? [SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_SCHEMA] : null;
   // The index is built as the local person; a source closed to `user` could never be indexed.
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
-  if (!schemas || operation !== "query" || action.kind !== "query" || !["home", "project"].includes(String(action.scope)) || !kindsValid || !openToUser
+  if (!schemas || operation !== "query" || action.kind !== "query" || typeof action.scope !== "string" || !["home", "project"].includes(action.scope) || !kindsValid || !openToUser
     || !fits(action.input_schema, schemas[0] as Record<string, unknown>, true) || !fits(action.output_schema, schemas[1] as Record<string, unknown>, false)) {
     problems.push(`Action ${key} does not satisfy search source protocol v1: it needs canonical input and output, query kind, openness to the local user and an open location for the matching object kind (the icon must come from the platform icon set)`);
   }
@@ -354,7 +357,7 @@ export function directoryListDeclarationProblems(key: string, action: Record<str
   if (action.input_type !== DIRECTORY_LIST_INPUT_TYPE && action.output_type !== DIRECTORY_LIST_OUTPUT_TYPE) return [];
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   return isDirectoryListSource(action as { input_type?: string; output_type?: string }) && operation === "query" && action.kind === "query" && action.effect === "read" && openToUser
-    && ["home", "project"].includes(String(action.scope))
+    && typeof action.scope === "string" && ["home", "project"].includes(action.scope)
     && fits(action.input_schema, DIRECTORY_LIST_INPUT_SCHEMA as unknown as Record<string, unknown>, true) && fits(action.output_schema, DIRECTORY_LIST_OUTPUT_SCHEMA as Record<string, unknown>, false)
     ? [] : [`Action ${key} does not satisfy directory protocol v1: it needs the input and output given by the platform, and must be a read-only query open to the local user`];
 }
@@ -383,7 +386,7 @@ export function composerSourceDeclarationProblems(key: string, action: Record<st
     && distinctList(declared.layers, layer => COMPOSER_LAYERS.includes(layer));
   // The composer lists sources as the person, and a source only reads.
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
-  if (!shaped || operation !== "query" || action.kind !== "query" || action.effect !== "read" || !["home", "project"].includes(String(action.scope)) || !openToUser
+  if (!shaped || operation !== "query" || action.kind !== "query" || action.effect !== "read" || typeof action.scope !== "string" || !["home", "project"].includes(action.scope) || !openToUser
     || action.input_type !== COMPOSER_PICK_INPUT_TYPE || action.output_type !== COMPOSER_PICK_OUTPUT_TYPE
     // Exact, not read for meaning (S-composer-source-call ①): a source schema one character away from the platform's (a draft field,
     // a longer query, more items) would let a source receive or return more than the composer hands over, so it is refused.
@@ -449,7 +452,7 @@ export function fileSourceDeclarationProblems(key: string, action: Record<string
   const schemas = entries ? [FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_OUTPUT_SCHEMA] : content ? [FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_OUTPUT_SCHEMA] : null;
   const role = entries ? "entries" : content ? "content" : null;
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
-  if (!schemas || declared?.role !== role || operation !== "query" || action.kind !== "query" || !["home", "project"].includes(String(action.scope))
+  if (!schemas || declared?.role !== role || operation !== "query" || action.kind !== "query" || typeof action.scope !== "string" || !["home", "project"].includes(action.scope)
     || !kindsValid || !openToUser || !fits(action.input_schema, schemas[0] as Record<string, unknown>, true) || !fits(action.output_schema, schemas[1] as Record<string, unknown>, false)) {
     return [`Action ${key} does not satisfy file source protocol v1: it needs canonical input and output, query kind, openness to the local user, a declaration matching the role and an open location for the matching file kind`];
   }
@@ -495,7 +498,7 @@ export function placementRelationProblems(key: string, action: Record<string, un
     && (nounText === undefined || (isRecord(nounText) && typeof nounText.key === "string" && nounText.key.length > 0 && nounText.key.length <= 200))
     && (target.open_view === undefined || (typeof target.open_view === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(target.open_view))) : target === undefined;
   const audiences = Array.isArray(action.audiences) ? action.audiences as unknown[] : [];
-  if (!isRecord(declared) || !RELATION_NAME.test(String(declared.relation)) || !known || !targetOk
+  if (!isRecord(declared) || typeof declared.relation !== "string" || !RELATION_NAME.test(declared.relation) || !known || !targetOk
     || operation !== RELATION_OPERATION[role as PlacementRelationRole] || action.scope !== "project" || !audiences.includes("user")) {
     return [`Action ${key}: invalid placement relation declaration: it needs a lowercase relation name, a role (${PLACEMENT_RELATION_ROLES.join(", ")}), project scope, openness to the local user, and a query/command matching the role; only the list role takes target (the other side's object kind and display noun)`];
   }
@@ -509,7 +512,7 @@ export function placementRelationListProblems(definitions: readonly unknown[]): 
   for (const definition of definitions) {
     const action = isRecord(definition) && isRecord(definition.action) ? definition.action : undefined;
     const declared = action?.placement_relation;
-    if (!isRecord(declared) || !RELATION_NAME.test(String(declared.relation)) || !(PLACEMENT_RELATION_ROLES as readonly unknown[]).includes(declared.role)) continue;
+    if (!isRecord(declared) || typeof declared.relation !== "string" || !RELATION_NAME.test(declared.relation) || !(PLACEMENT_RELATION_ROLES as readonly unknown[]).includes(declared.role)) continue;
     const roles = parts.get(String(declared.relation)) ?? new Set<string>();
     if (roles.has(String(declared.role))) problems.push(`Role ${String(declared.role)} of placement relation ${String(declared.relation)} is declared by two actions`);
     roles.add(String(declared.role));

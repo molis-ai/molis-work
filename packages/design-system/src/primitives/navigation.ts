@@ -22,10 +22,12 @@ export function renderToolbar(options: { body: string; className?: string }): st
 
 export function renderToggleGroup(options: {
   label: string;
+  /** Changes the visible content in place without setting a value. */
+  viewSwitch?: boolean;
   items: ReadonlyArray<{ value: string; label: string; current?: boolean; attrs?: Record<string, AttrValue> }>;
   className?: string;
 }): string {
-  return `<div class="${cx("mw-toggle-group", options.className)}" data-slot="toggle-group" role="group" aria-label="${escapeHtml(options.label)}">${
+  return `<div class="${cx("mw-toggle-group", options.className)}" data-slot="toggle-group"${options.viewSwitch ? " data-view-switch" : ""} role="group" aria-label="${escapeHtml(options.label)}">${
     options.items.map((item) => `<button type="button" class="${cx("mw-toggle", item.current && "is-current")}" aria-pressed="${item.current ? "true" : "false"}"${renderAttrs({
       value: item.value,
       ...item.attrs,

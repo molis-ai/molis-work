@@ -81,8 +81,8 @@ function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | 
   return handlers.length ? handlers : undefined;
 }
 
-export function declaredBrowserSites(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
+function sanitizeBrowserSites(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
   const clean: string[] = [];
   for (const item of value) {
     if (typeof item !== "string") continue;
@@ -91,7 +91,7 @@ export function declaredBrowserSites(value: unknown): string[] {
       if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === item && !clean.includes(item)) clean.push(item);
     } catch { /* ignore malformed origin */ }
   }
-  return clean;
+  return clean.length ? clean : undefined;
 }
 
 function sanitizeView(view: DirectoryView): DirectoryView | null {
@@ -104,6 +104,7 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
   return {
     view_id: viewId, slot: view.slot, title,
     ...(view.slot === "settings" && view.settings_mcp_connections === true ? { settings_mcp_connections: true } : {}),
+    ...(view.slot === "settings" && view.settings_checks === true ? { settings_checks: true } : {}),
     ...(spriteIcon ? { icon: spriteIcon } : {}),
     ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
     ...(toolbarActions ? { toolbar_actions: toolbarActions } : {}),
@@ -145,15 +146,14 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
     const sentence = key(entry.sentence_intake);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
-    const sites = entry.browser_sites;
-    const browser_sites = Array.isArray(sites) && sites.length !== 0 ? declaredBrowserSites(sites) : [];
+    const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     const publishes = (Array.isArray(entry.publishes) ? entry.publishes : []).filter(kind => key(kind) !== null);
     entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), ...(publishes.length ? { publishes } : {}),
       ...(entry.market && PLUGIN_MARKET_CATEGORIES.includes(entry.market.category) ? { market: { category: entry.market.category } } : {}),
       ...(sentence ? { sentence_intake: sentence } : {}),
       ...(file_handlers ? { file_handlers } : {}),
-      ...(browser_sites.length ? { browser_sites } : {}),
+      ...(browser_sites ? { browser_sites } : {}),
       ...directoryMarks(entry),
       ui: {
         ...(uiIcon ? { icon: uiIcon } : {}),

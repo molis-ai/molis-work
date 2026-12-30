@@ -117,13 +117,6 @@ function lookup(catalog: CharacterRoleCatalog, ref: CodingRoleRef): CodingCharac
   return choices.find(choice => characterRefKey(choice.ref) === characterRefKey(ref));
 }
 
-function availableCharacter(catalog: CharacterRoleCatalog, ref: CodingRoleRef) {
-  const found = lookup(catalog, ref);
-  if (!found) throw codingErrors.invalid("Character is not in this project", { key: "coding.server.character-not-in-project" });
-  if (!found.available) throw unavailableCharacterError(found.reason);
-  return found;
-}
-
 /**
  * The person's roles as Coding runs a round with them (role-service-design §5): read through Characters' public actions, one
  * `characters.roles.list` for the picker and the checks before a round, one `characters.roles.resolve` for a session's first round
@@ -147,7 +140,9 @@ export function codingCharacters(context: PluginStartContext) {
      * chosen now is refused here with Characters' reason. The Host reads the role’s current content at the start of the round.
      */
     async actionTools(ref: CodingRoleRef, control?: Control): Promise<ExactActionReference[] | null | undefined> {
-      const found = availableCharacter(await catalog(control), ref);
+      const found = lookup(await catalog(control), ref);
+      if (!found) throw codingErrors.invalid("Character is not in this project", { key: "coding.server.character-not-in-project" });
+      if (!found.available) throw unavailableCharacterError(found.reason);
       return found.action_tools;
     },
     /** Whether a round of Coding's own `role_id` can be carried by this role now: by the rule the platform has for a round it starts itself (`agent.conversation.character.set`). */
@@ -157,7 +152,9 @@ export function codingCharacters(context: PluginStartContext) {
     },
     /** The role the person chose, checked now and kept with its title; one that cannot be chosen is refused. */
     async chosen(ref: CodingRoleRef, control?: Control): Promise<{ ref: CodingRoleRef; title: string }> {
-      const found = availableCharacter(await catalog(control), ref);
+      const found = lookup(await catalog(control), ref);
+      if (!found) throw codingErrors.invalid("Character is not in this project", { key: "coding.server.character-not-in-project" });
+      if (!found.available) throw unavailableCharacterError(found.reason);
       return { ref: found.ref, title: found.title };
     },
     /** The role a session with no choice of its own gets now (project default, else the person's), with its title; null for the Assistant itself. */

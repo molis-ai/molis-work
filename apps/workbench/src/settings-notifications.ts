@@ -1,4 +1,3 @@
-import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { NotificationKindGroup, NotificationKindRef, NotificationQuietRule, NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
 import { escapeHtml, format, icon, listArg, renderAlert, renderButton, renderChoice, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -94,7 +93,7 @@ export const renderSystemQuiet = (): string => renderSettingRow({ name: t.text("
 /** Settings › Notifications (125-3a): how each kind reaches the person, and when nothing pops up. Each change is kept as it is made (`browser/settings/notifications/entry.ts`). */
 export function renderNotificationSettings(settings: NotificationSettings): string {
   return `<section class="settings-document notice-settings" data-notification-settings aria-labelledby="settings-title"><style>${NOTIFICATION_SETTINGS_STYLES}</style>
-    <script type="application/json" data-notification-data>${jsonForScriptText(settings)}</script>
+    <script type="application/json" data-notification-data>${JSON.stringify(settings).replaceAll("<", "\\u003c")}</script>
     <header class="settings-heading"><h1 id="settings-title">${t("workbench.account-bar.notices")}</h1><p>${t("workbench.notification.settings-about", { level: t.text("workbench.notification.level-strong") })}</p></header>
     <div data-system-off hidden>${renderSystemNoticesOff()}</div>
     <div data-quiet-now>${renderQuietNow(settings)}</div>

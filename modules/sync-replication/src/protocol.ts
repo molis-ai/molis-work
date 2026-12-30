@@ -86,10 +86,12 @@ export function parseSpaceSyncPolicy(input: unknown, expectedSpaceId: string): S
 /** Never interpret a malformed/missing head as a successful empty collection. Unknown extra fields are ignored (Postel / P1-09). */
 export function parseSyncRound(value: unknown, spaceId: string, team = false, includeQuota = true) {
   const fail = (): never => { throw syncError('invalid', 'sync.round_invalid'); };
-  const { fields } = splitFields(value, ['format', 'policy', 'quota', 'heads', 'readOnly'], fail);
+  const { fields } = splitFields(value, ['format', 'policy', 'quota', 'heads', 'readOnly', 'projectScope'], fail);
   if (!('policy' in fields) || !('quota' in fields) || !Array.isArray(fields.heads)) return fail();
   if ('format' in fields && (typeof fields.format !== 'number' || !Number.isSafeInteger(fields.format) || fields.format < 1)) return fail();
   if (team && typeof fields.readOnly !== 'boolean') return fail();
+  const projectScope = fields.projectScope;
+  if (team && projectScope !== undefined && (typeof projectScope !== 'string' || !/^[a-f0-9]{64}$/u.test(projectScope))) return fail();
   const { policy, wire: rawPolicy } = preserveSpaceSyncPolicy(fields.policy, spaceId);
   const quota = !includeQuota && fields.quota === null ? null : parseSyncQuota(fields.quota);
   const selected = new Set(policy.selections.map(syncNamespace)), heads = new Map<string, number>(), purgedCounts = new Map<string, number>();
@@ -104,7 +106,7 @@ export function parseSyncRound(value: unknown, spaceId: string, team = false, in
     }
     heads.set(entry.namespace, entry.revision);
   }
-  return { policy, rawPolicy, quota, heads, purgedCounts, ...(team && { readOnly: fields.readOnly === true }) };
+  return { policy, rawPolicy, quota, heads, purgedCounts, ...(team && { readOnly: fields.readOnly === true }), ...(team && typeof projectScope === 'string' && { projectScope }) };
 }
 
 /**

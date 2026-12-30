@@ -292,18 +292,15 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
 export async function startPartitionPluginInstance(ports: ProjectPluginPorts, scope: PartitionPluginScope, entries: readonly PluginPlatformEntry[],
   installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean; openingPartition?: boolean } = {}): Promise<PartitionPluginInstance> {
   if (scope.partition_id !== ports.projectId) throw new Error("Plugin partition does not match the entry");
-  const instance = (platform: PluginPlatform, observers: ReturnType<typeof instanceObservers>, closeStorage: () => void): PartitionPluginInstance => ({
-    platform, updateObservers: observers.update,
-    stop: async () => {
-      observers.stop();
-      try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
-    },
-  });
   // An installed package is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
     const { platform, closeStorage } = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports, peers);
-    return instance(platform, observers, closeStorage);
+    const stop = async () => {
+      observers.stop();
+      try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
+    };
+    return { platform, updateObservers: observers.update, stop };
   }
   const [entry] = entries;
   if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_uuid !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
@@ -324,7 +321,10 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     const lifecycle = failed && heldInstallation(platform, failed.install_id) ? platform.runtime.get(failed.install_id!) : null;
     const lastError = lifecycle?.last_error_code ?? null;
     const crashed = !!lifecycle && (lifecycle.state === "crashed" || lifecycle.state === "quarantined") && (lastError === null || lastError === "plugin.executor_failed");
-    if (failed && options.keepFailedInstallation && crashed) return instance(platform, observers, closeStorage);
+    if (failed && options.keepFailedInstallation && crashed) return { platform, updateObservers: observers.update, stop: async () => {
+      observers.stop();
+      try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
+    } };
     if (failed || (!uninstalled && !report.running.includes(scope.plugin_id))) {
       // The supervisor can report a generic entrypoint failure. This partition's instance still has the original code until shutdown.
       const cause = failed?.code === "plugin.executor_failed" ? lastError : null;
@@ -336,7 +336,10 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     try { await stopProjectPlugins(platform, ports.projectId).catch(() => {}); } finally { closeStorage(); }
     throw error;
   }
-  return instance(platform, observers, closeStorage);
+  return { platform, updateObservers: observers.update, stop: async () => {
+    observers.stop();
+    try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
+  } };
 }
 
 /** Whether the instance's Runtime holds this installation (its lifecycle is the instance's to recover), not a start refused before installing. */

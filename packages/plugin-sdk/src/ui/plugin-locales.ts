@@ -208,6 +208,7 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly read_groups?: PluginManifest["read_groups"];
   readonly notifications?: PluginManifest["notifications"];
   readonly memory?: PluginManifest["memory"];
+  readonly prompts?: PluginManifest["prompts"];
   readonly actions?: PluginManifest["actions"];
   readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];
@@ -271,6 +272,8 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ]),
   ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
     reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
+  ...(manifest.prompts ?? []).flatMap(({ prompt_id, memory_cards }) => (memory_cards ?? []).flatMap(({ card_id, reason_text }) =>
+    reason_text === undefined ? [] : [[`提示词 ${prompt_id} 参考的卡片 ${card_id} 的 reason_text`, reason_text] as const])),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, trigger_text, description_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`judgment use ${use_id} title_text`, title_text] as const]),
     ...(trigger_text === undefined ? [] : [[`judgment use ${use_id} trigger_text`, trigger_text] as const]),
@@ -364,7 +367,7 @@ function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLoca
 }
 
 export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string, sharedDefault?: string): readonly LocaleSetProblem[] {
-  const checkWord = ([field, ref]: readonly [string, TextRef | undefined]): LocaleSetProblem[] => {
+  const ordinary = fields(manifest).flatMap(([field, ref]) => {
     if (ref === undefined || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");
     if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
@@ -376,9 +379,20 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
       reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
       fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
     }];
-  };
-  const ordinary = fields(manifest).flatMap(checkWord);
-  const declared = localizedDeclarationFields(manifest).flatMap(checkWord);
+  });
+  const declared = localizedDeclarationFields(manifest).flatMap(([field, ref]) => {
+    if (ref === undefined || !("key" in ref)) return [];
+    const shared = ref.key.startsWith("common.");
+    if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
+    const present = Object.hasOwn(pack.messages, ref.key);
+    if (!present && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
+    const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
+    return value !== null && oneLine(value) ? [] : [{
+      file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word",
+      reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
+      fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
+    }];
+  });
   const documents = (manifest.integrations ?? []).flatMap(item => [
     item.title, ...item.setup?.fields.map(field => field.label) ?? [],
     ...item.setup?.presets?.flatMap(preset => [preset.label, preset.group, ...preset.limitations ?? []]) ?? [],

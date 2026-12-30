@@ -1,6 +1,6 @@
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ALL_MCP_CLIENTS_SUBJECT_KEY, ALL_PLUGINS_SUBJECT_KEY, capability, permissionScopeForProject, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  ALL_MCP_CLIENTS_SUBJECT_KEY, ALL_PLUGINS_SUBJECT_KEY, capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type PermissionScope, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -38,7 +38,7 @@ interface ReadersSpace { scope: MemoryScope; project_id: string | null; at: Perm
 export function readersSpace(scope: MemoryScope | undefined, projectId: string | null): ReadersSpace {
   const project = projectId === PERSONAL_SPACE_PROJECT_ID ? null : projectId, wanted = scope ?? (project ? "project" : "personal");
   if (wanted === "personal") return { scope: wanted, project_id: null, at: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID } };
-  return { scope: wanted, project_id: project, at: permissionScopeForProject(project) };
+  return { scope: wanted, project_id: project, at: project ? { kind: "partition", partitionId: project } : { kind: "home" } };
 }
 
 export async function readMemoryReaders(permissions: UnifiedPermissionService, where: ReadersSpace, caller: ActionCallContext): Promise<MemoryReadersView> {

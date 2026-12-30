@@ -443,22 +443,32 @@ for (const declared of [true, false]) {
   });
 }
 
+// SDIR-01
 test("workbench settings directory and standalone settings list the same grouped categories", () => {
   const directory = renderSettingsDirectorySection(directoryPrimitives, []);
   assert.match(directory, /data-settings-section="appearance"/);
   assert.match(directory, /data-settings-section="runtimes"/);
-  assert.doesNotMatch(directory, /data-settings-section="mcp"/);
+  assert.match(directory, /data-settings-section="mcp"/);
   assert.doesNotMatch(directory, /data-settings-section="connectors"/);
   assert.doesNotMatch(directory, /data-settings-section="planning"/);
-  assert.doesNotMatch(directory, /data-settings-section="diagnostics"/);
+  assert.doesNotMatch(directory, /data-settings-section="developer"/);
   assert.match(directory, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(directory, /data-settings-section="functions"/);
   const withGoals = renderSettingsDirectorySection(directoryPrimitives, [builtinPluginUuid("goals")]);
-  const sectionOrder = [...withGoals.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]);
-  // One list for the cover and the independent page: what the person comes for most first, and what is for looking into problems last (decision 126 ④).
-  assert.deepEqual(sectionOrder, ["models", "subscription", "notifications", "appearance", "assistant", "characters", "kit", "memory", "connections", "runtimes", "authorizations", "update", SHELF_PLUGIN_ID, "developer"]);
+  const expected = {
+    个人: ["models", "subscription", "notifications", "appearance", "work-records"],
+    AI: ["assistant", "characters", "scenes", "kit", "prompts", "tools", "mcp", "memory", "library", "judgment-rules", "evaluation"],
+    连接与权限: ["connections", "runtimes", "authorizations"],
+    本机: ["update", "history", "diagnostics"],
+    插件: [SHELF_PLUGIN_ID],
+  };
+  const grouped: [string, string[]][] = [];
+  for (const [, group, id] of withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)<|data-settings-section="([^"]+)"/g)) {
+    if (group) grouped.push([group, []]);
+    else grouped.at(-1)![1].push(id!);
+  }
+  assert.deepEqual(grouped, Object.entries(expected));
   assert.doesNotMatch(withGoals, /data-settings-cover/);
-  assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["个人", "AI", "连接与权限", "本机", "插件", "平时用不到"]);
   assert.doesNotMatch(directory, /Gmail|Inbox/);
   const html = renderMolisWorkSettings({
     section: SHELF_PLUGIN_ID,
@@ -489,7 +499,7 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.match(appearance, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(appearance, /href="\/capabilities/, "every platform page lives under /settings");
   const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z0-9.~-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(standaloneOrder, ["models", "subscription", "notifications", "appearance", "assistant", "characters", "kit", "memory", "connections", "runtimes", "authorizations", "update", SHELF_PLUGIN_ID, "developer"]);
+  assert.deepEqual(standaloneOrder, Object.values(expected).flat());
   assert.doesNotMatch(appearance, /href="\/settings\/connectors"/);
   assert.match(appearance, /class="settings-document appearance-document"/);
   assert.doesNotMatch(appearance, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|name="drop_wheel_enabled"|class="shelf-settings-document"`));
@@ -897,7 +907,7 @@ test("settings reuses the direct page after reread and isolates nested, project 
     ["models", "/settings/models?provider=other"],
     ["models", "/settings/models/detail"],
     ["assistant", "/settings/assistant#contributions"],
-    ["developer", "/settings/diagnostics?call=123#agent-diagnostics"],
+    ["diagnostics", "/settings/diagnostics?call=123#agent-diagnostics"],
   ] as const) {
     await shell.loadSection(section);
     const before: number = shell.requests.length;

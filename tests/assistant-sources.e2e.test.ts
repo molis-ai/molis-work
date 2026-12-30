@@ -146,10 +146,11 @@ test("CUI-11/19: two identically named originals remain distinct, return to the 
   await browser.setViewport(1440, 960);
   const files = "[data-side-block=files]", discussion = "[data-side-block=discussion]";
   await evaluate(`for (const tab of ["discussion","files"]) document.dispatchEvent(new CustomEvent("molis:side-open",{ detail:{tab} }))`);
-  await waitFor(`${look(files)}?.checkVisibility() && ${look(discussion)}?.checkVisibility()`);
-  await click(files + " [data-side-fold]");
-  const folded = `${look(files)}.checkVisibility() && ${look(files)}.hasAttribute("data-folded") && ${look(discussion)}.checkVisibility()`;
-  await waitFor(folded);
+  await waitFor(`${look(files)}?.checkVisibility() && !${look(discussion)}?.checkVisibility()`);
+  await click(files + " [data-side-switch]");
+  await click("[data-side-panel] [data-choice='1']");
+  const restored = `!${look(files)}.checkVisibility() && ${look(discussion)}.checkVisibility()`;
+  await waitFor(restored);
   // POLISH-21 puts the conversation away after a press on the side block, once the click has landed.
   await waitFor("document.querySelector('[data-assistant-panel]').hidden");
   await click("button[data-dialog-open]");
@@ -171,7 +172,7 @@ test("CUI-11/19: two identically named originals remain distinct, return to the 
       assert.equal(await evaluate("document.body.dataset.sideOpen"), "false", "return restores the hidden column");
       await toggleSide();
     }
-    await waitFor(folded);
+    await waitFor(restored);
   }
   assert.equal(answered, 2);
 });

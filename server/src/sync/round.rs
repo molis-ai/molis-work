@@ -26,12 +26,34 @@ pub(crate) async fn read(
     space: &str,
     limit: Option<i64>,
     trace: &mut crate::http::Trace,
+    team: Option<&super::Team>,
 ) -> ApiResult<Value> {
     trace.enter("round.snapshot");
     let args = [space.into()];
+    let visibility = super::projects::visible(team, db).await?;
+    let project_scope = if let Some(team) = team {
+        use sha2::{Digest, Sha256};
+        Some(hex::encode(Sha256::digest(
+            json!([
+                team.membership,
+                team.member_version,
+                team.role,
+                visibility.as_string(),
+                team.access.proof()["versions"]["projects"]
+            ])
+            .to_string()
+            .as_bytes(),
+        )))
+    } else {
+        None
+    };
     let mut statements = vec![
         db.prepare(policy_store::READ).bind(&args)?,
-        db.prepare(HEADS).bind(&args)?,
+        db.prepare(HEADS).bind(&[
+            space.into(),
+            visibility,
+            super::team_assets::GUIDANCE.into(),
+        ])?,
     ];
     if limit.is_some() {
         statements.push(db.prepare(quota::READ).bind(&args)?);
@@ -65,5 +87,9 @@ pub(crate) async fn read(
         .ok_or(Failure(503, "INVALID_STORAGE"))?;
     require(policy["revision"].is_i64(), 503, "INVALID_STORAGE")?;
     require(heads.len() == selected.len(), 409, "POLICY_CONFLICT")?;
-    Ok(json!({"format":1,"policy":policy,"quota":quota,"heads":heads}))
+    let mut result = json!({"format":1,"policy":policy,"quota":quota,"heads":heads});
+    if let Some(scope) = project_scope {
+        result["projectScope"] = json!(scope);
+    }
+    Ok(result)
 }

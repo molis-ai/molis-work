@@ -13,7 +13,7 @@ import {
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, personalStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
-import { readModelPreference, writeModelPreference, type ModelProviderStore } from "./model-provider-store.js";
+import type { ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
@@ -224,8 +224,9 @@ function parsePreferences(track: string | null, model: string | null): ManagedPr
 type PreferenceKeys = { activeTrack: string; modelId: string };
 
 // Only local Homes are shared across logins. An unbound preference can never authorize a signed-in local payer.
-function preferenceKeys(home: string): PreferenceKeys {
-  return existingHomeTable(home, managedOwners)?.localKeys ?? MANAGED_PREFERENCE_KEYS;
+function preferenceKeys(home: string): PreferenceKeys | null {
+  if (managedSpaceOf(home).spaceKind !== "local") return MANAGED_PREFERENCE_KEYS;
+  return existingHomeTable(home, managedOwners)?.localKeys ?? null;
 }
 
 function readPreferences(keys: PreferenceKeys, read: (key: string) => string | null): ManagedPreferences {
@@ -248,7 +249,14 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
     if (existed) modelHost().catalog.assertCurrent(storage, path);
     else modelHost().catalog.initialize(storage);
     const db = storage.db;
-    return run(key => readModelPreference(db, key), (key, value) => writeModelPreference(db, key, value));
+    const read = (key: string) => {
+      const row = db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
+      return typeof row?.value === "string" ? row.value : null;
+    };
+    const write = (key: string, value: string) => {
+      db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+    };
+    return run(read, write);
   } finally {
     storage.close();
   }
@@ -256,6 +264,7 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
 
 export function readManagedPreferences(home: string, store?: Pick<ModelProviderStore, "getPreference"> | null): ManagedPreferences {
   const keys = preferenceKeys(home);
+  if (!keys) return { model_id: DEFAULT_MANAGED_MODEL_ID };
   if (store) return readPreferences(keys, key => store.getPreference(key));
   try {
     return withPreferenceDatabase(home, false, read => readPreferences(keys, read));
@@ -270,7 +279,7 @@ export function saveManagedPreferences(
   store?: Pick<ModelProviderStore, "getPreference" | "setPreference"> | null,
 ): ManagedPreferences {
   const keys = preferenceKeys(home);
-  if (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home)) {
+  if (!keys || (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home))) {
     throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const save = (read: (key: string) => string | null, write: (key: string, value: string) => void) => {
@@ -400,7 +409,8 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
 
 /** A conversation may name a platform model saved under another local login. Only this payer's switch authorizes spending. */
 export function allowsManagedInference(home: string, preferences: ManagedPreferences): boolean {
-  return !existingHomeTable(home, managedOwners)?.localKeys || preferences.active_track === "managed";
+  if (managedSpaceOf(home).spaceKind !== "local") return true;
+  return Boolean(existingHomeTable(home, managedOwners)?.localKeys) && preferences.active_track === "managed";
 }
 
 export function managedInferenceLease(home: string, store: Pick<ModelProviderStore, "getPreference">): ManagedAccountLease | undefined {

@@ -29,15 +29,15 @@ import {
   controlledMemoryService, memoryCallService, memoryCaller,
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
 } from "./memory-effect.js";
-import { dispatchMemoryHttp, memoryConversationSetAction, type MemoryHttpPorts } from "./memory-http.js";
+import { bindHabits } from "./memory-habits.js";
+import { dispatchMemoryHttp, memoryConversationSetAction, memoryConversationSkipAction, type MemoryHttpPorts } from "./memory-http.js";
 import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
 import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader } from "./memory-session-binding.js";
-import type { HostTextOptions } from "@molis-ai/molis-work-service-models";
-import { memoryExtractor, modelMemorySelection, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
+import { memoryExtractor, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
 
 export { prologueMemoryBackend } from "./memory-effect.js";
 export { memoryConversationSetAction, type MemoryConversationSetInput } from "./memory-http.js";
@@ -90,6 +90,14 @@ const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(r
 
 export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
   return hosts.get(localHost)?.host;
+}
+
+/** Those told which runtime conversation a plugin's learning has just ended in: a work of the Assistant's that the plugin carries shows what was kept there. */
+const learned = new WeakMap<object, Set<(sessionId: string) => void>>();
+export function onPluginLearned(localHost: object, listener: (sessionId: string) => void): () => void {
+  const listeners = learned.get(localHost) ?? new Set();
+  learned.set(localHost, listeners.add(listener));
+  return () => { listeners.delete(listener); };
 }
 
 /** Whether what a round looked up is still this reader's to be given, asked before each of its model requests. */
@@ -198,7 +206,12 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
       await refreshProjects();
-      if (task.payload.source_kind === "plugin-run") { await pluginLearning.run(task); return; }
+      if (task.payload.source_kind === "plugin-run") {
+        await pluginLearning.run(task);
+        // It is learned by now: a page that could not be told does not have it done again.
+        for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); }
+        return;
+      }
       const outcome = await learnFromQueuedWork(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
         ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),
@@ -276,16 +289,16 @@ function memoryBackgroundWork(input: {
 }
 
 /**
- * The memories an Agent run is given, for Agent work (Coding, plugin Agents, scheduled runs): the platform recall with
+ * What an Agent run may read of memory, for Agent work (Coding, plugin Agents, scheduled runs), and the cards it may open: with
  * this Home's person and the run's project, under the Agent consumer's switch. Null when there is no memory host yet.
  */
-export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; session_id: string; task: string; used_for: string; plugin_id?: string;
+export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; session_id: string; used_for: string; plugin_id?: string;
   memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
   await held.host.refreshProjects();
   return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, session_id: input.session_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
-    { query: input.task, used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) });
+    { used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) }, error => hostLog.warn("memory", "cards_unread", error));
 }
 
 /** A learning pass, for `MOLIS_WORK_DEBUG=memory`: whether it ran and how many memories it kept, never what they say. */
@@ -406,6 +419,16 @@ function memoryActionBindings(input: {
       bound.assertCurrent();
       return { conversation: call.saveConversation(caller(context), bound.session.session_id, { incognito: params.incognito, no_earlier: params.no_earlier === true }) };
     }),
+    bindActionHandler(memoryConversationSkipAction, async (params, context) => {
+      if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person chooses what is kept out of a conversation", { key: "workbench.memory.error.person-only" });
+      const bound = context.memory_session;
+      if (!bound) throw memoryErrors.forbidden("A bound conversation session is required", { key: "common.error.forbidden" });
+      const call = forCall(context);
+      await context.beforeEffect();
+      bound.assertCurrent();
+      return { skipped: call.skipInSession(caller(context), bound.session.session_id, params.memory_id, params.skip) };
+    }),
+    bindActionHandler(memoryActions.look, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.look(caller(context), params.memory_ids); }),
     bindActionHandler(memoryActions.operations, (params, context) => forCall(context).listOperations(caller(context), params)),
     bindActionHandler(memoryActions.clear, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.clear(caller(context), params.spaces); }),
     bindActionHandler(memoryActions.export, async (params, context) => ({ package: await forCall(context).exportPackage(caller(context), params.spaces) })),
@@ -455,7 +478,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, refreshProjects, shutdownSignal: shutdown.signal });
   const bindings = memoryActionBindings({ ports, permissions, ledger, service, assertBusiness, started, forCall, reading, answersTo, upkeepNow, pluginLearning, removeAfter });
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
-    definitions: [memoryWorkEventsAction, memoryConversationSetAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
+    definitions: [memoryWorkEventsAction, memoryConversationSetAction, memoryConversationSkipAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
   const deletion = registerMemoryProjectDeletion({ ...ports, backend, ledger, alive: businessAlive });
   const host: MemoryHost = {
     service,
@@ -473,7 +496,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     policy: {
       alive: businessAlive,
       authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
-      forgettingPhase: () => service.forgettingPhase(),
+      forgettingPhase: () => service.forgettingPhase(), skipped: (actorId, sessionId) => service.skippedInSession(actorId, sessionId),
       prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON, scope, project_id); },
       bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastKnown: id => service.lastKnown(id), cards: reader => service.cardsFor(reader),
       projectExists: projectId => ports.projectExists?.(projectId) ?? Promise.resolve(null),
@@ -501,6 +524,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       if (closed) return;
       ledger.close();
       closed = true;
+      unbindHabits();
       hosts.delete(ports.localHost);
     },
   };
@@ -510,6 +534,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
     ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork } : {}),
   });
+  const unbindHabits = bindHabits({ home: ports.homeDirectory, localHost: ports.localHost, service, refreshProjects, ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
   hosts.set(ports.localHost, { home: ports.homeDirectory, host, ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork, messageTaken: ports.assistantSources.messageTaken } : {}), settleUses: receipt => {
     if (closed) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
     projection.settleUses(receipt);
@@ -537,7 +562,7 @@ async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: stri
 
 /** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
 export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
-  projectPath: (projectId: string) => Promise<string | undefined>, recallModel?: HostTextOptions["given"]): NonNullable<PrologueNodeAdapterOptions["memory"]> {
+  projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
   const current = () => {
     const memory = memoryHostFor(localHost);
     if (!memory?.policy.alive()) throw memoryErrors.unavailable("Memory service is not running", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
@@ -547,7 +572,7 @@ export function memoryRuntime(localHost: HostActionClients & HostActionDirectory
     ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home, undefined, async (caller, signal) => {
       const held = hosts.get(localHost);
       if (caller.session_id) await held?.messageTaken?.(caller.actor_id, caller.session_id, () => signal.aborted || !held.host.policy.alive());
-    }), home, modelMemorySelection(home, undefined, recallModel)),
+    }), home),
     sources: memorySources(() => {
       const held = hosts.get(localHost);
       if (!held?.host.policy.alive()) return undefined;

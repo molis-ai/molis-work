@@ -1,9 +1,9 @@
-import { actionSubjectKey, ActionError, pluginBehind, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, type WorkEvent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginBehind, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, type WorkEvent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, toldOnce, waitingAsks, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, isCalendarDate, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
@@ -132,11 +132,12 @@ export async function readPersonPath(client: Client, putOffs: WorkPathInput["put
   const [line, { mainline: whole, ...read }] = await Promise.all([
     client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
     client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
-  const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [actionSubjectKey(one.subject), one.item_id]));
+  const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
+  const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
   const matters = plugin ? { ...whole, orders: [] } : whole, names = await namesInOrder(client, matters);
-  return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(actionSubjectKey(subject)),
+  return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
     nameOf: id => names.get(id),
-    completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
+    completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => isCalendarDate(value) ? value : localDate(new Date(value)) }) };
 }
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const, words = { type: "string", minLength: 1 } as const;

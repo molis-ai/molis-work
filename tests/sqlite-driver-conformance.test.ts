@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { rollbackPreservingError, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, rollbackPreservingError, runImmediateTransaction, sqliteErrorName, sqliteVersionRefusal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openTestSqlite as open } from "@molis-ai/molis-work-test-kit/sqlite";
-import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
+import { assertCurrentCatalog, initializeCatalog, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const OFFICIAL_LOCKED_NODE = process.release.sourceUrl?.startsWith("https://nodejs.org/") && process.version === `v${readFileSync(".nvmrc", "utf8").trim()}`;
@@ -278,12 +278,36 @@ test(`SQLD-03 a COMMIT that fails busy closes the transaction and reports the fa
   assert.deepEqual(writer.prepare("SELECT count(*) AS n FROM t").get(), { n: 2 });
 });
 
-test(`SQLD-03 a transaction function may not return a promise, and what it wrote is rolled back`, t => {
+test(`SQLD-03 a transaction function may not return a promise, and what it wrote is rolled back`, async t => {
   const db = table(t);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
   assert.throws(() => db.transaction(async () => { db.prepare("INSERT INTO t (v) VALUES ('gone')").run(); })(), { name: "TypeError", message: "Transaction function cannot return a promise" });
   assert.throws(() => db.transaction(() => { db.prepare("INSERT INTO t (v) VALUES ('gone')").run(); return { then() {} }; })(), /cannot return a promise/);
+  // P2-1①: a rejected promise returned from a sync transaction or runImmediateTransaction is handled cleanly without unhandledRejection.
+  assert.throws(() => db.transaction(async () => { db.prepare("INSERT INTO t (v) VALUES ('rejected')").run(); throw new Error("async tx boom"); })(), { name: "TypeError", message: "Transaction function cannot return a promise" });
+  assert.throws(() => runImmediateTransaction(db, async () => { db.prepare("INSERT INTO t (v) VALUES ('rejected-imm')").run(); throw new Error("async imm boom"); }), { name: "TypeError", message: "Transaction function cannot return a promise" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(unhandled, [], "rejected thenable from transaction must not trigger unhandledRejection");
   assert.equal(db.inTransaction, false);
   assert.deepEqual(rows(db), []);
+});
+
+test(`P2-1③ non-positive or non-safe-integer SQLite schema versions map to format-unreadable`, t => {
+  for (const found of [0, -1, -42, Number.NaN, 1.5, Number.POSITIVE_INFINITY]) {
+    assert.equal(sqliteVersionRefusal("/tmp/catalog.db", found, 2).text_key, "workbench.storage.error.format-unreadable", String(found));
+  }
+  assert.equal(sqliteVersionRefusal("/tmp/catalog.db", 1, 2).text_key, "workbench.storage.error.version-mismatch");
+  assert.equal(sqliteVersionRefusal("/tmp/catalog.db", 3, 2).text_key, "workbench.storage.error.version-mismatch");
+
+  const dir = directory(t), file = join(dir, "catalog.db");
+  const storage = new LocalSqliteStorage(file);
+  t.after(() => storage.close());
+  initializeCatalog(storage, "local");
+  storage.db.prepare("UPDATE catalog_meta SET value = '-1' WHERE key = 'schema_version'").run();
+  assert.throws(() => assertCurrentCatalog(storage, file), { text_key: "workbench.storage.error.format-unreadable" });
 });
 
 test(`SQLD-04 a row is an ordinary object, a BLOB a Buffer`, t => {

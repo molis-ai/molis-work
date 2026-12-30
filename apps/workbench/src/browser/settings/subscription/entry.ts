@@ -97,17 +97,20 @@ function createController(root: HTMLElement) {
     history.list(true);
   }
 
-  function fail(code: string) {
+  function fail(code: string, expired = false) {
     // An offline read after an unknown write must not turn an explicit retry into a new purchase.
     const outstanding = code === "offline" && intent ? { intent, intentOwner, notice } : undefined;
     clear();
     if (outstanding) ({ intent, intentOwner, notice } = outstanding);
     find(".sub-list").hidden = true;
     const login = code === "login"
-      ? `<button type="button" class="mw-btn mw-btn--primary" data-unified-account-link>${globalThis.t("workbench.account.sign-in-register")}</button>`
+      ? expired
+        ? `<button type="button" class="mw-btn mw-btn--primary" data-personal-action="login">${globalThis.t("workbench.account.sign-in-again")}</button>`
+        : `<button type="button" class="mw-btn mw-btn--primary" data-unified-account-link>${globalThis.t("workbench.account.sign-in-register")}</button>`
       : "";
+    const message = code === "login" && expired ? globalThis.t("workbench.account-menu.login-expired-note") : t(code);
     top.innerHTML = `<div class="sub-head"><h1>${t("title")}</h1></div>
-      <div class="sub-state-box"><p role="alert">${t(code)}</p>
+      <div class="sub-state-box"><p role="alert">${message}</p>
         <div class="sub-actions">${login}${btn("refresh", "retry")}</div></div>`;
   }
 
@@ -165,7 +168,7 @@ function createController(root: HTMLElement) {
     const result = await read<BillingSubscription>("subscriptions" + suffix);
     if (!alive(r)) return;
     refreshing(false);
-    if ("error" in result) return fail(result.error);
+    if ("error" in result) return fail(result.error, result.expired === true);
     const next = result.data;
     if (!next || next.product !== "WORK" || typeof result.ownerId !== "string" || !result.ownerId || !["USER", "TENANT"].includes(result.ownerKind)
       || !sameOwner(next, result) || (result.spaceId !== undefined && (typeof result.spaceId !== "string" || !result.spaceId.trim()))

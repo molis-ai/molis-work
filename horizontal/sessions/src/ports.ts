@@ -46,7 +46,7 @@ export interface SessionSourceFailureInfo {
   readonly retryable: boolean;
 }
 
-export const sourceFailureWords = {
+const sourceFailureWords = {
   tool_missing: "workbench.sessions.reason-tool-missing",
   version_mismatch: "workbench.sessions.reason-version-mismatch",
   timed_out: "workbench.sessions.reason-timed-out",

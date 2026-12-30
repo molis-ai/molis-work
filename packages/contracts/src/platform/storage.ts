@@ -22,9 +22,27 @@ export interface TeamCatalogAbilities {
   readonly restoreProject: boolean;
   readonly purgeProject: boolean;
   readonly manageProjectPlugins: boolean;
+  readonly invokeAI: boolean;
+  readonly manageAI: boolean;
+}
+
+export type ProjectRole = "viewer" | "editor" | "manager";
+export interface TeamProjectAccess {
+  readonly epoch: number;
+  readonly projectId: string;
+  readonly role: ProjectRole;
+  readonly explicitRole: ProjectRole | null;
+  readonly responsible: 0 | 1;
+  readonly deleted: 0 | 1;
+  readonly revision: number;
 }
 
 export interface TeamSpaceStatus {
+  readonly projectEpoch: string;
+  readonly workbenchEpoch: number;
+  readonly membershipId: string;
+  readonly projectTemplate: { revision: number; plugins: readonly string[] };
+  readonly projectAccess: readonly TeamProjectAccess[];
   readonly teamId: string;
   readonly role: TenantRole;
   readonly active: boolean;

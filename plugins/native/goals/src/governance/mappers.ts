@@ -1,6 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalTreeProposalItemRecord, GoalTreeProposalRecord, GoalTreeProposalDecisionRecord } from "../contract/governance-collaboration.js";
-import { number, optionalText, storedJson } from "../stored-json.js";
+import { storedJson } from "../stored-json.js";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 
 export const decisionErrors = defineErrorCodes("goals.event_decision", {
@@ -90,6 +90,14 @@ export function json(value: unknown): string {
 
 export function text(value: unknown): string {
   return value == null ? "" : String(value);
+}
+
+function optionalText(value: unknown): string | null {
+  return value == null ? null : String(value);
+}
+
+function number(value: unknown): number {
+  return Number(value ?? 0);
 }
 
 export function mapGoalTreeProposalDecision(row: GovernanceRow, approval: ProjectTrustedDecision, partition: string): GoalTreeProposalDecisionRecord {

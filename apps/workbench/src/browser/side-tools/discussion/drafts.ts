@@ -1,4 +1,3 @@
-import { readLocalItem } from "../../local-storage.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room-state.js";
@@ -91,9 +90,17 @@ function parse(raw: string | null): Draft {
 /** Storage that refuses costs nothing in this window: what it did not take is held here and still wins over an older copy. */
 export function createStore() {
   const held = new Map<string, string>();
+  /** What the device itself holds, which every window of it shares. */
+  const shared = (key: string): string | null => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
   return {
-    shared: readLocalItem,
-    read: (key: string): string | null => (held.has(key) ? held.get(key) || null : readLocalItem(key)),
+    shared,
+    read: (key: string): string | null => (held.has(key) ? held.get(key) || null : shared(key)),
     /** Lets go of what is kept only here. */
     forget: (key: string) => void held.delete(key),
     /** Whether it will still be there after the window closes. */

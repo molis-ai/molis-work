@@ -1,4 +1,4 @@
-import { actionSubjectKey as subjectKey, ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SURFACE_CONSEQUENCES, SURFACE_GENERIC_OPERATIONS } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDescription, SurfaceExclusion, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfaceItemAction, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -46,6 +46,7 @@ function ownedText(value: unknown, part: string): OwnedTextRef {
 function isSubject(value: unknown): value is ActionSubject {
   return isRecord(value) && typeof value.kind === "string" && typeof value.id === "string";
 }
+const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 /** Item facts the selection echoes; notices are taken directly from the candidate. */
 const factsOf = (item: object) => canonicalJsonText(Object.fromEntries(Object.entries(item).filter(([key]) => key !== "actions" && key !== "notices")));
 

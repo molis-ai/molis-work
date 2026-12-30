@@ -13,17 +13,9 @@ function failed(script: HTMLScriptElement) {
   }
 }
 
-// The role bundle can be on the page already, without its terminal.
+// The role bundle can be on the page already; its terminal script loads on demand when a terminal opens.
 function load() {
   if (!document.querySelector("[data-characters]")) return;
-  if (!("molisPageTerminal" in globalThis) && !document.querySelector('script[src$="/desktop/pty-client.js"]')) {
-    const terminal = document.createElement("script");
-    terminal.src = "/desktop/pty-client.js";
-    terminal.onload = load;
-    terminal.onerror = () => failed(terminal);
-    document.head.append(terminal);
-    return;
-  }
   const loaded = (globalThis as { molisWorkbenchPluginFactories?: Record<string, (host: object) => void> }).molisWorkbenchPluginFactories?.characters;
   if (loaded) {
     if (document.querySelector("[data-characters]:not([data-characters-mounted])")) loaded({});

@@ -8,8 +8,8 @@ import { capability, isDirectHuman, type UnifiedPermissionService } from "@molis
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import type { AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
+import { folderState } from "./folder-state.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import {
   CONVERSATION_ASIDE,
@@ -62,12 +62,6 @@ export async function answerAside(
   );
   const result = await generate(prompt.user, promptRequest(prompt, { ...execution, ...(materials.length ? { text_materials: materials } : {}) }));
   return { answer: result.value, kept: result.kept === "truncated" ? "truncated" : "complete" };
-}
-
-/** Where the runtime keeps the person's after-write checkers; the call that asks has started it. */
-export function keptWriteCheckers(prologue: { writeCheckers: AgentWriteCheckerStore } | undefined): AgentWriteCheckerStore {
-  if (!prologue) throw hostErrors.agent_runtime_unavailable("Agent runtime not started for write checks", { key: "common.error.unavailable" });
-  return prologue.writeCheckers;
 }
 
 /** The project's authorized workspaces, from the list when the Host keeps one, else the single one. */
@@ -124,7 +118,7 @@ export function workspaceRefFor(
 
 /**
  * A round's directory is still where it may run: a read-write folder, or one of the Host's worktrees of the default directory (SSC-15); a
- * prepared connection proves its own narrow, durable read grant. A worktree's after-write checkers are the default directory's: it is a
+ * prepared connection proves its own narrow, durable read grant. A worktree's checks are the default directory's: it is a
  * checkout of the same repository.
  */
 export function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<PrologueNodeAdapterOptions["checks"]> {
@@ -140,6 +134,7 @@ export function hostConditionChecks(options: AgentHostCompositionOptions): NonNu
   return {
     directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
+    folderState,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {
       const held = draft(project, directory);

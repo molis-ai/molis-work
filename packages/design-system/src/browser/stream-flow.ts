@@ -44,7 +44,6 @@ export function finishInk(container: HTMLElement, target?: Node, direct = false)
 function wrap(text: Text, start: InkStart): Piece {
   const span = text.ownerDocument.createElement("span");
   span.className = "mw-fresh";
-  span.style.animationName = "none";
   span.style.opacity = "0";
   text.replaceWith(span);
   span.append(text);

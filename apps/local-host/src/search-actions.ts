@@ -117,8 +117,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
   let closed = false;
-  const projectDeleted = (projectId: string) => { service.removeProject(projectId); knowledge.projectDeleted(projectId); };
-  const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectDeleted });
+  const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); } });
   const read = async (projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]) => {
     const reference = ports.project(projectId);
     if (!reference) return picked.map(() => null);
@@ -138,7 +137,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     clearProvider: (providerId, projectId) => { service.clearProvider(providerId, projectId); knowledge.changed(projectId); },
     providerChanged: provider => service.markRegistration(provider.provider_id, provider.project_id ?? null),
     projectClosed: projectId => { knowledge.projectClosed(projectId); },
-    projectDeleted,
+    projectDeleted: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); },
     confirmReferences: async (projectId, picked, kinds) => (await read(projectId, picked, kinds)).map(found => found !== null),
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),

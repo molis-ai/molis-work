@@ -1,4 +1,3 @@
-import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";
 import { renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -32,7 +31,7 @@ const restoreWidth = readFileSync(new URL("./restore-width.js", import.meta.url)
 
 /** The session's directory preference applies before the workspace paints. */
 export function directoryWidthPreferenceScript(projectId: string, collection: "current" | "archive" | "trash"): string {
-  return projectId ? restoreWidth + "(" + jsonForScriptText(projectId) + "," + JSON.stringify(collection) + ");" : "";
+  return projectId ? restoreWidth + "(" + JSON.stringify(projectId).replaceAll("<", "\\u003c") + "," + JSON.stringify(collection) + ");" : "";
 }
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 function projectSideTabs(enabled: readonly string[], routePrefix: string, directory: PluginDirectory) {
@@ -73,6 +72,7 @@ export interface WorkbenchShellPageView extends Pick<MolisWorkWebView, "stage_re
   /** A team's space has no discussion on this computer: its page then offers none. */
   discussion?: false;
   team_composer_drafts?: true;
+  workbench_space?: "local" | "personal" | "team";
   /** The personal space while the person's first run has not ended: its first card, with the round they left part-way when there is one. */
   first_run?: import("./project-home.js").FirstRunCard;
   plugin_stages?: readonly string[];
@@ -280,6 +280,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         "data-project-id": view.project?.project_id || "",
         "data-project-title": view.project?.display_name || null,
         "data-project-plugin-revision": view.project_plugin_revision ?? null,
+        "data-workbench-space": view.workbench_space ?? null,
         "data-team-composer-drafts": view.team_composer_drafts ?? null,
         "data-desktop-shell": "true",
         "data-desktop-surface": selection.initialDesktopSurface,

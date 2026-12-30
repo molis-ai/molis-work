@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectApprovalRule } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, orderedCursor, pageSize } from "../pagination.js";
-import { number, optionalText, storedJson } from "../stored-json.js";
+import { storedJson } from "../stored-json.js";
 import type {
   GoalAcceptanceCriterion,
   GoalPolicy,
@@ -102,7 +102,7 @@ export class GoalsRepository {
     const row = this.db.prepare("SELECT * FROM boards").get() as Row | undefined;
     return row ? {
       project_id: projectId,
-      active_goal_id: optionalText(row.active_goal_id),
+      active_goal_id: nullableText(row.active_goal_id),
       created_at: text(row.created_at),
       updated_at: text(row.updated_at),
     } : null;
@@ -304,13 +304,13 @@ function mapGoal(row: Row, criteria: Row[], projectId: string): GoalRecord {
     decomposition_state: text(row.decomposition_state) as GoalRecord["decomposition_state"],
     validity_state: text(row.validity_state) as GoalRecord["validity_state"],
     fulfillment_state: text(row.fulfillment_state) as GoalRecord["fulfillment_state"],
-    trashed_at: optionalText(row.trashed_at),
-    trashed_by: optionalText(row.trashed_by),
-    archived_at: optionalText(row.archived_at),
-    archived_by: optionalText(row.archived_by),
+    trashed_at: nullableText(row.trashed_at),
+    trashed_by: nullableText(row.trashed_by),
+    archived_at: nullableText(row.archived_at),
+    archived_by: nullableText(row.archived_by),
     priority: number(row.priority),
-    accepted_by: optionalText(row.accepted_by),
-    accepted_at: optionalText(row.accepted_at),
+    accepted_by: nullableText(row.accepted_by),
+    accepted_at: nullableText(row.accepted_at),
     created_at: text(row.created_at),
     updated_at: text(row.updated_at),
     acceptance_criteria: criteria.map(mapAcceptanceCriterion),
@@ -340,7 +340,7 @@ function mapRelation(row: Row, projectId: string): GoalRelationRecord {
     reason: text(row.reason),
     created_by: text(row.created_by),
     created_at: text(row.created_at),
-    deactivated_at: optionalText(row.deactivated_at),
+    deactivated_at: nullableText(row.deactivated_at),
   };
 }
 
@@ -351,6 +351,14 @@ function json(value: unknown): string {
 
 function text(value: unknown): string {
   return value == null ? "" : String(value);
+}
+
+function nullableText(value: unknown): string | null {
+  return value == null ? null : String(value);
+}
+
+function number(value: unknown): number {
+  return Number(value ?? 0);
 }
 
 /** The policy a project has before it saves one. A leaf of its own so the Goals page can read it without loading the query service. */

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { actionSubjectKey, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionSubject, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionSubject, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, currentInvocationId, insideHandler, newCallId, withCallId, withCallIdSync, withInvocation, withInvocationSync } from "./call-scope.js";
@@ -147,7 +147,7 @@ export function noteChangedObjects(installation: string, subjects: readonly Acti
   let objects = noted.get(origin.call);
   if (!objects) noted.set(origin.call, objects = new Map());
   // A plugin writes these, so what is no object is left out rather than kept on record.
-  for (const one of subjects) if (typeof one?.kind === "string" && typeof one.id === "string" && one.kind && one.id) objects.set(actionSubjectKey(one), { kind: one.kind, id: one.id });
+  for (const one of subjects) if (typeof one?.kind === "string" && typeof one.id === "string" && one.kind && one.id) objects.set(JSON.stringify([one.kind, one.id]), { kind: one.kind, id: one.id });
 }
 
 /** `installation` is the plugin's that answers; none when the platform itself does. */

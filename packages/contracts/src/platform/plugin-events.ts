@@ -329,7 +329,9 @@ export function isValidEventTypeId(value: unknown): value is string {
   return typeof value === "string" && EVENT_TOKEN.test(value);
 }
 
-export { isPositiveSafeInteger as isValidEventTypeVersion } from "./json.js";
+export function isValidEventTypeVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
 
 export function eventTypeKey(eventTypeId: string, typeVersion: number): string {
   return `${eventTypeId}@${typeVersion}`;

@@ -1,4 +1,3 @@
-import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
@@ -266,10 +265,10 @@ export function renderHelpFirstVisitTip(options: MwHelpFirstVisitTipOptions): st
 
 /** Embeds structured resolved help topics safely inside a page for the Scheme A client controller. */
 export function renderHelpDataScript(topics: readonly MwHelpTopicData[]): string {
-  return `<script type="application/json" data-mw-help-data>${jsonForScriptText(topics)}</script>`;
+  return `<script type="application/json" data-mw-help-data>${JSON.stringify(topics).replaceAll("<", "\\u003c")}</script>`;
 }
 
 /** Embeds a plugin Manifest's raw `UiHelpDeclaration` for live locale resolution inside a plugin frame. */
 export function renderHelpDeclarationScript(declaration: UiHelpDeclaration): string {
-  return `<script type="application/json" data-mw-help-declaration>${jsonForScriptText(declaration)}</script>`;
+  return `<script type="application/json" data-mw-help-declaration>${JSON.stringify(declaration).replaceAll("<", "\\u003c")}</script>`;
 }

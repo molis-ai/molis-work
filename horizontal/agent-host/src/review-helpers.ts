@@ -421,7 +421,7 @@ export async function matchFolderGrant(permissions: UnifiedPermissionService, pr
 
 export async function matchRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
-  if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+  if (subject.kind !== "assistant" && subject.kind !== "plugin" && subject.kind !== "folder_checks") return undefined;
   // Without a working sandbox a command runs unconfined, so it is always asked: the person's lasting allows of exact commands were
   // given for sandboxed runs, and the efficient workspace tier answers only sandboxed ones (D-28, 65-0).
   if (permission.effect === "exec" && !sandboxed) return undefined;
@@ -436,13 +436,13 @@ export async function matchRuleGrant(permissions: UnifiedPermissionService, perm
 
 async function matchOneRule(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
-  if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+  if (subject.kind !== "assistant" && subject.kind !== "plugin" && subject.kind !== "folder_checks") return undefined;
   const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project;
   if (!projectId) return undefined;
-  const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: subject.pluginUuid }, project_id: projectId };
+  const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "system" }, project_id: projectId };
   const check = policyCheckFor(permission, caller);
   const decision = permissions.check(check);
-  if (decision.verdict !== "allow") return undefined;
+  if (decision.verdict !== "allow" || permission.standing_only && decision.via !== "persistent_grant") return undefined;
   const owner = decision.via === "persistent_grant"
     ? permission.mcp?.trust ? "agent.mcp-trust" : permission.mcp ? "agent.mcp-tool" : "agent.command-rule"
     : !permission.mcp && decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
@@ -640,16 +640,4 @@ export async function executeRespondOne(ctx: RespondOneContext) {
     consumed.add(input.review_id);
     return { error, receipt: ctx.receipt(input.review_id)! };
   } finally { claim.responding = false; if (!claim.unknown && claims.get(input.review_id) === claim) claims.delete(input.review_id); }
-}
-
-/** Each owner waits for its own in-flight work on close. Concurrent reads of one project share the same refresh. */
-export function reviewRefresh(pending: Map<string, Promise<void>>, closed: () => boolean, refresh: (projectId: string) => Promise<void>) {
-  return (projectId: string) => {
-    if (closed()) return Promise.resolve();
-    const previous = pending.get(projectId);
-    if (previous) return previous;
-    const work = refresh(projectId).finally(() => pending.delete(projectId));
-    pending.set(projectId, work);
-    return work;
-  };
 }

@@ -133,6 +133,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   };
   readonly sessionLifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
   readonly sessionsOf?: AgentRuntimeAdapter["sessionsOf"];
+  readonly sessionOf?: AgentRuntimeAdapter["sessionOf"];
+  readonly searchSession?: AgentRuntimeAdapter["searchSession"];
   readonly conversation?: AgentRuntimeAdapter["conversation"];
   readonly descriptor: AgentRuntimeDescriptor;
   readonly mcpLibrary?: AgentMcpLibrary;
@@ -156,6 +158,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     this.#store = new PrologueRunStore(runtime, options.now ?? (() => new Date()), options.approvals, this.#memoryUsage);
     if (runtime.sessions.lifecycle) this.sessionLifecycle = runtime.sessions.lifecycle;
     if (runtime.sessions.listOf) this.sessionsOf = runtime.sessions.listOf;
+    if (runtime.sessions.listed) this.sessionOf = runtime.sessions.listed;
+    if (runtime.sessions.search) this.searchSession = runtime.sessions.search;
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;
     if (runtime.messages) this.messages = runtime.messages;
     if (runtime.collaboration) this.collaboration = runtime.collaboration;
@@ -446,13 +450,6 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       if (control.kind === "stop" && !dispatched) throw stopNotSubmitted(error);
       throw controlFailure(error);
     }
-  }
-
-  async readWriteChecks(session: AgentSessionRef, runId: string, writeIds: string[]) {
-    const record = await this.#store.loadSession(session.session_id);
-    if (!record.runs.some(run => run.run_id === runId)) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
-    if (!this.#runtime.readWriteChecks) throw agentErrors.capability_unavailable("Write check receipts unavailable", { key: "common.error.invalid" });
-    return this.#runtime.readWriteChecks(session.session_id, runId, writeIds);
   }
 
   async readCommandOutput(

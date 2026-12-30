@@ -27,6 +27,8 @@ export interface MattersHost {
   readonly line: MattersLine;
   readonly view: { read(): MainlineViewResponse; readonly state: () => "idle" | "loading" | "error" | "ready"; refresh(): Promise<MainlineViewResponse | null>; changed(run: () => void): () => void };
   call<T = unknown>(path: string, body: Record<string, unknown>): Promise<T>;
+  /** One that says on its way how far it is. Stopped, it ends there. */
+  stream<T = unknown>(path: string, signal: AbortSignal, progress: (event: { stage: string; progress: number }) => void): Promise<T>;
   toast(message: unknown, error?: boolean): void;
   undoable(message: string, undo: () => void): void;
   openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string }): void;
@@ -38,6 +40,8 @@ export interface MattersHost {
   openPage(): boolean;
   /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
   ask(words: string, itemId: string): Promise<boolean>;
+  /** Lets a conversation of the Assistant's that stopped for the person go on, in these words, whichever one is on the page. */
+  goOn(workId: string, words: string): Promise<void>;
   putIn(itemId: string, entries?: readonly MainlineContentEntryView[]): void;
   /** Runs when anything in the project changed, whichever plugin's it is. */
   heard(run: () => void): void;

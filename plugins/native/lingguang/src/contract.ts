@@ -22,6 +22,12 @@ export interface LingguangSpark {
   readonly updated_at: string;
 }
 
+/** Reading a spark must not create a conversation or include a discussion about other sparks. */
+export interface LingguangSparkDetail {
+  readonly spark: LingguangSpark;
+  readonly discussion?: { readonly id: string; readonly count: number };
+}
+
 /** How much of the body a list row carries: its first line, cut to this many characters. The whole body is read with `get`. */
 export const LINGGUANG_SUMMARY_CHARS = 200;
 

@@ -1,5 +1,6 @@
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { cardFace, pickable, pickFooter, selectedChips, skillFace, skillKey, skillRefOf } from "../skill-cards.js";
 import { el, type ActionRef, type CharacterRequest, type FindPart } from "./common.js";
 
 function requirePart<T extends HTMLElement = HTMLElement>(q: FindPart, name: string): T {
@@ -149,7 +150,7 @@ export function characterActionClient(host: ActionHost): ActionClient {
 
 /* ───────── Skill catalog client ───────── */
 
-export interface SkillHost { q: FindPart; changed: () => void }
+export interface SkillHost { q: FindPart; prefix: string; changed: () => void }
 
 /** The Skills a Character works with (`skills`): listed for its rounds and read when the task needs one. */
 export interface SkillClient {
@@ -160,30 +161,10 @@ export interface SkillClient {
   describe(value: SkillRef[] | undefined): string;
 }
 
-interface SkillChoice { ref: SkillRef; name: string; pack: string; description: string; available: boolean }
-
-const skillKey = (ref: SkillRef): string => JSON.stringify([ref.source.plugin_id, ref.skill_id]);
-const skillRefOf = (entry: SkillCatalogEntry): SkillRef => ({ source: { kind: "plugin", plugin_id: entry.ref.source.plugin_id }, skill_id: entry.ref.skill_id });
-
-function skillChoicesOf(entries: readonly SkillCatalogEntry[], refs: readonly SkillRef[]): SkillChoice[] {
-  const found: SkillChoice[] = entries.map(entry => ({
-    ref: skillRefOf(entry), name: entry.name, pack: entry.pack.title, available: entry.availability.available,
-    description: entry.state === "off" && entry.settings_revision > 0 ? globalThis.t.text("workbench.characters.skills-off") : entry.description,
-  }));
-  for (const ref of refs) {
-    if (!found.some(row => skillKey(row.ref) === skillKey(ref))) {
-      found.push({
-        ref, name: ref.skill_id, pack: ref.source.plugin_id, available: false,
-        description: globalThis.t.text("workbench.characters.skills-kept-unavailable"),
-      });
-    }
-  }
-  return found;
-}
-
 export function characterSkillClient(host: SkillHost): SkillClient {
   const { q, changed } = host;
   const container = requirePart(q, "skills-list");
+  const chips = requirePart(q, "skill-chips");
   const status = requirePart(q, "skills-status");
   const search = requirePart<HTMLInputElement>(q, "skill-search");
   let entries: SkillCatalogEntry[] = [], refs: SkillRef[] = [], busy = false;
@@ -195,25 +176,47 @@ export function characterSkillClient(host: SkillHost): SkillClient {
   const list = (): void => {
     container.replaceChildren();
     const needle = search.value.trim().toLocaleLowerCase();
-    const shown = skillChoicesOf(entries, refs).filter(row => !needle || [row.name, row.pack, row.description].some(text => text.toLocaleLowerCase().includes(needle)));
+    const choices = new Map(entries.map(entry => [skillKey(entry.ref), entry]));
+    const names = new Map(entries.map(entry => [skillKey(entry.ref), entry.name]));
+    chips.innerHTML = selectedChips(refs, names);
+    const shown = [...choices.values()].filter(row => !needle || [row.name, row.pack.title, row.description].some(text => text.toLocaleLowerCase().includes(needle)));
     for (const row of shown) {
-      container.append(catalogCheckboxRow(
-        refs.some(ref => skillKey(ref) === skillKey(row.ref)),
-        row.available,
-        row.name + " · " + row.pack,
-        true,
-        row.description,
-        checked => { refs = refs.filter(ref => skillKey(ref) !== skillKey(row.ref)); if (checked) refs.push(row.ref); changed(); },
-      ));
+      const key = skillKey(row.ref);
+      const checked = refs.some(ref => skillKey(ref) === key);
+      const card = document.createElement("label");
+      card.className = "skill-tile";
+      const available = pickable(row);
+      const summary = !available ? globalThis.t.text(row.availability.available ? "workbench.characters.skills-off" : "workbench.characters.skills-kept-unavailable") : row.description;
+      card.innerHTML = cardFace({ ...skillFace(row), name: row.name, summary, footer: pickFooter(checked), picked: checked });
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.dataset.available = String(available);
+      input.checked = checked;
+      input.setAttribute("aria-label", row.name);
+      input.onchange = () => {
+        refs = refs.filter(ref => skillKey(ref) !== key);
+        if (input.checked) refs.push(skillRefOf(row));
+        changed();
+        list();
+        container.querySelectorAll("input")[shown.indexOf(row)]?.focus({ preventScroll: true });
+      };
+      card.append(input);
+      container.append(card);
     }
     if (!shown.length && !status.textContent) container.textContent = needle ? globalThis.t.text("workbench.roles.no-skill-found") : globalThis.t.text("workbench.characters.skills-empty");
     controls(busy);
+  };
+  chips.onclick = event => {
+    const chip = (event.target as HTMLElement).closest<HTMLElement>("[data-unpick]");
+    if (!chip || busy) return;
+    refs.splice(Number(chip.dataset.unpick), 1);
+    changed(); list(); (chips.querySelector("button") ?? search).focus();
   };
   search.oninput = list;
   const refresh = async (): Promise<void> => {
     status.textContent = globalThis.t.text("workbench.characters.loading");
     try {
-      entries = (await molisWorkRequest<{ skills: SkillCatalogEntry[] }>("/api/skills/list", { body: {}, readOnly: true })).skills;
+      entries = (await molisWorkRequest<{ skills: SkillCatalogEntry[] }>(host.prefix + "/api/skills/list", { body: {}, readOnly: true })).skills;
       status.textContent = "";
       list();
     } catch (error) {

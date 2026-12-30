@@ -5,12 +5,31 @@
 export const RISK_STYLES = `
 [data-risk=workbench] [hidden]{display:none!important}
 .rk{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding-block:32px 56px;padding-inline:var(--mw-page-insets,max(32px,calc((100% - var(--measure-stage,960px)) / 2)));background:var(--paper);color:var(--ink)}
-[data-risk-side] .rk{padding:8px 10px 48px}
+[data-risk-side] .rk{padding:14px 16px 12px;overflow-wrap:anywhere;background:transparent}
+[data-risk-side] .rk .mw-frame{min-height:100%;overflow:visible}
+[data-risk-side] .mw-frame__action{display:flex;gap:2px}
+[data-risk-side] .rk .mw-frame__footer{position:sticky;bottom:-12px;padding:10px 0 12px;border:0;background:var(--paper)}
+[data-risk-side] .rk-note{align-items:center;border:1px solid var(--control-border);border-radius:var(--r-composer);padding:4px 5px 4px 10px}
+[data-risk-side] .rk-note .mw-input{border:0;background:transparent;box-shadow:none;padding:0}
+[data-risk-side] .rk-note:focus-within{border-color:var(--control-ring)}
+[data-risk-side] .rk-note .mw-btn{border:0;border-radius:50%;background:var(--nav-hover);box-shadow:none}
+[data-risk-side] .rk .mw-frame__panel .rk-prose{margin:0;font-size:14px;line-height:1.75;color:var(--ink)}
+.rk-compact .rk-log{gap:0}
+.rk-compact .rk-log>li{position:relative;grid-template-columns:minmax(0,auto) minmax(55%,1fr);padding:0 0 14px 18px;line-height:1.65}
+.rk-compact .rk-log>li:not(:last-child)::after{content:"";position:absolute;left:5px;top:14px;bottom:-6px;border-left:1px solid var(--line)}
+.rk-compact .rk-log>li::before{content:"";position:absolute;top:8px;left:2px;width:6px;height:6px;border-radius:50%;background:var(--muted)}
+.rk-compact .rk-log>li:first-child::before{background:var(--green)}
+.rk-compact time{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.rk-compact .rk-log>li>span{white-space:pre-wrap}
+[data-risk-side] .rk .mw-frame__header .mw-frame__heading{flex:1;min-width:8ch}
+[data-risk-side] .rk .mw-frame__heading h2{white-space:normal;line-height:1.45;font-size:1.35em;overflow-wrap:anywhere}
+[data-risk-side] .rk>.mw-empty:only-child{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:safe center;text-align:center;gap:12px}
+[data-risk-side] .rk>.mw-empty:only-child :is(h2,p){margin:0;line-height:1.6;text-wrap:pretty}
 .rk-back{margin-bottom:4px}
 .rk .mw-frame{height:auto;background:transparent}
 .rk .mw-frame__header{padding:8px 0 16px;align-items:center}
 .rk .mw-frame__panel{overflow:visible;padding:0}
-[data-risk-side] .rk .mw-frame__header{padding:4px 0 8px;gap:8px}
+[data-risk-side] .rk .mw-frame__header{padding:0 0 12px;gap:8px;flex-wrap:wrap}
 .rk-muted{color:var(--muted);font-size:var(--type-body-size,13px);margin:4px 0}
 .rk-loading{margin:8px 0}
 .rk-label{display:block;color:var(--muted);font-size:var(--type-note-size,12px);font-weight:var(--weight-control);margin:0 0 4px}
@@ -45,8 +64,20 @@ export const RISK_STYLES = `
 .rk-side{grid-area:side}
 .rk-col{display:flex;flex-direction:column;gap:24px;min-width:0}
 .rk-compact{display:flex;flex-direction:column;gap:16px}
-.rk-chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.rk-kv{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
+.rk-chead{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;color:var(--muted);font-size:var(--type-note-size,12px)}
+[data-risk-side] .rk :is(.mw-btn,.mw-toggle){--control-h:var(--compact-h);min-height:var(--compact-h)}
+[data-risk-side] .rk .mw-btn--icon-only,[data-risk-side] .rk .mw-toggle-group .mw-toggle{min-width:var(--compact-h)}
+.rk-chead .mw-btn[data-rk-value=impact]{flex-direction:row-reverse;border:0;background:none;box-shadow:none;padding-inline:0;font-weight:var(--weight-body);color:var(--muted)}
+.rk-chead .mw-btn[data-rk-value=impact]:hover{color:var(--ink)}
+.rk-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(114px,100%),1fr));gap:8px 10px;padding:14px 0;border-block:1px solid var(--line);align-items:center;position:relative}
+.rk-shortcuts>.rk-sec{grid-column:1/-1}
+.rk-shortcuts:empty,.rk-schedule:empty{display:none}
+.rk-shortcuts>.rk-anchor,.rk-schedule .rk-anchor{position:static}
+.rk-shortcuts>.rk-anchor>.rk-pop,.rk-schedule .rk-pop{left:0;top:100%;width:100%;min-width:0}
+[data-risk-side] .rk .rk-shortcuts .mw-btn--ghost,[data-risk-side] .rk .mw-frame__action .mw-btn{background:transparent;border:0;box-shadow:none;color:var(--ink-soft)}
+[data-risk-side] .rk .rk-shortcuts .mw-btn--ghost{justify-content:flex-start;padding-inline:3px;gap:7px;white-space:normal;text-align:start;overflow-wrap:anywhere;min-width:0}
+[data-risk-side] .rk .rk-shortcuts .mw-btn--ghost:hover,[data-risk-side] .rk .mw-frame__action .mw-btn:hover{background:var(--nav-hover)}
+[data-risk-side] .rk .rk-status-btn{background:var(--nav-hover);border:0;box-shadow:none}
 .rk-sec{display:flex;flex-direction:column;gap:8px}
 .rk-sec__head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
 .rk-prose{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
@@ -106,6 +137,6 @@ export const RISK_STYLES = `
 @container plugin-stage (max-width:959px){.rk-two{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"facts" "main" "side"}}
 @container plugin-stage (max-width:760px){.rk{padding-block:16px 48px;padding-inline:var(--mw-page-insets,16px)}}
 @container plugin-stage (max-width:600px){.rk-form .mw-toggle-group{height:auto;flex-wrap:wrap}
-.rk-form .mw-toggle-group .mw-toggle{min-width:44px;min-height:44px}
+.rk-form .mw-toggle-group .mw-toggle{min-width:var(--compact-h);min-height:var(--compact-h)}
 .rk-form__row{grid-template-columns:minmax(0,1fr)}}
 `;

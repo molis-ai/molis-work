@@ -3,7 +3,7 @@ import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent-host-memory.js";
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
 import type { AgentCreateSessionRequest, AgentSessionOwner, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
-import type { AgentToolActivity, AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
+import type { AgentToolActivity, AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput } from "./agent-host-run-view.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputDraft, AgentOriginalInputRef } from "./agent-inputs.js";
 
@@ -400,6 +400,25 @@ export interface AgentSessionLifecycleCapability {
 /** What ending a conversation stopped: the cells it cancelled (none when nothing was unfinished). */
 export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
+/** An input of a conversation, by the session it was sent in: a round that goes on in a later session still answers this one. */
+export interface AgentSaidInput { session_id: string; kind: "original" | "supplement"; input_id: string }
+
+/** A conversation as its record has it (`AgentRuntimeAdapter.sessionsOf`). */
+export interface AgentSessionRecord { owner: AgentSessionOwner; session_id: string; title: string; changed_at: string; archived?: true }
+
+/** One message in a conversation that holds words looked for (`AgentRuntimeAdapter.searchSession`), whole. */
+export interface AgentFoundPassage {
+  /** The session these words were said in: an earlier one of the conversation's where it went on in a fresh session. */
+  session_id: string;
+  run_id: string;
+  who: "person" | "ai";
+  /** The input it is; for the AI's, every one its round answers: what began it and what was added to it. For an owner that keeps some of the person's back. */
+  inputs: readonly AgentSaidInput[];
+  /** When the person sent it; for the AI's, when its round began. */
+  at: string;
+  text: string;
+}
+
 export interface AgentRuntimeAdapter {
   /** Trusted Host commit scope through the runtime's asynchronous preparation; never an Agent payload. */
   withEffect?<T>(control: AgentMemoryExecutionControl, operation: () => Promise<T>): Promise<T>;
@@ -435,10 +454,18 @@ export interface AgentRuntimeAdapter {
    */
   unsettledBelow?(session: AgentSessionRef): Promise<readonly string[]>;
   /**
-   * The conversations this installation began for this person in this project, newest change first, by the record kept of each and not by its rounds:
+   * The conversations these installations began, each for its person in its project, newest change first, by the record kept of each and not by its rounds:
    * neither a sub-task's nor a part handed to a role nor a single call of the plugin's is among them. `damaged`: how many records could not be read well enough to say whose they are.
    */
-  sessionsOf?(owner: AgentSessionOwner): Promise<{ sessions: ReadonlyArray<{ session_id: string; title: string; changed_at: string; archived?: true } | { session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
+  sessionsOf?(...owners: AgentSessionOwner[]): Promise<{ sessions: ReadonlyArray<AgentSessionRecord | { owner: AgentSessionOwner; session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
+  /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept; null where the record of one of them cannot be read. */
+  sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] | null } | undefined>;
+  /**
+   * The words of one conversation of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
+   * Not what the platform or another AI put before the model, nor its thinking or its tools, nor what a branch carried over. Read-only. `stop` is
+   * asked between rounds: true ends the search there, and it was not looked through. `unread`: some of it could not be read, which is not the same as holding nothing.
+   */
+  searchSession?(owner: AgentSessionOwner, search: { text: string; session_id: string; stop?: () => boolean }): Promise<{ passages: AgentFoundPassage[]; unread: boolean; stopped: boolean }>;
   /** True while the original start, recovery or publication still owns this session's transition. */
   sessionTransitionPending?(session: AgentSessionRef): boolean;
   /** The project's work under way, when this Runtime keeps it. */
@@ -454,12 +481,12 @@ export interface AgentRuntimeAdapter {
   readonly conversationBoard?: import("./agent-host-runtime.js").AgentConversationBoardCapability;
   /** Each conversation's goal, step pause and sessions (agent-conversations); absent where the runtime keeps none. */
   readonly conversation?: import("./agent-conversations.js").AgentConversationCapability;
+  /** The person's checks and hooks by project folder (115-3); absent where the runtime runs none. */
+  readonly checks?: import("./agent-host-checks.js").AgentChecksCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
   control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer): Promise<void>;
-  /** Verified checks of the requested writes in this round. An unreadable receipt is omitted. */
-  readWriteChecks?(session: AgentSessionRef, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput(
     session: AgentSessionRef,
     ref: AgentCommandOutputRef,

@@ -206,17 +206,18 @@ const parts = Symbol("model dispatch");
 
 /**
  * A model port calls beforeDispatch at send. A port with further checks (the Host, then Prologue) takes the same
- * check and notification apart: it can recheck during setup and after the answer without reporting a send.
+ * check and notification apart: it can recheck during setup and after the answer without reporting a send. `fence` is what such a port
+ * asks at the transport itself (`assertDispatchCurrent`); called whole, it stands between the two.
  */
-export function modelDispatch(check: () => Promise<Fence>, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch): () => Promise<Fence>;
+export function modelDispatch(check: () => Promise<Fence>, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch, fence?: () => void): () => Promise<Fence>;
 
-export function modelDispatch(check: () => void | Promise<void>, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch): () => Promise<void>;
+export function modelDispatch(check: () => void | Promise<void>, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch, fence?: () => void): () => Promise<void>;
 
-export function modelDispatch(check: Check, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch): Check {
-  const submitted = () => { materials?.inline(); sent(); };
+export function modelDispatch(check: Check, sent: Sent, select?: SelectPrompt, materials?: MaterialDispatch, fence?: () => void): Check {
+  const submitted = () => { fence?.(); materials?.inline(); sent(); };
   return Object.assign(async () => {
-    const fence = await check();
-    if (typeof fence === "function") return () => { requireSynchronous(fence()); submitted(); };
+    const checked = await check();
+    if (typeof checked === "function") return () => { requireSynchronous(checked()); submitted(); };
     submitted();
   }, { [parts]: { check, sent, select, materials } });
 }

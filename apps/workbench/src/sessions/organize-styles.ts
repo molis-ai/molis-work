@@ -47,13 +47,13 @@ dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680
   dialog.sessions-organizer .mw-form__footer{padding-bottom:12px}
 }
 @media(pointer:coarse),(max-width:480px){
-  dialog.sessions-organizer :is(.mw-btn,.so-keep,.so-choose label,.mw-dialog__close){min-height:44px;min-width:44px}
-  dialog.sessions-organizer .mw-form__footer .mw-btn:not(.mw-btn--icon-only){min-height:44px}
+  dialog.sessions-organizer :is(.mw-btn,.so-keep,.so-choose label,.mw-dialog__close){min-height:var(--compact-h);min-width:var(--compact-h)}
+  dialog.sessions-organizer .mw-form__footer .mw-btn:not(.mw-btn--icon-only){min-height:var(--compact-h)}
   dialog.sessions-organizer .so-item{gap:0}
   dialog.sessions-organizer .so-keep{margin-left:-9px}
 }
 /* Resume and saved notes sit on the page, outside the top-layer dialog. */
-@container plugin-stage (max-width:480px){.so-open.mw-btn{min-height:44px;min-width:44px}}
+@container plugin-stage (max-width:480px){.so-open.mw-btn{min-height:var(--compact-h);min-width:var(--compact-h)}}
 @media(pointer:coarse){
   .so-open.mw-btn{min-height:44px;min-width:44px}
   .so-allow a[href]{display:inline-flex;align-items:center;min-height:44px}

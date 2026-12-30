@@ -70,7 +70,12 @@ async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     )
 }
 
-async fn keys(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+async fn keys(
+    req: &Request,
+    db: &D1Database,
+    space: &str,
+    team: Option<&Team>,
+) -> ApiResult<Value> {
     let value = query(req, &["namespace", "after"])?;
     let namespace = string(&value, "namespace", super::policy::NAMESPACE_BYTES)?;
     let after = if value["after"].is_null() {
@@ -79,8 +84,8 @@ async fn keys(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
         string(&value, "after", 500)?
     };
     policy_store::require_selection(db, space, namespace, None).await?;
-    let rows=db.prepare("SELECT p.key,h.revision AS currentRevision,COUNT(DISTINCT p.revision) AS versions,MAX(p.retained_at) AS retainedAt FROM (SELECT space,namespace,key,revision,retained_at FROM sync_history_pins UNION SELECT r.space,r.namespace,r.key,r.revision,MAX(e.created_at,r.retained_until-2592000000) AS retained_at FROM sync_version_retention r JOIN sync_events e ON e.space=r.space AND e.namespace=r.namespace AND e.key=r.key AND e.revision=r.revision WHERE r.retained_until>unixepoch()*1000) p JOIN sync_heads h ON h.space=p.space AND h.namespace=p.namespace AND h.key=p.key WHERE p.space=? AND p.namespace=? AND p.key>? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) GROUP BY p.key ORDER BY p.key LIMIT 21")
-        .bind(&[space.into(),namespace.into(),after.into()])?.all().await?.results::<Value>()?;
+    let rows=db.prepare("SELECT p.key,h.revision AS currentRevision,COUNT(DISTINCT p.revision) AS versions,MAX(p.retained_at) AS retainedAt FROM (SELECT space,namespace,key,revision,retained_at FROM sync_history_pins UNION SELECT r.space,r.namespace,r.key,r.revision,MAX(e.created_at,r.retained_until-2592000000) AS retained_at FROM sync_version_retention r JOIN sync_events e ON e.space=r.space AND e.namespace=r.namespace AND e.key=r.key AND e.revision=r.revision WHERE r.retained_until>unixepoch()*1000) p JOIN sync_heads h ON h.space=p.space AND h.namespace=p.namespace AND h.key=p.key WHERE p.space=?1 AND p.namespace=?2 AND p.key>?3 AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) AND (?4 IS NULL OR json_extract(?4,'$.live.'||json_quote(CASE WHEN p.namespace=?5 THEN json_extract(p.key,'$[0]') ELSE p.key END))=1) GROUP BY p.key ORDER BY p.key LIMIT 21")
+        .bind(&[space.into(),namespace.into(),after.into(),super::projects::visible(team,db).await?,team_assets::GUIDANCE.into()])?.all().await?.results::<Value>()?;
     Ok(
         json!({"items":rows.iter().take(20).collect::<Vec<_>>(),"more":rows.len()>20,"next":rows.get(19).map(|row|row["key"].clone())}),
     )
@@ -142,8 +147,9 @@ async fn pin(
         string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
     );
-    if team.is_some() {
-        team_assets::collection(namespace)?;
+    if let Some(team) = team {
+        team.check_key(db, namespace, key, super::projects::MANAGE, true)
+            .await?;
     }
     let (revision, policy) = (
         integer(&value, "revision")?,
@@ -186,8 +192,9 @@ async fn restore(
         string(&value, "key", 500)?,
         string(&value, "operationId", 150)?,
     );
-    if team.is_some() {
-        team_assets::collection(namespace)?;
+    if let Some(team) = team {
+        team.check_key(db, namespace, key, super::projects::MANAGE, true)
+            .await?;
     }
     let (source, base) = (
         integer(&value, "sourceRevision")?,
@@ -241,6 +248,8 @@ async fn purge(
     );
     if let Some(team) = team {
         team_assets::validate_purge(team, namespace)?;
+        team.check_key(db, namespace, key, super::projects::MANAGE, true)
+            .await?;
     }
     let (source, base) = (
         integer(&value, "sourceRevision")?,
@@ -270,9 +279,23 @@ pub(crate) async fn handle(
     team: Option<&Team>,
 ) -> ApiResult<Response> {
     let url = req.url()?;
+    if let Some(team) = team
+        && req.method() == Method::Get
+        && matches!(url.path(), "/v1/history" | "/v1/history/version")
+    {
+        let v = query(req, &["namespace", "key"])?;
+        team.check_key(
+            db,
+            string(&v, "namespace", super::policy::NAMESPACE_BYTES)?,
+            string(&v, "key", 500)?,
+            super::projects::VIEW,
+            false,
+        )
+        .await?;
+    }
     let mut value = match (req.method(), url.path()) {
         (Method::Get, "/v1/history") => list(req, db, space).await,
-        (Method::Get, "/v1/history/keys") => keys(req, db, space).await,
+        (Method::Get, "/v1/history/keys") => keys(req, db, space, team).await,
         (Method::Get, "/v1/history/version") => inspect(req, db, space).await,
         (Method::Post, "/v1/history/archive") => archive(req, db, space, limit, team).await,
         (Method::Post, "/v1/history/pin") => pin(req, db, space, team).await,

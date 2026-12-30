@@ -1,4 +1,4 @@
-import type { UiPageNetwork, UiPageWorkspaces, UiPageReviews, UiPluginClientHost, UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageMemory, UiPageNetwork, UiPageWorkspaces, UiPageReviews, UiPluginClientHost, UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CodingHost } from "./main/helpers.js";
 import { mountCoding } from "./main/mount.js";
 import { renderCodingSettings } from "./settings/document.js";
@@ -11,7 +11,7 @@ import { boardActions, drawTasks, paintBoard, type OpenedStages } from "./task-l
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side" | "recordSelected"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "checksCard" | "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side" | "recordSelected"> {
   readonly root: HTMLElement;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -31,6 +31,7 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
   readonly invokeAction: CodingHost["invokeAction"];
   readonly reviews: UiPageReviews<Element>;
   readonly network: UiPageNetwork<Element>;
+  readonly memory: UiPageMemory<Element>;
   readonly view: CodingHost["view"];
   readonly drafts: CodingHost["drafts"];
   readonly returns: CodingHost["returns"];
@@ -57,7 +58,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });
   mountCoding({ ...lent, onRefresh: host.onRefresh, runs: host.runs, boards: host.boards, messages: host.messages, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); },
-    showReviews, showNetwork: (element, session) => host.network.show(element, session),
+    showReviews, showNetwork: (element, session) => host.network.show(element, session), checksCard: host.checksCard, showKept: (element, about) => host.memory.show(element, about),
     addWorkspace: () => host.workspaces.add(),
     readInstructions: () => host.workspaces.readInstructions(),
     invokeAction: host.invokeAction,

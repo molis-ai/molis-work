@@ -50,7 +50,7 @@ test("a merged duplicate is in no view, and undo after a restart brings it back 
   const paused = await service.page(person(), { filter: { states: ["disabled"] } });
   assert.deepEqual([paused.items, paused.total], [[], { kind: "exact", value: 0 }], "nor among what is switched off");
   assert.deepEqual((await service.exportPackage(person(), ["project-a"])).entries.map(entry => entry.text), [KEPT]);
-  assert.deepEqual((await service.recall(person(), {})).items.map(item => item.memory_id), [kept]);
+  assert.deepEqual((await service.recall(person(), { card_id: "unfiled" })).items.map(item => item.memory_id), [kept]);
   await assert.rejects(service.history(person(), twin), { code: "memory.not_found" });
   await assert.rejects(service.change(person("enable-twin"), { action: "enable", memory_id: twin }), { code: "memory.not_found" });
   assert.equal((await f.merge(service, [kept, twin])).merged, 0);

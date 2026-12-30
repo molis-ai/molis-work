@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { act, assistantInput, backTo, browsers, colleague, connect, decided, discussion, fold, highlighted, homes, loseAnswer, near, noteForm, noteSave, noteText, noticeButton, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, ready, reload, said, saveDrafts, seek, side, tap, view, wheel } from "./fixtures/discussion-page.js";
+import { pressSideTool } from "./fixtures/workbench-bar.js";
+import { act, assistantInput, backTo, browsers, colleague, connect, decided, discussion, highlighted, homes, loseAnswer, near, noteForm, noteSave, noteText, noticeButton, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, ready, reload, said, saveDrafts, seek, side, tap, view, wheel } from "./fixtures/discussion-page.js";
 import { untilPasses } from "./fixtures/until-passes.js";
 
 test("IM-13 switching languages keeps the same discussion, words and unsent draft at three widths and both themes", { timeout: 150_000 }, async t => {
@@ -52,9 +53,42 @@ test("IM-13 switching languages keeps the same discussion, words and unsent draf
   }
 });
 
-test("CUI-11: a file beside a folded discussion does not acknowledge messages the person could not see", { timeout: 90_000 }, async t => {
+test("IM-13 solo decisions lead back to the original without obscuring names or losing the draft", { timeout: 120_000 }, async t => {
   const page = await discussion(t);
-  // Leave room for both blocks. In a short window opening Files can already fold the discussion.
+  await page.viewport(1180, 840);
+  const original = "周一上午九点，八箱样品统一从 B 区 16 号门入场。";
+  const decision = "八箱样品周一 9 点从 B 区 16 号门入场。";
+  const draft = "我会提前十分钟到。";
+  const { source, saved } = await page.evaluate<{ source: string; saved: string }>(`(async () => {
+    const { message } = await imRequest(roomPath + "/messages", { body: { client_id: crypto.randomUUID(), body: ${JSON.stringify(original)} } });
+    const { message: saved } = await imRequest(roomPath + "/conclusions", { body: { client_id: crypto.randomUUID(), body: ${JSON.stringify(decision)}, open: false, source_ids: [message.id] } });
+    return { source: message.id, saved: saved.id };
+  })()`);
+  await reload(page);
+  const jump = `[data-featured="${saved}"] [data-discussion-act="decision-source-${source}"]`;
+  await page.wait(`document.querySelector('${jump}')?.checkVisibility() && ${said(side, source)}?.checkVisibility()`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const pane = document.querySelector('[data-discussion-pane]'), original = ${said(side, source)};
+    const meta = original.querySelector('.mw-disc-msg-head');
+    const time = meta.querySelector('.mw-disc-msg-time').getBoundingClientRect(), actions = meta.querySelector('.mw-disc-msg-acts').getBoundingClientRect();
+    return [pane.innerText.split(${JSON.stringify(decision)}).length - 1, original.querySelector('.mw-disc-msg-body').innerText,
+      meta.querySelector('.mw-disc-msg-author').checkVisibility(), meta.querySelector('.mw-avatar').checkVisibility(),
+      time.right <= actions.left, document.querySelector('${jump}').getBoundingClientRect().bottom <= original.getBoundingClientRect().top];
+  })()`), [1, original, false, false, true, true]);
+  await page.fill(railInput, draft);
+  await page.click(jump);
+  await page.wait(`${highlighted(side)} === '${source}'`);
+  await page.click("[data-discussion-back]");
+  await page.wait(`document.activeElement === document.querySelector('${jump}')`);
+  await pressSideTool(page, "files");
+  await page.wait("document.querySelector('[data-side-body=files]')?.checkVisibility() && !document.querySelector('[data-discussion-pane]').checkVisibility()");
+  await pressSideTool(page, "discussion");
+  await page.wait(`document.querySelector('${jump}')?.checkVisibility()`);
+  assert.equal(await page.evaluate("discussionDraft()"), draft);
+});
+
+test("CUI-11: switching to a file does not acknowledge messages the person could not see", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, mobile: false, deviceScaleFactor: 1 });
   await page.evaluate(`(async () => {
     const {message} = await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(), body:'Arrived during reading'}});
@@ -75,13 +109,12 @@ test("CUI-11: a file beside a folded discussion does not acknowledge messages th
     globalThis.loadingRoom = openDiscussion();
     await started.promise;
   })()`);
-  const toggle = "[data-side-block=discussion] [data-side-fold]";
-  await page.wait("document.querySelector('[data-side-block=files]:not([data-folded])')?.checkVisibility() && document.querySelector('[data-discussion-pane]').checkVisibility()");
-  await page.click(toggle);
+  await page.wait("!document.querySelector('[data-side-block=files]').checkVisibility() && document.querySelector('[data-discussion-pane]').checkVisibility()");
+  await pressSideTool(page, "files");
   await page.wait("document.querySelector('[data-side-block=files]').checkVisibility() && !document.querySelector('[data-discussion-pane]').checkVisibility()");
   await page.evaluate("hold.resolve(); loadingRoom");
   assert.deepEqual(await page.evaluate("acknowledged"), []);
-  await page.click(toggle);
+  await pressSideTool(page, "discussion");
   await page.wait("document.querySelector('[data-discussion-pane]').checkVisibility() && acknowledged.length === 1");
   assert.deepEqual(await page.evaluate("acknowledged"), [await page.evaluate("sourceId")]);
 });
@@ -508,9 +541,9 @@ test("IM-09 opening an object from the discussion and folding the discussion mea
   await page.evaluate(`(window.sameWindow = true, ${opener}.click())`);
   await page.wait("[...document.querySelectorAll('[role=tab][aria-selected=true]')].some(n => n.textContent.includes('Release scope')) && document.querySelector('iframe:is([title=Goals],[title=目标])')?.checkVisibility()", { timeoutMs: 20_000 });
   assert.ok(await page.evaluate("window.sameWindow === true"), "the original opens beside the discussion, in this window");
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`document.querySelector('${side}').checkVisibility()`);
   await pause(page, 200);
   const after = await view(page, side);
@@ -764,11 +797,22 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
 
 test("IM-01 a message says the day it was written unless that is today, and does so once the day is over", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
-  const [old] = kim.say(["three days ago"], null, before), [today] = kim.say(["just now"], null, now);
+  const [old] = kim.say(["three days ago"], null, before), [today, again] = kim.say(["just now", "more from Kim"], null, now);
   await page.evaluate("openDiscussion()");
   const shown = (id: string) => `document.querySelector('${side} > [data-message="${id}"] .mw-disc-msg-time')?.textContent`;
   await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'time')`);
   assert.ok(await page.evaluate(`${shown(old!)} === format.date('${before.toISOString()}', 'datetime')`));
+  const next = `${side} > [data-message="${again}"]`;
+  await page.wait(`document.querySelector('${next}')?.checkVisibility()`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const row = document.querySelector('${next}');
+    return [row.querySelector('.mw-disc-msg-time').checkVisibility(), row.querySelector('[data-discussion-act=more]').offsetHeight,
+      row.querySelector('.mw-disc-msg-body').innerText, document.querySelector('${side} > [data-message="${today}"] .mw-disc-msg-time').checkVisibility()];
+  })()`), [false, 28, "more from Kim", true]);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.mw-disc-write > .mw-btn')].filter(el => el.checkVisibility()).map(el => el.offsetHeight)"), [28, 28]);
+  await page.click(next + " [data-discussion-act=more]");
+  await page.wait(`document.querySelector('${next} .notice-menu')?.checkVisibility()`);
+  await press(page, "Escape");
   // The page stays open into the next day.
   await page.evaluate("(() => { const Real = Date; globalThis.Date = class extends Real { constructor(...at) { super(...(at.length ? at : [Real.now() + 864e5])); } }; })()");
   await page.evaluate(`document.querySelector('${side} > [data-message="${today}"] [data-discussion-act=quote]').focus()`);

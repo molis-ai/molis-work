@@ -1,4 +1,4 @@
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isSearchEntriesSource, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, ACTION_ERROR_TEXT_KEYS, ActionError, isSearchEntriesSource, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -124,6 +124,7 @@ export interface RuntimeSyncOwner {
 }
 
 export interface LocalSyncRegistration extends SyncRegistration {
+  workProduct?(key: string, value: unknown): ReturnType<NonNullable<RuntimeSyncCollection["workProduct"]>>;
   settingsRevision?(): string | null;
   readLocalePacks?(): PluginTextReader | null;
   /** Present on partition-scoped runtime registrations so project lifecycle checks only query partitions mounted here. */
@@ -170,6 +171,13 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
   const homeScoped = byScope.size === 1 && byScope.has("null");
   return {
     selection, title: identity.collection.title,
+    ...(identity.workProduct ? {
+      workProduct(key: string, value: unknown) {
+        const current = scope(key);
+        if (current.projectId !== PERSONAL_SPACE_PROJECT_ID || !current.binding.workProduct) throw invalidSyncScope();
+        return current.binding.workProduct(readRuntimeSyncValue(current, value));
+      },
+    } : {}),
     readLocalePacks: () => owners.find(row => row.binding.available())?.readLocalePacks?.() ?? null,
     ...(homeScoped ? {} : { coversProject: (projectId: string) => byScope.has(JSON.stringify(projectId)) }),
     settingsRevision() {
@@ -271,6 +279,8 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
 
 export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: HostAuthorizationAccess & HostHomeParts & HostPluginReach, withCatalog: LocalWebCatalogRunner, readCatalog?: import("./personal-sync.js").SyncCatalogReader): SpaceWebSurface {
   server.withSyncCatalog = withCatalog;
+  server.discoverWorkbench = authorize =>
+    discoverRuntimeSyncCollections(home, ensureStorageSpace(home).spaceId, host, withCatalog, authorize, true);
   server.readSyncCatalog = readCatalog;
   server.discoverSync = Object.assign((authorize: () => void) =>
     discoverRuntimeSyncCollections(home, ensureStorageSpace(home).spaceId, host, withCatalog, authorize),
@@ -282,10 +292,10 @@ const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitio
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
 export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: HostAuthorizationAccess & HostHomeParts & HostPluginReach,
-  withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
+  withCatalog: LocalWebCatalogRunner, authorize: () => void, workbenchOnly = false): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);
-  if (space.kind !== "personal" || space.spaceId !== spaceId) throw new ActionError("actions.forbidden", "Sync discovery requires the current personal space", { text_key: "common.error.sync-personal-required" });
+  if (space.kind !== (workbenchOnly ? "team" : "personal") || space.spaceId !== spaceId) throw new ActionError("actions.forbidden", "Sync discovery requires the current personal space", { text_key: "common.error.sync-personal-required" });
   const grouped = new Map<string, RuntimeSyncOwner[]>();
   type SyncPlatform = { readonly supervisor: PluginHostLifecycle; readonly runtime: { get(id: string): PluginInstanceRecord } };
   const isolate = async (partition_id: string | null, plugin_id: string | null, run: () => Promise<void>) => {
@@ -319,7 +329,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
       });
     }
   };
-  await isolate(null, SHELF_PLUGIN_ID, async () => {
+  if (!workbenchOnly) await isolate(null, SHELF_PLUGIN_ID, async () => {
     if (!host.shelf) return;
     await host.shelf.ready();
     const shelf = host.shelf;
@@ -335,6 +345,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   const installed = new Map(partitions ? readHomePluginInstallations(home, { availableOnly: true })
     .map(({ manifest }) => [manifest.plugin_uuid, manifest] as const) : []);
   for (const project of [...projects.values()].sort((a, b) => a.project_id.localeCompare(b.project_id))) {
+    if (workbenchOnly && project.project_id !== PERSONAL_SPACE_PROJECT_ID) continue;
     await isolate(project.project_id, null, async () => {
       authorize();
       const current = await withCatalog({ homeDirectory: home }, catalog => activeProjects(catalog).get(project.project_id));
@@ -388,7 +399,9 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
     });
   }
   authorize();
-  return [...grouped.values()].map(owners => runtimeSyncRegistration(home, spaceId, owners, authorize));
+  return [...grouped.values()].filter(owners => !workbenchOnly || owners.every(row =>
+    row.projectId === PERSONAL_SPACE_PROJECT_ID && (row.binding.collection.tracking || row.binding.collection.aggregates) && !!row.binding.workProduct))
+    .map(owners => runtimeSyncRegistration(home, spaceId, owners, authorize));
 }
 
 /** Explicit copy authority, separate from account sync opt-in. Callers obtain it from the current copy preview/confirmation. */

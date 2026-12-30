@@ -1,5 +1,5 @@
 import { directorySurface, readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
-import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
+import { KIT_SETTINGS_SECTION } from "../../platform-settings-registry.js";
 import { platformSearchRows } from "../../client-directory.js";
 import { snapSplitRatio, splitRatioRange, TAB_SPLIT_RATIO } from "../../tab-split-drop.js";
 import {
@@ -43,9 +43,9 @@ export { placeLayoutMenu };
 
 export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace["sidePane"]) {
   // A plugin whose only place is a side view (the directory's `side`) opens there: the right side is a pane of this workspace.
-  const openInSide = (plugin: string, item?: string, title?: string) => {
+  const openInSide = (plugin: string, item?: string, title?: string, page?: number) => {
     const key = placeOf(plugin)?.side;
-    if (key) pane()?.open(key, item ? { item, title } : null);
+    if (key) pane()?.open(key, item ? { item, title, ...(page && { page }) } : null);
     return Boolean(key);
   };
   // An open that names an item of a plugin with an item side view (`opens_items`) lands in that view first, unless it comes from
@@ -412,7 +412,6 @@ function buildTabWorkspaceCore(
     Boolean(
       document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(plugin) + '"]' + UNAVAILABLE_STAGE),
     );
-  const capabilityCoverSections = new Set(KIT_SETTINGS_SECTIONS);
   const watchers = createWorkspacePersistenceAndWatchers(() => workspace, saved);
 
   const ops: TabOps = withLayout(
@@ -514,7 +513,7 @@ function buildTabWorkspaceCore(
     tabMenuAnchor: null,
     activeCoverOpener: () =>
       workspace.state.exclusive === "settings" &&
-      capabilityCoverSections.has(String(workspace.coverPlace || "").split(" ")[0])
+      workspace.coverPlace.split(" ", 1)[0] === KIT_SETTINGS_SECTION
         ? "capabilities"
         : workspace.state.exclusive,
     saveRecords: watchers.saveRecords,

@@ -93,7 +93,7 @@ export interface PlacementHost {
   projectTitle: string;
   itemTabs?: string[];
   openItem: OpenItem;
-  openPluginRecord(plugin: string, id: string): void;
+  openPluginRecord(plugin: string, id: string, page?: number): void;
   openItemView?(plugin: string, view?: string): void;
   closeItem?(plugin: string, id: string): void;
   /** Publishing from the personal space, where this page is it. */
@@ -208,8 +208,6 @@ export interface Tab {
   pinned?: boolean;
   groupId?: string;
   collapsed?: boolean;
-  /** A block of the right side folded to its name. */
-  folded?: true;
 }
 export interface Group {
   id: string;
@@ -286,7 +284,6 @@ export interface SideOps {
   syncSide(state: SideState, views: SideView[], keep: (tab: Tab) => boolean): void;
   openSide(state: SideState, key: string, views?: SideView[]): Tab | null;
   touchSide(state: SideState, key: string): Tab | null;
-  foldSide(state: SideState, key: string, folded: boolean): Tab | null;
   closeSide(state: SideState, id: string): ClosedTab | null;
   reopenSide(state: SideState, record: ClosedTab): Tab | null;
   setSideOpen(state: SideState, open: boolean): void;
@@ -449,7 +446,7 @@ export interface Workspace {
   readonly shellCollapse: Set<string>;
   readonly collapsePluginStage: (plugin: string) => void;
   cancelRecordJump: (() => void) | null;
-  readonly openInSide: (plugin: string, item?: string, title?: string) => boolean;
+  readonly openInSide: (plugin: string, item?: string, title?: string, page?: number) => boolean;
   readonly setMobileView: TabHost["setMobileView"];
   readonly searchRowOf: (plugin: string) => string[] | null;
   readonly openItemInSide: (plugin: string, item: string, title?: string, origin?: string) => boolean;

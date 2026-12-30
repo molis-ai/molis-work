@@ -23,7 +23,7 @@ async function pairedHome(t: TestContext, expires_at?: string) {
   const query = () => client.invoke(reader, memoryActions.pairs, { spaces: ["*"] });
   const initial = await query(); assert.equal(initial.pairs.length, 1);
   const ledger = openMemoryLedger({ homeDirectory: home.home }); t.after(() => ledger.close());
-  const recall = () => home.web.post<MemoryRecallResponse>("/api/memory/recall", { query: "周报", limit: 10 });
+  const recall = () => home.web.post<MemoryRecallResponse>("/api/memory/recall", { card_id: "unfiled", limit: 10 });
   return { home, a, recall, client, reader, query, initial, ledger };
 }
 

@@ -224,6 +224,26 @@ export async function importMemoryPackage(
             const mark = ports.operations.find(child, `disabled:${target.entry.memory_id}`);
             if (mark) ports.operations.committed(child, mark, { memory_id: updated.memory_id, version: updated.version });
             ports.ledger.addRevision(updated.memory_id, { version: updated.version, change: "edited", by: memoryActor(caller), at: stamp.at });
+            ports.ledger.saveChange({
+              change_id: `change-${child.operation_id}:disabled:${updated.memory_id}`,
+              operation_id: child.operation_id,
+              applied_version: updated.version,
+              actor_id: caller.actor_id,
+              kind: "disabled",
+              memory_id: updated.memory_id,
+              spaces: target.meta.spaces,
+              memory_kind: target.meta.kind,
+              character_id: target.meta.character_id,
+              text: updated.text,
+              by: memoryActor(caller),
+              rule: null,
+              reason: null,
+              work: caller.work ?? null,
+              at: stamp.at,
+              undoable: false,
+              state: "active",
+              undo: null,
+            });
           });
         }
       }

@@ -5,9 +5,11 @@ import { toastFailure } from "../browser-utils.js";
 import { clearReload, offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
 import { displayedLanguage, frameEnvironment, openingFrameLanguage } from "./appearance.js";
 import { pageNetwork } from "./agent-network.js";
+import { pageMemory } from "./memory-kept.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
 import { pageLetter } from "./letter.js";
+import { pageChecksCard } from "./checks-card.js";
 import { pageSendCard } from "./send-card.js";
 import { closedPermissionNotice } from "./closed-notice.js";
 import { pageDialogs } from "./dialogs.js";
@@ -142,9 +144,9 @@ interface MessageRouterDeps {
     interactionGate: ReturnType<typeof createFrameInteractionGate>; dragOut: ReturnType<typeof dragOutLeave>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
     placement: ReturnType<typeof pagePlacement>; presentation: ReturnType<typeof pagePresentation>;
     embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
-    modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>;
+    modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>; memory: ReturnType<typeof pageMemory>;
     surfaceSlot: ReturnType<typeof pageSurfaceSlots>; returns: ReturnType<typeof pageReturns>;
-    connectionNeed: ReturnType<typeof pageConnectionNeed>; letter: ReturnType<typeof pageLetter>; sendCard: ReturnType<typeof pageSendCard>; packageInstall: ReturnType<typeof pagePackageInstall>;
+    connectionNeed: ReturnType<typeof pageConnectionNeed>; letter: ReturnType<typeof pageLetter>; sendCard: ReturnType<typeof pageSendCard>; checksCard: ReturnType<typeof pageChecksCard>; packageInstall: ReturnType<typeof pagePackageInstall>;
     refresh: { subscribe(active: boolean): void; setVisible(shown: boolean): void; invalidate(target?: Parameters<ReturnType<typeof pageRefreshTransport>["invalidate"]>[0]): void };
     connectionSlot: ReturnType<typeof pageConnectionSlot>; pickFile: ReturnType<typeof pageFilePicker>; voice: ReturnType<typeof pageVoice>;
     pickMaterials: ReturnType<typeof pageMaterialsPicker>; pickSkill: ReturnType<typeof pageSkillPicks>;
@@ -227,6 +229,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "surface-slot-open" || message.type === "surface-slot-layout" || message.type === "surface-slot-close") { h.surfaceSlot(message); return; }
     if (message.type === "review-show" || message.type === "review-layout" || message.type === "review-close") { void h.reviews(message); return; }
     if (message.type === "agent-network-show" || message.type === "agent-network-layout" || message.type === "agent-network-close") { void h.network(message); return; }
+    if (message.type === "memory-kept-show" || message.type === "memory-kept-layout" || message.type === "memory-kept-close") { void h.memory(message); return; }
     if (message.type === "open-behind") {
       if (scope.visible && typeof message.itemId === "string" && message.itemId.length <= 1000 && typeof message.title === "string") {
         focusPaneOf(host, root); host.openBehind?.(pack.id, message.itemId, message.title.slice(0, 1000));
@@ -239,6 +242,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "letter-open" || message.type === "letter-update" || message.type === "letter-layout" || message.type === "letter-close") { h.letter(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { h.connectionNeed(message); return; }
     if (message.type === "send-card-open" || message.type === "send-card-layout" || message.type === "send-card-close") { h.sendCard(message); return; }
+    if (message.type === "checks-card-open" || message.type === "checks-card-layout" || message.type === "checks-card-close") { h.checksCard(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") { h.packageInstall(message); return; }
     if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { h.returns.receive(message); return; }
     if (message.type === "refresh-subscribe") { d.setChildSubscribed(message.active); return; }
@@ -382,6 +386,7 @@ function createFrameHandlers(ctx: {
   const modal = pageModal(scope, frame, visible);
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible, !staticFrame && !slot && !task && !host.side && (!mount || mount.target_slot_id === "workbench.main"));
   const network = pageNetwork(port, scope, root, frame, grant.page_id, route, host, visible);
+  const memory = pageMemory(port, scope, root, frame, grant.page_id, pack.plugin_id, route, host, visible);
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
   let childSubscribed = false, slotsSubscribed = false;
   const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
@@ -390,6 +395,7 @@ function createFrameHandlers(ctx: {
   const connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   const letter = pageLetter(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   const sendCard = pageSendCard(port, scope, areas, grant.page_id, route, uiText.text, owner);
+  const checksCard = pageChecksCard(port, scope, areas, grant.page_id, route, pack.plugin_id);
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
@@ -409,7 +415,7 @@ function createFrameHandlers(ctx: {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
       contextMessage, toolbar, drafts, navigation, pageMessage, interactionGate, output, dragOut, makeIntake, makeNew, placement,
-      presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, letter, sendCard, packageInstall, refresh,
+      presentation, embed, workspaces, modal, reviews, network, memory, surfaceSlot, returns, connectionNeed, letter, sendCard, checksCard, packageInstall, refresh,
       connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
     },
@@ -503,7 +509,7 @@ export async function mountFrame(
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame,
       mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; }, ...(refused ? { refused } : {}),
     });
-    const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.network.sync(); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
+    const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.network.sync(); handlers.memory.sync(); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
     const stateChanges = environment.observeState(state);
     scope.whenVisible(() => { state(); handlers.navigation.focus(); return state; });
     const fail = (error: Error) => { settleSlow(); if (own) setSurfaceState(root, "failed"); readyReject(error); };

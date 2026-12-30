@@ -21,7 +21,7 @@ test("MEM-16 only an answer that came back is a use, once for each piece of work
   const saved = await service.write({ ...caller, operation_id: "seed" }, { kind: "convention", text: "Release notes go in CHANGELOG.md" });
   assert.ok(saved.memory); const id = saved.memory.memory_id;
   for (const state of ["prepared", "not-dispatched", "dispatched-or-unknown"] as const) service.settleUses(receipt(state, [id]));
-  await service.recall(caller, { query: "Release notes" });
+  await service.recall(caller, { card_id: "unfiled" });
   assert.deepEqual([ledger.lastUse(id), memoryUses(env.home)], [null, []], "prepared, refused, unanswered or only handed out: not used");
   service.settleUses(receipt("response-observed", [id]));
   const observed = ledger.lastUse(id);

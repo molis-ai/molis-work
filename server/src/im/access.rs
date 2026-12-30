@@ -7,6 +7,7 @@ use wasm_bindgen::JsValue;
 use worker::*;
 
 pub(super) const READ: &str = "work.im.read";
+pub(super) const POSITION: &str = "read-position";
 pub(super) const POST: &str = "work.im.post";
 pub(super) const MANAGE: &str = "work.im.share.manage";
 
@@ -170,6 +171,7 @@ pub(super) async fn catalog_member(
     auth: &Credentials,
     user: &User,
     tenant: &str,
+    project: &str,
     capability: &str,
 ) -> ApiResult<Member> {
     let method = if capability == READ {
@@ -187,10 +189,22 @@ pub(super) async fn catalog_member(
     )
     .await?;
     team.grant(READ)?;
+    let minimum = match capability {
+        MANAGE => crate::sync::projects::MANAGE,
+        POST => crate::sync::projects::EDIT,
+        _ => crate::sync::projects::VIEW,
+    };
+    require(
+        team.level(&env.d1("DB")?, project, false).await? >= minimum,
+        403,
+        "TEAM_PROJECT_DENIED",
+    )?;
     let read_only = team.read_only() || !crate::write_mode::writable(env)?;
     if capability != READ {
         team.access.observe("im.write");
-        team.grant(capability)?;
+        if capability != POSITION {
+            team.grant(capability)?;
+        }
         crate::write_mode::require_write(env)?;
         require(!read_only, 409, "TEAM_SYNC_READ_ONLY")?;
     }

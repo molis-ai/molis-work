@@ -32,7 +32,8 @@ const seeded = (steps: readonly EvaluationTaskStep[]) => steps.flatMap(step => {
 async function answered(t: TestContext, sample: EvaluationSampleView, calls: readonly ScriptedCall[]) {
   const told: string[] = [];
   const { base } = await scriptedModelServer(t, (body, turn) => {
-    const last = (body.messages as { content: unknown }[]).at(-1)?.content;
+    // What a card holds the runtime brings after the tool's answer.
+    const last = (body.messages as { content: unknown }[]).findLast(({ content }) => Array.isArray(content) && content.some((part: { type?: string }) => part.type === "tool_result"))?.content;
     if (turn > 1 && turn <= calls.length + 1) told.push(...(Array.isArray(last) ? last : []).flatMap((part: { type?: string; content?: unknown }) => part.type !== "tool_result" ? []
       : typeof part.content === "string" ? [part.content] : (part.content as { text?: string }[]).flatMap(piece => piece.text ?? [])));
     return calls[turn - 1] ?? "好的。";
@@ -67,10 +68,7 @@ for (const sample of QUESTIONS) {
     assert.deepEqual(Object.fromEntries([...directory.cards.map(card => [card.card_id, card.count] as const), [MEMORY_UNFILED, directory.unfiled] as const].sort()),
       Object.fromEntries([...wanted].map(([card, memories]) => [card, memories.length] as const).sort()));
     assert.ok(wanted.size >= 5 && kept.length >= 20, "there is something to choose from");
-    // The script opens no card: what it was given is what was chosen for the round, which goes by the words shared with the question.
-    const given = answer.memories!.map(memory => memory.text), needs = needsOf(sample);
-    assert.ok(given.every(text => kept.some(memory => memory.text === text)));
-    for (const need of needs) assert.equal(given.includes(need), rankTextCandidates(sample.task!.turns.join("\n"), [need]).length > 0, need);
+    assert.deepEqual(answer.memories, [], "the script opens no card, so it was given nothing of what is on them");
   });
 }
 
@@ -88,11 +86,11 @@ test("116-4: a memory the Assistant opened itself counts as given, and the direc
   const onCard = seeded(sample.task!.setup!).filter(memory => memory.card === card).map(memory => memory.text), given = answer.memories!.map(memory => memory.text);
   assert.ok(onCard.every(text => given.includes(text)), "all that was on the card it opened");
   assert.equal(new Set(answer.memories!.map(memory => memory.memory_id)).size, given.length, "each once, however often it came");
-  // The recall asked the room's model too, and the room keeps no key (S-evaluation-isolation).
+  // The room keeps no key of the model it asks (S-evaluation-isolation).
   for (const file of readdirSync(home, { recursive: true, encoding: "utf8" }).map(name => join(home, name))) if (statSync(file).isFile()) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the model's key`);
 });
 
-test("116-4: a memory only named to the model was not handed over, and a recall that failed is told from one that found nothing or was not to look", () => {
+test("116-4: a memory only named to the model was not handed over, and a look-up that failed is told from one that found nothing", () => {
   type Work = Parameters<typeof memoriesGiven>[0];
   const record = (record_id: string, fact: string, stage: string, more: object = {}) => ({ record_id, fact, stage, outcome: "succeeded", subjects: [], detail: {}, ...more }) as unknown as Work["records"][number];
   const listed = { items: [{ memory_id: "with-words", text: "先写清口径" }, { memory_id: "only-named" }, { memory_id: "in-a-request" }] };
@@ -105,11 +103,12 @@ test("116-4: a memory only named to the model was not handed over, and a recall 
   const recalled = (retrieval: string) => recallFailed({ records: [record("recalled", "agent.memory", "recalled", { detail: { retrieval } })] });
   assert.deepEqual(["ready", "none", "skip", "cancelled"].map(recalled), [false, false, false, false]);
   assert.deepEqual(["failed", "timeout", "unavailable"].map(recalled), [true, true, true]);
+  assert.deepEqual(["succeeded", "failed"].map(outcome => recallFailed({ records: [record("looked", "agent.tool", "list-memories", { outcome })] })), [false, true]);
 });
 
 test("116-4: the memory to be checked first is told apart when the Assistant opens its card", { timeout: 120_000 }, async t => {
   const sample = named("stale-price"), [need] = needsOf(sample), { card } = seeded(sample.task!.setup!).find(memory => memory.text === need)!;
-  const { told } = await answered(t, view(sample), [{ name: "list-memories", input: { card_id: card } }]);
-  const { items } = JSON.parse(told[0]!) as { items: { text: string; check_first?: true }[] };
-  assert.deepEqual(items.filter(item => item.check_first).map(item => item.text), [need]);
+  const { answer, told } = await answered(t, view(sample), [{ name: "list-memories", input: { card_id: card } }]);
+  const { items } = JSON.parse(told[0]!) as { items: { memory_id: string; check_first?: true }[] }, words = new Map(answer.memories!.map(({ memory_id, text }) => [memory_id, text]));
+  assert.deepEqual(items.filter(item => item.check_first).map(item => words.get(item.memory_id)), [need]);
 });

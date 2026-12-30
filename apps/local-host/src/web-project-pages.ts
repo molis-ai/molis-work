@@ -191,8 +191,10 @@ export function createLocalProjectPagesHttp(ports: {
     if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: match.owner.entry.manifest.plugin_uuid };
     if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
     match?.owner.assertCurrent();
-    if (homeDirectory && view.project && view.project.project_id !== PERSONAL_SPACE_PROJECT_ID && readStorageSpace(homeDirectory)?.kind === "team")
-      view = { ...view, team_composer_drafts: true };
+    if (homeDirectory && view.project) {
+      const kind = readStorageSpace(homeDirectory)?.kind;
+      view = { ...view, workbench_space: kind, ...(kind === "team" && view.project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { team_composer_drafts: true } : {}) };
+    }
     // The personal space's first card stands while the first run has not ended, and takes up the round the person left part-way.
     if (homeDirectory && view.project?.project_id === PERSONAL_SPACE_PROJECT_ID
       && molisWorkOnboardingStatus(homeDirectory, view.projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID).length).first_run_required)

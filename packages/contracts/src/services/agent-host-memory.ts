@@ -144,8 +144,20 @@ export interface AgentMemoryCandidateEntry {
   created_at_ms: number;
 }
 
-/** A memory the Host chose for one run, by the Prologue scope and owner it lives in. */
-export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number }
+/** A memory the Host chose for one run, by the Prologue scope and owner it lives in. `always`: every round is given it, so it is this round's own and not one an earlier round opened. */
+export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number; always?: true }
+/** Those given again because an earlier round of the conversation opened them. */
+export const carriedMemories = ({ pinned }: { readonly pinned: readonly AgentPinnedMemory[] }): string[] => pinned.flatMap(one => one.always ? [] : [one.memory_id]);
+
+/**
+ * The cards with something a Run may read here, for it to open the ones its work is about: what each is called and when to open it, never what is
+ * on it. Said as the round opens, as data (S-13).
+ */
+export interface AgentMemoryDirectory {
+  cards: Array<{ card_id: string; category: string; name: string; open_when: string }>;
+  /** Some of what may be read here is on no card. */
+  unfiled: boolean;
+}
 
 /** App-owned reading recipe. Selection, current authorization and final token accounting belong to the SDK. */
 export interface AgentRecalledMemory {
@@ -156,22 +168,22 @@ export interface AgentRecalledMemory {
   spaces: string[];
   /** The Character carrying this Run: what is kept for that Character alone is read by it and by no other. */
   character_id?: string;
-  /** What the conversation opened in an earlier round and may still be read: given again as each of its rounds starts, in the words it has now. */
+  /** What every round is given by the person's choice, then what the conversation opened in an earlier round: those that may still be read, in the words they have now. */
   pinned: AgentPinnedMemory[];
+  /** What the person kept out of this conversation as the Run began (本次对话不用): never handed over in it. What they keep out later is for the next Run. */
+  skipped?: string[];
+  /** Absent where nothing may be read, or the person keeps memories from coming up by themselves: the AI still opens what they name. */
+  directory?: AgentMemoryDirectory;
+  /** What is kept could not be read as the Run began, so it is told of no card. It may still look. */
+  unread?: true;
   consumer: string;
   /** The plugin whose piece of work this Run of the Assistant's does: its answer goes there, so it is given only what both of them may have. */
   for_plugin?: string;
   current_scene: string;
   scopes: Array<{ scope: "user" | "project" | "character"; owner: string }>;
-  task: boolean;
-  /** The caller's complete opening search query, when supplied. */
-  task_text?: string;
-  skip: boolean;
-  budget_tokens?: number;
-  budget_chars?: number;
   /** Trusted applicability facts, independently of model/search query input. */
   facts?: { plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }> };
-  /** The namespaces this Run reads (`null`: entries without one), narrowing its opening recall and in-Run expansion. */
+  /** The namespaces this Run reads (`null`: entries without one), at its opening and as it opens cards. */
   namespaces?: Array<string | null>;
   /** Host display provenance, persisted with the attempt and never sent as model input. */
   usage?: { title: string; work_id?: string };
@@ -309,6 +321,8 @@ export interface AgentMemoryCaller {
   plugin_id?: string | null;
   /** `AgentRecalledMemory.for_plugin`. */
   for_plugin?: string;
+  /** `AgentRecalledMemory.skipped`: present on a Run's own calls, also when it is none. */
+  skipped?: readonly string[];
   person?: boolean;
   session_id?: string;
   current_scene?: string;

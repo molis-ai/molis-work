@@ -262,7 +262,7 @@ export const homeDockUse: JudgmentUse = {
   subject_kinds: [], option_source: "subject-offers",
 };
 /** Home's place in the lists of where rules are used, as this caller reads it. */
-const homeSlotTitle = (caller: ActionCallContext): string => modelReadsAction(caller) ? homeDockUse.title : readWorkbenchText(HOME_DOCK_TITLE_KEY);
+const homeSlotTitle = (caller: ActionCallContext): string => modelReadsAction(caller) ? homeDockUse.title : readWorkbenchText(HOME_DOCK_TITLE_KEY, caller.locale);
 const HOME_JUDGE_PERMISSIONS = ["home:read", "model:invoke"];
 
 const define = <O>() => <const S extends ActionSchema>(id: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,

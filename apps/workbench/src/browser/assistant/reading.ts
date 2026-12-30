@@ -53,8 +53,8 @@ function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
   if (item.state === "started") return waiting ? "waiting" : "running";
   if (item.state === "unknown") return "unknown";
   if (item.reason === "declined") return "declined";
-  // It never began: the round was over first.
-  if (item.reason === "interrupted") return "not-run";
+  // It never began: the round was over first, or the platform stopped it for the person to say which goes first, which the round shows under its reply.
+  if (item.reason === "interrupted" || item.error_code === "mainline.subject_in_use") return "not-run";
   return item.error_code === "CANCELLED" ? "stopped" : "failed";
 }
 
@@ -144,10 +144,11 @@ const saidByMemoryStep = (round: Round, item: AssistantActivity) => item.verb ==
 function memoryStep(round: Round): ReadingStep[] {
   const { used = [], omitted = [], uncertain = [], unverified, recording_error } = round.memories_used ?? {};
   if (!(used.length || omitted.length || uncertain.length || unverified || recording_error)) return [];
-  // Each opens beside the conversation, where it can be changed or forgotten.
+  // Those it was given are drawn there once the line is opened, and changed or forgotten there (`memory/looked.ts`); any other opens beside the conversation.
   const line = (item: AssistantRoundMemory) => `<p class="assistant-activity assistant-memory"><span class="assistant-memory-scope">${escapeHtml(memoryPlace(item.spaces))}</span><button type="button" class="assistant-memory-open" data-memory-open="${escapeHtml(item.memory_id)}">${escapeHtml(item.content_changed ? say("workbench.assistant-process.memory-updated-old-text-hidden") : item.text)}</button></p>`;
+  const changed = used.flatMap(one => one.content_changed ? [one.memory_id] : []);
   const note = (key: string) => `<p class="assistant-memory-omitted">${escapeHtml(say(key))}</p>`;
-  const detail = used.map(line).join("") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
+  const detail = (used.length ? `<div class="memory-looked" data-memory-looked="${escapeHtml(used.map(one => one.memory_id).join(" "))}"${changed.length ? ` data-memory-changed="${escapeHtml(changed.join(" "))}"` : ""}></div>` : "") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
     + (recording_error ? note("workbench.assistant-process.turn-reference-not-saved") : "")
     + (omitted.length ? note(omitted.every(item => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count") + omitted.map(line).join("") : "");
   const name = (used.length || !uncertain.length && !unverified ? say("workbench.assistant-process.provided-n-n", { n: used.length }) : say("workbench.assistant-process.memory-list.bare")) + (omitted.length ? " · " + say("workbench.assistant-process.n-left-out", { n: omitted.length }) : "");

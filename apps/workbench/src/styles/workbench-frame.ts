@@ -103,12 +103,14 @@ ${STAGE} {
   & .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
   & .tab-workspace[data-split] .tab-item{pointer-events:auto}
 }
-${PANE}>.tab-strip{flex:none;height:46px;margin:0;padding:0 10px}
-${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
-/* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
-${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
-${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
-${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
+${PANE} {
+  &>.tab-strip{flex:none;height:46px;margin:0;padding:0 10px}
+  &:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
+  /* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
+  &[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
+  &:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
+  &:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
+}
 ${STAGE} {
   & .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
   & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
@@ -122,16 +124,18 @@ ${STAGE} {
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
-${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
-${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
-${PAGE} .workbench-directory>.assistant-directory{padding-bottom:var(--out)}
-@media not (forced-colors:active){${PAGE} .workbench-directory>*{scrollbar-width:none}}
-${PAGE} .workbench-directory>[hidden]{display:none}
-${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
-${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px var(--foot) 0;z-index:6;background:none;cursor:col-resize}
-${PAGE} [data-directory="open"]>.tree-resizer{display:block}
-${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
-${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
+${PAGE} {
+  & .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
+  & .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
+  & .workbench-directory>.assistant-directory{padding-bottom:var(--out)}
+  @media not (forced-colors:active){& .workbench-directory>*{scrollbar-width:none}}
+  & .workbench-directory>[hidden]{display:none}
+  & [data-directory="open"]>.workbench-directory{display:flex}
+  & .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px var(--foot) 0;z-index:6;background:none;cursor:col-resize}
+  & [data-directory="open"]>.tree-resizer{display:block}
+  & .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
+  & .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
+}
 /* A single page and the input share the window axis. Real splits own their column. */
 ${PAGE}{--work-line-width:min(680px,100vw - var(--work-line-sides,432px))}
 ${STAGE} ${SHEET_BODY}{
@@ -158,16 +162,18 @@ ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border
 ${PAGE} .settings-directory>.desktop-directory-panel{flex:none;overflow:visible}
 `)();
 const SHEET_1 = /* @__PURE__ */ (() => `${PAGE} .settings-directory .settings-scope-switch{margin:0 0 8px -8px;width:calc(100% + 8px)}
-${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6px}
-${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
-${PAGE} .settings-directory .settings-directory-group{margin:0;padding:14px 0 0;color:var(--ink);font-size:13px;font-weight:var(--weight-title,600);line-height:28px;letter-spacing:0;text-transform:none}
-${PAGE} .settings-directory .mw-dir-row{position:relative;overflow:visible;display:inline-flex;align-items:center;width:auto;max-width:100%;height:auto;min-height:26px;margin:0;padding:0;border:0;border-radius:5px;background:none;box-shadow:none;color:var(--muted);transition:color ${HOVER}}
-${PAGE} .settings-directory .settings-directory-group~.mw-dir-row{margin-inline-start:12px;max-width:calc(100% - 12px)}
-${PAGE} .settings-directory .mw-dir-row[hidden]{display:none}
-${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
-${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
-${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected){font-weight:var(--weight-control,500)}
-${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
+${PAGE} .settings-directory {
+  & .settings-nav-filter{margin-left:-8px;padding:0 0 6px}
+  & .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
+  & .settings-directory-group{margin:0;padding:14px 0 0;color:var(--ink);font-size:13px;font-weight:var(--weight-title,600);line-height:28px;letter-spacing:0;text-transform:none}
+  & .mw-dir-row{position:relative;overflow:visible;display:inline-flex;align-items:center;width:auto;max-width:100%;height:auto;min-height:26px;margin:0;padding:0;border:0;border-radius:5px;background:none;box-shadow:none;color:var(--muted);transition:color ${HOVER}}
+  & .settings-directory-group~.mw-dir-row{margin-inline-start:12px;max-width:calc(100% - 12px)}
+  & .mw-dir-row[hidden]{display:none}
+  & .mw-dir-row *{color:inherit;font-weight:inherit}
+  & .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
+  & .mw-dir-row:is([aria-current],.is-selected){font-weight:var(--weight-control,500)}
+  & .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
+}
 /* Only the first draw of the project list cascades. Later arrivals keep their place. */
 ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
 @media (prefers-reduced-motion:no-preference){
@@ -199,9 +205,11 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
 ${PAGE} .mw-side-column>.mw-side-block{--paper:var(--popover);--rail:color-mix(in srgb,var(--ink) 5%,var(--popover));--wash:var(--rail)}
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
-${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
-${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) var(--work-line-width) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
-${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px var(--capsule-pad) 10px}
+${BAR} {
+  & :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
+  & .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) var(--work-line-width) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
+  & .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px var(--capsule-pad) 10px}
+}
 /* What waits to be published stands before the others, so none of them moves when it comes or goes. */
 ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-move) var(--ease-quint)}
 @keyframes publish-circle{from{opacity:0;transform:scale(.6)}}
@@ -215,49 +223,51 @@ ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-cont
 .side-tools-menu{position:fixed;inset:auto;margin:0}
 .side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
-${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0;display:flex;align-items:end;container:work-input / inline-size}
-${BAR} .work-line-input{position:relative;flex:1;min-width:0}
-${BAR} .work-line-paper{position:absolute;inset:0;z-index:-1;border-radius:inherit;transform-origin:right center;pointer-events:none}
-/* Both controls share the original grid track. The send key stays put as the left edge of the input moves. */
-${BAR} .mw-return-bar{
-  flex:none;margin:0 10px 8px 0;
-  & .mw-return-bar__actions{transition:opacity ${HOVER},translate var(--dur-move) var(--ease-quint),clip-path var(--dur-move) var(--ease-quint);clip-path:inset(0 round 24px)}
-  & [data-return-bar-back] svg{transition:translate ${HOVER}}
-  & [data-return-bar-back]:hover svg{translate:-2px}
-  &[inert]{position:absolute;left:0;bottom:0;visibility:hidden;pointer-events:none}
-  &[inert] .mw-return-bar__paper{transform:scaleX(0)}
-  &[inert] .mw-return-bar__actions{opacity:0;translate:-8px;clip-path:inset(0 100% 0 0 round 24px)}
-}
-@container work-input (max-width:520px){
-  ${BAR} .mw-return-bar [data-return-bar-back]{padding-inline:10px 8px;gap:4px}
-  ${BAR} .mw-return-bar [data-slot=button-label]{display:none}
-}
-@container work-input (366px <= width <= 520px){
-  ${BAR} .mw-return-bar [data-return-bar-back]::after{content:attr(data-return-short)}
-}
-@container work-input (max-width:420px){
-  ${BAR} .mw-return-bar{margin-right:6px}
-}
-@container work-input (width < 366px){
-  ${BAR} .mw-return-bar [data-return-bar-back]{width:44px;padding:0}
-}
-/* Keep the full row of touch targets even when the split send leaves no room for the words. */
-@container work-input (width < 345px){
-  ${BAR} .mw-return-bar{margin-bottom:6px}
-  ${BAR} .mw-return-bar__actions{flex-direction:column}
-  ${BAR} .mw-return-bar__actions > .mw-btn{border-radius:22px}
-  ${BAR} .mw-return-bar [data-return-bar-stay]{padding:0}
-  ${BAR} .mw-return-bar [data-return-bar-stay]::before{left:15px;top:0;width:14px;height:1px}
-}
-@container mw-composer (width < 298px){
-  ${BAR} .mw-return-bar:not([inert]) + .work-line-input .assistant-composer .mw-composer__box:not(:has(.mw-composer__to)){
-    > .mw-composer__text{grid-area:5 / 1 / 6 / -1;padding:0 8px}
-    &:has(.mw-composer__more) > .mw-composer__text{grid-column-end:-2}
-    .mw-composer__more{grid-area:5 / -2;justify-self:end}
+${BAR} {
+  & .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0;display:flex;align-items:end;container:work-input / inline-size}
+  & .work-line-input{position:relative;flex:1;min-width:0}
+  & .work-line-paper{position:absolute;inset:0;z-index:-1;border-radius:inherit;transform-origin:right center;pointer-events:none}
+  /* Both controls share the original grid track. The send key stays put as the left edge of the input moves. */
+  & .mw-return-bar{
+    flex:none;margin:0 10px 8px 0;
+    & .mw-return-bar__actions{transition:opacity ${HOVER},translate var(--dur-move) var(--ease-quint),clip-path var(--dur-move) var(--ease-quint);clip-path:inset(0 round 24px)}
+    & [data-return-bar-back] svg{transition:translate ${HOVER}}
+    & [data-return-bar-back]:hover svg{translate:-2px}
+    &[inert]{position:absolute;left:0;bottom:0;visibility:hidden;pointer-events:none}
+    &[inert] .mw-return-bar__paper{transform:scaleX(0)}
+    &[inert] .mw-return-bar__actions{opacity:0;translate:-8px;clip-path:inset(0 100% 0 0 round 24px)}
   }
+  @container work-input (max-width:520px){
+    & .mw-return-bar [data-return-bar-back]{padding-inline:10px 8px;gap:4px}
+    & .mw-return-bar [data-slot=button-label]{display:none}
+  }
+  @container work-input (366px <= width <= 520px){
+    & .mw-return-bar [data-return-bar-back]::after{content:attr(data-return-short)}
+  }
+  @container work-input (max-width:420px){
+    & .mw-return-bar{margin-right:6px}
+  }
+  @container work-input (width < 366px){
+    & .mw-return-bar [data-return-bar-back]{width:44px;padding:0}
+  }
+  /* Keep the full row of touch targets even when the split send leaves no room for the words. */
+  @container work-input (width < 345px){
+    & .mw-return-bar{margin-bottom:6px}
+    & .mw-return-bar__actions{flex-direction:column}
+    & .mw-return-bar__actions > .mw-btn{border-radius:22px}
+    & .mw-return-bar [data-return-bar-stay]{padding:0}
+    & .mw-return-bar [data-return-bar-stay]::before{left:15px;top:0;width:14px;height:1px}
+  }
+  @container mw-composer (width < 298px){
+    & .mw-return-bar:not([inert]) + .work-line-input .assistant-composer .mw-composer__box:not(:has(.mw-composer__to)){
+      > .mw-composer__text{grid-area:5 / 1 / 6 / -1;padding:0 8px}
+      &:has(.mw-composer__more) > .mw-composer__text{grid-column-end:-2}
+      .mw-composer__more{grid-area:5 / -2;justify-self:end}
+    }
+  }
+  @media (max-width:600px),(pointer:coarse){& .mw-return-bar{margin-bottom:6px}}
+  @media (prefers-reduced-motion:reduce){& .mw-return-bar [data-return-bar-back]:hover svg{translate:none}}
 }
-@media (max-width:600px),(pointer:coarse){${BAR} .mw-return-bar{margin-bottom:6px}}
-@media (prefers-reduced-motion:reduce){${BAR} .mw-return-bar [data-return-bar-back]:hover svg{translate:none}}
 /* With no anchor positioning, keep the conversation key beside the state circle. A fixed offset
    from the right would put it on top of Stop when the delivery menu appears. */
 ${BAR} [data-assistant-island]{--capsule-state:calc(2 * var(--capsule-h) + var(--capsule-gap));--capsule-key:var(--capsule-h)}

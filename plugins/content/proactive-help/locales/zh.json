@@ -3,7 +3,7 @@
   "owner": "569ebb10-0571-4056-bce1-dae6dae761fd",
   "locale": "zh",
   "messages": {
-    "proactive-help.directory.name": "主动帮手",
+    "proactive-help.directory.name": "主动帮手的技能",
     "proactive-help.directory.summary": "打开项目后看一遍手上的事，只说值得说的：快到的日子还缺什么、等太久的、两边对不上的、可以交给工具做的。每条都带依据。",
     "proactive-help.skill.notice.name": "看看有什么值得说",
     "proactive-help.skill.notice.description": "从几个角度看一遍手上的工作，找出变化和联系，逐条核对来源，只说几件听了会改变做法的事。",

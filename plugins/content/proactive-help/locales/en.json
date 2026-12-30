@@ -3,7 +3,7 @@
   "owner": "569ebb10-0571-4056-bce1-dae6dae761fd",
   "locale": "en",
   "messages": {
-    "proactive-help.directory.name": "Proactive help",
+    "proactive-help.directory.name": "Skills for proactive help",
     "proactive-help.directory.summary": "Looks over your work after you open a project and brings up only what matters: what a coming date still needs, what has waited too long, what doesn’t match, and what a tool could do for you. Every point shows its source.",
     "proactive-help.skill.notice.name": "Notice what matters",
     "proactive-help.skill.notice.description": "Look over current work from several sides, find what changed and what hangs together, check each finding against its source, and bring up only the few things that would change what you do.",

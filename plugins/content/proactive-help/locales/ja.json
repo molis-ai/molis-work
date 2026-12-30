@@ -3,7 +3,7 @@
   "owner": "569ebb10-0571-4056-bce1-dae6dae761fd",
   "locale": "ja",
   "messages": {
-    "proactive-help.directory.name": "先回りの手伝い",
+    "proactive-help.directory.name": "先回りの手伝いのスキル",
     "proactive-help.directory.summary": "プロジェクトを開いたあとに作業を見渡し、伝える価値のあることだけを知らせます。近い予定に足りないもの、待ちすぎているもの、食い違い、ツールに任せられる作業など。どれにも出典がつきます。",
     "proactive-help.skill.notice.name": "気づきを伝える",
     "proactive-help.skill.notice.description": "進行中の作業をいくつかの視点で見渡し、変化とつながりを見つけ、出典を確かめたうえで、行動が変わることだけを伝えます。",

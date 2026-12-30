@@ -38,7 +38,7 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const actor = "web-user", priorDay = "2026-12-10T07:59:00.000Z", today = "2026-12-10T08:01:00.000Z";
   const receipts = new Map<string, Pick<AgentRunView, "phase"> & Partial<Pick<AgentRunView, "usage" | "ended_at">>>();
-  const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
+  const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.has(run_id) ? { frozen: {}, ...receipts.get(run_id) as object } : undefined }) };
   const service = new AssistantService(store, { personalSpace, host: async () => host as never,
     authority: async () => { throw new Error("usage is a read"); }, timeZone: "America/Los_Angeles" }, actor, () => new Date(today));
   t.after(() => { service.continuations.close(); store.close(); });
@@ -118,7 +118,7 @@ test("usage ledger follows shared field provenance when coverage is omitted and 
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const actor = "web-user", ended_at = "2026-12-12T12:00:00.000Z";
   const receipts = new Map<string, Pick<AgentRunView, "phase"> & Partial<Pick<AgentRunView, "usage" | "ended_at">>>();
-  const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
+  const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.has(run_id) ? { frozen: {}, ...receipts.get(run_id) as object } : undefined }) };
   const service = new AssistantService(store, { personalSpace, host: async () => host as never,
     authority: async () => { throw new Error("usage is a read"); }, timeZone: "UTC" }, actor, () => new Date(ended_at));
   t.after(() => { service.continuations.close(); store.close(); });

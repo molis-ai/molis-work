@@ -175,7 +175,7 @@ export async function observeBrowserSurface(round: BrowserSurfaceRound, kind: Ho
   const state = round.page.snapshot();
   const looking = readWorkbenchText("workbench.assistant-process.browser-look.started");
   round.mark(state.origin ? `${looking} · ${state.origin}` : looking, null);
-  if (!state.origin && kind !== "screenshot") return encoder.encode("The side-panel browser is on a blank page. To open a site, use navigate in surface-act with this observation and the full HTTP or HTTPS URL. The site opens after the person confirms.");
+  if (!state.origin && kind !== "screenshot") return encoder.encode("The side-panel browser is on a blank page. To open a site, use navigate in surface-act with this observation and the full HTTP or HTTPS URL. Where the person has to agree first, it opens once they do.");
   if (kind === "screenshot") { const bytes = await screenshot(round, session); session.assertCurrent(); return bytes; }
   if (kind === "window-metadata") return textObservation(reference, JSON.stringify({ site: state.origin, title: state.title, viewport: state.viewport, loading: state.loading, popup: state.popup_depth > 0 }));
   if (kind === "dom") {
@@ -183,9 +183,13 @@ export async function observeBrowserSurface(round: BrowserSurfaceRound, kind: Ho
     return textObservation(reference, `Page: ${capture.title}\nSite: ${capture.origin}\n\n${capture.text}`);
   }
   const outline = await round.nodes.observe(generation, session.assertCurrent); session.assertCurrent();
+  // Said in words, since a model that is given no picture has nothing else to see it by.
+  const past = outline.wide > outline.vw + 1 ? [`The page is ${outline.wide} wide and runs past the right edge of the screen.`] : [];
+  const outside = outline.outside.slice(0, ELEMENT_PREVIEW_LIMIT).map(({ role, name }) => `${role} ${JSON.stringify(cutWithEllipsis(name || "unnamed", 80))}`);
+  if (outside.length) past.push(`Past the right edge, where nobody sees it without scrolling sideways: ${outside.join(", ")}${outline.outside.length > outside.length ? ", …" : ""}`);
   const header = [
     `Page: ${outline.title || "(untitled)"}`, `Address: ${outline.path}`,
-    `Viewport: ${outline.vw}×${outline.vh}, scroll position ${outline.sy}/${outline.max}`, "",
+    `Viewport: ${outline.vw}×${outline.vh}, scroll position ${outline.sy}/${outline.max}`, ...past, "",
     "Interactive elements (use the full node ID to click; @ shows the current center):",
   ].join("\n");
   const format = (preview: boolean) => {

@@ -35,7 +35,7 @@ async function fixture(t: TestContext, blocked: (origin: string) => boolean = ()
     }
     if (frame.method === "Runtime.callFunctionOn") return frame.params.arguments
       ? { result: { value: { x: 12, y: 24, label: "Original button" } } }
-      : { result: { value: { path: "/", title: "Original page", vw: 1024, vh: 720, sy: 0, max: 0,
+      : { result: { value: { path: "/", title: "Original page", vw: 1024, vh: 720, wide: 1024, outside: [], sy: 0, max: 0,
         elements: [{ role: "button", name: "Original button", value: "", states: [], x: 12, y: 24, href: "" }], text: ["Original content"] } } };
     if (frame.method === "Page.captureScreenshot") return { data: Buffer.from("masked screenshot").toString("base64") };
     return undefined;

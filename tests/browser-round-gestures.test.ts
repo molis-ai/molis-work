@@ -25,7 +25,7 @@ async function stand(t: TestContext) {
     if (method === "Page.getNavigationHistory") return { currentIndex: -1, entries: [] };
     if (method === "Runtime.evaluate") return { result: { value: String(params.expression).includes("const selected")
       ? JSON.stringify({ title: "Page", selection: false, text: "words" }) : "场次卡片" } };
-    if (method === "Runtime.callFunctionOn") return { result: { value: { path: "/", title: "Page", vw: 1024, vh: 720, sy: 0, max: 0, elements: [], text: ["words"] } } };
+    if (method === "Runtime.callFunctionOn") return { result: { value: { path: "/", title: "Page", vw: 1024, vh: 720, wide: 1024, sy: 0, max: 0, elements: [], outside: [], text: ["words"] } } };
     return undefined;
   });
   await f.page.ensure();
@@ -178,4 +178,42 @@ test("in a real Chrome a round looks at the page as a desktop and as a phone sho
   await performSurface(driver, { what: "viewport", width: 390, mobile: true }, round);
   await driver.release!(round);
   assert.deepEqual(await laid(), [500, 700, false], "and so it is when the round ends");
+});
+
+const OVERFLOWING = `<!doctype html><title>Too wide</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;height:2400px}button{position:absolute;width:200px;height:50px}</style>
+<button id="top" style="left:20px;top:40px">Top</button><button id="off" style="left:520px;top:40px">Off the screen</button><button id="low" style="left:20px;top:1300px">Low</button>
+<script>window.log=[];for(const one of document.querySelectorAll("button"))one.onclick=()=>log.push(one.id);</script>`;
+
+test("in a real Chrome a phone's screen is what the round is told of a page wider than it: what runs off is said to, and a place stays that place once it scrolled", { timeout: 90_000 }, async t => {
+  const chrome = locateTestChrome(); assert.ok(chrome, "a dedicated test browser is required");
+  const home = await mkdtemp(join(tmpdir(), "browser-overflow-"));
+  const site = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(OVERFLOWING); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  const browsers = new BrowserHost({ homeDirectory: home, locate: () => ({ path: chrome, name: basename(chrome) }) });
+  t.after(async () => { await browsers.close(); site.close(); await rm(home, { recursive: true, force: true, maxRetries: 3 }); });
+  const page = browsers.page("overflow");
+  t.after(page.attach({ state: () => undefined, frame: () => undefined }, { width: 1000, height: 700, dpr: 1 }));
+  await page.navigate(`http://127.0.0.1:${(site.address() as AddressInfo).port}/`);
+  const driver = createBrowserSurfaceDriver(page), round = surfaceContext("round"); t.after(() => driver.close());
+  for (let waited = 0; await page.evaluate("!!window.log && document.readyState") !== "complete" && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 50));
+  const look = async () => new TextDecoder().decode(await observeSurface(driver, "accessibility-tree", round));
+  const place = (seen: string, name: string) => { const [, node, x, y] = new RegExp(`node=(\\S+) button "${name}"(?: \\([^)]*\\))? @\\((\\d+),(\\d+)\\)`, "u").exec(seen) ?? assert.fail(seen); return { node: node!, x: Number(x), y: Number(y) }; };
+
+  const wide = await look();
+  assert.match(wide, /Viewport: 1000×700/u);
+  assert.doesNotMatch(wide, /past the right edge/u, "a page that fits says nothing");
+  place(wide, "Off the screen");
+  await performSurface(driver, { what: "viewport", width: 390, mobile: true }, round);
+  const phone = await look();
+  assert.match(phone, /Viewport: 390×844, scroll position 0\/1556\nThe page is 720 wide and runs past the right edge of the screen\.\nPast the right edge, where nobody sees it without scrolling sideways: button "Off the screen"\n/u);
+  assert.doesNotMatch(phone, /node=\S+ button "Off the screen"/u, "and it is not offered as a place to click");
+  assert.deepEqual([place(phone, "Top").x, place(phone, "Top").y], [120, 65]);
+
+  await performSurface(driver, { what: "scroll", x: 200, y: 400, dx: 0, dy: 900 }, round);
+  const lower = await look(), low = place(lower, "Low");
+  assert.match(lower, /scroll position 900\/1556/u);
+  assert.ok(low.x === 120 && Math.abs(low.y - 425) <= 1, `on the screen, to a pixel: ${low.x},${low.y}`);
+  await performSurface(driver, { what: "pointer", x: low.x, y: low.y, button: "left", clicks: 1 }, round);
+  await performSurface(driver, { what: "pointer", x: 0, y: 0, button: "left", clicks: 1, node: place(await look(), "Low").node }, round);
+  assert.equal(await page.evaluate("log.join()"), "low,low", "by its place and by its name");
 });

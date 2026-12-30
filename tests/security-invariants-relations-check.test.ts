@@ -178,11 +178,11 @@ test("S-observation-records 15: what the person's check read and answered is not
   const seen = new Set((await Promise.all([PERSONAL, day].map(records))).flat().map(({ record }) => record.record_id));
   assert.equal((await f.check()).found, 1);
   const left = (await Promise.all([PERSONAL, day].map(records))).flat().filter(({ record }) => !seen.has(record.record_id) && !String(record.detail.action).startsWith("observation."));
-  assert.ok(left.some(({ record }) => record.detail.action === "relations.check"), "that it was asked for is there");
-  for (const { record, items } of left) {
-    for (const item of items) assert.equal(item.status === "missing" ? item.reason : item.status, "by_rule", `${record.fact} ${String(record.detail.action)}`);
-    for (const word of ["Acceptance meeting", "Screening area", "Projector", f.project.display_name]) assert.ok(!JSON.stringify(record).includes(word), `${record.fact}: ${word}`);
-  }
+  const said = ({ items }: typeof left[number]) => items.map(item => item.status === "missing" ? item.reason : item.status), called = (action: string) => left.filter(({ record }) => record.detail.action === action);
+  assert.deepEqual(called("relations.check").map(said), [["by_rule", "by_rule"]], "that it was asked for is there, and no more");
+  // The search index reads the same documents by itself: those say what they were for.
+  assert.equal(called("pages.subject.read").filter(one => said(one).every(status => status === "by_rule")).length, 2, "nor what was read for it, one in each");
+  for (const { record, items } of left) for (const word of ["Acceptance meeting", "Screening area", "Projector", f.project.display_name]) assert.ok(!JSON.stringify([record, items]).includes(word), `${record.fact} ${String(record.detail.action)}: ${word}`);
 });
 
 test("S-mainline-own-line C-09 a project taken out of the personal space while the model answers leaves nothing of the check", { timeout: 180_000 }, async t => {

@@ -1,9 +1,9 @@
 import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
-import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_RECOVERY_SETTINGS, actionSubjectKey as subjectKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMiswrittenCall } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
-import { madeVerb, readTurn, renderTurn, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { madeVerb, readTurn, renderTurn, type ReadingCheck, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { checkReasonText, escapeHtml, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activityLine, failureWords, memoryPlace, stepIcon, stepName } from "./process.js";
 import type { Round } from "./types.js";
@@ -15,8 +15,6 @@ import type { Round } from "./types.js";
  */
 
 const say = (key: string, values?: Readonly<Record<string, string | number>>) => globalThis.t.text(key, values);
-const subjectKey = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]);
-
 /** Steps that change something, or act outside: a failure or a doubt about one outlives the round. */
 const MATTERS = new Set(["change", "file-change", "command", "start-command", "command-stop", "delegate", "delegate-follow-up", "delegate-stop", "deliver", "memory-keep", "memory-forget", "memory-erase", "browser-act", "computer-act", "child", "approval"]);
 /** Where a read goes when it names no one thing: what it was about is said, never how many calls it took. */
@@ -124,8 +122,8 @@ function heldBack({ held_by }: AssistantActivity): { readonly reason: string; re
   return { reason: said ? say("workbench.assistant-reading.held-by", { name, said }) : say("workbench.assistant-reading.held-by-bare", { name }), ...(whole !== said ? { detail: written(whole) } : {}) };
 }
 /** What the person's checks of the folder found amiss or did not look at, each a row under the answer. */
-function checkRows({ run_id, checks }: Round): MwMadeRow[] {
-  const row = (key: string, more: MwMadeRow): MwMadeRow => ({ ...more, attrs: { "data-reading-key": `check:${run_id}:${key}` } });
+function checkRows({ run_id, checks }: Round): ReadingCheck[] {
+  const row = (key: string, more: MwMadeRow): ReadingCheck => ({ ...more, own: true, attrs: { "data-reading-key": `check:${run_id}:${key}` } });
   return [...(checks?.amiss ?? []).map(({ check_id, name, state, reason, exit_code, output }) => row(check_id, { mark: state === "failed" ? "failed" : "verify", attention: true,
     name: say(state === "failed" ? "workbench.assistant-reading.check-failed" : state === "broke" ? "workbench.assistant-reading.check-broke" : "workbench.assistant-reading.check-not-run", { name }),
     meta: state === "not-run" ? checkReasonText(reason) : exit_code === undefined ? "" : say("workbench.assistant-reading.check-exit", { code: exit_code }),
@@ -173,7 +171,7 @@ function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: 
   return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item), outcome, words, ...(tally ? { tally } : {}),
     ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
     ...(same ? { same } : {}),
-    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: held?.reason ?? failureWords(item), ...next } : {}), ...(detail ? { detail } : {}),
+    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: held?.reason ?? failureWords(item), ...next, ...(held || item.error_code === "ROOT_PATH_PROTECTED" ? { held: true as const } : {}) } : {}), ...(detail ? { detail } : {}),
     ...(outcome === "unknown" ? settled ? { checked: settled } : heard === "checking" ? { checked: heard } : { ...(heard === "no-word" ? { checked: heard } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
 }
 

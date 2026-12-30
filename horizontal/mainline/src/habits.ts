@@ -1,4 +1,4 @@
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as keyOf, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObjectTouch, ObjectTouches, ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk";
 import type { BareHabitThing, FoundRelation } from "./relations.js";
@@ -27,8 +27,6 @@ export interface HabitMatter { readonly item_id: string; readonly things: readon
 interface Used { readonly item_id: string; readonly subject: ActionSubject; readonly surface: string; /** The minutes it was before them, the earliest first. */ readonly minutes: readonly Minute[] }
 /** `day`: the one on which that sitting began. Past midnight it is still the same evening. */
 interface Minute { readonly at: number; readonly day: string }
-
-const keyOf = ({ kind, id }: ActionSubject): string => JSON.stringify([kind, id]);
 
 function minutesOf(views: readonly ObjectView[]): Minute[] {
   const stays: { readonly minutes: number[]; seconds: number }[] = [];

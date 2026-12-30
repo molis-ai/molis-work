@@ -38,6 +38,7 @@ import {
   runtimePermits,
   stopPluginOnce,
   uninstallPluginOnce,
+  endPluginTrial,
   upgradePluginRecord,
   validateManifest,
   type RuntimeOptions,
@@ -232,6 +233,10 @@ export class PluginRuntime implements PluginRuntimeApi {
   /** Explicit, user-confirmed content replacement for the same plugin UUID (Decision 70 / SLIM-14). */
   upgrade(given: Parameters<PluginRuntimeApi["upgrade"]>[0]): Promise<PluginLifecycleReceipt> {
     return upgradePluginRecord(this.state, given);
+  }
+
+  endTrial(...[installId, expected, assertCurrent]: Parameters<PluginRuntimeApi["endTrial"]>): Promise<PluginInstanceRecord> {
+    return endPluginTrial(this.state, installId, expected, assertCurrent);
   }
 
   holds(installId: string, permission: string): boolean {

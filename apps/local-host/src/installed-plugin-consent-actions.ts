@@ -15,7 +15,9 @@ import { pluginConsentSettingsDoor } from "./board-permission.js";
 const pluginId = { type: "string", pattern: UUID_PATTERN } as const;
 
 /** What a preview checks: a package handed in whole, or one this release ships, named by the UUID and digest the person saw. */
-export const previewInput = { type: "object", properties: { bundle: { type: "object" },
+const trialSource = { type: "object", required: ["plugin_id", "ref"], properties: { plugin_id: pluginId, ref: { type: "string", minLength: 1, maxLength: 200 } } } as const;
+/** `trial`: whose work the package is, when the person is to try it first; the page route fills it from the page's own identity. */
+export const previewInput = { type: "object", properties: { bundle: { type: "object" }, trial: trialSource,
   bundled: { type: "object", properties: { plugin_id: pluginId, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
 oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] } as const;
 export type PluginInstallPreviewInput = InferActionInput<typeof previewInput>;
@@ -44,6 +46,9 @@ export const permissionsInput = { type: "object", required: ["plugin_id", "targe
     permission: { type: "string", minLength: 1, maxLength: 200 }, scopes: { type: "array", minItems: 1, maxItems: 2, items: { enum: ["project", "home"] } } } } },
 } } as const;
 export type PluginPermissionsInput = InferActionInput<typeof permissionsInput>;
+
+export const trialKeepInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;
+export type PluginTrialKeepInput = InferActionInput<typeof trialKeepInput>;
 
 export const repairInput = { type: "object", required: ["plugin_id", "target"],
   properties: { plugin_id: pluginId, target: uninstallTarget, bundle: { type: "object" } } } as const;

@@ -1,5 +1,6 @@
 import type { OutputBudget } from "../ooxml-archive.js";
-import { createSheetRowWriter, normalizeCellText } from "../ooxml-extract.js";
+import { excelNumber, excelNumberKinds } from "../excel-numbers.js";
+import { normalizeCellText, sheetsText, type WorkbookCell as Cell, type WorkbookRow, type WorkbookSheet } from "../ooxml-extract.js";
 import { badDocument, lockedDocument, readingAllowance, tooOldDocument } from "./compound-file.js";
 
 /** The BIFF8 records that carry text, values or the formats that make a number a date ([MS-XLS] 2.3). */
@@ -12,9 +13,7 @@ const BIFF8 = 0x0600;
 const ERRORS: Readonly<Record<number, string>> = {
   0x00: "#NULL!", 0x07: "#DIV/0!", 0x0f: "#VALUE!", 0x17: "#REF!", 0x1d: "#NAME?", 0x24: "#NUM!", 0x2a: "#N/A",
 };
-/** Excel's built-in date and time formats, the East Asian ones included; 46 counts hours past a day. */
-const isBuiltInDate = (id: number) => (id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 45 && id <= 47) || (id >= 50 && id <= 58);
-const ELAPSED_HOURS = 46;
+const words = (text: string): Cell => ({ kind: "text", text: normalizeCellText(text) });
 
 interface BiffRecord { type: number; data: Buffer; parts: Buffer[] }
 
@@ -85,33 +84,6 @@ class StringReader {
   }
 }
 
-const twoDigits = (value: number) => String(value).padStart(2, "0");
-
-/** Elapsed hours, a date, or neither: what a number format makes of its number. The format's letters are Excel's own syntax. */
-function dateKind(format: string): "date" | "elapsed" | undefined {
-  // Excel takes no format longer than this.
-  if (format.length > 255) return undefined;
-  const section = format.replace(/"[^"]*"|\\.|[_*]./gu, "").split(";")[0]!;
-  if (/\[[hms]+\]/iu.test(section)) return "elapsed";
-  return /[ymdhs]/iu.test(section.replace(/\[[^\]]*\]/gu, "")) ? "date" : undefined;
-}
-
-/** A day count as ISO date and time: the raw serial number would mean nothing to a reader. */
-function dateText(serial: number, epoch1904: boolean, elapsed: boolean): string | undefined {
-  if (serial < 0 || serial >= 2_958_466) return undefined;
-  const seconds = Math.round(serial * 86_400), day = Math.floor(seconds / 86_400), rest = seconds % 86_400;
-  // Rounding to the nearest second can carry into year 10000. The 1904 calendar starts 1,462 days later.
-  if (!elapsed && day >= 2_958_466 - (epoch1904 ? 1462 : 0)) return undefined;
-  const minutes = twoDigits(Math.floor(rest / 60) % 60), tail = rest % 60 ? `:${twoDigits(rest % 60)}` : "";
-  if (elapsed) return `${Math.floor(seconds / 3600)}:${minutes}${tail}`;
-  const time = `${twoDigits(Math.floor(rest / 3600))}:${minutes}${tail}`;
-  if (!day) return time;
-  // Excel's 1900 calendar has a 29 February that never was; days after it are one ahead.
-  const date = !epoch1904 && day === 60 ? "1900-02-29"
-    : new Date(Date.UTC(epoch1904 ? 1904 : 1899, epoch1904 ? 0 : 11, (epoch1904 ? 1 : day < 60 ? 31 : 30) + day)).toISOString().slice(0, 10);
-  return rest ? `${date} ${time}` : date;
-}
-
 function rkNumber(value: number): number {
   let number: number;
   if (value & 2) number = value >> 2;
@@ -126,7 +98,7 @@ function rkNumber(value: number): number {
 interface Workbook {
   sheets: Array<{ name: string; start: number }>;
   strings: string[];
-  number(value: number, cellFormat: number): string;
+  number(value: number, cellFormat: number): Cell | undefined;
 }
 
 function readGlobals(book: Buffer, spend: (bytes: number) => void): Workbook {
@@ -150,24 +122,15 @@ function readGlobals(book: Buffer, spend: (bytes: number) => void): Workbook {
     }
   }
   if (!sawStart) throw badDocument("Excel workbook has no start record");
-  const custom = new Map([...formats].map(([id, format]) => [id, dateKind(format)]));
-  const kinds = cellFormats.map(id => custom.has(id) ? custom.get(id) : id === ELAPSED_HOURS ? "elapsed" : isBuiltInDate(id) ? "date" : undefined);
-  return {
-    sheets, strings,
-    number(value, cellFormat) {
-      if (!Number.isFinite(value)) return "";
-      const kind = kinds[cellFormat];
-      // Excel keeps and shows 15 significant digits: 0.1 + 0.2 is 0.3 there.
-      return (kind && dateText(value, epoch1904, kind === "elapsed")) ?? String(Number(value.toPrecision(15)));
-    },
-  };
+  const kinds = excelNumberKinds(cellFormats, formats);
+  return { sheets, strings, number: (value, cellFormat) => excelNumber(value, kinds[cellFormat], epoch1904) };
 }
 
-function sheetLines(book: Buffer, start: number, workbook: Workbook, spend: (bytes: number) => void, budget: OutputBudget): string[] {
-  const rows = new Map<number, Map<number, string>>();
-  const put = (row: number, column: number, value: string) => {
-    if (!value) return;
-    budget.consume(value.length + 1);
+function sheetCells(book: Buffer, start: number, workbook: Workbook, spend: (bytes: number) => void, budget: OutputBudget): WorkbookRow[] {
+  const rows = new Map<number, Map<number, Cell>>();
+  const put = (row: number, column: number, value: Cell | undefined) => {
+    if (!value?.text) return;
+    budget.consume(value.text.length + 1);
     let cells = rows.get(row);
     if (!cells) rows.set(row, cells = new Map());
     cells.set(column, value);
@@ -179,7 +142,7 @@ function sheetLines(book: Buffer, start: number, workbook: Workbook, spend: (byt
     else if (type === RECORD.eof) { if (--depth <= 0) break; }
     if (depth !== 1) continue;
     if (type === RECORD.formulaText) {
-      if (formula) put(formula.row, formula.column, normalizeCellText(new StringReader(parts).read(true)));
+      if (formula) put(formula.row, formula.column, words(new StringReader(parts).read(true)));
       formula = undefined;
     } else if (type === RECORD.multipleRk) {
       const first = data.readUInt16LE(2);
@@ -187,9 +150,9 @@ function sheetLines(book: Buffer, start: number, workbook: Workbook, spend: (byt
     } else if (type === RECORD.sharedText || type === RECORD.number || type === RECORD.text || type === RECORD.richText || type === RECORD.rk
       || type === RECORD.booleanOrError || type === RECORD.formula) {
       const row = data.readUInt16LE(0), column = data.readUInt16LE(2), format = data.readUInt16LE(4);
-      const truth = (value: number, isError: boolean) => isError ? ERRORS[value] ?? "#ERROR" : value ? "TRUE" : "FALSE";
-      if (type === RECORD.sharedText) put(row, column, workbook.strings[data.readUInt32LE(6)] ?? "");
-      else if (type === RECORD.text || type === RECORD.richText) put(row, column, normalizeCellText(new StringReader(parts, 6).read(true)));
+      const truth = (value: number, isError: boolean): Cell => isError ? { kind: "error", text: ERRORS[value] ?? "#ERROR" } : { kind: "boolean", text: value ? "TRUE" : "FALSE" };
+      if (type === RECORD.sharedText) put(row, column, words(workbook.strings[data.readUInt32LE(6)] ?? ""));
+      else if (type === RECORD.text || type === RECORD.richText) put(row, column, words(new StringReader(parts, 6).read(true)));
       else if (type === RECORD.rk) put(row, column, workbook.number(rkNumber(data.readInt32LE(6)), format));
       else if (type === RECORD.booleanOrError) put(row, column, truth(data.readUInt8(6), data.readUInt8(7) === 1));
       else if (type === RECORD.number || data.readUInt16LE(12) !== 0xffff) put(row, column, workbook.number(data.readDoubleLE(6), format));
@@ -198,18 +161,16 @@ function sheetLines(book: Buffer, start: number, workbook: Workbook, spend: (byt
       else if (data[6] === 1 || data[6] === 2) put(row, column, truth(data.readUInt8(8), data[6] === 2));
     }
   }
-  const line = createSheetRowWriter(budget);
-  return [...rows].sort(([a], [b]) => a - b).map(([row, cells]) => line(row + 1, cells, Math.max(...cells.keys()) + 1));
+  return [...rows].sort(([a], [b]) => a - b).map(([row, cells]) => ({ row: row + 1, cells, width: Math.max(...cells.keys()) + 1 }));
+}
+
+/** Every worksheet with its cells, each under its own column. */
+export function readExcelSheets(book: Buffer, budget: OutputBudget): WorkbookSheet[] {
+  const spend = readingAllowance(book), workbook = readGlobals(book, spend);
+  return workbook.sheets.map(({ name, start }) => ({ name, rows: sheetCells(book, start, workbook, spend, budget) }));
 }
 
 /** Every worksheet as its name and tab-separated rows, the way an XLSX workbook is read. */
 export function extractExcel(book: Buffer, budget: OutputBudget): string {
-  const spend = readingAllowance(book), workbook = readGlobals(book, spend), sections: string[] = [];
-  for (const { name, start } of workbook.sheets) {
-    const lines = sheetLines(book, start, workbook, spend, budget);
-    if (!lines.length) continue;
-    budget.consume(name.length + 5);
-    sections.push(`# ${name}\n${lines.join("\n")}`);
-  }
-  return sections.join("\n\n");
+  return sheetsText(readExcelSheets(book, budget), budget);
 }

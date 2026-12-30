@@ -78,6 +78,10 @@ export function createHostSessions(
     sessionsActions.handoffCancel as ActionDefinition<unknown, unknown>,
     sessionsActions.followRead as ActionDefinition<unknown, unknown>,
     sessionsActions.followSet as ActionDefinition<unknown, unknown>,
+    sessionsActions.followSkip as ActionDefinition<unknown, unknown>,
+    sessionsActions.followSeen as ActionDefinition<unknown, unknown>,
+    sessionsActions.boardRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.boardSet as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
@@ -109,6 +113,10 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.handoffCancel, (input, caller) => service.handoffs.cancel(input, caller)),
     bindActionHandler(sessionsActions.followRead, (input, caller) => service.follows.read(input, caller)),
     bindActionHandler(sessionsActions.followSet, (input, caller) => service.follows.set(input, caller)),
+    bindActionHandler(sessionsActions.followSkip, (input, caller) => service.follows.skip(input, caller)),
+    bindActionHandler(sessionsActions.followSeen, (input, caller) => service.follows.seen(input, caller)),
+    bindActionHandler(sessionsActions.boardRead, (input, caller) => service.pins.read(input, caller)),
+    bindActionHandler(sessionsActions.boardSet, (input, caller) => service.pins.set(input, caller)),
   ];
 
   let closed = false;
@@ -265,6 +273,10 @@ const CONTROL_ROUTES = {
   "/api/sessions/handoff/cancel": sessionsActions.handoffCancel,
   "/api/sessions/follow": sessionsActions.followRead,
   "/api/sessions/follow/set": sessionsActions.followSet,
+  "/api/sessions/follow/skip": sessionsActions.followSkip,
+  "/api/sessions/follow/seen": sessionsActions.followSeen,
+  "/api/sessions/board": sessionsActions.boardRead,
+  "/api/sessions/board/set": sessionsActions.boardSet,
 } as const;
 
 export async function handleSessionsHttp(
@@ -362,7 +374,11 @@ export async function handleSessionsHttp(
       case "/api/sessions/handoff/retry":
       case "/api/sessions/handoff/cancel":
       case "/api/sessions/follow":
-      case "/api/sessions/follow/set": {
+      case "/api/sessions/follow/set":
+      case "/api/sessions/follow/skip":
+      case "/api/sessions/follow/seen":
+      case "/api/sessions/board":
+      case "/api/sessions/board/set": {
         if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname] as ActionDefinition<unknown, unknown>, await readBody(request)));
         return true;

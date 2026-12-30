@@ -91,8 +91,8 @@ async function setup(t: TestContext) {
     queue,
     service, session_key, allow, file, conversation, tasks, sent, round,
     adapter: () => now.adapter,
-    follow: (follow = true) => service.follows.set({ session_key, follow }, PERSON),
-    where: () => service.follows.read({ session_key }, PERSON),
+    follow: (follow = true) => service.pins.set({ session_key, shown: follow }, PERSON),
+    where: () => service.pins.read({ session_key }, PERSON),
     state: async (session: AgentSessionRef, state: string) => { await wait(async () => (await tasks(session))[0]?.state === state); },
     say: (text: string) => service.control.send({ session_key, message_id: randomUUID(), text }, PERSON),
     /** What a model finds on the project's board. */
@@ -103,7 +103,7 @@ async function setup(t: TestContext) {
       const answered = sent.map(body => (JSON.parse(body) as { messages?: Array<{ content: unknown }> }).messages?.at(-1)?.content).filter(Array.isArray).flat() as Array<{ type?: string }>;
       return JSON.stringify(answered.filter(block => block.type === "tool_result"));
     },
-    async restart() { service.follows.disconnect(); await now.adapter.close(); now = await runtime(); await service.follows.connect(); },
+    async restart() { service.pins.disconnect(); await now.adapter.close(); now = await runtime(); await service.pins.connect(); },
   };
 }
 
@@ -116,7 +116,7 @@ test("a followed session is one task on the project's latest conversation: it sa
   assert.deepEqual(await s.where(), { session_key: s.session_key, on: null, offered: null }, "in no project, there is nowhere to put it");
   await s.file("web");
   await s.conversation("Someone else's", owner("web", OTHER));
-  await assert.rejects(s.follow(), { code: "sessions.follow_unavailable" }, "a plugin that carries no work has no board for it");
+  await assert.rejects(s.follow(), { code: "sessions.board_unavailable" }, "a plugin that carries no work has no board for it");
   const first = await s.conversation("Signup page"), second = await s.conversation("Entry details");
   await s.conversation("Elsewhere", owner("other"));
   assert.deepEqual((await s.where()).offered, { title: "Entry details" });

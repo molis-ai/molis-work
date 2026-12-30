@@ -45,7 +45,9 @@ import {
   scopeMapOf,
   sourceKey,
   toSummarySource,
+  withNews,
   type RegisteredToolEntry,
+  type ResolvedDerivedSnapshot,
   type SessionsCaller,
 } from "./runtime-view.js";
 import { readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
@@ -159,6 +161,40 @@ export async function runHistoryAuthorize(
   });
 }
 
+/** The sources that may be read right now, and the folders that count where only linked ones do. */
+function readableSources(store: SessionsStore, ports: SessionsPorts, { dirMap, workspaces }: Pick<ResolvedDerivedSnapshot, "dirMap" | "workspaces">, needle?: string) {
+  const sources = store.decisions.readScopes().flatMap(scope => {
+    const tool = findTopLevelTool(scope.entry_id);
+    if (!tool || !hasSessionAdapter(scope.entry_id) || !isSourceCurrentlyAllowed(scope, tool, ports)) return [];
+    return [{
+      entry: scope.entry_id, location: scope.location_key, allDirectories: scope.directories.mode === "all",
+      matchesTool: Boolean(needle && [tool.display_name, tool.display_name_en].some(name => name?.toLowerCase().includes(needle))),
+    }];
+  });
+  const linkedDirectories = sources.some(source => !source.allDirectories)
+    ? [...dirMap.values()].filter(dir => dir.realpath_verified && isDirectoryInLinkedProjectsScope(directoryIdentityFromRow(dir), workspaces)).map(dir => dir.directory_key)
+    : [];
+  return { sources, linkedDirectories };
+}
+
+/** Every session that may be read and is filed in the project; those in none for `null`. */
+export function filedSessions(project_id: string | null, store: SessionsStore, ports: SessionsPorts): Promise<StoredExternalSessionRow[]> {
+  return ports.projects.read(snapshot => readSessionPage(store.db, snapshot, {
+    ...readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), person: true, project: project_id,
+    view: project_id === null ? "unfiled" : "project", entries: [], needle: "", position: null, limit: Number.MAX_SAFE_INTEGER - 1,
+  }).sessions);
+}
+
+/** What an adapter needs to read a session's record, as the read scope is now. Who may have what it reads is the caller's to ask. */
+export async function sourceContext(session: StoredExternalSessionRow, store: SessionsStore, ports: SessionsPorts): Promise<AdapterSourceContext> {
+  const tool = findTopLevelTool(session.entry_id), scope = store.decisions.getReadScope(session.entry_id, session.location_key);
+  if (!tool || !isSourceCurrentlyAllowed(scope ?? undefined, tool, ports)) throw outsideScope();
+  return {
+    tool, entry_id: session.entry_id, location_key: session.location_key, connection_id: scope!.connection_id, ports,
+    root: tool.surface === "cloud" ? null : resolveLocalToolRoot(tool, ports).root,
+  };
+}
+
 /** Goes on after one session of a list: by when it was last spoken in, and its key. */
 export const listCursor = (caller: SessionsCaller, { view, query, entry_ids }: Pick<ExternalSessionListInput, "view" | "query" | "entry_ids">) =>
   pageCursor(["text", "text"], pageCaller(caller), ["sessions.list", view, query?.trim().toLowerCase(), entry_ids?.length ? [...new Set(entry_ids)].sort() : null]);
@@ -188,17 +224,7 @@ export async function runSessionList(
     const sourceRows = store.sources();
     if (isPerson) maybeTriggerStaleDiscovery(scopes, sourceRows, discovery, ports);
     const freshSourceRows = isPerson ? store.sources() : sourceRows;
-    const allowed = scopes.flatMap(scope => {
-      const tool = findTopLevelTool(scope.entry_id);
-      if (!tool || !hasSessionAdapter(scope.entry_id) || !isSourceCurrentlyAllowed(scope, tool, ports)) return [];
-      return [{
-        entry: scope.entry_id, location: scope.location_key, allDirectories: scope.directories.mode === "all",
-        matchesTool: Boolean(needle && [tool.display_name, tool.display_name_en].some(name => name?.toLowerCase().includes(needle))),
-      }];
-    });
-    const linkedDirectories = allowed.some(source => !source.allDirectories)
-      ? [...dirMap.values()].filter(dir => dir.realpath_verified && isDirectoryInLinkedProjectsScope(directoryIdentityFromRow(dir), workspaces)).map(dir => dir.directory_key)
-      : [];
+    const { sources: allowed, linkedDirectories } = readableSources(store, ports, { dirMap, workspaces }, needle);
     const result = readSessionPage(store.db, snapshot, {
       sources: allowed, linkedDirectories, person: isPerson, project: caller.project_id,
       view: input.view, entries: [...entryFilter ?? []], needle: needle ?? "", position, limit,
@@ -206,7 +232,7 @@ export async function runSessionList(
     const decisions = { get: (key: string) => store.decisions.getAttributionDecision(key) ?? undefined };
     const suggestions = { get: (key: string) => store.decisions.getSuggestion(key) };
     const duplicates = store.duplicateLocalNativeKeys(result.sessions.map(session => session.native_id));
-    const page = result.sessions.map(session => materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates).row);
+    const page = result.sessions.map(session => withNews(store, session, materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates).row));
     const last = page.at(-1);
     const nextCursor = result.more && last ? cursor.encode(last.last_activity_at, last.session_key) : null;
     const inScopeCountsBySource = new Map<string, number>();
@@ -329,7 +355,8 @@ export async function runHistoryRead(
       ) {
         throw errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" });
       }
-      const { row, resolved } = materializeFullRow(liveSession, dirMap, store.decisions.allAttributionDecisions(), store.decisions.allSuggestions(), postSnapshot.bindings, projectMap, store.duplicateLocalNativeKeys());
+      const { row: bare, resolved } = materializeFullRow(liveSession, dirMap, store.decisions.allAttributionDecisions(), store.decisions.allSuggestions(), postSnapshot.bindings, projectMap, store.duplicateLocalNativeKeys());
+      const row = withNews(store, liveSession, bare);
       if (!isPerson) {
         const permit = store.decisions.getProjectAiRead(caller.project_id!);
         if (!permit?.allowed || permit.revision !== precheck.permitRevision || store.decisions.revocationCount(permitScopeKey, capability.sessionsRead) !== precheck.permitRevocations) {
@@ -425,7 +452,7 @@ export async function runToolSearch(
         seenKeys.add(key);
         const stored = store.getSession(key);
         if (!stored || !isSessionInScopeWithMaps(stored, scopeMap, dirMap, workspaces, ports, false)) { skippedCount++; continue; }
-        sessions.push(materializeFullRow(stored, dirMap, decisionMap, suggestionMap, postSnapshot.bindings, projectMap, duplicateLocal).row);
+        sessions.push(withNews(store, stored, materializeFullRow(stored, dirMap, decisionMap, suggestionMap, postSnapshot.bindings, projectMap, duplicateLocal).row));
         if (sessions.length >= limit) break;
       }
       return { sessions, skipped_count: skippedCount, trust: "untrusted" };

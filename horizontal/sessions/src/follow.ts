@@ -1,120 +1,209 @@
 import {
   sessionsErrors as errors,
-  type ExternalSessionControlState,
   type ExternalSessionFollowReadInput,
+  type ExternalSessionFollowSeenInput,
   type ExternalSessionFollowSetInput,
+  type ExternalSessionFollowSkipInput,
   type ExternalSessionFollowView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import type { SessionControl } from "./control.js";
-import type { SessionsPorts } from "./ports.js";
-import { filedProject, titleLine, type SessionsCaller } from "./runtime-view.js";
-import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
+import { getSessionAdapter } from "./adapters/index.js";
+import type { DiscoveryCoordinator } from "./discovery.js";
+import type { AddedEntry, SessionsPorts } from "./ports.js";
+import {
+  assertPersonalCaller, filedProject, findTopLevelTool, isSourceCurrentlyAllowed, nowDate, nowIso, sourceKey, type SessionsCaller,
+} from "./runtime-view.js";
+import { filedSessions, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
+import type { SessionsStore, StoredExternalSessionRow, StoredNews } from "./store.js";
 
-/** What the board says of a session. One that asks, or would not stop, is the person's; one open elsewhere is under way there. */
-const STANDS = {
-  running: "running", stopping: "running", away: "running", asking: "waiting", stuck: "waiting", idle: "held", unknown: "unknown",
-} as const satisfies Record<ExternalSessionControlState, AgentFollowedState>;
+/** A source that is a program to start or a service to ask is looked at less often than files on this computer. */
+const ASK_EVERY_MS = 5 * 60_000;
+/** A tool that does not say when its turn is over is taken to have stopped once it has been quiet this long. */
+const QUIET_MS = 5 * 60_000;
+/** Some tools write the time of an activity in whole seconds: one read this soon after it may not have had all of it. */
+const SAME_MOMENT_MS = 2_000;
 
-const refOf = ({ entry_id, session_key }: StoredExternalSessionRow): AgentFollowedSession => ({ entry_id, session_key });
+/** Heard once news of a session was read. Counts and places, never what was said. */
+export interface SessionNewsRead {
+  readonly session: StoredExternalSessionRow;
+  readonly project_id: string;
+  readonly news: StoredNews;
+  /** How many messages this read found. */
+  readonly added: number;
+}
+
+const FRESH: Omit<StoredNews, "session_key"> = {
+  skipped: false, cursor: null, read_revision: null, read_at: null, total: 0, new_count: 0, new_from: null, last_position: null, changed_at: null, ended: null, lost_at: null,
+};
 
 /**
- * Sessions the person follows on a conversation's task board (115-6). The task on the board is the only record of it; here its state is
- * told, and it is taken down once the session may no longer be read or belongs to another project.
+ * News of the sessions in the projects the person follows (115-12): the one place it is read. The lists, the project's home, the brief,
+ * the task board and a waiting round all take it from here. No model is asked, and only counts, times and places are kept.
  */
 export class SessionFollows {
-  private board: AgentFollowedSessionsCapability | null = null;
-  private readonly told = new Map<string, AgentFollowedState>();
   private checking: Promise<void> | null = null;
-  private again = false;
+  private readonly stopping = new Map<string, AbortController>();
+  private readonly retryAt = new Map<string, number>();
+  private readonly listeners = new Set<(read: SessionNewsRead) => void>();
   private closed = false;
 
-  constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly control: SessionControl) {
-    control.onMoved(sessionKey => { this.tell(sessionKey); });
+  constructor(
+    private readonly store: SessionsStore, private readonly ports: SessionsPorts,
+    private readonly discovery: DiscoveryCoordinator, private readonly activeOps: ActiveSessionOperations,
+  ) {}
+
+  onNews(listener: (read: SessionNewsRead) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
 
-  /** The Agent runtime runs: what the board said when the last one stopped is looked at again. */
-  async connect(): Promise<void> {
-    if (!this.closed) { await this.reach(); await this.recheck(); }
+  close(): void {
+    this.closed = true;
+    for (const stop of this.stopping.values()) stop.abort(new Error("Sessions service closed"));
   }
 
-  disconnect(): void { this.board = null; this.told.clear(); }
-
-  close(): void { this.closed = true; this.disconnect(); }
-
-  async read(input: ExternalSessionFollowReadInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
-    const { session } = await this.control.checked(input.session_key, caller);
-    return this.view(session, await this.reach());
+  async read(_input: ExternalSessionFollowReadInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
+    return this.view(this.projectOf(caller));
   }
 
-  async set(input: ExternalSessionFollowSetInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
-    const { session, tool } = await this.control.checked(input.session_key, caller), board = await this.reach(), ref = refOf(session);
-    const on = await board.find(ref), to = input.follow && !on ? await this.offered(session, board) : null;
-    if (input.follow && !on && !to) throw errors.follow_unavailable("No conversation in the session's project can show it", { key: "workbench.sessions.error.follow-unavailable" });
+  async set({ following }: ExternalSessionFollowSetInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
+    const project_id = this.projectOf(caller);
     await caller.beforeEffect?.();
-    // The person may have closed the source, or moved the session, while the board was read (S-sessions-recheck-before-return).
-    await this.control.checked(input.session_key, caller);
-    if (to && await this.filed(session) !== to.project_id) throw errors.scope_changed("The session's project changed", { key: "workbench.sessions.error.scope-changed" });
     caller.assert_authority_current?.();
-    if (!input.follow) await board.unfollow(ref);
-    else if (to) {
-      const state = STANDS[this.control.glance(session)];
-      await board.follow(ref, { session_id: to.session_id, title: redactSecrets(titleLine(session.title) ?? tool.display_name), state });
-      this.told.set(session.session_key, state);
-      this.tell(session.session_key);
+    this.store.setFollow(project_id, following, nowIso(this.ports));
+    if (following) this.check().catch(() => { /* The next round looks again. */ });
+    else {
+      // What is being read is let go of at once, and nothing of it is kept.
+      this.stopping.get(project_id)?.abort(new Error("No longer followed"));
+      this.stopping.delete(project_id);
     }
-    return this.view(session, board);
+    return this.view(project_id);
   }
 
-  /** Something the followed sessions depend on changed: what was read of them, the read scope, their project. */
-  async recheck(): Promise<void> {
-    if (!this.board || this.closed) return;
-    if (this.checking) { this.again = true; return this.checking; }
-    this.checking = (async () => {
-      do {
-        this.again = false;
-        // One that cannot be read or taken down keeps the others from neither; it is looked at again at the next change and when the runtime starts.
-        for (const ref of await this.board?.list() ?? []) await this.look(ref).catch(() => undefined);
-      } while (this.again && !this.closed);
-    })().catch(() => { /* The board itself could not be read; the same holds. */ }).finally(() => { this.checking = null; });
-    return this.checking;
+  async skip({ session_key, skipped }: ExternalSessionFollowSkipInput, caller: SessionsCaller): Promise<Record<string, never>> {
+    const { session } = await this.checked(session_key, caller);
+    await caller.beforeEffect?.();
+    this.store.saveNews({ ...FRESH, session_key, ...this.store.news(session.session_key), skipped });
+    return {};
   }
 
-  private async look(ref: AgentFollowedSession): Promise<void> {
-    const board = this.board, session = this.store.getSession(ref.session_key);
-    if (!board) return;
-    if (!session || await this.filed(session) !== (await board.find(ref))?.project_id) {
-      this.told.delete(ref.session_key);
-      await board.unfollow(ref);
-    } else this.tell(ref.session_key);
+  /** The person was shown the session up to `position`: what this Host had not read yet is read first, so it does not come back as new. */
+  async seen({ session_key, position }: ExternalSessionFollowSeenInput, caller: SessionsCaller): Promise<Record<string, never>> {
+    const { session, project_id } = await this.checked(session_key, caller);
+    if (!this.store.follow(project_id)?.following || this.store.news(session_key)?.skipped) return {};
+    const added = await this.readOne(session, project_id, caller.signal) ?? [];
+    await caller.beforeEffect?.();
+    const news = this.store.news(session_key), at = added.findIndex(entry => entry.position === position);
+    // Shown less than was read before, it keeps what is new until the page has it.
+    if (!news || (at < 0 && position !== news.last_position)) return {};
+    const later = at < 0 ? [] : added.slice(at + 1).filter(isMessage);
+    this.store.saveNews({ ...news, new_count: later.length, new_from: later[0]?.position ?? null });
+    return {};
   }
 
-  private tell(sessionKey: string): void {
-    const { board } = this, session = board && this.store.getSession(sessionKey);
-    if (!session) return;
-    const state = STANDS[this.control.glance(session)];
-    if (this.told.get(sessionKey) === state) return;
-    this.told.set(sessionKey, state);
-    board!.report(refOf(session), state).catch(() => { if (this.told.get(sessionKey) === state) this.told.delete(sessionKey); });
+  /** Looks at every followed project once. A round still under way is the one waited for. */
+  check(signal?: AbortSignal): Promise<void> {
+    return this.checking ??= this.round(signal ?? AbortSignal.any([])).finally(() => { this.checking = null; });
   }
 
-  private async view(session: StoredExternalSessionRow, board: AgentFollowedSessionsCapability): Promise<ExternalSessionFollowView> {
-    const on = await board.find(refOf(session)) ?? null, titled = (one: AgentFollowingConversation | null) => one && { title: one.title };
-    return { session_key: session.session_key, on: titled(on), offered: titled(on ? null : await this.offered(session, board)) };
+  /** Whether the session came to a stop, as far as can be told from here: by its tool, its record, or its silence. */
+  hasStopped(session: StoredExternalSessionRow): boolean {
+    if (session.activity !== "unknown") return session.activity === "idle";
+    const news = this.store.news(session.session_key);
+    if (news?.ended) return true;
+    return nowDate(this.ports).getTime() - Date.parse(session.last_activity_at) >= QUIET_MS;
   }
 
-  private async offered(session: StoredExternalSessionRow, board: AgentFollowedSessionsCapability): Promise<AgentFollowingConversation | null> {
-    const project = await this.filed(session);
-    return project && await board.latest(project, await this.ports.board!.plugins(project)) || null;
+  private async round(signal: AbortSignal): Promise<void> {
+    if (this.closed || !this.store.followed().length) return;
+    await Promise.all(this.due().map(({ entry_id, location_key }) => this.discovery.pass(entry_id, location_key)));
+    for (const { project_id } of this.store.followed()) {
+      for (const session of await filedSessions(project_id, this.store, this.ports)) {
+        if (signal.aborted || this.closed) return;
+        await this.look(session, project_id, signal);
+      }
+      if (this.store.follow(project_id)?.following) this.store.followChecked(project_id, nowIso(this.ports));
+    }
   }
 
-  private filed(session: StoredExternalSessionRow): Promise<string | null> {
-    return filedProject(session, this.store, this.ports);
+  private due() {
+    const sources = this.store.sources(), now = nowDate(this.ports).getTime();
+    return this.store.decisions.readScopes().filter(scope => {
+      const tool = findTopLevelTool(scope.entry_id);
+      if (!tool || !getSessionAdapter(scope.entry_id)?.readNews || !isSourceCurrentlyAllowed(scope, tool, this.ports)) return false;
+      const source = sources.get(sourceKey(scope.entry_id, scope.location_key));
+      return tool.sessions.discover.via === "local_record" || !source || now - Date.parse(source.checked_at) >= ASK_EVERY_MS;
+    });
   }
 
-  private async reach(): Promise<AgentFollowedSessionsCapability> {
-    if (!this.ports.board) throw errors.follow_unavailable("No Agent runtime here", { key: "common.error.unavailable" });
-    return this.board ??= await this.ports.board.ready();
+  private async look(session: StoredExternalSessionRow, project_id: string, signal: AbortSignal): Promise<void> {
+    const key = session.session_key, news = this.store.news(key), now = nowDate(this.ports).getTime();
+    if (news?.skipped || (this.retryAt.get(key) ?? 0) > now) return;
+    try {
+      await this.readOne(session, project_id, signal);
+      this.retryAt.delete(key);
+    } catch {
+      // The source's own state says what is wrong with it. This session is tried again a little later, and what it missed comes with that.
+      if (!signal.aborted) this.retryAt.set(key, now + ASK_EVERY_MS);
+    }
+  }
+
+  /** Reads what is new of one session; nothing when it has not changed or may no longer be read. */
+  private async readOne(session: StoredExternalSessionRow, project_id: string, outer?: AbortSignal): Promise<AddedEntry[] | null> {
+    const adapter = getSessionAdapter(session.entry_id), before = this.store.news(session.session_key), follow = this.store.follow(project_id);
+    if (!adapter?.readNews || !follow?.following) return null;
+    if (before?.cursor != null && before.read_revision === session.record_revision
+      && Date.parse(session.last_activity_at) < Date.parse(before.read_at!) - SAME_MOMENT_MS) return null;
+    const stop = this.stopping.get(project_id) ?? new AbortController();
+    this.stopping.set(project_id, stop);
+    const tracked = this.activeOps.track({ entry_id: session.entry_id, location_key: session.location_key, project_id: null }, outer ? AbortSignal.any([outer, stop.signal]) : stop.signal);
+    try {
+      const context = await sourceContext(session, this.store, this.ports), read_at = nowIso(this.ports);
+      const found = await adapter.readNews(context, session.native_id, before?.cursor != null ? { cursor: before.cursor } : { since: follow.since }, tracked.signal);
+      const filed = await filedProject(session, this.store, this.ports), known = this.store.news(session.session_key);
+      // Closed, moved, left out or stopped while it was read: nothing of it is kept.
+      if (tracked.signal.aborted || filed !== project_id || known?.skipped || known?.read_at !== before?.read_at) return null;
+      const added = this.store.inTransaction(() => {
+        const said = found.added.filter(entry => entry.message_id === null || !this.store.takeSentMessage(entry.message_id)), messages = said.filter(isMessage);
+        this.store.saveNews({
+          ...FRESH, session_key: session.session_key, ...known, cursor: found.cursor, read_revision: session.record_revision!, read_at,
+          total: (known?.total ?? 0) + messages.length, new_count: (known?.new_count ?? 0) + messages.length,
+          new_from: known?.new_from ?? messages[0]?.position ?? null, last_position: found.added.at(-1)?.position ?? known?.last_position ?? null,
+          changed_at: messages.at(-1)?.at ?? (messages.length ? read_at : known?.changed_at ?? null), ended: found.over, lost_at: found.lost ? read_at : known?.lost_at ?? null,
+        });
+        return said;
+      });
+      const read: SessionNewsRead = { session, project_id, news: this.store.news(session.session_key)!, added: added.filter(isMessage).length };
+      if (read.added || found.lost) for (const listener of this.listeners) listener(read);
+      return added;
+    } catch (error) {
+      if (tracked.signal.aborted) return null;
+      throw error;
+    } finally { tracked.release(); }
+  }
+
+  private async view(project_id: string): Promise<ExternalSessionFollowView> {
+    const follow = this.store.follow(project_id), sessions = await filedSessions(project_id, this.store, this.ports);
+    const skipped = sessions.filter(({ session_key }) => this.store.news(session_key)?.skipped).length;
+    return {
+      following: follow?.following ?? false, since: follow?.since ?? null, checked_at: follow?.checked_at ?? null,
+      sessions: sessions.length - skipped, skipped, unfiled: (await filedSessions(null, this.store, this.ports)).length,
+      project_ai_read: this.store.decisions.getProjectAiRead(project_id)?.allowed === true,
+    };
+  }
+
+  private projectOf(caller: SessionsCaller): string {
+    assertPersonalCaller(caller);
+    if (!caller.project_id) throw errors.project_required("Following needs a current project", { key: "workbench.sessions.error.project-required" });
+    return caller.project_id;
+  }
+
+  private async checked(session_key: string, caller: SessionsCaller): Promise<{ session: StoredExternalSessionRow; project_id: string }> {
+    assertPersonalCaller(caller);
+    const session = this.store.getSession(session_key), project_id = session && await filedProject(session, this.store, this.ports);
+    if (!session || !project_id) throw errors.not_found("External session is missing, outside the read scope or in no project", { key: "workbench.sessions.error.outside-scope" });
+    return { session, project_id };
   }
 }
+
+/** What counts as news: something said. The steps between and the tool's own notes do not. */
+const isMessage = ({ role }: AddedEntry) => role === "you" || role === "tool";

@@ -38,7 +38,8 @@ import {
   type ExternalSessionHandoffReadOutput,
   type ExternalSessionHandoffRefInput,
   type ExternalSessionHandoffSettleInput,
-  type ExternalSessionHandoffView,ExternalSessionFollowReadInput,ExternalSessionFollowSetInput,ExternalSessionFollowView,
+  type ExternalSessionHandoffView,ExternalSessionBoardReadInput, ExternalSessionBoardSetInput, ExternalSessionBoardView,
+  ExternalSessionFollowReadInput, ExternalSessionFollowSeenInput, ExternalSessionFollowSetInput, ExternalSessionFollowSkipInput, ExternalSessionFollowView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -125,6 +126,10 @@ export const sessionsApi = {
   handoffCancel: (input: ExternalSessionHandoffRefInput) => post<Record<string, never>>("/api/sessions/handoff/cancel", input),
   follow: (input: ExternalSessionFollowReadInput, signal?: AbortSignal) => query<ExternalSessionFollowView>("/api/sessions/follow", input, signal),
   followSet: (input: ExternalSessionFollowSetInput) => post<ExternalSessionFollowView>("/api/sessions/follow/set", input),
+  followSkip: (input: ExternalSessionFollowSkipInput) => post<Record<string, never>>("/api/sessions/follow/skip", input),
+  followSeen: (input: ExternalSessionFollowSeenInput) => post<Record<string, never>>("/api/sessions/follow/seen", input),
+  board: (input: ExternalSessionBoardReadInput, signal?: AbortSignal) => query<ExternalSessionBoardView>("/api/sessions/board", input, signal),
+  boardSet: (input: ExternalSessionBoardSetInput) => post<ExternalSessionBoardView>("/api/sessions/board/set", input),
   /** The plugins the Assistant can hand a part to in this project, and its own way to start a conversation. */
   takers: async (project: string | null, signal?: AbortSignal) => (await req()(within(project, "/api/assistant/names"), { method: "GET", signal }) as AssistantNameable[]).filter(one => one.plugin),
   startWork: (input: AssistantSendInput, project: string | null) => req()(within(project, "/api/assistant/send"), { method: "POST", body: input }) as Promise<AssistantSendResult>,
@@ -516,7 +521,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
       <div class="sessions-control" data-session-bar></div>
       ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
-        <button type="button" data-session-follow disabled>${icon("board")}<span><span data-follow-label>${uiText("workbench.sessions.follow.start")}</span><small></small></span></button>
+        <button type="button" data-session-board disabled>${icon("board")}<span><span data-board-label>${uiText("workbench.sessions.board.start")}</span><small></small></span></button>
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
         <button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
         <button type="button" data-detail-change-attr>${icon("folder")}${uiText("workbench.sessions.change-attribution")}</button>

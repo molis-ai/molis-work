@@ -39,6 +39,9 @@ import { createLocalProjectSettingsHttp, projectDeletionLabels, type LocalWebCat
 import { installationDiagnostics, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebServerOptions } from "./web-routing.js";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
+/** How often the sessions of followed projects are looked at. With nothing followed a round ends at once. */
+const SESSIONS_FOLLOW_EVERY_MS = 60_000;
+
 export interface LocalWebPlatform {
   withCatalog: LocalWebCatalogRunner;
   openCatalog?(options: MolisWorkProjectCatalogOptions): Promise<MolisWorkProjectCatalog>;
@@ -185,6 +188,8 @@ export function createWebStorageResources(options: {
   });
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   if (!fixture) keepProjectLines(localHost, home, periodic);
+  if (!fixture) periodic.every({ id: "sessions.follow", title: { key: "workbench.periodic-tasks.sessions-follow" }, owner: "sessions", intervalMs: SESSIONS_FOLLOW_EVERY_MS,
+    run: signal => localHost.sessions?.service.follows.check(signal) });
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease

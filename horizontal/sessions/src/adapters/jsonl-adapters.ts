@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors as errors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "../ports.js";
+import type { AdapterDiscoveryBatch, AdapterNews, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "../ports.js";
 import {
   DISCOVERY_BATCH_SIZE,
   DISCOVERY_SCAN_BYTES,
@@ -10,17 +10,22 @@ import {
   discoveryCursor,
   extractFirstUserText,
   extractJsonlMetadata,
+  fileMetadata,
   finalizeTranscript,
   findJsonlSessionFile,
   isValidNativeId,
   makeEntry,
+  newsOfWhole,
   nextDiscoveryCursor,
   normalizeIsoTimestamp,
   normalizeTitle,
   paginateAndSearchTranscript,
   parseMessageJsonlLines,
+  passFiles,
   readJsonlLines,
+  readLineNews,
   readWholeTextBounded,
+  recordSession,
   sessionFileTooLarge,
   walkFilesUnderRoot,
   type JsonlLineRecord,
@@ -41,6 +46,8 @@ interface JsonlAdapterSpec<TCheck extends { candidate: boolean; stem: string }> 
   nativeIdFor?: (check: TCheck, meta: ReturnType<typeof extractJsonlMetadata>) => string | null;
   allowMetadataFallback?: (check: TCheck) => boolean;
   historyScanBytes?: number;
+  /** The id of the message a record is, where Molis can send one and the tool keeps the id it gave. */
+  messageIdOf?: (record: Record<string, unknown>) => string | null;
   parseLines?: (lines: readonly JsonlLineRecord[], stopped: JsonlReadStop | null, subagent: boolean) => ParsedTranscriptResult;
 }
 
@@ -49,9 +56,9 @@ function createJsonlAdapter<TCheck extends { candidate: boolean; stem: string }>
   return {
     async discoverPage(context, cursor, signal, alreadyRead): Promise<AdapterDiscoveryBatch> {
       if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
-      const walked = await walkFilesUnderRoot(context.ports, context.root, signal, spec.maxDepth);
+      const previous = discoveryCursor(cursor, alreadyRead), at = { ...context, root: context.root };
+      const walked = await passFiles(at, previous.offset === 0, spec.maxDepth, signal);
       const candidates = walked.files.filter(item => spec.classify(item.relative, item.entry.name).candidate);
-      const previous = discoveryCursor(cursor, alreadyRead);
       const batch = candidates.slice(previous.offset, previous.offset + DISCOVERY_BATCH_SIZE);
       let skippedCount = previous.offset === 0 ? walked.skipped : 0;
       let unsupportedVersionFiles = 0;
@@ -63,10 +70,10 @@ function createJsonlAdapter<TCheck extends { candidate: boolean; stem: string }>
         if (spec.requireValidStem && !isValidNativeId(check.stem)) { skippedCount++; continue; }
         const subagent = spec.isSubagent?.(check) ?? false;
         try {
-          const stream = await context.ports.files.open(context.root, item.relative, signal);
-          const { lines, stopped } = await readJsonlLines(stream, signal, spec.scanBytes);
+          const { meta, parent, same, stopped } = await fileMetadata(at, item, signal, {
+            subagent, scanBytes: spec.scanBytes, parentOf: (read, lines) => spec.parentFor ? spec.parentFor(check, read, lines) : read.forkedFrom,
+          });
           if (spec.skipIfStopped && stopped) { skippedCount++; continue; }
-          const meta = extractJsonlMetadata(lines, item.entry.mtime_ms, subagent);
           if (meta.validJsonCount === 0 || (spec.skipSidechainOnly && meta.sidechainOnly) || !meta.hasSessionContent) {
             if (!meta.hasSessionContent && meta.unsupportedVersionCount > 0) unsupportedVersionFiles++;
             skippedCount++;
@@ -82,7 +89,8 @@ function createJsonlAdapter<TCheck extends { candidate: boolean; stem: string }>
             directory: meta.cwd,
             last_activity_at: meta.lastActivityAt,
             activity: "unknown",
-            forked_from_native_id: spec.parentFor ? spec.parentFor(check, meta, lines) : meta.forkedFrom,
+            forked_from_native_id: parent,
+            same,
             ...(subagent ? { subagent: true as const } : {}),
             return_target: subagent ? null : buildCliResumeTarget(context.tool, nativeId),
           });
@@ -112,6 +120,21 @@ function createJsonlAdapter<TCheck extends { candidate: boolean; stem: string }>
       const { lines, stopped } = await readJsonlLines(stream, signal);
       return paginateAndSearchTranscript(parse(lines, stopped, spec.isSubagent?.(matched.check) ?? false), input);
     },
+
+    async readNews(context, nativeId, from, signal): Promise<AdapterNews> {
+      const matched = context.root && isValidNativeId(nativeId) ? await findJsonlSessionFile(context.ports, context.root, nativeId, spec.classify, signal, spec.maxDepth, {
+        allowMetadataFallback: spec.allowMetadataFallback, scanBytes: spec.historyScanBytes,
+      }) : null;
+      if (!matched) throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
+      const news = await readLineNews(context.ports.files, context.root!, matched.relative, from, signal, line => {
+        // Each line by itself: one that cannot be read keeps none of the others.
+        const { entries } = parse([line], null, false);
+        if (!entries.length) return [];
+        const message_id = spec.messageIdOf?.(JSON.parse(line.line) as Record<string, unknown>) ?? null;
+        return entries.map(({ position, role, at }) => ({ position, role, at, message_id }));
+      });
+      return { ...news, over: null };
+    },
   };
 }
 
@@ -138,6 +161,7 @@ const claudeSessions = createJsonlAdapter({
   parentFor: (check, meta) => check.parent ?? meta.forkedFrom,
   nativeIdFor: (check, meta) => (check.parent ? check.stem : meta.sessionId && isValidNativeId(meta.sessionId) ? meta.sessionId : check.stem),
   allowMetadataFallback: check => check.parent === undefined,
+  messageIdOf: record => record.type === "user" && typeof record.uuid === "string" ? record.uuid : null,
 });
 
 /** The sessions some process has open right now, by id: `true` while it works or waits for an answer. `null` when this version cannot list them. */
@@ -279,9 +303,9 @@ export const piAgentAdapter = createJsonlAdapter({
   parseLines: (lines, stopped) => parsePiJsonlLines(lines, stopped),
 });
 
-interface KimiSessionFiles { dir: string; context: string | null; wire: string | null; metadata: string | null; state: string | null; mtime: number }
+interface KimiSessionFiles { dir: string; context: string | null; wire: string | null; metadata: string | null; state: string | null; mtime: number; stamp: string }
 
-function collectKimiSessions(files: readonly { relative: string; entry: { name: string; mtime_ms: number } }[]): KimiSessionFiles[] {
+function collectKimiSessions(files: readonly { relative: string; entry: { name: string; size: number; mtime_ms: number } }[]): KimiSessionFiles[] {
   const byDir = new Map<string, KimiSessionFiles>();
   for (const item of files) {
     const name = item.entry.name;
@@ -289,12 +313,13 @@ function collectKimiSessions(files: readonly { relative: string; entry: { name: 
     const parts = item.relative.split("/");
     if (parts.length < 2) continue;
     const dir = parts.slice(0, -1).join("/");
-    const record = byDir.get(dir) ?? { dir, context: null, wire: null, metadata: null, state: null, mtime: 0 };
+    const record = byDir.get(dir) ?? { dir, context: null, wire: null, metadata: null, state: null, mtime: 0, stamp: "" };
     if (name === "context.jsonl") record.context = item.relative;
     else if (name === "wire.jsonl") record.wire = item.relative;
     else if (name === "metadata.json") record.metadata = item.relative;
     else record.state = item.relative;
     record.mtime = Math.max(record.mtime, item.entry.mtime_ms);
+    record.stamp += `${name}:${item.entry.size}:${item.entry.mtime_ms};`;
     byDir.set(dir, record);
   }
   return [...byDir.values()].filter(r => r.context !== null || r.wire !== null).sort((a, b) => b.mtime - a.mtime || compareCodeUnits(a.dir, b.dir));
@@ -333,9 +358,9 @@ async function readKimiTranscript(context: AdapterSourceContext, relative: strin
 export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
   async discoverPage(context, cursor, signal, alreadyRead): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
-    const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
-    const candidates = collectKimiSessions(walked.files);
     const previous = discoveryCursor(cursor, alreadyRead);
+    const walked = await passFiles({ ...context, root: context.root }, previous.offset === 0, 4, signal);
+    const candidates = collectKimiSessions(walked.files);
     const batch = candidates.slice(previous.offset, previous.offset + DISCOVERY_BATCH_SIZE);
     let skippedCount = previous.offset === 0 ? walked.skipped : 0, unsupportedVersionFiles = 0;
     const sessions: AdapterDiscoveryBatch["sessions"] = [];
@@ -344,25 +369,27 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
       signal.throwIfAborted();
       const stem = kimiNativeIdFromDir(candidate.dir);
       try {
-        const metadata = await readKimiMetadata(context, candidate.state ?? candidate.metadata, signal);
-        let parsed = await readKimiTranscript(context, candidate.context ?? candidate.wire!, signal, true, candidate.mtime);
-        if (!parsed.meta.hasSessionContent && candidate.wire && candidate.context) {
-          const wire = await readKimiTranscript(context, candidate.wire, signal, true, candidate.mtime);
-          if (wire.meta.hasSessionContent) parsed = wire;
-        }
-        if (!parsed.meta.hasSessionContent) {
-          if (parsed.meta.unsupportedVersionCount > 0) unsupportedVersionFiles++;
-          skippedCount++;
-          continue;
-        }
-        const nativeId = metadata.sessionId ?? (parsed.meta.sessionId && isValidNativeId(parsed.meta.sessionId) ? parsed.meta.sessionId : null) ?? (isValidNativeId(stem) ? stem : null);
-        if (!nativeId) { skippedCount++; continue; }
-        const lastActivity = metadata.updatedAt && metadata.updatedAt > parsed.meta.lastActivityAt ? metadata.updatedAt : parsed.meta.lastActivityAt;
-        sessions.push({
-          native_id: nativeId, title: metadata.title ?? parsed.meta.title, directory: metadata.directory ?? parsed.meta.cwd,
-          last_activity_at: lastActivity, activity: "unknown", forked_from_native_id: metadata.forkedFrom ?? parsed.meta.forkedFrom,
-          return_target: buildCliResumeTarget(context.tool, nativeId),
+        const session = await recordSession(context, candidate.dir, candidate.stamp, async () => {
+          const metadata = await readKimiMetadata(context, candidate.state ?? candidate.metadata, signal);
+          let parsed = await readKimiTranscript(context, candidate.context ?? candidate.wire!, signal, true, candidate.mtime);
+          if (!parsed.meta.hasSessionContent && candidate.wire && candidate.context) {
+            const wire = await readKimiTranscript(context, candidate.wire, signal, true, candidate.mtime);
+            if (wire.meta.hasSessionContent) parsed = wire;
+          }
+          if (!parsed.meta.hasSessionContent) {
+            if (parsed.meta.unsupportedVersionCount > 0) unsupportedVersionFiles++;
+            return null;
+          }
+          const nativeId = metadata.sessionId ?? (parsed.meta.sessionId && isValidNativeId(parsed.meta.sessionId) ? parsed.meta.sessionId : null) ?? (isValidNativeId(stem) ? stem : null);
+          if (!nativeId) return null;
+          const lastActivity = metadata.updatedAt && metadata.updatedAt > parsed.meta.lastActivityAt ? metadata.updatedAt : parsed.meta.lastActivityAt;
+          return {
+            native_id: nativeId, title: metadata.title ?? parsed.meta.title, directory: metadata.directory ?? parsed.meta.cwd,
+            last_activity_at: lastActivity, activity: "unknown", forked_from_native_id: metadata.forkedFrom ?? parsed.meta.forkedFrom,
+            return_target: buildCliResumeTarget(context.tool, nativeId),
+          };
         });
+        if (session) sessions.push(session); else skippedCount++;
       } catch (error) {
         if (signal.aborted) throw error;
         skippedCount++;
@@ -376,27 +403,34 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
   },
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
-    if (!context.root || !isValidNativeId(nativeId)) throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
-    const candidates = collectKimiSessions((await walkFilesUnderRoot(context.ports, context.root, signal, 4)).files);
-    let matched: KimiSessionFiles | null = null;
-    for (const candidate of candidates) {
-      if (kimiNativeIdFromDir(candidate.dir) === nativeId
-        || (await readKimiMetadata(context, candidate.state ?? candidate.metadata, signal)).sessionId === nativeId
-        || (await readKimiTranscript(context, candidate.context ?? candidate.wire!, signal, true)).meta.sessionId === nativeId) {
-        matched = candidate;
-        break;
-      }
-    }
-    if (!matched) throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
-    signal.throwIfAborted();
-    let transcript = (await readKimiTranscript(context, matched.context ?? matched.wire!, signal, false)).parsed!;
-    if (transcript.entries.length === 0 && matched.wire && matched.context) {
-      const wire = (await readKimiTranscript(context, matched.wire, signal, false)).parsed!;
-      if (wire.entries.length > 0) transcript = wire;
-    }
-    return paginateAndSearchTranscript(transcript, input);
+    return paginateAndSearchTranscript(await kimiTranscript(context, nativeId, signal), input);
+  },
+  async readNews(context, nativeId, from, signal) {
+    return newsOfWhole((await kimiTranscript(context, nativeId, signal)).entries, from);
   },
 };
+
+async function kimiTranscript(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<ParsedTranscriptResult> {
+  if (!context.root || !isValidNativeId(nativeId)) throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
+  const candidates = collectKimiSessions((await walkFilesUnderRoot(context.ports, context.root, signal, 4)).files);
+  let matched: KimiSessionFiles | null = null;
+  for (const candidate of candidates) {
+    if (kimiNativeIdFromDir(candidate.dir) === nativeId
+      || (await readKimiMetadata(context, candidate.state ?? candidate.metadata, signal)).sessionId === nativeId
+      || (await readKimiTranscript(context, candidate.context ?? candidate.wire!, signal, true)).meta.sessionId === nativeId) {
+      matched = candidate;
+      break;
+    }
+  }
+  if (!matched) throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
+  signal.throwIfAborted();
+  let transcript = (await readKimiTranscript(context, matched.context ?? matched.wire!, signal, false)).parsed!;
+  if (transcript.entries.length === 0 && matched.wire && matched.context) {
+    const wire = (await readKimiTranscript(context, matched.wire, signal, false)).parsed!;
+    if (wire.entries.length > 0) transcript = wire;
+  }
+  return transcript;
+}
 
 function isGeminiSessionJson(_relative: string, fileName: string): { candidate: boolean; stem: string } {
   if (!fileName.endsWith(".json") || fileName === "logs.json" || fileName === "settings.json" || fileName === "projects.json") {
@@ -469,9 +503,9 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
 export const geminiCliAdapter: ExternalSessionSourceAdapter = {
   async discoverPage(context, cursor, signal, alreadyRead): Promise<AdapterDiscoveryBatch> {
     if (!context.root) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
-    const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
+    const previous = discoveryCursor(cursor, alreadyRead), root = context.root;
+    const walked = await passFiles({ ...context, root }, previous.offset === 0, 4, signal);
     const candidates = walked.files.filter(item => isGeminiSessionJson(item.relative, item.entry.name).candidate);
-    const previous = discoveryCursor(cursor, alreadyRead);
     const batch = candidates.slice(previous.offset, previous.offset + DISCOVERY_BATCH_SIZE);
     let skippedCount = previous.offset === 0 ? walked.skipped : 0, unsupportedVersionFiles = 0, fileGrewPastLimit = false;
     const sessions: AdapterDiscoveryBatch["sessions"] = [];
@@ -481,26 +515,29 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
       const { stem } = isGeminiSessionJson(item.relative, item.entry.name);
       if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) { skippedCount++; continue; }
       try {
-        const parsed = await readGeminiRecord(context.ports.files, context.root, item.relative, signal);
-        if (!isRecord(parsed) || !Array.isArray(parsed.messages)) { unsupportedVersionFiles++; skippedCount++; continue; }
-        const rawId = typeof parsed.sessionId === "string" ? parsed.sessionId : stem;
-        if (!isValidNativeId(rawId)) { skippedCount++; continue; }
-        let firstUserTitle: string | null = null;
-        for (const m of parsed.messages) {
-          if (!isRecord(m)) continue;
-          const mType = typeof m.type === "string" ? m.type : m.role;
-          if (mType === "user" || mType === "human") {
-            firstUserTitle = extractFirstUserText(m.content, false);
-            if (firstUserTitle) break;
+        const session = await recordSession(context, item.relative, `${item.entry.size}:${item.entry.mtime_ms}`, async () => {
+          const parsed = await readGeminiRecord(context.ports.files, root, item.relative, signal);
+          if (!isRecord(parsed) || !Array.isArray(parsed.messages)) { unsupportedVersionFiles++; return null; }
+          const rawId = typeof parsed.sessionId === "string" ? parsed.sessionId : stem;
+          if (!isValidNativeId(rawId)) return null;
+          let firstUserTitle: string | null = null;
+          for (const m of parsed.messages) {
+            if (!isRecord(m)) continue;
+            const mType = typeof m.type === "string" ? m.type : m.role;
+            if (mType === "user" || mType === "human") {
+              firstUserTitle = extractFirstUserText(m.content, false);
+              if (firstUserTitle) break;
+            }
           }
-        }
-        const cwd = typeof parsed.cwd === "string" && parsed.cwd.trim() ? parsed.cwd.trim()
-          : typeof parsed.workingDirectory === "string" && parsed.workingDirectory.trim() ? parsed.workingDirectory.trim() : null;
-        sessions.push({
-          native_id: rawId, title: normalizeTitle(parsed.summary ?? parsed.title) ?? firstUserTitle, directory: cwd,
-          last_activity_at: normalizeIsoTimestamp(parsed.lastUpdated ?? parsed.updatedAt ?? parsed.startTime, item.entry.mtime_ms) ?? new Date(0).toISOString(),
-          activity: "unknown", return_target: buildCliResumeTarget(context.tool, rawId),
+          const cwd = typeof parsed.cwd === "string" && parsed.cwd.trim() ? parsed.cwd.trim()
+            : typeof parsed.workingDirectory === "string" && parsed.workingDirectory.trim() ? parsed.workingDirectory.trim() : null;
+          return {
+            native_id: rawId, title: normalizeTitle(parsed.summary ?? parsed.title) ?? firstUserTitle, directory: cwd,
+            last_activity_at: normalizeIsoTimestamp(parsed.lastUpdated ?? parsed.updatedAt ?? parsed.startTime, item.entry.mtime_ms) ?? new Date(0).toISOString(),
+            activity: "unknown", return_target: buildCliResumeTarget(context.tool, rawId),
+          };
         });
+        if (session) sessions.push(session); else skippedCount++;
       } catch (error) {
         if (signal.aborted) throw error;
         if (isSizeRefusal(error)) fileGrewPastLimit = true;
@@ -518,37 +555,43 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
   },
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
-    if (!context.root || !isValidNativeId(nativeId)) throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
-    const candidates = (await walkFilesUnderRoot(context.ports, context.root, signal, 4)).files
-      .map(item => ({ ...item, check: isGeminiSessionJson(item.relative, item.entry.name) })).filter(item => item.check.candidate);
-    let matched = candidates.find(item => item.check.stem === nativeId), skippedForSize = false;
-    if (!matched) {
-      for (const item of candidates) {
-        if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) { skippedForSize = true; continue; }
-        try {
-          const obj = await readGeminiRecord(context.ports.files, context.root, item.relative, signal);
-          if (isRecord(obj) && obj.sessionId === nativeId) { matched = item; break; }
-        } catch (error) {
-          if (signal.aborted) throw error;
-          if (isSizeRefusal(error)) skippedForSize = true;
-        }
-      }
-    }
-    if (!matched) {
-      if (skippedForSize) throw sessionFileTooLarge();
-      throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
-    }
-    if (matched.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) throw sessionFileTooLarge();
-    signal.throwIfAborted();
-    let obj: unknown;
-    try { obj = await readGeminiRecord(context.ports.files, context.root, matched.relative, signal); }
-    catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      obj = null;
-    }
-    const transcript: ParsedTranscriptResult = isRecord(obj) && Array.isArray(obj.messages)
-      ? parseGeminiMessages(obj)
-      : { entries: [], activity: "unknown", partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false } };
-    return paginateAndSearchTranscript(transcript, input);
+    return paginateAndSearchTranscript(await geminiTranscript(context, nativeId, signal), input);
+  },
+  async readNews(context, nativeId, from, signal) {
+    return newsOfWhole((await geminiTranscript(context, nativeId, signal)).entries, from);
   },
 };
+
+async function geminiTranscript(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<ParsedTranscriptResult> {
+  if (!context.root || !isValidNativeId(nativeId)) throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
+  const candidates = (await walkFilesUnderRoot(context.ports, context.root, signal, 4)).files
+    .map(item => ({ ...item, check: isGeminiSessionJson(item.relative, item.entry.name) })).filter(item => item.check.candidate);
+  let matched = candidates.find(item => item.check.stem === nativeId), skippedForSize = false;
+  if (!matched) {
+    for (const item of candidates) {
+      if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) { skippedForSize = true; continue; }
+      try {
+        const obj = await readGeminiRecord(context.ports.files, context.root, item.relative, signal);
+        if (isRecord(obj) && obj.sessionId === nativeId) { matched = item; break; }
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (isSizeRefusal(error)) skippedForSize = true;
+      }
+    }
+  }
+  if (!matched) {
+    if (skippedForSize) throw sessionFileTooLarge();
+    throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
+  }
+  if (matched.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) throw sessionFileTooLarge();
+  signal.throwIfAborted();
+  let obj: unknown;
+  try { obj = await readGeminiRecord(context.ports.files, context.root, matched.relative, signal); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    obj = null;
+  }
+  return isRecord(obj) && Array.isArray(obj.messages)
+    ? parseGeminiMessages(obj)
+    : { entries: [], activity: "unknown", partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false } };
+}

@@ -11,7 +11,7 @@ import { watchSessionChanges } from "./changes.js";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { createSessionControl } from "./control.js";
-import { createSessionFollow } from "./follow.js";
+import { createSessionBoardPin } from "./board-pin.js";
 import { createSessionHandoff } from "./handoff.js";
 import {
   bindSourcesEvents,
@@ -509,7 +509,7 @@ function mountSessionsSurface(
     mark: (id, display_name) => sessionMark({ display_name, session_feature: externalTool(id)?.session_feature }),
   });
   ctx.control = createSessionControl({ detailEl: ctx.detailEl, reload: (key) => loadNewestEntries(ctx, key), handoff: ctx.handoff, mount: host.mountPluginClient, signal });
-  createSessionFollow({ detailEl: ctx.detailEl, row: () => ctx.detail?.row ?? null, toast: message => showToast?.(message), signal });
+  createSessionBoardPin({ detailEl: ctx.detailEl, row: () => ctx.detail?.row ?? null, toast: message => showToast?.(message), signal });
   const retryingEntries = new Set<string>();
   ctx.sourceButton.onclick = () => ctx.sourcesEl.showModal();
   bindSourcesEvents(root, {

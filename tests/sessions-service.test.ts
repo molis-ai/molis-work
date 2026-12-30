@@ -2,7 +2,7 @@ import { discoveryCursor, nextDiscoveryCursor, paginateAndSearchTranscript, pars
 import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.ts";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -97,9 +97,8 @@ for (const source of ["claude-code", "codex"] as const) {
         } } satisfies SessionAttributionSuggester };
       const base = buildTestPorts(homeDir, userHome, state);
       const svc = new SessionsService(homeDir, { ...base, ...(source === "codex" ? { protocols: {
-        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({ threads: [{ id: nativeId, title: "Opening fixture", cwd: null, updated_at: at, activity: "idle" as const, parent_thread_id: null }], next_cursor: null }),
-        codexThreadRead: async () => ({ entries: messages.map((m, i) => ({ ...m, position: `turn:${i}`, at, truncated: false })), activity: "idle" as const }),
+        codexThreadRead: async () => ({ entries: messages.map((m, i) => ({ ...m, position: `turn:${i}`, at, truncated: false })), activity: "idle" as const, reached: "start" as const }),
       } } : {}) });
       try {
         await svc.scopeSet({ sources: [{ entry_id: source, allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
@@ -919,47 +918,59 @@ test("a source buffer that stops inside a person message cannot supply a partial
   assert.deepEqual(paginateAndSearchTranscript(parsed, { opening: true, limit: 1 }).entries.map(entry => entry.text), ["Start here"]);
 });
 
-test("Codex thread/read returns the complete person message and identifies physical transport overflow", async () => {
-  await withTempDir("molis-codex-material-", async homeRoot => {
-    const binary = path.join(homeRoot, "codex.mjs");
-    const typed = `  😀\r\n${"read the whole opening ".repeat(SUGGEST_INPUT_BUDGET_CHARS)}end  `;
-    await writeFile(path.join(homeRoot, "message"), typed);
-    await writeFile(binary, `#!${process.execPath}
+/** A stand-in `codex app-server` that answers `thread/turns/list` with what `turns`, a function of the request, gives. */
+async function codexStandIn(homeRoot: string, turns: string) {
+  const binary = path.join(homeRoot, "codex.mjs");
+  await writeFile(binary, `#!${process.execPath}
 import { createInterface } from "node:readline";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+const turns = ${turns};
+appendFileSync("starts", "+");
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) continue;
-  const text = readFileSync("message", "utf8");
-  const content = params.threadId === "overflow" ? text.repeat(4) : text;
-  const result = method === "initialize" ? {} : { thread: { turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: content }] },
-    { type: "commandExecution", command: "ls", aggregatedOutput: "a", status: "completed" }] }] } };
-  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
+  const answer = method === "initialize" ? { result: {} } : turns(params);
+  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", ...answer }) + "\\n");
 }`, { mode: 0o755 });
-    const rpc = createCodexProtocolsPort({ homeRoot, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary, env: {} }) });
-    const signal = new AbortController().signal;
-    assert.ok(rpc);
-    const read = await rpc.codexThreadRead(homeRoot, "verbatim", signal);
-    assert.deepEqual(read.entries.map(entry => [entry.text, entry.truncated, entry.step?.name]), [[typed, false, undefined], ["ls\na", false, "Shell"]]);
+  return createCodexProtocolsPort({ homeRoot, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary, env: {} }) })!;
+}
+
+test("a Codex thread is read turn by turn: what the person said stays whole, a thread over one answer's limit is read in parts, and one turn over it is refused", async () => {
+  await withTempDir("molis-codex-material-", async homeRoot => {
+    const typed = `  😀\r\n${"read the whole opening ".repeat(SUGGEST_INPUT_BUDGET_CHARS)}end  `;
+    await writeFile(path.join(homeRoot, "message"), typed);
+    const rpc = await codexStandIn(homeRoot, `({ threadId, limit, cursor }) => {
+      if (threadId === "old") return { error: { code: -32601, message: "method not found" } };
+      const text = readFileSync("message", "utf8"), step = { id: "s", type: "commandExecution", command: "ls", aggregatedOutput: "a", status: "completed" };
+      if (threadId === "verbatim") return { result: { data: [{ id: "t1", startedAt: 1797000000, completedAt: 1797000009, items: [{ id: "u", type: "userMessage", clientId: "c-1", content: [{ type: "text", text }] }, step] }], nextCursor: null } };
+      // Each turn fits one answer; the three of them together do not.
+      const all = threadId === "overflow" ? [text.repeat(4)] : ["third", "second", "first"].map(word => word + text), at = Number(cursor ?? 0), some = all.slice(at, at + limit);
+      return { result: { data: some.map((said, index) => ({ id: "t" + (all.length - at - index), startedAt: 1797000000, completedAt: null, items: [{ id: "u", type: "userMessage", content: [{ type: "text", text: said }] }] })), nextCursor: at + limit < all.length ? String(at + limit) : null } };
+    }`);
+    const signal = new AbortController().signal, read = await rpc.codexThreadRead(homeRoot, "verbatim", signal);
+    assert.deepEqual(read.entries.map(entry => [entry.position, entry.text, entry.truncated, entry.step?.name, entry.message_id]), [["t1:u", typed, false, undefined, "c-1"], ["t1:s", "ls\na", false, "Shell", undefined]]);
+    assert.equal(read.entries[0]!.at, "2026-12-11T14:40:00.000Z");
+    assert.equal(read.activity, "idle");
+    const long = await rpc.codexThreadRead(homeRoot, "long", signal);
+    assert.deepEqual(long.entries.map(entry => [entry.position, entry.text.slice(0, 5)]), [["t1:u", "first"], ["t2:u", "secon"], ["t3:u", "third"]]);
+    assert.equal(long.activity, "unknown", "a turn with no end may be running in another process, or cut off");
+    assert.deepEqual((await rpc.codexThreadRead(homeRoot, "long", signal, { position: "t3:u" })).entries.map(entry => entry.position), ["t3:u"], "what came before the entry asked for is not read");
     await assert.rejects(rpc.codexThreadRead(homeRoot, "overflow", signal), { code: "sessions.material_too_large" });
+    await assert.rejects(rpc.codexThreadRead(homeRoot, "old", signal), { code: "sessions.version_unreadable" });
   });
 });
 
-test("a Codex thread this app-server has not opened reads as unknown, because another process may be running it", async () => {
-  await withTempDir("molis-codex-status-", async homeRoot => {
-    const binary = path.join(homeRoot, "codex.mjs");
-    await writeFile(binary, `#!${process.execPath}
-import { createInterface } from "node:readline";
-for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params } = JSON.parse(line);
-  if (id === undefined) continue;
-  const result = method === "initialize" ? {} : { thread: { status: { type: params.threadId, activeFlags: [] }, turns: [] } };
-  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
-}`, { mode: 0o755 });
-    const rpc = createCodexProtocolsPort({ homeRoot, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary, env: {} }) });
-    assert.ok(rpc);
-    const activity = async (status: string) => (await rpc.codexThreadRead(homeRoot, status, new AbortController().signal)).activity;
-    assert.deepEqual(await Promise.all(["notLoaded", "idle", "active"].map(activity)), ["unknown", "idle", "running"]);
+test("Codex reads that come close together share one app-server, and one given up takes no other with it", async () => {
+  await withTempDir("molis-codex-reader-", async homeRoot => {
+    const rpc = await codexStandIn(homeRoot, `({ threadId }) => { if (threadId === "stuck") for (;;) ; return { result: { data: [], nextCursor: null } }; }`);
+    const starts = async () => (await readFile(path.join(homeRoot, "starts"), "utf8")).length, signal = new AbortController().signal;
+    await Promise.all(["a", "b", "c"].map(id => rpc.codexThreadRead(homeRoot, id, signal)));
+    assert.equal(await starts(), 1);
+    const stop = new AbortController(), stuck = rpc.codexThreadRead(homeRoot, "stuck", stop.signal), next = rpc.codexThreadRead(homeRoot, "d", signal);
+    setTimeout(() => stop.abort(new Error("given up")), 200);
+    await assert.rejects(stuck, /given up/u);
+    assert.deepEqual((await next).entries, []);
+    assert.equal(await starts(), 2);
   });
 });
 

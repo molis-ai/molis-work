@@ -57,6 +57,7 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     gone_at TEXT,
     seen_in_scan INTEGER NOT NULL DEFAULT 0,
     subagent INTEGER NOT NULL DEFAULT 0,
+    record_revision INTEGER NOT NULL DEFAULT 0,
     UNIQUE (entry_id, location_key, native_id)
   );
   CREATE INDEX IF NOT EXISTS external_sessions_activity_idx
@@ -137,6 +138,30 @@ const EXTERNAL_SESSIONS_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS session_handoffs_session_idx
     ON session_handoffs (session_key, created_at DESC);
+  CREATE TABLE IF NOT EXISTS session_follows (
+    project_id TEXT PRIMARY KEY,
+    following INTEGER NOT NULL,
+    since TEXT NOT NULL,
+    checked_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS session_news (
+    session_key TEXT PRIMARY KEY,
+    skipped INTEGER NOT NULL,
+    cursor TEXT,
+    read_revision INTEGER,
+    read_at TEXT,
+    total INTEGER NOT NULL,
+    new_count INTEGER NOT NULL,
+    new_from TEXT,
+    last_position TEXT,
+    changed_at TEXT,
+    ended INTEGER,
+    lost_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS session_sent_messages (
+    message_id TEXT PRIMARY KEY,
+    session_key TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS session_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -155,13 +180,15 @@ export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
 };
 
 /**
- * Deletes suggestions pointing at a removed project (contract-design §8.5) and the handoffs made in it, with what they carried.
+ * Deletes suggestions pointing at a removed project (contract-design §8.5), the handoffs made in it, with what they carried, and
+ * the word that its sessions are followed.
  * Project AI read grants live in `UnifiedPermissionService` (`permission_grants`, cleared via UPS); `session_attributions` is
  * deliberately preserved so a session the person filed there waits for them to file it again, and no rule does it.
  * Callers must invoke inside an active transaction (`store.inTransaction` or `clearExternalSessionsProjectFile`).
  */
 export function clearExternalSessionsProjectRows(db: DatabaseSync, projectId: string): void {
   db.prepare("DELETE FROM session_handoffs WHERE json_extract(record, '$.project_id') = ?").run(projectId);
+  db.prepare("DELETE FROM session_follows WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM session_filing_suggestions WHERE project_id = ?").run(projectId);
   const rows = db.prepare("SELECT session_key, alternatives FROM session_filing_suggestions").all() as Array<{ session_key: string; alternatives: string }>;
   const remove = db.prepare("DELETE FROM session_filing_suggestions WHERE session_key = ?");
@@ -209,6 +236,8 @@ export interface StoredExternalSessionRow {
   /** A subagent's trajectory, kept with the session it belongs to (`forked_from`); the list and the search leave it out. */
   subagent?: true;
   gone_at: string | null;
+  /** Grows whenever its record was found changed. */
+  record_revision?: number;
 }
 
 export interface StoredDirectoryRow {
@@ -239,6 +268,39 @@ export interface StoredSourceRow {
   checked_at: string;
 }
 
+/** A project whose sessions the person follows, or followed until they stopped. */
+export interface StoredFollow {
+  project_id: string;
+  following: boolean;
+  /** When they first turned it on: a session first read later is news from there. */
+  since: string;
+  /** When the sessions were last looked at. */
+  checked_at: string | null;
+}
+
+/** How far a session has been read for news, and how much of it the person has not seen. Counts and places, never what was said. */
+export interface StoredNews {
+  session_key: string;
+  skipped: boolean;
+  /** The adapter's own word for how far it read; null before the first read. */
+  cursor: string | null;
+  /** The session's `record_revision` when it was read, and when that was. */
+  read_revision: number | null;
+  read_at: string | null;
+  /** Every message counted since it is followed. It only grows, so a wait can tell what came after it began. */
+  total: number;
+  new_count: number;
+  new_from: string | null;
+  last_position: string | null;
+  /** When the last of them was said. */
+  changed_at: string | null;
+  /** Whether the record says its last turn is over; null when it cannot say. */
+  ended: boolean | null;
+  lost_at: string | null;
+}
+
+const parseNews = (raw: Record<string, unknown>): StoredNews => ({ ...raw, skipped: raw.skipped === 1, ended: raw.ended === null ? null : raw.ended === 1 }) as StoredNews;
+
 export function parseSessionRow(raw: Record<string, unknown>): StoredExternalSessionRow {
   const rtKind = raw.return_target_kind;
   const rtLabel = raw.return_target_label;
@@ -258,6 +320,7 @@ export function parseSessionRow(raw: Record<string, unknown>): StoredExternalSes
     forked_from: typeof raw.forked_from === "string" ? raw.forked_from : null,
     ...(raw.subagent === 1 ? { subagent: true as const } : {}),
     gone_at: typeof raw.gone_at === "string" ? raw.gone_at : null,
+    record_revision: Number(raw.record_revision),
   };
 }
 
@@ -468,6 +531,47 @@ export class SessionsStore {
     this.db.prepare("DELETE FROM session_control_messages WHERE message_id = ?").run(messageId);
   }
 
+  /** A message sent from here is no news of the session's when its record comes to be read, which only happens while something is followed. */
+  addSentMessage(sessionKey: string, messageId: string): void {
+    if (!this.followed().length) return;
+    this.db.prepare("INSERT OR IGNORE INTO session_sent_messages (message_id, session_key) VALUES (?, ?)").run(messageId, sessionKey);
+  }
+
+  /** Whether the message was sent from here. It is asked once, when it is read. */
+  takeSentMessage(messageId: string): boolean {
+    return this.db.prepare("DELETE FROM session_sent_messages WHERE message_id = ?").run(messageId).changes > 0;
+  }
+
+  follow(projectId: string): StoredFollow | null {
+    const row = this.db.prepare("SELECT * FROM session_follows WHERE project_id = ?").get(projectId) as Record<string, unknown> | undefined;
+    return row ? { ...row, following: row.following === 1 } as StoredFollow : null;
+  }
+
+  followed(): StoredFollow[] {
+    const rows = this.db.prepare("SELECT * FROM session_follows WHERE following = 1").all() as Record<string, unknown>[];
+    return rows.map(row => ({ ...row, following: true }) as StoredFollow);
+  }
+
+  setFollow(projectId: string, following: boolean, now: string): void {
+    this.db.prepare("INSERT INTO session_follows (project_id, following, since) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET following = excluded.following")
+      .run(projectId, following ? 1 : 0, now);
+  }
+
+  followChecked(projectId: string, now: string): void {
+    this.db.prepare("UPDATE session_follows SET checked_at = ? WHERE project_id = ?").run(now, projectId);
+  }
+
+  news(sessionKey: string): StoredNews | null {
+    const row = this.db.prepare("SELECT * FROM session_news WHERE session_key = ?").get(sessionKey) as Record<string, unknown> | undefined;
+    return row ? parseNews(row) : null;
+  }
+
+  saveNews(news: StoredNews): void {
+    this.db.prepare(`INSERT OR REPLACE INTO session_news (session_key, skipped, cursor, read_revision, read_at, total, new_count, new_from, last_position, changed_at, ended, lost_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(news.session_key, news.skipped ? 1 : 0, news.cursor, news.read_revision, news.read_at, news.total, news.new_count,
+      news.new_from, news.last_position, news.changed_at, news.ended === null ? null : news.ended ? 1 : 0, news.lost_at);
+  }
+
   handoff(handoffId: string): ExternalSessionHandoffView | null {
     const row = this.db.prepare("SELECT stage, record FROM session_handoffs WHERE handoff_id = ?").get(handoffId) as { stage: string; record: string } | undefined;
     return row ? { ...JSON.parse(row.record), stage: row.stage } as ExternalSessionHandoffView : null;
@@ -620,28 +724,36 @@ export class SessionsStore {
     );
   }
 
-  upsertSession(row: StoredExternalSessionRow): void {
+  /** `changed`: its record is known to have changed, or known not to; left out, a new `last_activity_at` tells. */
+  upsertSession(row: StoredExternalSessionRow, changed?: boolean): void {
     const existingRaw = this.db.prepare("SELECT * FROM external_sessions WHERE session_key = ?").get(row.session_key) as Record<string, unknown> | undefined;
     const existing = existingRaw ? parseSessionRow(existingRaw) : null;
     const mergedSeen = existing ? [...new Set([...existing.seen_via, ...row.seen_via])] : [...new Set(row.seen_via)];
     this.db.prepare(`
       INSERT INTO external_sessions (
         session_key, entry_id, location_key, native_id, seen_via, title, directory_key, directory_path,
-        activity, return_target_kind, return_target_label, reported_project_id, last_activity_at, forked_from, subagent, gone_at, seen_in_scan
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)
+        activity, return_target_kind, return_target_label, reported_project_id, last_activity_at, forked_from, subagent, gone_at, seen_in_scan, record_revision
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?)
       ON CONFLICT(session_key) DO UPDATE SET
         seen_via = excluded.seen_via, title = excluded.title, directory_key = excluded.directory_key,
         directory_path = excluded.directory_path, activity = excluded.activity,
         return_target_kind = excluded.return_target_kind, return_target_label = excluded.return_target_label,
         reported_project_id = excluded.reported_project_id, last_activity_at = excluded.last_activity_at,
         forked_from = COALESCE(excluded.forked_from, external_sessions.forked_from),
-        subagent = excluded.subagent, gone_at = NULL, seen_in_scan = 1
+        subagent = excluded.subagent, gone_at = NULL, seen_in_scan = 1, record_revision = excluded.record_revision
     `).run(
       row.session_key, row.entry_id, row.location_key, row.native_id, JSON.stringify(mergedSeen),
       row.title, row.directory_key, row.directory_path, row.activity,
       row.return_target?.kind ?? null, row.return_target?.label ?? null,
       row.reported_project_id, row.last_activity_at, row.forked_from, row.subagent ? 1 : 0,
+      (existing?.record_revision ?? 0) + (changed ?? existing?.last_activity_at !== row.last_activity_at ? 1 : 0),
     );
+  }
+
+  /** A session a pass came by whose record has not changed. False when it is not here yet, or no longer. */
+  passSession(sessionKey: string, activity: ExternalSessionActivity): { there: boolean; changed: boolean } {
+    if (!this.db.prepare("UPDATE external_sessions SET seen_in_scan = 1 WHERE session_key = ? AND gone_at IS NULL").run(sessionKey).changes) return { there: false, changed: false };
+    return { there: true, changed: this.db.prepare("UPDATE external_sessions SET activity = ? WHERE session_key = ? AND activity <> ?").run(activity, sessionKey, activity).changes > 0 };
   }
 
   // Persist the coverage of each source in the same transaction as its cursor, including across a restart.
@@ -650,12 +762,12 @@ export class SessionsStore {
       .run(entryId, locationKey);
   }
 
-  finishSourceScan(entryId: ExternalToolId, locationKey: string, skipped: number, now: string): boolean {
+  finishSourceScan(entryId: ExternalToolId, locationKey: string, skipped: number, now: string): { complete: boolean; gone: boolean } {
     const where = "entry_id = ? AND location_key = ? AND seen_in_scan = 0 AND gone_at IS NULL";
     // A skipped file can be the only record of an existing session. Keep it visible and offer a retry.
-    if (skipped > 0) return !this.db.prepare(`SELECT 1 FROM external_sessions WHERE ${where} LIMIT 1`).get(entryId, locationKey);
-    this.db.prepare(`UPDATE external_sessions SET gone_at = ? WHERE ${where}`).run(now, entryId, locationKey);
-    return true;
+    if (skipped > 0) return { complete: !this.db.prepare(`SELECT 1 FROM external_sessions WHERE ${where} LIMIT 1`).get(entryId, locationKey), gone: false };
+    const { changes } = this.db.prepare(`UPDATE external_sessions SET gone_at = ? WHERE ${where}`).run(now, entryId, locationKey);
+    return { complete: true, gone: changes > 0 };
   }
 
   countActiveSessionsForSource(entryId: ExternalToolId, locationKey: string): number {

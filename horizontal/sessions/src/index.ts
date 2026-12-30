@@ -32,6 +32,7 @@ import {
   ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionControl } from "./control.js";
+import { SessionBoardPins } from "./board-pins.js";
 import { SessionFollows } from "./follow.js";
 import { SessionHandoffs } from "./handoff.js";
 import { SessionTexts } from "./session-texts.js";
@@ -97,6 +98,7 @@ export {
   type SessionSuggestProjectMaterial,
   type SessionsPorts,
 } from "./ports.js";
+export type { SessionNewsRead } from "./follow.js";
 export type { SessionsCaller } from "./runtime-view.js";
 export { createCodexProtocolsPort, createSessionFilesPort, sourceFailure } from "./tools/sessions-codex-rpc.js";
 export { createSessionControlPort } from "./tools/sessions-control-port.js";
@@ -133,6 +135,8 @@ export class SessionsService {
   readonly control: SessionControl;
   readonly handoffs: SessionHandoffs;
   readonly texts: SessionTexts;
+  /** The sessions shown on a task board, apart from whether news of them is read. */
+  readonly pins: SessionBoardPins;
   readonly follows: SessionFollows;
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
@@ -149,10 +153,11 @@ export class SessionsService {
     this.control = new SessionControl(this.store, ports, this.discovery);
     this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
     this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
-    this.follows = new SessionFollows(this.store, ports, this.control);
+    this.pins = new SessionBoardPins(this.store, ports, this.control);
+    this.follows = new SessionFollows(this.store, ports, this.discovery, this.activeOps);
     this.discovery.onRead((entryId, locationKey) => {
       this.control.sourceRead(entryId, locationKey);
-      void this.follows.recheck();
+      void this.pins.recheck();
     });
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
@@ -191,6 +196,7 @@ export class SessionsService {
     this.closed = true;
     this.stopRevocations();
     this.ending = this.control.close();
+    this.pins.close();
     this.follows.close();
     this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
@@ -261,8 +267,8 @@ export class SessionsService {
 
   async attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
     const row = await runAttributionSet(input, caller, this.store, this.ports);
-    // What is followed has to fit the new filing before the person is told it holds.
-    await this.follows.recheck();
+    // What a board shows has to fit the new filing before the person is told it holds.
+    await this.pins.recheck();
     return row;
   }
 
@@ -274,7 +280,7 @@ export class SessionsService {
     return runAttributionSuggest(input, caller, this.store, this.ports, this.activeOps);
   }
 
-  /** The person is told their new scope holds once what ran, was kept or was followed on account of the old one is let go of. */
+  /** The person is told their new scope holds once what ran, was kept or was shown on a board on account of the old one is let go of. */
   private async afterScope<T>(change: Promise<T>): Promise<T> {
     const changed = await change;
     await this.enforceScope();
@@ -290,7 +296,7 @@ export class SessionsService {
       this.texts.forgetUncovered(covers);
       this.handoffs.discardUncovered(covers);
     }
-    await this.follows.recheck();
+    await this.pins.recheck();
   }
 
   private enforceSoon(): void {

@@ -1,4 +1,4 @@
-import type { ExternalSessionFollowView, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { ExternalSessionBoardView, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { toastFailure } from "../browser-utils.js";
 import { sessionsApi } from "./detail-view.js";
 
@@ -11,10 +11,10 @@ interface Options {
   readonly signal?: AbortSignal;
 }
 
-/** The menu's word on following: whose task board has the session, or would get it. It is read when the menu opens. */
-export function createSessionFollow({ detailEl, row, toast, signal }: Options) {
-  let view: ExternalSessionFollowView | null = null, reading: AbortController | null = null;
-  const button = () => detailEl.querySelector<HTMLButtonElement>("[data-session-follow]");
+/** The menu's word on the task board: whose has the session, or would get it. It is read when the menu opens. */
+export function createSessionBoardPin({ detailEl, row, toast, signal }: Options) {
+  let view: ExternalSessionBoardView | null = null, reading: AbortController | null = null;
+  const button = () => detailEl.querySelector<HTMLButtonElement>("[data-session-board]");
 
   function paint(problem?: string): void {
     const el = button(), at = row();
@@ -22,9 +22,9 @@ export function createSessionFollow({ detailEl, row, toast, signal }: Options) {
     const known = view?.session_key === at.session_key ? view : null, place = known?.on ?? known?.offered;
     el.disabled = !place;
     el.setAttribute("aria-busy", String(!known && !problem));
-    el.querySelector("[data-follow-label]")!.textContent = uiText.text(known?.on ? "workbench.sessions.follow.stop" : "workbench.sessions.follow.start");
-    el.querySelector("small")!.textContent = problem ?? (!known ? "" : place ? uiText.text("workbench.sessions.follow.place", { title: place.title })
-      : uiText.text(at.attribution.state === "unfiled" ? "workbench.sessions.follow.unfiled" : "workbench.sessions.follow.no-conversation"));
+    el.querySelector("[data-board-label]")!.textContent = uiText.text(known?.on ? "workbench.sessions.board.stop" : "workbench.sessions.board.start");
+    el.querySelector("small")!.textContent = problem ?? (!known ? "" : place ? uiText.text("workbench.sessions.board.place", { title: place.title })
+      : uiText.text(at.attribution.state === "unfiled" ? "workbench.sessions.board.unfiled" : "workbench.sessions.board.no-conversation"));
   }
 
   async function read(): Promise<void> {
@@ -34,7 +34,7 @@ export function createSessionFollow({ detailEl, row, toast, signal }: Options) {
     const mine = reading = new AbortController();
     paint();
     try {
-      const next = await sessionsApi.follow({ session_key }, mine.signal);
+      const next = await sessionsApi.board({ session_key }, mine.signal);
       if (reading === mine) { view = next; paint(); }
     } catch { if (reading === mine) paint(uiText.text("workbench.sessions.read-failed")); }
   }
@@ -45,8 +45,8 @@ export function createSessionFollow({ detailEl, row, toast, signal }: Options) {
     reading?.abort();
     if (el) el.disabled = true;
     try {
-      view = await sessionsApi.followSet({ session_key, follow: !on });
-      toast(view.on ? uiText.text("workbench.sessions.follow.started", { title: view.on.title }) : uiText.text("workbench.sessions.follow.stopped"));
+      view = await sessionsApi.boardSet({ session_key, shown: !on });
+      toast(view.on ? uiText.text("workbench.sessions.board.started", { title: view.on.title }) : uiText.text("workbench.sessions.board.stopped"));
     } catch (error) { toastFailure(error, uiText.text("workbench.sessions.read-failed")); }
     paint();
   }
@@ -55,6 +55,6 @@ export function createSessionFollow({ detailEl, row, toast, signal }: Options) {
   detailEl.addEventListener("toggle", event => {
     if ((event.target as Element).matches(".sessions-menu[open]")) void read();
   }, { capture: true, signal });
-  detailEl.addEventListener("click", event => { if ((event.target as Element).closest("[data-session-follow]")) void press(); }, { signal });
+  detailEl.addEventListener("click", event => { if ((event.target as Element).closest("[data-session-board]")) void press(); }, { signal });
   signal?.addEventListener("abort", () => reading?.abort());
 }

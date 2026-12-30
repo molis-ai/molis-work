@@ -10,9 +10,9 @@ import {
   type ExternalSessionEntry,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { isRecord, redactSecrets, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, redactSecrets, compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterReadOutput, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
+import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterNews, type AdapterReadOutput, type AdapterSourceContext, type AddedEntry, type DiscoveredSessionCandidate, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
 
 export const DISCOVERY_BATCH_SIZE = 50;
 export const DISCOVERY_SCAN_BYTES = 2 * 1024 * 1024;
@@ -376,7 +376,8 @@ export function paginateAndSearchTranscript(parsed: ParsedTranscriptResult, inpu
   };
 }
 
-export interface JsonlLineRecord { offset: number; byteLength: number; line: string }
+/** `open`: the file ends in it, so it may still be being written. */
+export interface JsonlLineRecord { offset: number; byteLength: number; line: string; open?: true }
 export interface JsonlReadStop { code: string; retryable: boolean; byte_limit?: true }
 
 async function readStreamChunksBounded(
@@ -413,6 +414,18 @@ async function readStreamChunksBounded(
   return { buffer: Buffer.concat(chunks), truncated, stopped };
 }
 
+/** The lines that end in `buffer`, whose first byte is the file's `base`, and where what is left of it begins. */
+function completeLines(buffer: Buffer, base: number): { lines: JsonlLineRecord[]; end: number } {
+  const lines: JsonlLineRecord[] = [];
+  let lineStart = 0;
+  for (let i = buffer.indexOf(0x0a); i >= 0; i = buffer.indexOf(0x0a, lineStart)) {
+    const end = i > lineStart && buffer[i - 1] === 0x0d ? i - 1 : i;
+    lines.push({ offset: base + lineStart, byteLength: i - lineStart + 1, line: buffer.subarray(lineStart, end).toString("utf8") });
+    lineStart = i + 1;
+  }
+  return { lines, end: lineStart };
+}
+
 /** Streams a UTF-8 file up to `maxBytes`, yielding each line with its exact starting byte offset (SRB-10). */
 export async function readJsonlLines(
   stream: ReadableStream<Uint8Array>,
@@ -420,21 +433,133 @@ export async function readJsonlLines(
   maxBytes = EXTERNAL_SESSION_FILE_MAX_BYTES,
 ): Promise<{ lines: JsonlLineRecord[]; stopped: JsonlReadStop | null }> {
   const { buffer, stopped } = await readStreamChunksBounded(stream, signal, maxBytes, true);
-  const lines: JsonlLineRecord[] = [];
-  let lineStart = 0;
-  for (let i = 0; i < buffer.length; i++) {
-    if (buffer[i] === 0x0a) {
-      const end = i > lineStart && buffer[i - 1] === 0x0d ? i - 1 : i;
-      lines.push({ offset: lineStart, byteLength: i - lineStart + 1, line: buffer.subarray(lineStart, end).toString("utf8") });
-      lineStart = i + 1;
-    }
-  }
+  const { lines, end: lineStart } = completeLines(buffer, 0);
   // A line crossing the byte limit is incomplete. Only complete entries may reach history.
   if (lineStart < buffer.length && !stopped?.byte_limit) {
     const end = buffer[buffer.length - 1] === 0x0d ? buffer.length - 1 : buffer.length;
-    lines.push({ offset: lineStart, byteLength: buffer.length - lineStart, line: buffer.subarray(lineStart, end).toString("utf8") });
+    lines.push({ offset: lineStart, byteLength: buffer.length - lineStart, line: buffer.subarray(lineStart, end).toString("utf8"), open: true });
   }
   return { lines, stopped };
+}
+
+/** Where reading a file that only grows stopped: its last whole line, by where it is and what it says. */
+interface LineMark { at: number; hash: string }
+const markOf = (lines: readonly JsonlLineRecord[]): LineMark | null => {
+  const last = lines.at(-1);
+  return last ? { at: last.offset, hash: sha256Json(last.line) } : null;
+};
+
+/** Whole lines from the byte `start` on. One being written has no end yet and is left for the next read. */
+async function linesFrom(files: SessionsPorts["files"], root: string, relative: string, start: number, signal: AbortSignal): Promise<JsonlLineRecord[]> {
+  const { buffer } = await readStreamChunksBounded(await files.open(root, relative, signal, start), signal, EXTERNAL_SESSION_FILE_MAX_BYTES, false);
+  return completeLines(buffer, start).lines;
+}
+
+/** The newest whole lines in the last `bytes` of a file. */
+async function lastLines(files: SessionsPorts["files"], root: string, relative: string, size: number, bytes: number, signal: AbortSignal): Promise<JsonlLineRecord[]> {
+  const start = Math.max(0, size - bytes), lines = await linesFrom(files, root, relative, start, signal);
+  // The first one began before `start`.
+  return start ? lines.slice(1) : lines;
+}
+
+/** The lines after `mark`; null when the line it marks is no longer there. Only a file that was rewritten is read whole. */
+async function linesAfter(files: SessionsPorts["files"], root: string, relative: string, mark: LineMark, signal: AbortSignal): Promise<JsonlLineRecord[] | null> {
+  const grown = await linesFrom(files, root, relative, mark.at, signal);
+  if (grown.length && sha256Json(grown[0]!.line) === mark.hash) return grown.slice(1);
+  const all = await linesFrom(files, root, relative, 0, signal), found = all.map(({ line }) => sha256Json(line)).lastIndexOf(mark.hash);
+  return found < 0 ? null : all.slice(found + 1);
+}
+
+const NEWS_TAIL_BYTES = 1024 * 1024;
+
+/** `readNews` of a file that grows by whole lines. `entriesOf` tells what one line says. */
+export async function readLineNews(
+  files: SessionsPorts["files"], root: string, relative: string, from: { cursor: string } | { since: string }, signal: AbortSignal,
+  entriesOf: (line: JsonlLineRecord) => AddedEntry[],
+): Promise<Omit<AdapterNews, "over">> {
+  const known = "cursor" in from ? JSON.parse(from.cursor) as LineMark | null : null;
+  let lines = known ? await linesAfter(files, root, relative, known, signal) : null, lost = false;
+  if (!lines) {
+    const stat = await files.stat(root, relative, signal), size = stat?.size ?? 0;
+    // Nothing was written since: only where it ends has to be known.
+    const still = "since" in from && (stat?.mtime_ms ?? 0) <= Date.parse(from.since);
+    lines = await lastLines(files, root, relative, size, still ? NEWS_TAIL_BYTES : EXTERNAL_SESSION_FILE_MAX_BYTES, signal);
+    if (still && !lines.length) lines = await lastLines(files, root, relative, size, EXTERNAL_SESSION_FILE_MAX_BYTES, signal);
+    lost = known !== null;
+  }
+  const since = "since" in from ? from.since : "";
+  return {
+    cursor: JSON.stringify(markOf(lines) ?? known), lost,
+    added: lost ? [] : lines.flatMap(entriesOf).filter(({ at }) => !since || at !== null && at > since),
+  };
+}
+
+/** `readNews` of a record that can only be read whole: what comes after the last entry known, as long as it still begins the same. */
+export function newsOfWhole(entries: readonly ExternalSessionEntry[], from: { cursor: string } | { since: string }): AdapterNews {
+  const known = "cursor" in from ? JSON.parse(from.cursor) as { first: string; last: string } | null : null;
+  const first = entries[0] && sha256Json(entries[0].text), index = known ? entries.findIndex(({ position }) => position === known.last) : -1;
+  const lost = known !== null && (first !== known.first || index < 0), since = "since" in from ? from.since : "";
+  return {
+    cursor: JSON.stringify(first ? { first, last: entries.at(-1)!.position } : null), lost, over: null,
+    added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !since || at !== null && at > since).map(({ position, role, at }) => ({ position, role, at, message_id: null })),
+  };
+}
+
+/** What a pass over a source found in its files, so the next one opens only those that changed. */
+export interface SeenFiles {
+  readonly byPath: Map<string, { size: number; mtime_ms: number; mark: LineMark | null; meta: JsonlMetadata; parent: string | null; stopped: JsonlReadStop | null }>;
+  /** For records that can only be read whole: the session found in one, by the stamp the record had. */
+  readonly whole: Map<string, { stamp: string; session: DiscoveredSessionCandidate }>;
+  /** The files of the pass under way, which goes over them page by page. */
+  walked: Awaited<ReturnType<typeof walkFilesUnderRoot>> | null;
+}
+
+/** The session a record holds, read again only when its stamp has changed. */
+export async function recordSession(context: AdapterSourceContext, key: string, stamp: string, read: () => Promise<DiscoveredSessionCandidate | null>): Promise<DiscoveredSessionCandidate | null> {
+  const known = context.files?.whole.get(key);
+  if (known?.stamp === stamp) return { ...known.session, same: true };
+  const session = await read();
+  if (session) context.files?.whole.set(key, { stamp, session });
+  return session && { ...session, same: false };
+}
+
+/** The files of a pass: walked once, when it begins. */
+export async function passFiles(context: AdapterSourceContext & { root: string }, first: boolean, maxDepth: number, signal: AbortSignal) {
+  const { files } = context;
+  if (files && !first && files.walked) return files.walked;
+  const walked = await walkFilesUnderRoot(context.ports, context.root, signal, maxDepth);
+  if (files) {
+    files.walked = walked;
+    const there = new Set(walked.files.map(file => file.relative));
+    for (const relative of files.byPath.keys()) if (!there.has(relative)) files.byPath.delete(relative);
+  }
+  return walked;
+}
+
+/** What a session file says of its session. Of one read before only the lines since are read; `same` when it has not changed at all. */
+export async function fileMetadata(
+  context: AdapterSourceContext & { root: string }, item: { relative: string; entry: SessionDirectoryEntry }, signal: AbortSignal,
+  options: { subagent: boolean; scanBytes?: number; parentOf(meta: JsonlMetadata, lines: readonly JsonlLineRecord[]): string | null },
+): Promise<{ meta: JsonlMetadata; parent: string | null; same: boolean; stopped: JsonlReadStop | null }> {
+  const { relative, entry: { size, mtime_ms } } = item, { files } = context.ports, seen = context.files?.byPath.get(relative);
+  if (seen && seen.size === size && seen.mtime_ms === mtime_ms) return { meta: seen.meta, parent: seen.parent, same: true, stopped: seen.stopped };
+  const grown = seen?.mark ? await linesAfter(files, context.root, relative, seen.mark, signal) : null;
+  if (seen && grown) {
+    const meta = extractJsonlMetadata(grown, mtime_ms, options.subagent, seen.meta);
+    context.files!.byPath.set(relative, { ...seen, size, mtime_ms, mark: markOf(grown) ?? seen.mark, meta });
+    return { meta, parent: seen.parent, same: false, stopped: seen.stopped };
+  }
+  const { lines, stopped } = await readJsonlLines(await files.open(context.root, relative, signal), signal, options.scanBytes);
+  const read = extractJsonlMetadata(lines, mtime_ms, options.subagent);
+  // Read in part, it says when it began; when it was last written is the file's own time.
+  const meta = stopped?.byte_limit ? { ...read, lastActivityAt: normalizeIsoTimestamp(undefined, mtime_ms) ?? read.lastActivityAt } : read;
+  const parent = options.parentOf(meta, lines);
+  if (!stopped || stopped.byte_limit) {
+    // A line still being written is read again with the ones after it.
+    const mark = markOf(stopped ? await lastLines(files, context.root, relative, size, NEWS_TAIL_BYTES, signal) : lines.filter(line => !line.open));
+    context.files?.byPath.set(relative, { size, mtime_ms, mark, meta, parent, stopped });
+  }
+  return { meta, parent, same: false, stopped };
 }
 
 export async function readWholeTextBounded(
@@ -719,10 +844,18 @@ export function extractFirstUserText(content: unknown, requireTextType: boolean)
   return null;
 }
 
-export function extractJsonlMetadata(lines: readonly JsonlLineRecord[], fallbackMtimeMs: number, subagent = false) {
-  let sessionId: string | null = null, title: string | null = null, firstUserText: string | null = null;
-  let cwd: string | null = null, lastActivityAt: string | null = null, forkedFrom: string | null = null;
-  let validJsonCount = 0, hasSessionContent = false, sidechainCount = 0, unsupportedVersionCount = 0;
+export type JsonlMetadata = ReturnType<typeof extractJsonlMetadata>;
+interface MetadataSoFar {
+  sessionId: string | null; ownTitle: string | null; firstUserText: string | null; cwd: string | null; lastActivityAt: string; forkedFrom: string | null;
+  validJsonCount: number; hasSessionContent: boolean; sidechainCount: number; unsupportedVersionCount: number;
+}
+
+/** What the lines say of their session, going on from what the lines `before` them said. */
+export function extractJsonlMetadata(lines: readonly JsonlLineRecord[], fallbackMtimeMs: number, subagent = false, before?: MetadataSoFar) {
+  let sessionId = before?.sessionId ?? null, title = before?.ownTitle ?? null, firstUserText = before?.firstUserText ?? null;
+  let cwd = before?.cwd ?? null, lastActivityAt = before?.lastActivityAt ?? null, forkedFrom = before?.forkedFrom ?? null;
+  let validJsonCount = before?.validJsonCount ?? 0, hasSessionContent = before?.hasSessionContent ?? false;
+  let sidechainCount = before?.sidechainCount ?? 0, unsupportedVersionCount = before?.unsupportedVersionCount ?? 0;
   for (const record of lines) {
     const trimmed = record.line.trim();
     if (!trimmed) continue;
@@ -751,9 +884,9 @@ export function extractJsonlMetadata(lines: readonly JsonlLineRecord[], fallback
     }
   }
   return {
-    sessionId, title: title ?? firstUserText, cwd,
+    sessionId, title: title ?? firstUserText, ownTitle: title, firstUserText, cwd,
     lastActivityAt: lastActivityAt ?? normalizeIsoTimestamp(undefined, fallbackMtimeMs) ?? new Date(0).toISOString(),
     forkedFrom, validJsonCount, hasSessionContent,
-    sidechainOnly: !hasSessionContent && sidechainCount > 0, unsupportedVersionCount,
+    sidechainCount, sidechainOnly: !hasSessionContent && sidechainCount > 0, unsupportedVersionCount,
   };
 }

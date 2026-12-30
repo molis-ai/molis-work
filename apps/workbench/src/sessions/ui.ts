@@ -37,9 +37,9 @@ const SESSIONS_BODY_STYLES = `
 .sessions-menu>div{position:absolute;right:0;top:100%;display:grid;padding:5px;min-width:160px;max-width:min(252px,78vw);border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-3);border:1px solid var(--line)}
 .sessions-menu>div button{justify-content:flex-start;box-shadow:none;border-color:transparent;text-align:left}
 .sessions-detail-top .sessions-menu>div{width:min(252px,78vw)}
-.sessions-menu [data-session-follow]>span{display:grid;min-width:0}
-.sessions-menu [data-session-follow] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.5;color:var(--muted)}
-.sessions-menu [data-session-follow] small:empty{display:none}
+.sessions-menu [data-session-board]>span{display:grid;min-width:0}
+.sessions-menu [data-session-board] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.5;color:var(--muted)}
+.sessions-menu [data-session-board] small:empty{display:none}
 .sessions-views{gap:24px;flex-wrap:wrap;margin:25px 0 12px}
 .sessions-views button[role="tab"]{font-size:13px;min-height:34px}
 .sessions-views span{font-size:12px;margin-left:2px}

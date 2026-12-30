@@ -1,6 +1,6 @@
 {
-  "revision": "3887a1b346c5a88f6281a9cf4b6565521ebba741",
-  "generatedAt": "2026-12-30T19:15:12Z",
+  "revision": "bc376224b8a44ba99a1f66acc7eef332bc514a8c",
+  "generatedAt": "2026-12-30T19:31:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -9094,7 +9094,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3887a1b346c5a88f6281a9cf4b6565521ebba741/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/bc376224b8a44ba99a1f66acc7eef332bc514a8c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10145,16 +10145,8 @@
       "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
     },
     {
-      "number": 4723,
-      "title": "精简 23 · 对象去重和查找复用 actionSubjectKey"
-    },
-    {
-      "number": 4724,
-      "title": "精简 24 · 复用助手写前复核与宿主本人上下文"
-    },
-    {
-      "number": 4725,
-      "title": "精简 25 · 删除仅测试使用的终端可用性探针"
+      "number": 4726,
+      "title": "精简 26 · 复用合同中的原文和非空白校验"
     },
     {
       "number": 4727,
@@ -10177,16 +10169,8 @@
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
     },
     {
-      "number": 4741,
-      "title": "风险插件 · 统一列表、详情和复查布局，分开进展与变更记录"
-    },
-    {
       "number": 4742,
       "title": "切插件不再重读「等我处理」；资料整理一轮只核一次权限"
-    },
-    {
-      "number": 4744,
-      "title": "外部会话：连不上时保留已显示的内容和正在写的交接说明"
     },
     {
       "number": 4745,
@@ -10211,6 +10195,10 @@
     {
       "number": 4751,
       "title": "空项目从输入框开始，配置空间改由助理的普通对话承担（决定 147）"
+    },
+    {
+      "number": 4752,
+      "title": "「进行中」圆环样子不变，页面不再每帧重排"
     }
   ]
 }

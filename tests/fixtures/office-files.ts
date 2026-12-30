@@ -22,6 +22,16 @@ export function xlsx(rows: string[][]): Uint8Array {
   });
 }
 
+const SHEET_MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+/** A workbook of these sheet rows, whose cell styles are: 0 general, 1 a built-in date, 2 a written date and time, 3 money in red, 4 hours past a day. */
+export const styledWorkbook = (rows: string, properties = ""): Uint8Array => zipSync({
+  "xl/workbook.xml": b(`<workbook ${SHEET_MAIN} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${properties}<sheets><sheet name="November" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+  "xl/_rels/workbook.xml.rels": RELS("worksheet", "worksheets/sheet1.xml"),
+  "xl/styles.xml": b(`<styleSheet ${SHEET_MAIN}><numFmts count="3"><numFmt numFmtId="164" formatCode="yyyy&quot;年&quot;m&quot;月&quot;d&quot;日&quot; hh:mm"/><numFmt numFmtId="165" formatCode="#,##0.00;[Red]\\-#,##0.00&quot; days&quot;"/><numFmt numFmtId="166" formatCode="[h]:mm"/></numFmts>`
+    + '<cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/></cellXfs></styleSheet>'),
+  "xl/worksheets/sheet1.xml": b(`<worksheet ${SHEET_MAIN}><sheetData>${rows}</sheetData></worksheet>`),
+});
+
 /** Make file numbering run backwards so that the slide order has to come from the relationships. */
 export function pptx(line: string, following: readonly string[] = [], cover?: Uint8Array): Uint8Array {
   const pages = [line, ...following].map((text, index) => ({ text, id: index + 1, path: `slides/slide${following.length + 1 - index}.xml` }));

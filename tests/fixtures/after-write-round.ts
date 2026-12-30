@@ -129,10 +129,10 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
     /** Takes the project's authorization of the workspace back (or gives it again). */
     authorize(value: boolean) { authorized = value; },
     /** Starts a round; `turns` raises the round's tool turns above the default of 8. */
-    start: (tools: readonly string[] = ["read-file", "write"], turns?: number, in_session = session) => {
+    start: (tools: readonly string[] = ["read-file", "write"], turns?: number, in_session = session, queued?: "carry") => {
       const dispatch = promptDispatch(prompts, OWNER.plugin_id);
       return adapter.start({ ...OWNER, directory, session: in_session, task: "Write the files.", role_id: "writer",
-        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools], ...directories }, ...(turns ? { budget: { max_turns: turns } } : {}) },
+        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools], ...directories }, ...(turns ? { budget: { max_turns: turns } } : {}), ...(queued ? { queued } : {}) },
       { beforeDispatch: modelDispatch(() => setup.beforeDispatch?.(), dispatch.sent, dispatch.select) });
     },
     /** The next review not yet answered, of this kind. */

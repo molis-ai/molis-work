@@ -328,7 +328,7 @@ export async function startAuthority(
       try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
       catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
-    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, without, answered: options.answered, narrowed, reads, report }),
+    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, without, answered: options.answered, followJob: options.followJob, narrowed, reads, report }),
     ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
@@ -353,13 +353,14 @@ interface RoundActionPortInput {
   readonly given: readonly string[];
   readonly without: ActionCallContext["reads_without"];
   readonly answered: AgentHostCompositionOptions["answered"];
+  readonly followJob: AgentHostCompositionOptions["followJob"];
   readonly narrowed: boolean;
   readonly reads: boolean | undefined;
   readonly report: PluginRoundReport | undefined;
 }
 
 /** Builds the round's action gateway port: scoped discovery, undo tracking, review preparation and live re-authorization. */
-function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, without, answered, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
+function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, without, answered, followJob, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
   return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work, sent_from } = {}) => {
     // A round says whose work it is itself; a look outside of any goes by the call it is made in.
     // Whoever is given what comes of this conversation, in every round there, whoever began the round.
@@ -415,7 +416,10 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
       discoverOne: async action => { const { service, context } = await look(action); return service.discoverOne(context, action); },
       invoke: async (action, input, signal, memorySelection) => { memorySelection?.assert_current(); const { service, context } = await look(action, signal, memorySelection); return service.invoke(context, action, input); },
     }, runtime.project_id) : undefined;
-    const lookUp = async (action: ActionReference) => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); };
+    // What may start work that goes on by itself, as it was found: said again by the call that starts it.
+    const starters = new Map<string, ActionView>(), named = ({ capability_id, provider_id }: ExactActionReference) => JSON.stringify([provider_id, capability_id]);
+    const noted = <View extends ActionView | undefined>(view: View): View => { if (view?.action.background_job) starters.set(named(actionReferenceOf(view)), view); return view; };
+    const lookUp = async (action: ActionReference) => { const authorized = await currentOne(action); return noted(await authorized.service.discoverOne(authorized.context, action)); };
     /** A change runs without asking only while its undo is offered as well: that is looked up with it. */
     const withUndo = async (view: ActionView | undefined) => {
       if (!changes || !view) return view;
@@ -430,7 +434,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
         { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
         { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),
       budgetSkills: chars => { autoChars = chars; },
-      discover: async () => { const authorized = await current(), views = await authorized.service.discover(authorized.context); return changes?.all(views) ?? views; },
+      discover: async () => { const authorized = await current(), views = await authorized.service.discover(authorized.context); views.forEach(noted); return changes?.all(views) ?? views; },
       discoverOne: async action => withUndo(await lookUp(action)),
       ...(changes ? { direct: (view: ActionView) => changes.direct(view) } : {}),
       prepareReview: async (view, input, automaticPolicy) => {
@@ -453,6 +457,8 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
             review?.assertCurrent(); context.assert_authority_current?.(ref, required);
           } }, action, input);
         if (view) changes!.made(view, input, output, step);
+        const started = caller && session && !narrowed ? starters.get(named(action)) : undefined;
+        if (started) await followJob?.(caller!, sent_from ?? session!.session_id, started, output, checkSync());
         return output;
       },
       check: async (action, input) => checkActionInput(await currentOne(action), action, input),

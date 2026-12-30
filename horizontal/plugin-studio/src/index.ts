@@ -1,7 +1,10 @@
 export * from './manifest.js';
 export * from './workbench.js';
-export { buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
-export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft } from './drafts.js';
+export { answersUnnamed, buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
+export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
+export {
+  StudioPlans, type StudioPlan, type StudioPlanChoice, type StudioPlanContent, type StudioPlanOption, type StudioPlanPage, type StudioPlanRule, type StudioPlanState, type StudioPlanStep, type StudioPlanUse,
+} from './plan.js';
 export {
   effectiveStudioSettings, readStudioSettings, renderStudioStandardsPrompt, resetStudioSettings, saveStudioSettings, studioStandardsText, STUDIO_STANDARD_GROUPS,
   STUDIO_STANDARDS,
@@ -9,18 +12,24 @@ export {
   type StudioSettingsLayer, type StudioStandard, type StudioStandardChoice, type StudioStandardGroup,
 } from './settings.js';
 export {
-  PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_STANDARDS, studioDraftInstallId,
+  PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_STANDARDS, isStudioDraftInstallId, studioDraftInstallId,
   type StudioAgentPort, type StudioCall, type StudioDraftWork, type StudioRound, type StudioSpeaker, type StudioStarted,
 } from './agent.js';
 export {
   PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_BASE_PROMPT_ID, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_QA_ROLE_ID, PLUGIN_STUDIO_ROLE_ID,
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_LEAD, STUDIO_MEMBERS, studioMember, type StudioMember,
 } from './team.js';
-export { StudioQa, studioQaVerdict, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
+export { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
+export { drawnIn, type StudioDrawn } from "./drawn.js";
+export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
+export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
+export { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports } from './tables.js';
+export { studioUses, type StudioCapability, type StudioCatalogPort, type StudioMade, type StudioOffer, type StudioUse, type StudioUses } from './uses.js';
 export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,
   pluginStudioActionProvider, pluginStudioActions,
-  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxCall, type StudioSandboxPort,
+  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioRehearsal, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
+export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

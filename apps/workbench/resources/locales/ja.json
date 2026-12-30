@@ -15289,7 +15289,6 @@
     "workbench.memory.upkeep.expiry-evidence": "有効期限 {expiry}",
     "workbench.memory.upkeep.merged": "同じ意味のメモリを統合しました",
     "workbench.memory.upkeep.overturned": "後の経験と内容が異なります",
-    "workbench.memory.upkeep.pattern-basis-gone": "まとめの元になったメモリの一部が使われなくなりました",
     "workbench.memory.upkeep.merged-text": "同じ意味のメモリ「{text}」を統合しました",
     "workbench.memory.usage.model-run": "モデル実行",
     "workbench.memory.use-title.plugin": "プラグイン「{plugin}」",

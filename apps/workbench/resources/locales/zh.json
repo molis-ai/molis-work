@@ -15369,7 +15369,6 @@
     "workbench.memory.upkeep.expiry-evidence": "到期时间 {expiry}",
     "workbench.memory.upkeep.merged": "合并了意思相同的记忆",
     "workbench.memory.upkeep.overturned": "后来的经验和它不一样",
-    "workbench.memory.upkeep.pattern-basis-gone": "它归纳自的记忆里，有的不再使用了",
     "workbench.memory.upkeep.merged-text": "合并了含义相同的记忆「{text}」",
     "workbench.memory.usage.model-run": "模型执行",
     "workbench.memory.use-title.plugin": "插件「{plugin}」",

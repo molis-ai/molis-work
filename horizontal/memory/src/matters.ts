@@ -92,9 +92,9 @@ export function noteEditedAccounts(ledger: MemoryLedgerPort, actorId: string, ed
     saveTask(ledger, "tidy", actorId, id, { fingerprint: JSON.stringify([...new Set([...before ? JSON.parse(before.fingerprint) as string[] : [], ...one.event_ids])]) }, at);
   }
 }
-/** The accounts still to be cared for, each on its own. `erase` writes the copy without what those messages said and removes the original with its versions. */
+/** The accounts still to be cared for, and the patterns, which name the memories they rest on beside the messages, each on its own. `erase` writes the copy without what those messages said and removes the original with its versions. */
 export async function careForEditedAccounts(ledger: MemoryLedgerPort, actorId: string, erase: (memoryId: string, without: ReadonlySet<string>) => Promise<unknown>): Promise<unknown[]> {
-  const failures: unknown[] = [], forgotten = new Set(ledger.forgetting.read().decisions.flatMap(one => one.actor_id === actorId ? one.source_event_ids : []));
+  const failures: unknown[] = [], forgotten = new Set(ledger.forgetting.read().decisions.flatMap(one => one.actor_id === actorId ? [...one.source_event_ids, ...one.memories.map(item => item.memory_id)] : []));
   for (const { id, body } of ledger.tasks("tidy", actorId)) {
     const { edited_account: memory_id } = JSON.parse(id) as { edited_account?: string };
     if (!memory_id) continue;

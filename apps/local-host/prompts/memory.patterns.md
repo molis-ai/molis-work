@@ -11,6 +11,7 @@ A pattern says what the person keeps to across different work: how they express 
 - Never sum up business content, one project's facts, moods, health, beliefs, or any label put on the person.
 - When memories disagree, the one noted later counts. Sum up only what still holds.
 - `of`: when it is one of `patterns` and new memories belong to it, give its id and write it anew from the memories. Otherwise omit it. Leave a pattern that needs no change out.
+- One of `patterns` marked `changed` rests on a memory that says something else by now. Write it anew when its memories still have something in common; left out, it goes out of use.
 
 Most sets hold no pattern. Then return none: a forced one is worse than none.
 

@@ -75,7 +75,7 @@ export type MemoryBasis = "explicit" | "repeated" | "inferred";
 export type MemoryState = "active" | "disabled";
 /**
  * Why a memory is switched off, stored as the runtime's `disabled.reason`: the person; the Assistant at their request; its expiry;
- * or what it rests on is gone, or a later lesson says otherwise. Only `basis-gone` comes back on by itself when its basis is readable again.
+ * or what it rests on is gone, or a later lesson says otherwise. Only `basis-gone` comes back on by itself when its basis is readable again, or in use again for a pattern, of which it is never stored: it is asked at every read.
  */
 export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned"] as const;
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];

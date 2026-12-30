@@ -233,6 +233,7 @@ function recordStep(ctx: UpkeepStepContext, caller: MemoryCaller, step: Step, en
       }
       // What was found on the duplicate's cards is found there still.
       for (const card of ctx.ports.ledger.filed(caller.actor_id).get(twin.memory_id) ?? []) ctx.ports.ledger.file(caller.actor_id, card, entry.memory_id, step.at);
+      ctx.ports.patterns.merged(caller.actor_id, twin.memory_id, entry.memory_id);
     }
     const change: MemoryChangeRecord = {
       change_id: step.change_id, operation_id: step.operation_id, applied_version: entry.version,

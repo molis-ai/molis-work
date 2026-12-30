@@ -383,6 +383,25 @@ test("of two lessons the one worded later stands, and one the person switched on
   assert.deepEqual([await states(), (await memory.pairs(person())).length], [["active", "active"], 1]);
 });
 
+test("116-4: a duplicate merged into what a pattern rests on is told by the pattern still: undone and forgotten, it takes the pattern along", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
+  const category_id = (await change("cat", { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" })).id!, card = (await change("card", { action: "add-card", category_id, name: "通知", keeps: "通知怎么写", open_when: "写通知时" })).id!;
+  const first = await env.automatic(memory, "first", "project", "通知先写时间", "convention");
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  const twin = await env.automatic(memory, "twin", "project", "通知要先写时间", "convention"), more = [await env.automatic(memory, "more", "project", "通知第一行说完事情", "convention"), await env.automatic(memory, "most", "project", "通知先写要做什么", "convention")];
+  await change("file", { action: "file", id: card, memory_ids: [twin, ...more].map(one => one.memory_id) });
+  const night = (operation_id: string, options: Parameters<typeof memory.upkeep>[1]) => memory.upkeep({ ...person(), operation_id }, options);
+  assert.equal((await night("n1", { patterns: async data => ({ file: [], new_cards: [], patterns: data.memories.some(one => one.card) ? [{ kind: "convention", text: "通知先写对方要知道的，再写来由。", rests_on: data.memories.map(one => one.id) }] : [] }) })).patterns, 1);
+  const pattern = async () => (await memory.list(person())).items.find(one => one.pattern)!;
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  assert.equal((await night("n2", { tidy: async () => ({ duplicates: [[first.memory_id, twin.memory_id]], conflicts: [] }) })).merged, 1);
+  assert.deepEqual([(await pattern()).state, (await pattern()).pattern!.rests_on.includes(first.memory_id), (await pattern()).pattern!.rests_on.includes(twin.memory_id)], ["active", true, false]);
+  const merge = (await memory.changes(person(), { limit: 5 })).find(one => one.kind === "merged")!;
+  await memory.undo({ ...person(), operation_id: "apart" }, merge.change_id);
+  const { memory_id } = await pattern();
+  assert.deepEqual(new Set((await memory.forget({ ...person(), operation_id: "forget" }, [twin.memory_id])).memory_ids), new Set([twin.memory_id, memory_id]));
+});
+
 test("at night a memory leaves the card it is on only when the AI noted it, the person never placed it and the card is closed to nobody, and goes back when they say so", async t => {
   const shut = new Set<string>(), clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock, { brought: () => [], opens: () => "usual", closed: card => shut.has(card.card_id) }), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
   const category_id = (await change("cat", { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" })).id!, card = async (name: string) => (await change(name, { action: "add-card", category_id, name, keeps: name, open_when: name })).id!;

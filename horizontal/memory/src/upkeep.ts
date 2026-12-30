@@ -96,7 +96,7 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
     const boundaries = (one: Located) => [one.meta.kind, one.entry.meta.namespace, one.entry.meta.session_ref, one.entry.meta.classification, one.meta.applies, one.meta.expires_at];
     if (a.meta.source === "auto" && b.meta.source === "auto" && !takenBack(a) && !takenBack(b) && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {
       const [keep, drop] = a.meta.created_at <= b.meta.created_at ? [a, b] : [b, a];
-      if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, on)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); ports.patterns.merged(caller.actor_id, drop.entry.memory_id, keep.entry.memory_id); }
+      if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, on)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); }
     } else raise(a, b, "duplicate", why);
   };
   const lesson = (one: Located) => one.meta.kind === "experience" && one.meta.source === "auto" && one.meta.created_at !== null && !isAlways(one.entry.meta);
@@ -175,12 +175,9 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
   if (!ask || !allowed()) return;
   // As it stands once the duplicates are merged.
   const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place));
-  // One of what it was summed up from is no longer in use here: it is not told by the pattern either. What is left may be summed up again below.
-  for (const one of now_there) if (one.meta.state === "active" && ports.patterns.lost(caller.actor_id, one, now_there).length) await run.attempt(async () => {
-    if (await setUpkeepMemoryState(run.step, caller, aside, one, "basis_gone", "disable", tryUiText("workbench.memory.upkeep.pattern-basis-gone") ?? "Something it was summed up from is no longer in use", "auto_disabled", { action: "enable" })) report.basis_gone += 1;
-  });
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
-  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed },
+  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
+    keeps: () => spaces.every(space => ports.preferences.formAllowed(caller.actor_id, space) && ports.preferences.prefsIn(caller.actor_id, space).auto) },
     { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
   report.patterns += patterns; report.filed += filed; report.new_cards += cards;
 }
@@ -248,7 +245,7 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   clearFinishedUpkeepTasks(ports.ledger, caller, now);
   for (const error of failures.slice(1)) options.onFailed?.(error);
   if (failures.length) throw failures[0];
-  if (options.asked) ports.nightly.reached(caller.actor_id);
+  if (options.asked && options.tidy) ports.nightly.reached(caller.actor_id);
   saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, report, at);
   return report;
 }

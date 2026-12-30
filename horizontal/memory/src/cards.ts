@@ -2,6 +2,7 @@ import type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine,
   MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard, MemoryUndoPlan,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import type { PatternBasisApi } from "./pattern-basis.js";
 import { reached, reachesPlugin, type MemoryReaderIdentity } from "./spaces.js";
 import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 
@@ -33,7 +34,9 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
  * holds a memory, what its plugin last said of it, so that a category outlives its plugin as the person's own.
  */
-export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
+export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string;
+  /** What a pattern rests on (`PatternBasisApi.rests`): an AI is let at it only as far as at all of that. */
+  rests?: PatternBasisApi["rests"] }) {
   const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual", closed: () => false };
   /** For the Assistant doing a piece of a plugin's work, as far as it opens to that plugin, and not where it is closed to either. */
   const opens: MemoryCardsPort["opens"] = (card, reader) => { const all = reached(reader).map(one => port.opens(card, one)); return all.includes("none") ? "none" : all.at(-1)!; };
@@ -132,10 +135,10 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       const there = live(caller.actor_id);
       return caller.person ? of : memoryId => of(memoryId).filter(id => opens(there.get(id)!, caller) !== "none");
     },
-    /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. */
-    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin" | "person">): ((memoryId: string) => MemoryCardAccess) => {
-      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>();
-      return memoryId => {
+    /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. `itself`: without what it rests on. */
+    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin" | "person">, itself?: "itself"): ((memoryId: string) => MemoryCardAccess) => {
+      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>(), rests = itself ? undefined : ports.rests?.(caller.actor_id);
+      const onCards = (memoryId: string): MemoryCardAccess => {
         const cards = of(memoryId);
         if (!cards.length) return "usual";
         let most: MemoryCardAccess = "none";
@@ -147,6 +150,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         }
         return most;
       };
+      return memoryId => { const on = rests?.(memoryId); return on === false || on?.some(id => onCards(id) === "none") ? "none" : onCards(memoryId); };
     },
     /** Whether any card is open to this reader in full: a plugin the person let into one. */
     inFull: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): boolean =>
@@ -206,7 +210,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
     has: (actorId: string, cardId: string): boolean => !!live(actorId).get(cardId)?.parent,
     /** What the person put on a card, or took off one, is where they want it, and a card they reworded is theirs: nothing at night changes that. */
     placed: (actorId: string): ReadonlySet<string> => new Set(ports.ledger.prefsNotes(actorId, PLACED).map(one => one.name)),
-    /** What is on it stays there at night, and so does what is summed up from it: on another card it would be read by whom the person closed this one to. */
+    /** What is on it stays there at night: on another card it would be read by whom the person closed this one to. */
     closed: (actorId: string, cardId: string): boolean => { const card = live(actorId).get(cardId); return !!card?.parent && port.closed(card); },
     /** At night: from the card it is on, if any, to this one. */
     move: (actorId: string, cardId: string, memoryId: string, from: string | undefined): void => ports.ledger.transaction(() => {

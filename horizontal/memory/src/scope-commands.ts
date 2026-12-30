@@ -15,7 +15,7 @@ import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { inAiWords, type PatternBasisApi } from "./patterns.js";
+import { inAiWords, type PatternBasisApi } from "./pattern-basis.js";
 import { belongsToMemorySession, checkFirst, isAlways, isMatter, isPattern } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
@@ -47,7 +47,7 @@ export interface ScopeCommandsPorts {
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
   conversations: Pick<MemoryConversationsApi, "gives" | "opened" | "skipped">;
-  patternBasis: Pick<PatternBasisApi, "of">;
+  patternBasis: Pick<PatternBasisApi, "of" | "stands">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -374,12 +374,12 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     if (!caller.person && !bound.length) return [];
     // An AI's read is always the store's task read, which each memory's spaces narrow; its management read is narrowed by nothing.
     const reader: MemoryCaller = caller.person ? caller : also.deciding ? { ...caller, spaces: bound, purpose: "management", screened: true } : { ...caller, spaces: bound, purpose: "task" };
-    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller);
+    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller), stands = ports.patternBasis.stands(caller.actor_id);
     const result = entries.flatMap(entry => {
       if (forgetting.hidden("memory", entry.memory_id) && !((also.leaving || caller.leaving === entry.memory_id) && forgetting.leaving(entry.memory_id)) || isMergedAway(entry) && !also.merged) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
       const meta = fromEntryMeta(entry);
-      return meta && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
+      return meta && (caller.person || stands(entry)) && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
     });
     if (!caller.person) assertBound(caller, bound);
     forgetting.assertCurrent();
@@ -396,7 +396,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
 
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
     const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), used = use?.work === LOOKED_BY_PERSON ? ports.ledger.lastUse(one.entry.memory_id, LOOKED_BY_PERSON) : use, now = ports.now();
-    const expired = meta.state === "active" && isExpired(meta, now);
+    const expired = meta.state === "active" && isExpired(meta, now), away = expired ? "expired" as const : meta.state === "active" && !ports.patternBasis.stands(caller.actor_id)(one.entry) ? "basis-gone" as const : undefined;
     const told_in = !caller.person && caller.consumer === "assistant" && isMatter(one.entry.meta) && meta.spaces.length === 1 && meta.spaces[0] === spaceOf(caller) ? ports.ledger.sources(caller.actor_id, one.entry.memory_id).map(source => readMemoryInputSource(source)?.session_id).find(Boolean) : undefined;
     const otherWork = !caller.person && (() => {
       const scene = memorySceneOfCaller(caller), scenes = one.entry.meta.classification?.scenes;
@@ -414,7 +414,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) && inAiWords(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
+      state: away ? "disabled" : meta.state, state_reason: away ?? meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) && inAiWords(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
       ...(otherWork ? { other_work: true as const } : {}), ...(told_in ? { told_in } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,

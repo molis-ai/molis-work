@@ -13,7 +13,7 @@ import { changeView, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { noteAccountUndone } from "./matters.js";
 import { createMemoryEdits, createMemoryErase } from "./mutations.js";
-import type { PatternBasisApi } from "./patterns.js";
+import type { PatternBasisApi } from "./pattern-basis.js";
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertManagedMemorySession } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
@@ -317,7 +317,7 @@ export function createMemoryChanges(ports: MemoryWritesPorts) {
     now: ports.now, date: ports.date, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, record: ports.recordChange });
   const erases = createMemoryErase({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, bindTarget: ports.bindChangeTarget,
-    purge: (caller, target, version) => purgeMemory(ports, caller, target, version), replaced: (actorId, was, now) => { ports.patternBasis.replaced(actorId, was, now); ports.conversations.replaced(actorId, was, now); ports.ledger.replaceInNames(actorId, was, now); },
+    purge: (caller, target, version) => purgeMemory(ports, caller, target, version), replaced: (actorId, was, now) => { ports.patternBasis.replaced(actorId, was, now, "erase"); ports.conversations.replaced(actorId, was, now); ports.ledger.replaceInNames(actorId, was, now); },
     record: (caller, target, original, forgotten) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
       ...(target ? { kind: "edited" as const, memory_kind: target.meta.kind, character_id: target.meta.character_id, expires_at: target.meta.expires_at, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
         reason: forgotten ? tryUiText("workbench.memory.change.quote-forgotten") ?? "You forgot a message it quoted. The text is as you changed it and may still mention it" : tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }

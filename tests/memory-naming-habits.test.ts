@@ -235,6 +235,14 @@ test("what an AI named by a habit is shown beside it and where the name is chang
   namedThingGone(f.home, { by: null, project_id: project, kind: "assistant_work", id: quiet.work_id });
   await again(() => f.call(project, `/api/assistant/works/${quiet.work_id}/remembering`, { incognito: true, no_earlier: false }));
   assert.ok(!noted().includes("说到一半"));
+
+  // Renamed once it is in 无痕, a conversation teaches nothing of names either; the one renamed before does.
+  const service = memoryHostFor(f.host)!.service, late = await send({ text: "后来才悄悄说" }); await titled(5);
+  await untilSetup(async () => service.nameGiven(LOCAL_PERSON_ACTOR_ID, { by: null, project_id: project, kind: "assistant_work", id: late.work_id }) || undefined, "its name");
+  assert.equal((await f.call(project, `/api/assistant/works/${late.work_id}/remembering`, { incognito: true, no_earlier: false })).status, 200);
+  assert.equal((await f.call(project, `/api/assistant/works/${late.work_id}/rename`, { title: "悄悄改的" })).status, 200);
+  await f.web.post("/api/memory/upkeep", {});
+  assert.deepEqual(service["ports"].ledger.prefsNotes(LOCAL_PERSON_ACTOR_ID, "renamed").map((one: { body: unknown }) => (one.body as { now: string }).now), ["我自己起的"]);
 });
 
 test("an issue's name is told while the issue has it; one only put to the person, or of an issue taken back, is not", { timeout: 60_000 }, async t => {

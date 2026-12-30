@@ -15,7 +15,7 @@ import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
 import { accountsOf, matterStands, noteEditedAccounts, toldElsewhere } from "./matters.js";
-import { createPatternBasis, patternsOn } from "./patterns.js";
+import { createPatternBasis, patternsOn } from "./pattern-basis.js";
 import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
@@ -273,7 +273,7 @@ export function createMemoryForgetting(ports: {
       const currentCandidates = await backend.candidates.list(), current = await backend.list();
       there?.(current, currentCandidates);
       const ids = memories.map(one => one.memory_id), event_ids = ids.flatMap(id => ports.ledger.sources(caller.actor_id, id).map(one => one.event_id));
-      edited = [...accountsOf(ports.ledger, caller.actor_id, ids, current).edited, ...event_ids.length ? patternsOn(basis, caller.actor_id, ids, current).edited.map(memory_id => ({ memory_id, event_ids })) : []];
+      edited = [...accountsOf(ports.ledger, caller.actor_id, ids, current).edited, ...patternsOn(basis, caller.actor_id, ids, current).edited.map(memory_id => ({ memory_id, event_ids: [...event_ids, ...ids] }))];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       // Upkeep finished merging one in, or an account was kept, since the selection was made: accepted as it is, the decision would leave a duplicate hidden for good,

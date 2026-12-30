@@ -16656,7 +16656,6 @@
     "workbench.memory.upkeep.expiry-evidence": "Expires at {expiry}",
     "workbench.memory.upkeep.merged": "Merged memories with the same meaning",
     "workbench.memory.upkeep.overturned": "A later lesson says otherwise",
-    "workbench.memory.upkeep.pattern-basis-gone": "Something it was summed up from is no longer in use",
     "workbench.memory.upkeep.merged-text": "Merged duplicate memory “{text}”",
     "workbench.memory.usage.model-run": "Model run",
     "workbench.memory.use-title.plugin": "Plugin “{plugin}”",

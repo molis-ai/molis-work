@@ -5,6 +5,7 @@ import type { MemoryCardsApi } from "./cards.js";
 import { EXPLICIT_SOURCES, fromEntryMeta, limited, toEntryMeta } from "./facts.js";
 import type { LocatedMemory } from "./formation.js";
 import type { MemoryOperations } from "./operations.js";
+import { inAiWords, type PatternBasisApi } from "./pattern-basis.js";
 import { isAlways, isPattern, MEMORY_LAYER, MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText, PATTERN } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { isErrorCode, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts } from "./support.js";
@@ -13,7 +14,7 @@ import { looksLikeInstruction } from "./text.js";
 /*
  * 夜里归纳 (decision 145, specs/memory-redesign/step-116-4.md §7): what several memories have in common is summed up as one pattern on top of its
  * card, and what is on no card is put on the one it fits, or on a new one where none does. A pattern is a memory like any other with one more mark.
- * What it rests on is kept beside it by the memories' ids: which belong together is the model's to say, that there are enough of them, from more
+ * What it rests on is kept beside it (`pattern-basis.ts`): which belong together is the model's to say, that there are enough of them, from more
  * than one piece of work, each still there and in the person's words, is checked here.
  */
 
@@ -21,57 +22,6 @@ import { looksLikeInstruction } from "./text.js";
 export const PATTERN_RESTS_ON = 3, PATTERN_WORKS = 2;
 /** The most memories one request shows, the latest changed first. */
 const MOST_SHOWN = 50;
-const BASIS = "pattern-basis";
-
-export interface PatternBasisApi {
-  /** The memories a pattern rests on; undefined where none are on record. */
-  of(actorId: string, patternId: string): readonly string[] | undefined;
-  /** Written, or written anew: its earlier versions, which the person can go back to, still tell what they rested on. */
-  set(actorId: string, patternId: string, memoryIds: readonly string[]): void;
-  /** The patterns of which some version rests on one of these. */
-  restingOn(actorId: string, memoryIds: readonly string[]): string[];
-  /** Whether what these would bring is there already, or was turned down: all but one of them stand behind another pattern, with everything that one rests on still in use. */
-  known(actorId: string, memoryIds: readonly string[], itself: string | undefined, inUse: ReadonlySet<string>): boolean;
-  /** One memory goes by another id from here on: merged into it, or copied without a part that was erased. */
-  replaced(actorId: string, was: string, now: string): void;
-}
-/** `earlier`: what an earlier version rested on besides. */
-interface Basis { memory_ids: string[]; earlier?: string[] }
-
-/** Kept beside the switches, one row for each pattern: ids only, and they stay when the pattern is forgotten, so that the same ones do not bring it back. */
-export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote" | "dropPrefsNote">): PatternBasisApi {
-  const of = (actorId: string, id: string) => (ledger.prefsNote(actorId, BASIS, id) as Basis | null)?.memory_ids;
-  const rows = (actorId: string) => ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => ({ id: name, ...body as Basis }));
-  return {
-    of,
-    set: (actorId, id, memory_ids) => {
-      const before = ledger.prefsNote(actorId, BASIS, id) as Basis | null, earlier = [...new Set([...before?.memory_ids ?? [], ...before?.earlier ?? []])].filter(one => !memory_ids.includes(one));
-      ledger.savePrefsNote(actorId, BASIS, id, { memory_ids: [...new Set(memory_ids)], ...(earlier.length ? { earlier } : {}) } satisfies Basis);
-    },
-    restingOn: (actorId, ids) => rows(actorId).filter(one => [...one.memory_ids, ...one.earlier ?? []].some(id => ids.includes(id))).map(one => one.id),
-    known: (actorId, ids, itself, inUse) => rows(actorId).some(one => one.id !== itself && one.memory_ids.every(id => inUse.has(id)) && ids.filter(id => !one.memory_ids.includes(id)).length < 2),
-    replaced: (actorId, was, now) => {
-      const swap = (ids: readonly string[]) => [...new Set(ids.map(id => id === was ? now : id))];
-      for (const { id, memory_ids, earlier } of rows(actorId)) {
-        if (id !== was && ![...memory_ids, ...earlier ?? []].includes(was)) continue;
-        if (id === was) ledger.dropPrefsNote(actorId, BASIS, id);
-        ledger.savePrefsNote(actorId, BASIS, id === was ? now : id, { memory_ids: swap(memory_ids), ...(earlier ? { earlier: swap(earlier) } : {}) } satisfies Basis);
-      }
-    },
-  };
-}
-
-/**
- * The patterns that tell what these say, by their entries. In the AI's words they go with them (`patterns`): what is left may be summed up again, from
- * its own words. One the person reworded stays as they have it (`edited`) and only loses what it quotes.
- */
-export function patternsOn(basis: Pick<PatternBasisApi, "restingOn">, actorId: string, ids: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[]): { patterns: string[]; edited: string[] } {
-  const found = { patterns: [] as string[], edited: [] as string[] }, resting = basis.restingOn(actorId, ids);
-  if (resting.length) for (const { memory_id, meta } of entries) if (isPattern(meta) && resting.includes(memory_id) && !ids.includes(memory_id)) (inAiWords(meta) ? found.patterns : found.edited).push(memory_id);
-  return found;
-}
-/** Accepted it is still the AI's words; reworded it is the person's (`source: manual`). */
-export const inAiWords = (meta: AgentMemoryMeta): boolean => meta.source === "auto" || meta.source === "accepted";
 
 /** Each piece of work a memory came from. One the person wrote by hand came from none and counts as its own. */
 function worksOf({ entry, meta }: LocatedMemory, sources: readonly { event_id: string; version: string }[]): string[] {
@@ -89,7 +39,8 @@ const passing = ({ entry, meta: { applies, expires_at } }: LocatedMemory): boole
 export interface PatternsAsked {
   /** `when`: the situation the person limited it to. `limited`: it holds for a time, one conversation or one kind of thing, and no pattern rests on it. */
   memories: { id: string; kind: string; text: string; noted_on?: string; when?: string; limited?: true; said?: string[]; work: string; card?: string }[];
-  patterns?: { id: string; rests_on: string[] }[];
+  /** `changed`: one of those it rests on says something else by now. */
+  patterns?: { id: string; rests_on: string[]; changed?: true }[];
   cards: { id: string; category: string; name: string; keeps: string }[];
   categories: { id: string; name: string; keeps: string }[];
 }
@@ -103,7 +54,7 @@ interface Shown { asked: PatternsAsked; memory: Map<string, LocatedMemory>; patt
 
 function shownTo(group: readonly LocatedMemory[], patterns: readonly LocatedMemory[], input: {
   cards: readonly MemoryCardPlace[]; categories: readonly { category_id: string; name: string; keeps: string }[];
-  cardOf(id: string): string | undefined; worksOf(one: LocatedMemory): readonly string[]; basisOf(id: string): readonly string[];
+  cardOf(id: string): string | undefined; worksOf(one: LocatedMemory): readonly string[]; basisOf(id: string): readonly string[]; changed(id: string): boolean;
 }): Shown {
   const memory = new Map(group.map((one, index) => [`m${index}`, one])), id = new Map([...memory].map(([short, one]) => [one.entry.memory_id, short]));
   const card = new Map(input.cards.map((one, index) => [`c${index}`, one.card_id])), cardId = new Map([...card].map(([short, one]) => [one, short]));
@@ -111,7 +62,7 @@ function shownTo(group: readonly LocatedMemory[], patterns: readonly LocatedMemo
   const work = (one: LocatedMemory) => { const first = input.worksOf(one)[0]!; if (!works.includes(first)) works.push(first); return `w${works.indexOf(first)}`; };
   return { memory, pattern, card, category, asked: {
     memories: [...memory].map(([short, one]) => { const said = inTheirWords(one), on = cardId.get(input.cardOf(one.entry.memory_id) ?? ""); return { id: short, kind: one.meta.kind, text: one.entry.text, ...(one.meta.updated_at ? { noted_on: one.meta.updated_at.slice(0, 10) } : {}), ...(one.meta.applies.task ? { when: one.meta.applies.task } : {}), ...(passing(one) ? { limited: true as const } : {}), ...(said.length ? { said } : {}), work: work(one), ...(on ? { card: on } : {}) }; }),
-    ...(pattern.size ? { patterns: [...pattern].map(([short, one]) => ({ id: short, rests_on: input.basisOf(one.entry.memory_id).flatMap(basis => id.get(basis) ?? []) })) } : {}),
+    ...(pattern.size ? { patterns: [...pattern].map(([short, one]) => ({ id: short, rests_on: input.basisOf(one.entry.memory_id).flatMap(basis => id.get(basis) ?? []), ...(input.changed(one.entry.memory_id) ? { changed: true as const } : {}) })) } : {}),
     cards: input.cards.map((one, index) => ({ id: `c${index}`, category: one.category, name: one.name, keeps: one.keeps })),
     categories: input.categories.map((one, index) => ({ id: `k${index}`, name: one.name, keeps: one.keeps })),
   } };
@@ -128,6 +79,8 @@ export interface PatternsRun {
   ask(asked: PatternsAsked, spaces: readonly string[]): Promise<PatternsTold | null | undefined>;
   /** The person still allows it here. */
   on(): boolean;
+  /** And lets something new be kept here without their word: without that memories are put on cards, and none is made of them. */
+  keeps(): boolean;
 }
 
 export function createMemoryPatterns(ports: {
@@ -138,10 +91,10 @@ export function createMemoryPatterns(ports: {
 }) {
   const { ledger, basis } = ports;
   /** Whether these may bring a pattern: enough of them, from enough work, each in the person's words and without limits, and not what brought another already. */
-  const enough = (actorId: string, on: readonly LocatedMemory[], inUse: ReadonlySet<string>, itself?: string): boolean => {
+  const enough = (actorId: string, on: readonly LocatedMemory[], itself?: string): boolean => {
     const ids = on.map(one => one.entry.memory_id), works = new Set(on.flatMap(one => worksOf(one, ledger.sources(actorId, one.entry.memory_id))));
     return new Set(ids).size >= PATTERN_RESTS_ON && works.size >= PATTERN_WORKS && on.every(one => !passing(one) && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0))
-      && !basis.known(actorId, ids, itself, inUse);
+      && !basis.known(actorId, ids, itself);
   };
   const metaOf = (run: PatternsRun, on: readonly LocatedMemory[], kind: MemoryFormalKind, check_first: boolean, was?: AgentMemoryMeta): AgentMemoryMeta => {
     const evidence: MemoryEvidence[] = on.flatMap(one => one.meta.evidence.filter(item => item.kind === "said" && item.text).slice(0, 1)).slice(0, 6);
@@ -157,7 +110,7 @@ export function createMemoryPatterns(ports: {
     const entry: MemoryBackendEntry = was ? await backend.update({ memory_id: was.entry.memory_id, expected_version: was.entry.version, operation_id, ...optSignal(caller.signal), change: { text, meta } })
       : await backend.write({ text, origin: tryUiText("workbench.memory.pattern.origin") ?? "Summed up from several memories", tags: ["auto", told.kind], meta, operation_id, ...optSignal(caller.signal) });
     ledger.transaction(() => {
-      basis.set(actorId, entry.memory_id, on.map(one => one.entry.memory_id));
+      basis.set(actorId, entry.memory_id, on.map(one => one.entry));
       ledger.addRevision(entry.memory_id, { version: entry.version, change: was ? "replaced" : "created", by: "maintenance", at });
       // Removed while the model was asked, it takes nothing any more: the pattern is on none then.
       if (card && ports.cards.has(actorId, card)) ports.cards.file(actorId, card, [entry.memory_id]);
@@ -169,7 +122,7 @@ export function createMemoryPatterns(ports: {
   const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], report: PatternsReport): Promise<boolean | undefined> => {
     const { caller } = run, actorId = caller.actor_id, reader: MemoryCaller = { actor_id: actorId, project_id: caller.project_id, consumer: "assistant" }, onCards = ports.cards.of({ ...caller, person: true });
     const items = run.located.map(one => ({ cards: onCards(one.entry.memory_id) })), places = ports.cards.places(reader, items), categories = ports.cards.categories(reader, items);
-    const shown = shownTo(located, patterns, { cards: places, categories, cardOf: id => onCards(id)[0], basisOf: id => basis.of(actorId, id) ?? [], worksOf: one => worksOf(one, ledger.sources(actorId, one.entry.memory_id)) });
+    const shown = shownTo(located, patterns, { cards: places, categories, cardOf: id => onCards(id)[0], basisOf: id => basis.of(actorId, id) ?? [], changed: id => basis.changed(actorId, id, located.map(one => one.entry)), worksOf: one => worksOf(one, ledger.sources(actorId, one.entry.memory_id)) });
     const told = await run.ask(shown.asked, run.place.spaces);
     caller.signal?.throwIfAborted();
     if (told === undefined) return undefined;
@@ -203,36 +156,33 @@ export function createMemoryPatterns(ports: {
       report.filed += 1;
     }
     // Once what they rest on is where it belongs. One that is on a card already, or that the person took off one, stays there.
-    const cardsNow = ports.cards.of({ ...caller, person: true }), inUse = new Set(run.located.filter(one => one.meta.state === "active" && there(one)).map(one => one.entry.memory_id));
+    const cardsNow = ports.cards.of({ ...caller, person: true });
     for (const one of told.patterns) {
-      if (!run.on()) break;
+      if (!run.on() || !run.keeps()) break;
       const on = [...new Set(one.rests_on)].flatMap(id => shown.memory.get(id) ?? []), was = one.of === undefined ? undefined : shown.pattern.get(one.of), itself = was?.entry.memory_id;
-      if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, inUse, itself)) continue;
+      if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, itself)) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
       if (was && (was.meta.source !== "auto" || isAlways(was.entry.meta))) continue;
-      if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry.memory_id)); continue; }
-      const placeable = !itself || !cardsNow(itself).length && !placed.has(itself), first = cardsNow(on[0]!.entry.memory_id)[0];
-      await keep(run, one, on, placeable ? first !== undefined && ports.cards.closed(actorId, first) ? first : await cardFor(one.card) ?? first : undefined, was);
+      if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry)); continue; }
+      const placeable = !itself || !cardsNow(itself).length && !placed.has(itself);
+      await keep(run, one, on, placeable ? await cardFor(one.card) ?? cardsNow(on[0]!.entry.memory_id)[0] : undefined, was);
       report.patterns += 1;
     }
+    // The model had them before it and did not write them anew: they do not hold any more.
+    if (run.on() && run.keeps()) for (const { entry } of patterns) if (basis.changed(actorId, entry.memory_id, located.map(one => one.entry))) basis.outdate(actorId, entry.memory_id);
     for (const card_id of fresh) if (!went.has(card_id)) went.set(card_id, {});
     for (const [card_id, from] of went) {
       const memory_ids = Object.keys(from), before = Object.fromEntries(Object.entries(from).filter((entry): entry is [string, string] => !!entry[1])), isNew = fresh.has(card_id) ? { made: true as const } : {};
       ports.recordChange({ ...caller, operation_id: `filed:${ports.newId()}` }, { kind: "filed", spaces: run.place.spaces, character_id: run.place.character_id, memory_id: null, text: "", by: "maintenance", rule: memoryUpkeepRuleText(),
         policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, reason: null, filed: { card_id, count: memory_ids.length, ...isNew }, undo: { action: "unfile", card_id, memory_ids, from: before, ...isNew } });
     }
-    return true;
+    // Switched off halfway, the rest is asked about again.
+    return run.on();
   };
 
   return {
-    /** What a pattern in the AI's words rests on that is no longer in use where it is, unless the person had the pattern back since. */
-    lost: (actorId: string, { entry }: LocatedMemory, located: readonly LocatedMemory[]): string[] => {
-      const gone = !isPattern(entry.meta) || !inAiWords(entry.meta) ? [] : (basis.of(actorId, entry.memory_id) ?? []).filter(id => !located.some(one => one.entry.memory_id === id && one.meta.state === "active"));
-      if (!gone.length) return gone;
-      const last = gone.flatMap(id => ledger.changesOf(id).map(change => change.at)).reduce((a, b) => a > b ? a : b, "");
-      return ledger.changesOf(entry.memory_id).some(({ kind, state, by, at }) => at >= last && (kind === "enabled" && by === "person" || (kind === "disabled" || kind === "auto_disabled") && state === "undone")) ? [] : gone;
-    },
-    merged: basis.replaced,
+    /** One was merged into another. */
+    merged: (actorId: string, was: string, now: string): void => basis.replaced(actorId, was, now, "merge"),
     /** Everything used in the very same places. `looked` remembers each group as it was left, so that one nothing changed in is not asked about. */
     summarize: async (run: PatternsRun, looked: { get(group: string): string | undefined; set(group: string, fingerprint: string): void }): Promise<PatternsReport> => {
       const report: PatternsReport = { patterns: 0, filed: 0, cards: 0 };
@@ -242,18 +192,19 @@ export function createMemoryPatterns(ports: {
       for (const [card, all] of [...groups].sort(([a], [b]) => Number(looked.get(a) !== undefined) - Number(looked.get(b) !== undefined))) {
         run.caller.signal?.throwIfAborted();
         if (!run.on()) break;
+        for (const { entry } of all) if (isPattern(entry.meta)) basis.worded(run.caller.actor_id, entry.memory_id, inAiWords(entry.meta));
         const patterns = all.filter(one => isPattern(one.entry.meta)), rest = all.filter(one => !isPattern(one.entry.meta)).sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, MOST_SHOWN);
         // What was just put elsewhere is no change to what is left here.
         const print = (left: readonly LocatedMemory[]) => left.map(one => `${one.entry.memory_id}:${one.entry.version}`).sort().join("|");
         if (card ? rest.length < PATTERN_RESTS_ON : !rest.length) continue;
-        const fingerprint = print(rest);
+        const fingerprint = print(rest) + (run.keeps() ? "" : "|cards");
         if (looked.get(card) === fingerprint) continue;
         const answered = await group(run, rest, patterns, report);
         if (answered === undefined) break;
         // Without an answer it is asked again the next night.
         if (!answered) continue;
         const now = ports.cards.of({ ...run.caller, person: true });
-        looked.set(card, print(rest.filter(one => (now(one.entry.memory_id)[0] ?? "") === card)));
+        looked.set(card, print(rest.filter(one => (now(one.entry.memory_id)[0] ?? "") === card)) + (run.keeps() ? "" : "|cards"));
       }
       return report;
     },

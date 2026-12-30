@@ -1,7 +1,7 @@
 import type { MemoryForgetting, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { accountsOf } from "./matters.js";
 import type { MemoryOperations } from "./operations.js";
-import { patternsOn, type PatternBasisApi } from "./patterns.js";
+import { patternsOn, type PatternBasisApi } from "./pattern-basis.js";
 import { reachedFrom, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";

@@ -289,7 +289,7 @@ const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise
 const [frame] = frameResult.outputFiles;
 writeFileSync(frame.path, compactClientScript(frame.text));
 const [richText] = richTextResult.outputFiles;
-writeFileSync(richText.path, richText.text);
+writeFileSync(richText.path, compactClientScript(richText.text));
 
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { parseMarkdown } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -140,6 +141,9 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   assert.ok(await page.evaluate("document.querySelector('.kit-detail .mw-prose strong').getBoundingClientRect().bottom < innerHeight / 2"), "a short skill starts in the first half of the window");
   assert.ok(await page.evaluate("!document.querySelector('.kit-detail').innerText.includes(t.text('workbench.kit.no-assignments'))"));
   await capture("reading");
+  // SDIR-16 Compare the deferred parser served to the browser with the SDK before client compaction.
+  const markdown = "| 项目 | 状态 |\n| --- | --- |\n| 見出し | **完成** |\n\n> A &amp; B\n\n~~~ts\nconst value = '🙂';\n~~~\n";
+  assert.equal(await page.evaluate(`molisFrameMarkdown(${JSON.stringify(markdown)})`), parseMarkdown(markdown));
   assert.ok(await page.evaluate(`(() => {
     const usage = document.querySelector('[data-kit-skill] fieldset');
     const selected = usage.querySelector('input:checked').closest('label');

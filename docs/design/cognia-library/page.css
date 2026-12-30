@@ -13,7 +13,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .cognia-li
 .cognia-filters .mw-select-picker { width: auto; }
 .cognia-filters .mw-select-picker__trigger.mw-select { width: auto; min-height: 36px; padding-left: 10px; border-color: transparent; background-color: transparent; box-shadow: none; color: var(--ink-soft); }
 .cognia-filters .mw-select-picker__trigger.mw-select:is(:hover, [aria-expanded="true"]) { background-color: var(--nav-hover); color: var(--ink); }
-.cognia-filters > .mw-btn--icon-only { width: 36px; min-height: 36px; border-color: transparent; box-shadow: none; background: transparent; color: var(--muted); }
+.cognia-filters > .mw-btn--icon-only { border-color: transparent; box-shadow: none; background: transparent; color: var(--muted); }
 .cognia-filters > .mw-btn--icon-only:hover { background: var(--nav-hover); color: var(--ink); }
 
 .cognia-ask { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin-top: 8px; padding: 8px 12px; border: 0; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-2, var(--lift-1)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; animation: craft-drop var(--dur-move) var(--ease-quint) both; }
@@ -186,7 +186,7 @@ body.is-dropping::after { content: attr(data-drop); position: fixed; inset: 12px
   .cognia-search > svg { top: 14px; }
   .cognia-filters { width: 100%; }
   .cognia-filters .mw-select-picker__trigger.mw-select { font-size: 13px; }
-  .cognia-filters > .mw-btn--icon-only { margin-left: auto; width: 44px; min-height: 44px; }
+  .cognia-filters > .mw-btn--icon-only { margin-left: auto; }
   .cognia-ask kbd { display: none; }
   body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .cognia-list .cognia-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
   .cognia-row > .cognia-lead, .cognia-row > .mw-state-ring { grid-row: 1; }

@@ -477,7 +477,6 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @media (max-width: 760px), (pointer: coarse) {
     .jot .jot__text { min-block-size: 44px; padding-block: 11px; }
     .jot .mw-select-picker__trigger, .jot__row > .mw-btn { margin-block: 0; }
-    .jot__row > .mw-btn { min-inline-size: 44px; min-block-size: 44px; }
   }
   .jot__note { margin: 6px 0 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); overflow-wrap: anywhere; }
   /* The line under the home's field is kept open, so what is said there moves nothing below it. */

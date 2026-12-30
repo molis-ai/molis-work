@@ -428,7 +428,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-pages .side-page:not(:has(img)){min-height:min(30vh,150px);padding:20px}
 .side-pages .side-page::first-line{font-size:15px;font-weight:var(--weight-title)}
 .side-pages footer{display:grid;justify-items:start;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
-.side-pages footer .mw-btn{max-width:100%;border:0;background:none;box-shadow:none;white-space:normal;min-height:var(--compact-h);height:auto}
+.side-pages footer .mw-btn{max-width:100%;border-color:transparent;background:none;box-shadow:none;white-space:normal;min-height:var(--compact-h);height:auto}
 .side-pages footer .mw-btn:hover{background:var(--nav-hover)}
 .side-page img{display:block;width:100%;object-fit:contain}
 .side-page-tools{display:flex;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:6px 0;color:var(--muted);font-size:12px}

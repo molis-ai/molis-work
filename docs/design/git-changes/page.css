@@ -207,7 +207,6 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
   .git-row { min-height: 44px !important; }
   .git-branch { min-height: 44px; }
   .git-foot > textarea { font-size: 16px; }
-  .git-foot > div > .mw-btn { min-height: 44px; }
   .git-body { padding: 4px 12px 32px; }
   .git-cf > div { grid-template-columns: minmax(0, 1fr); }
   .git-code > li:not([class]), .git-code > .git-kept { grid-template-columns: 32px minmax(0, 1fr); }

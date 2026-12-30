@@ -143,7 +143,7 @@ export const STUDIO_STYLES = `
   .mw-board-task .mw-check { border-radius: 50%; width: 17px; height: 17px; margin: 0; flex: none; }
   .mw-board-task :checked + span { color: var(--faint); text-decoration: line-through; }
   .mw-board-task small { font-size: 12px; color: var(--muted); }
-  .mw-board-task button { min-height: 30px; display: inline-flex; align-items: center; justify-content: center; padding-inline: 6px; border: none; color: var(--muted); background: none; font: inherit; font-size: 12.5px; border-radius: 7px; cursor: pointer; }
+  .mw-board-task button { min-height: var(--compact-h); min-width: var(--compact-h); display: inline-flex; align-items: center; justify-content: center; padding-inline: 6px; border: none; color: var(--muted); background: none; font: inherit; font-size: 12.5px; border-radius: 7px; cursor: pointer; }
   .mw-board-task button:hover { color: var(--ink); background: var(--nav-hover); }
   .mw-board-task svg { width: 14px; height: 14px; }
   .mw-board-tasks:not(:empty) + .mw-board-empty { display: none; }

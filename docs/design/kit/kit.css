@@ -564,14 +564,12 @@
     white-space: normal;
     > .mw-btn {
       max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-      @media (pointer: coarse) { min-height: 44px; }
     }
     /* A diagnostic's inline hit area must not reach into a wrapped action. */
     > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
   }
-  /* The SDK's medium size and unsized controls share the same pointer-dependent height. */
-  .mw-btn--md, .mw-btn { --control-h: var(--compact-h); }
   .mw-btn {
+    --control-h: var(--compact-h);
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -653,7 +651,7 @@
     &:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-soft); }
   }
   .mw-btn--ghost {
-    border-color: transparent; background: transparent; color: var(--ink-soft);
+    background: transparent; color: var(--ink-soft);
     &:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
     /* A ghost with words keeps an outline, so a button never reads as plain text; one that is only an icon stays bare. */
     &:not(.mw-btn--icon, .mw-btn--icon-only) { border-color: var(--line-strong); }
@@ -694,7 +692,6 @@
     &:hover:not(:disabled) {
       text-decoration: underline;
       text-underline-offset: 3px;
-      background: transparent;
     }
     &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
@@ -706,9 +703,9 @@
     :root body .mw-btn:not(.mw-btn--link, .mw-composer__foot .mw-btn) {
       min-width: 44px; min-height: 44px; padding-block: 0;
       border-width: 8px 0; border-image: linear-gradient(transparent, transparent) 1;
-      background-clip: padding-box; border-radius: var(--button-radius, 8px) / calc(var(--button-radius, 8px) + 8px); box-shadow: none;
+      background-clip: padding-box; border-radius: 8px / 16px; box-shadow: none;
       &:is(.mw-btn--icon-only, .mw-btn--icon) { border-inline-width: 8px; border-radius: 16px; }
-      &::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-width: 1px; border-style: inherit; border-color: inherit; border-radius: var(--button-radius, 8px); }
+      &::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-width: 1px; border-style: inherit; border-color: inherit; border-radius: 8px; }
       @media (forced-colors: active) {
         border-color: transparent;
         &::before { border-color: ButtonText; }
@@ -1157,7 +1154,7 @@
     padding: 0 8px; overflow: hidden;
   }
   .mw-layout-primitives .mw-sidebar--rail .mw-btn {
-    width: var(--compact-h); height: var(--compact-h); padding: 0;
+    width: 36px; min-width: 36px; padding: 0;
     border-color: transparent; border-radius: 8px; background: transparent; color: var(--faint);
     box-shadow: none;
   }
@@ -1421,7 +1418,7 @@
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
+    body :is(button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
     .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }
@@ -2820,7 +2817,7 @@
 
   @media (max-width: 600px), (pointer: coarse) {
     body.immersive-workbench .assistant-strip-chip { height: 44px; }
-    body.immersive-workbench :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object, .mw-btn), summary, a[href]:not(.assistant-link, .mw-btn), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
+    body.immersive-workbench :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object, .mw-btn:not(.mw-btn--link)), summary, a[href]:not(.assistant-link, .mw-btn:not(.mw-btn--link)), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
     body.immersive-workbench :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) .mw-check-row { min-height: 44px; }
     body.immersive-workbench .assistant-head { height: 52px; }
     /* The 44px target grows 8px on either side of the 28px key. Take that space from its lower margin. */

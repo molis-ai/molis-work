@@ -548,7 +548,7 @@ export function layoutShellStyles(scope: string): string {
     padding: 0 8px; overflow: hidden;
   }
   ${scope} .mw-sidebar--rail .mw-btn {
-    width: var(--compact-h); height: var(--compact-h); padding: 0;
+    width: 36px; min-width: 36px; padding: 0;
     border-color: transparent; border-radius: 8px; background: transparent; color: var(--faint);
     box-shadow: none;
   }
@@ -685,7 +685,7 @@ export const PRIMITIVE_PLUGIN_MEDIA = `
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
+    body :is(button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
     .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }

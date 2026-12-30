@@ -233,7 +233,7 @@ html[data-bare] .td-win { border-radius: 0; box-shadow: none; height: 100vh; }
   .td-sec, .td-hist { order: 4; }
   .td-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "line" "acts"; row-gap: 10px; }
   .td-acts { margin-top: 6px; }
-  .td-acts .mw-btn { flex: 1; min-height: 44px; }
+  .td-acts .mw-btn { flex: 1; }
   .td-acts .td-more-head { display: none; }
   .td-more-bar { display: inline-flex; }
   .td-state { height: 32px; min-height: 32px; }
@@ -242,7 +242,7 @@ html[data-bare] .td-win { border-radius: 0; box-shadow: none; height: 100vh; }
   .td-rail-g + .td-rail-g { margin-top: 4px; padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .td-prop { min-height: 44px; }
   .td-wait { grid-template-columns: minmax(0, 1fr); }
-  .td-wait .mw-input, .td-wait .mw-btn { min-height: 44px; font-size: 16px; }
+  .td-wait .mw-input { min-height: 44px; font-size: 16px; }
   .td-hist li { grid-template-columns: minmax(0, 1fr) auto; }
   .td-hist li time { grid-column: 1 / -1; margin-bottom: -4px; }
   .td-row { min-height: 44px; }

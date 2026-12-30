@@ -36,7 +36,7 @@
     .d123 :is(.pg,h1,h2){letter-spacing:normal}
     .d123 .pg{margin:8px 0 22px}
     .d123 .h2{margin-top:22px}
-    .d123 .bt{height:auto;min-height:32px;max-width:100%;white-space:normal;line-height:1.4;text-align:center;padding-block:5px}
+    .d123 .bt{max-width:100%;white-space:normal;line-height:1.4;text-align:center}
     .d123 .seg{max-width:100%;flex-wrap:wrap}
     .d123 .seg button{padding-inline:9px}
     .d123pick{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--low);max-width:100%}
@@ -94,10 +94,10 @@
     .d123 .d123block{border-top:1px solid var(--rule);padding:18px 0;line-height:1.75}
     .d123 .d123block>h2{font-size:16px;font-weight:600;margin:0 0 8px}
     .d123 :is(.d123alert,[role=alert]){color:var(--bad)}
-    :is(.phone .d123,.phone [data-id^=d123]) :is(.bt,.ib,input,select,.seg button,.rw,summary){min-width:44px;min-height:44px}
+    :is(.phone .d123,.phone [data-id^=d123]) :is(.ib,input,select,.seg button,.rw,summary){min-width:44px;min-height:44px}
     .phone .d123 .ib,.phone [data-id^=d123] .ib{width:44px;height:44px}
     .d123 .sw::before{content:"";position:absolute;inset:-12px -4px}
-    @media (pointer:coarse){.d123 :is(.bt,.ib,input,select,.seg button,.rw,summary){min-width:44px;min-height:44px}.d123 .ib{width:44px;height:44px}}
+    @media (pointer:coarse){.d123 :is(.ib,input,select,.seg button,.rw,summary){min-width:44px;min-height:44px}.d123 .ib{width:44px;height:44px}}
     @media (prefers-reduced-motion:reduce){.d123 *{transition:none!important}}
   `;
   document.head.append(css);

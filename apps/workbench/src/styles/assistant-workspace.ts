@@ -163,7 +163,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-hello > svg { width:72px; height:auto }
   & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
-  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
+  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; gap:7px; border-color:transparent; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
   & .talk-offers > .mw-btn:hover { background:var(--nav-hover); color:var(--ink) }
   & .talk-offers .assistant-glyph-icon { display:grid; flex:none }
   & .talk-offers svg { width:15px; height:15px }
@@ -175,7 +175,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island][data-receiver=page] > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
-  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent-strong); background:none; box-shadow:none; font-size:13px; font-weight:500 }
+  & .talk-unsent .mw-btn { display:inline-flex; padding:0 5px; border-color:transparent; color:var(--accent-strong); background:none; box-shadow:none; font-size:13px; font-weight:500 }
   & .talk-unsent .mw-btn:hover { background:var(--nav-hover) }
   & .talk-unsent [data-molis-call-id] { display:flex; margin:4px auto 0; color:var(--muted); font-weight:400 }
   & .talk-unsent:not([data-diagnostics]) [data-molis-call-id] { display:none }

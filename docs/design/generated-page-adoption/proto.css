@@ -281,7 +281,3 @@ html[lang="en"][data-show-new] [data-board-new]::after { content: "Board additio
 @container (max-width: 340px) {
   .gp-table:has(td.gp-pr) .gp-who { display: none; }
 }
-/* Phones and coarse pointers: 44px controls, the small row button included (DESIGN.md "Density"). */
-@media (max-width: 760px), (pointer: coarse) {
-  .gp-table .gp-act .mw-btn { min-height: 44px; }
-}

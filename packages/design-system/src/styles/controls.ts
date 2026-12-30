@@ -17,14 +17,12 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     white-space: normal;
     > .mw-btn {
       max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-      @media (pointer: coarse) { min-height: 44px; }
     }
     /* A diagnostic's inline hit area must not reach into a wrapped action. */
     > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
   }
-  /* The SDK's medium size and unsized controls share the same pointer-dependent height. */
-  .mw-btn--md, .mw-btn { --control-h: var(--compact-h); }
   .mw-btn {
+    --control-h: var(--compact-h);
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -106,7 +104,7 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     &:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-soft); }
   }
   .mw-btn--ghost {
-    border-color: transparent; background: transparent; color: var(--ink-soft);
+    background: transparent; color: var(--ink-soft);
     &:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
     /* A ghost with words keeps an outline, so a button never reads as plain text; one that is only an icon stays bare. */
     &:not(.mw-btn--icon, .mw-btn--icon-only) { border-color: var(--line-strong); }
@@ -147,7 +145,6 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     &:hover:not(:disabled) {
       text-decoration: underline;
       text-underline-offset: 3px;
-      background: transparent;
     }
     &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
@@ -159,9 +156,9 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     :root body .mw-btn:not(.mw-btn--link, .mw-composer__foot .mw-btn) {
       min-width: 44px; min-height: 44px; padding-block: 0;
       border-width: 8px 0; border-image: linear-gradient(transparent, transparent) 1;
-      background-clip: padding-box; border-radius: var(--button-radius, 8px) / calc(var(--button-radius, 8px) + 8px); box-shadow: none;
+      background-clip: padding-box; border-radius: 8px / 16px; box-shadow: none;
       &:is(.mw-btn--icon-only, .mw-btn--icon) { border-inline-width: 8px; border-radius: 16px; }
-      &::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-width: 1px; border-style: inherit; border-color: inherit; border-radius: var(--button-radius, 8px); }
+      &::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-width: 1px; border-style: inherit; border-color: inherit; border-radius: 8px; }
       @media (forced-colors: active) {
         border-color: transparent;
         &::before { border-color: ButtonText; }
@@ -192,10 +189,7 @@ export const PLUGIN_COSS_CONTROL_STYLES = `
   }
   @starting-style { :where(dialog[open]) { opacity: 0; transform: translateY(8px) scale(.98); &::backdrop { opacity: 0; } } }
   [popover]:popover-open { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
-  .form-actions {
-    --control-h: var(--compact-h);
-    > button { min-height: var(--control-h); }
-  }
+  .form-actions > button { min-height: var(--compact-h); }
   body.immersive-workbench :focus-visible:not([class^="mw-"]) {
     outline: var(--focus-stroke);
     outline-offset: var(--focus-stroke-inset);

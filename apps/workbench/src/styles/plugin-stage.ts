@@ -311,7 +311,7 @@ export const SURFACE_LANGUAGE_STYLES = /* @__PURE__ */ (() => {
     & header p { color: var(--muted); font-size: 13px; line-height: 1.6; }
     & label { font-size: 13px; color: var(--ink-soft); align-content: start; gap: 4px; }
     & :is(input:not([type=checkbox]), select, textarea) { font-size: 13px; }
-    & header button[data-dialog-close] { flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--muted); }
+    & header button[data-dialog-close] { flex: none; border-color: transparent; border-radius: var(--radius-control); background: transparent; color: var(--muted); }
     & header button[data-dialog-close]:hover { background: var(--nav-hover); color: var(--ink); }
     & header button[data-dialog-close] svg { width: 16px; height: 16px; }
     & .dialog-icon { display: none; }

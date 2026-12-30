@@ -37,7 +37,7 @@ time,.count {font-variant-numeric:tabular-nums;color:var(--muted);white-space:no
 #workspace.has-dir {--left:208px}
 #workspace:not(.has-side) #tabs {grid-column:1/-1}
 #tabs {grid-area:tabs;display:flex;align-items:center;gap:6px;min-width:0;padding:0 16px}
-#tabs .mw-btn--icon-only {flex:none;width:32px;height:32px}
+#tabs .mw-btn--icon-only {flex:none}
 .nav-tools {display:flex;align-items:center;padding-right:6px}
 #tabs .page-tab {display:flex;gap:8px;align-items:center;justify-content:flex-start;padding:0 12px;height:33px;color:var(--muted);min-width:0;font-size:13px;font-weight:450}
 .page-tab span,.link-name,.group-row .name>span,.trail span,.target span,.side-owner {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -100,7 +100,6 @@ time,.count {font-variant-numeric:tabular-nums;color:var(--muted);white-space:no
 .circle:hover {background:var(--rail)}
 .circle svg {width:17px;height:17px}
 .utilities {gap:5px;margin-right:20px;justify-self:end}
-.utilities .mw-btn--icon-only {width:32px;min-width:32px;height:32px}
 #composer {height:56px;background:var(--paper);border-radius:28px;padding:8px 9px;gap:8px;box-shadow:var(--lift-2)}
 #composer:focus-within {box-shadow:0 0 0 1px var(--accent),var(--lift-2)}
 #thought {width:0;min-width:0;flex:1;height:36px;background:none;border:0;box-shadow:none;outline:none;font:inherit;font-size:14px;padding:0 2px;color:var(--ink)}
@@ -202,7 +201,7 @@ time,.count {font-variant-numeric:tabular-nums;color:var(--muted);white-space:no
 #amend {resize:vertical;width:100%;min-height:96px;padding:10px 13px;color:var(--ink);background:var(--paper);border:1px solid var(--line-strong);border-radius:10px}
 #amend:focus {outline:var(--focus-stroke);outline-offset:2px}
 .major {gap:9px;margin-top:17px;flex-wrap:wrap}
-.major .mw-btn {border-radius:10px;min-height:38px;font-size:14px;padding-inline:14px;gap:7px}
+.major .mw-btn {gap:7px}
 .major .mw-btn--ghost {color:var(--muted)}
 .major .mw-btn[data-do=revise] {color:var(--ink-soft)}
 .major .mw-btn[data-do=later] {margin-right:0}
@@ -275,7 +274,6 @@ time,.count {font-variant-numeric:tabular-nums;color:var(--muted);white-space:no
 .selection .folder-row>svg,.selection .folder-row svg:last-child:not(.kind *) {display:none}
 .help {padding-top:14px;margin-top:12px;border-top:1px solid var(--line)}
 .choose-actions {margin-top:16px}
-.choose-actions .mw-btn {min-height:34px}
 .compact h1 {font-size:17px;overflow-wrap:anywhere}
 .compact .map {width:100%;height:auto}
 #notice {z-index:12}
@@ -328,14 +326,14 @@ time,.count {font-variant-numeric:tabular-nums;color:var(--muted);white-space:no
   .measure {padding-bottom:36px}
 }
 @media (hover:none),(pointer:coarse),(max-width:760px) {
-  body :is(button,.mw-btn,.mw-btn.mw-btn--sm,.mw-menu__item,.head .mw-toggle,#tabs .page-tab,.group-row .name,.quiet,.next-row,#notice button) {min-height:44px}
-  body :is(.mw-btn.mw-btn--icon-only,.circle,#tabs .mw-btn--icon-only,.signal,.send,#notice button) {min-width:44px;width:44px}
+  body :is(button:not(.mw-btn),.mw-menu__item,.head .mw-toggle,#tabs .page-tab,.group-row .name,.quiet,.next-row,#notice button) {min-height:44px}
+  body :is(.circle,.signal,.send,#notice button) {min-width:44px;width:44px}
   .signal,.send {height:44px}
   .circle {height:44px}
-  #dialog footer button {min-height:44px}
+  #dialog footer button:not(.mw-btn) {min-height:44px}
 
   .resource .mw-btn,.title-line button[data-do=matter-menu] {opacity:1}
-  .resource .mw-btn,.clasp,.side-add,.scope button {min-width:44px}
+  .clasp,.side-add,.scope button {min-width:44px}
   .title-line {gap:2px}
   .title-line time {font-size:12px}
   .head .mw-toggle-group {padding:2px}
@@ -403,7 +401,6 @@ time,.count {font-variant-numeric:tabular-nums;color:var(--muted);white-space:no
 .doc-clasp {margin-right:4px}
 @media (max-width:760px),(pointer:coarse) {
   .major .quiet {min-height:44px}
-  .title-line .mw-btn--icon-only,.resource .mw-btn--icon-only {width:44px;min-width:44px}
   .title-line time {font-size:12px}
 }
 @container sheet (max-width:490px) {

@@ -475,9 +475,9 @@ test("Shelf UI contribution renders the three groups, copy controls and reading 
   assert.doesNotMatch(SHELF_STYLES, /\[data-shelf-stage-shell\]\[data-expanded="true"\] > \[data-shelf="directory"\] \{[^}]*width: 213px/);
   assert.match(SHELF_STYLES, /\[data-shelf-stage-shell\] \{[^}]*container: shelf \/ inline-size/);
   assert.match(SHELF_STYLES, /shelf-side-foot \{[\s\S]*margin-top: auto/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-stage-chrome \{[\s\S]*height: 30px;/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-search \{[\s\S]*height: 30px;[\s\S]*margin: 0;/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-side-op \{[\s\S]*width: 30px; height: 30px;[\s\S]*margin: 0;/);
+  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-stage-chrome \{[^}]*height: var\(--compact-h\);/);
+  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-search \{[^}]*height: var\(--compact-h\);[^}]*margin: 0;/);
+  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-side-op \{[^}]*width: var\(--compact-h\); height: var\(--compact-h\);[^}]*margin: 0;/);
   assert.doesNotMatch(workbench, /plugin-stage-chrome shelf-stage-chrome/);
   assert.doesNotMatch(SHELF_STYLES, /margin: 12px 0 6px/);
   // Materials is the initial group.

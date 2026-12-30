@@ -7,6 +7,7 @@ import { Script } from "node:vm";
 import { setImmediate as settle } from "node:timers/promises";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { fakeFailureView } from "./fixtures/page-request.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { itemTabs } from "./fixtures/plugin-item-tabs.js";
@@ -22,70 +23,25 @@ import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js
  * opening another source, another message or another tab does not cancel it, every step of it runs, and its outcome is told.
  */
 
-/** Enough of a DOM for the page: attributes, a tree, and the attribute selectors the page asks with. A redraw keeps the nodes a test holds. */
-class Node {
-  readonly children: Node[] = [];
-  parent: Node | null = null;
-  private text = "";
-  get textContent() { return this.text; }
-  set textContent(value: string) { this.text = value; this.children.length = 0; }
-  innerHTML = "";
-  value = "";
+/** Keep the supplied controls when the page draws a fresh template. */
+class Node extends MiniElement {
   defaultValue = "";
-  disabled = false;
-  inert = false;
-  isConnected = true;
-  tabIndex = 0;
-  scrollTop = 0;
-  private readonly attrs = new Map<string, string>();
-  readonly classList = { toggle: () => {}, add: () => {}, remove: () => {} };
-  readonly style = { setProperty: () => {} };
   readonly ownerDocument = { hasFocus: () => false, activeElement: null, defaultView: null };
-  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
-
-  constructor(readonly tag = "div", attrs: Record<string, string> = {}, children: Node[] = []) {
-    for (const [name, value] of Object.entries(attrs)) this.attrs.set(name, value);
-    for (const child of children) this.append(child);
+  constructor(tag = "div", attrs: Record<string, string> = {}, children: Node[] = []) {
+    super(tag);
+    Object.assign(this.style, { setProperty() {} });
+    for (const [name, value] of Object.entries(attrs)) this.setAttribute(name, value);
+    this.append(...children);
   }
-
-  get dataset(): Record<string, string | undefined> {
-    const name = (key: string | symbol) => "data-" + String(key).replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
-    return new Proxy({} as Record<string, string | undefined>, {
-      get: (_, key) => this.attrs.get(name(key)),
-      set: (_, key, value) => { this.attrs.set(name(key), String(value)); return true; },
-      deleteProperty: (_, key) => { this.attrs.delete(name(key)); return true; },
-    });
+  prepend(...text: string[]) { this.insertBefore(Object.assign(new Node("span"), { textContent: text.join("") }), this.childNodes[0] ?? null); }
+  before(node: Node) { this.parentNode?.insertBefore(node, this); }
+  after(node: Node) { this.parentNode?.insertBefore(node, this.nextElementSibling); }
+  override replaceChildren(...nodes: Array<MiniElement | string>) {
+    if (nodes.length || this.tagName !== "BODY") super.replaceChildren(...nodes);
   }
-  get hidden(): boolean { return this.attrs.has("hidden"); }
-  set hidden(value: boolean) { if (value) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
-  get attributes() { return [...this.attrs].map(([name, value]) => ({ name, value })); }
-  get childNodes(): Node[] { return []; }
-  setAttribute(name: string, value: string) { this.attrs.set(name, value); }
-  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
-  removeAttribute(name: string) { this.attrs.delete(name); }
-  hasAttribute(name: string) { return this.attrs.has(name); }
-  append(...nodes: Array<Node | string>) { for (const node of nodes) if (node instanceof Node) { node.parent = this; this.children.push(node); } else this.text += node; }
-  prepend(...nodes: Array<Node | string>) { this.text = nodes.join("") + this.text; }
-  before(node: Node) { node.parent = this.parent; this.parent?.children.splice(this.parent.children.indexOf(this), 0, node); }
-  after(node: Node) { this.parent?.append(node); }
-  replaceChildren() { if (this.hasAttribute("data-feed-rule-preview")) this.textContent = ""; }
   replaceWith() {}
-  remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
-  addEventListener(type: string, handler: (event: unknown) => void) { this.listeners.set(type, [...this.listeners.get(type) ?? [], handler]); }
-  removeEventListener() {}
-  dispatch(type: string, event: unknown) { for (const handler of this.listeners.get(type) ?? []) handler(event); }
-  contains(node: unknown): boolean { return node === this || this.children.some(child => child.contains(node)); }
-  matches(selector: string): boolean { return split(selector, ",").some(part => matchesPath(this, split(part, " "))); }
-  closest(selector: string): Node | null { return this.matches(selector) ? this : this.parent?.closest(selector) ?? null; }
-  querySelectorAll(selector: string): Node[] {
-    return this.children.flatMap(child => [...child.matches(selector) ? [child] : [], ...child.querySelectorAll(selector)]);
-  }
-  querySelector(selector: string): Node | null { return this.querySelectorAll(selector)[0] ?? null; }
-  focus() {}
-  scrollIntoView() {}
   getAnimations() { return []; }
   reportValidity() { return true; }
-  reset() {}
 }
 class SelectNode extends Node {
   options: Array<{ value: string; selected: boolean; defaultSelected: boolean }> = [];
@@ -96,48 +52,11 @@ class SelectNode extends Node {
   }
 }
 class FormNode extends Node {
-  override reset() {
+  reset() {
     for (const input of this.querySelectorAll("input,select,textarea")) {
-      input.value = input instanceof SelectNode ? input.options.find(option => option.defaultSelected)?.value ?? "" : input.defaultValue;
+      input.value = input instanceof SelectNode ? input.options.find(option => option.defaultSelected)?.value ?? "" : (input as Node).defaultValue;
     }
   }
-}
-
-/** Splits on a separator that is not inside brackets or parentheses. */
-function split(selector: string, separator: "," | " "): string[] {
-  const parts: string[] = [];
-  let depth = 0, part = "";
-  for (const char of selector) {
-    if (char === "[" || char === "(") depth++;
-    if (char === "]" || char === ")") depth--;
-    if (char === separator && !depth) { parts.push(part); part = ""; } else part += char;
-  }
-  parts.push(part);
-  return parts.map(value => value.trim()).filter(Boolean);
-}
-function matchesPath(node: Node, path: readonly string[]): boolean {
-  if (!matchesCompound(node, path.at(-1)!)) return false;
-  const above = path.slice(0, -1);
-  if (!above.length) return true;
-  for (let parent = node.parent; parent; parent = parent.parent) if (matchesPath(parent, above)) return true;
-  return false;
-}
-function matchesCompound(node: Node, compound: string): boolean {
-  const attribute = (name: string, value: string | undefined) => node.hasAttribute(name) && (value === undefined || node.getAttribute(name) === value);
-  let rest = compound;
-  while (rest) {
-    const not = /^:not\(\[([\w-]+)(?:="([^"]*)")?\]\)/.exec(rest), attr = /^\[([\w-]+)(?:="([^"]*)")?\]/.exec(rest);
-    const cls = /^\.([\w-]+)/.exec(rest), tag = /^[a-z][a-z0-9]*/.exec(rest), enabled = /^:enabled/.exec(rest);
-    const found = not ?? attr ?? cls ?? tag ?? enabled;
-    assert.ok(found, "the test DOM reads " + compound);
-    if (not && attribute(not[1]!, not[2])) return false;
-    if (attr && !attribute(attr[1]!, attr[2])) return false;
-    if (cls && !node.getAttribute("class")?.split(" ").includes(cls[1]!)) return false;
-    if (tag && node.tag !== tag[0]) return false;
-    if (enabled && node.disabled) return false;
-    rest = rest.slice(found[0].length);
-  }
-  return true;
 }
 
 interface Sent { url: string; method: string; body: unknown; signal?: AbortSignal; answer(value: unknown): void; refuse(error: unknown): void }
@@ -176,7 +95,7 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: Ac
 
   // The sources in the menu: choosing one is how the person moves on within Feed.
   const tasks = ["source-1", "source-2"].map(id => new Node("button", { "data-feed-task": id }, [new Node("strong")]));
-  const root = new Node("div", {}, [...tasks, ...controls]);
+  const root = new Node("body", {}, [...tasks, ...controls]);
   const data = {
     snapshot: { sources: [], items: [], facets: [], runs: [], run_cursors: {}, out_rules: [], set_aside: {}, missing: {}, next_cursor: null },
     source_messages: {}, source_catalog: [], connector_auth: { github: { bound: false }, gmail: { bound: false } },
@@ -199,19 +118,22 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: Ac
   };
   mount(host);
   await settle();
-  const event = (target: Node, extra: Record<string, unknown> = {}) => ({ target, preventDefault: () => {}, ...extra });
+  const send = async (type: string, target: MiniElement, detail?: unknown) => {
+    root.dispatchEvent({ type, target, detail });
+    await settle();
+  };
   return {
     host, root, sent, toasts, reads, need, named, opened,
-    remount: (controls: Node[]) => mount({ ...host, root: new Node("div", {}, controls) }),
-    click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
-    submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
+    remount: (controls: Node[]) => mount({ ...host, root: new Node("body", {}, controls) }),
+    click: (target: MiniElement) => send("click", target),
+    submit: (target: Node) => send("submit", target),
     edit(target: Node, value: string) {
       target.value = value;
-      root.dispatch(target instanceof SelectNode ? "change" : "input", event(target));
+      root.dispatchEvent({ type: target instanceof SelectNode ? "change" : "input", target });
     },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
-    moveOn: async (view = "source-2") => { root.dispatch("molis-work:select-item", event(root, { detail: { view, intent: "open" } })); await settle(); },
-    open: async (itemId: string) => { root.dispatch("molis-work:select-item", event(root, { detail: { itemId, intent: "open" } })); await settle(); },
+    moveOn: (view = "source-2") => send("molis-work:select-item", root, { view, intent: "open" }),
+    open: (itemId: string) => send("molis-work:select-item", root, { itemId, intent: "open" }),
     async returnToSource() {
       await this.moveOn();
       await this.click(tasks[0]!);
@@ -852,7 +774,7 @@ test("a missing Feed save reply cannot make a new preview change the enabled jud
 
 test("switching judgments clears the preview without another call, and a saved selection cannot be resubmitted on a failed read", async t => {
   const { section, preview, status, results, save, readStatus } = captureComposer();
-  const composer = preview.parent!;
+  const composer = preview.parentNode!;
   const existing = new Node("button", { "data-feed-rule-mode": "existing" });
   const refs = ["one", "two"].map(capability_id => JSON.stringify({ provider_id: "provider", capability_id }));
   const select = new SelectNode({ "data-feed-out-rule-function-key": "" }, refs, refs[0]!);

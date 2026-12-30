@@ -345,6 +345,7 @@ export const isMiswrittenCall = ({ error_code }: Pick<AgentToolActivity, "error_
 export interface AgentStepUndo { readonly undo_id: string; readonly title: string; readonly what?: string; readonly state: "available" | "undone" | "failed"; readonly detail?: string }
 export const AGENT_STEP_UNDO_SCHEMA = { type: "object", required: ["undo_id", "title", "state"], properties: { undo_id: { type: "string", minLength: 1 }, title: { type: "string" }, what: { type: "string" }, state: { enum: ["available", "undone", "failed"] }, detail: { type: "string" } } } as const;
 
+export interface AgentStepLooked { readonly words?: string; readonly count: number; readonly ids: readonly string[] }
 export interface AgentToolActivity {
   /** The exact attempt that started this child step, which may outlive this round. */
   child_run?: AgentRunRef;
@@ -364,6 +365,8 @@ export interface AgentToolActivity {
   capability?: AgentCapabilityWords;
   /** The object a capability step was asked to act on (`actionInputSubject`), kept by the platform for one that was declined or failed too. */
   subject?: { readonly kind: string; readonly id: string };
+  /** What a search looked for and what it answered with (`ActionMetadata.result_items.words`): how many, and the first of them by their ids. Never their words. */
+  looked?: AgentStepLooked;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** Run-local file identity for `file-change` steps, matching `turn_changes[].files[].file_number` without exposing unredacted paths. */

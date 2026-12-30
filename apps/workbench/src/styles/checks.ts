@@ -16,6 +16,7 @@ export const CHECKS_STYLES = `
 .checks-detail dd{margin:0;overflow-wrap:anywhere}
 .checks-script{margin:0;display:grid;gap:4px}
 .checks-script figcaption{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.checks-script p{margin:0;color:var(--muted);font-size:12px}
 .checks-script pre{box-sizing:border-box;max-height:320px;margin:0;padding:9px 13px;overflow:auto;border-radius:10px;background:var(--control-fill);font:12px/1.65 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);white-space:pre-wrap;overflow-wrap:anywhere}
 .checks-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .checks-gap{flex:1}

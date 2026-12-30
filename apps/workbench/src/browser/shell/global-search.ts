@@ -340,6 +340,10 @@ function renderPalette(s: SearchState) {
         escapeHtml(globalThis.t.text("workbench.global-search.ask-assistant-about", { query: query.trim() })) +
         "</button>"
       : "";
+  // Not among the hits: what was said is looked through where it is kept, and that takes a moment.
+  const past = query.trim() && s.host.lookInPast
+    ? '<button class="mw-btn mw-btn--ghost global-search-ask" type="button" data-global-search-past>' + escapeHtml(globalThis.t.text("workbench.past.look-for", { query: query.trim() })) + "</button>"
+    : "";
   // Whatever else carries the words, a letter or a note, a project of that name can still be made; only a project already called that stands in the way.
   const named = query.trim().toLowerCase();
   const taken = [...document.querySelectorAll<HTMLElement>("#chooser-dir [data-name]")].some((row) => row.dataset.id !== "new" && row.dataset.name!.trim().toLowerCase() === named);
@@ -387,11 +391,12 @@ function renderPalette(s: SearchState) {
           "</p>" +
           create +
           widen +
+          past +
           ask;
     s.input.removeAttribute("aria-activedescendant");
     return;
   }
-  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, create + ask);
+  s.list.innerHTML = renderPaletteResultsHtml(ordered, s.sel, retryButton, s.res.next, widen, create + past + ask);
   paintSelection(s);
   presentDrawn(s);
 }
@@ -592,6 +597,13 @@ function bindSearchPaletteEvents(s: SearchState) {
     if (target.closest<HTMLElement>("[data-global-search-create]")) {
       event.preventDefault();
       host.createProject?.(input.value.trim());
+      return;
+    }
+    if (target.closest<HTMLElement>("[data-global-search-past]")) {
+      event.preventDefault();
+      const words = input.value.trim();
+      closePalette(s);
+      host.lookInPast?.(words);
       return;
     }
     if (target.closest<HTMLElement>("[data-global-search-ask]")) {

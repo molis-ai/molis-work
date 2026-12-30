@@ -26,6 +26,16 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Raw text, including whitespace. The optional limit counts UTF-16 code units. */
+export function isNonEmptyString(value: unknown, max?: number): value is string {
+  return typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
+}
+
+/** For JSON records with a list of distinct required fields. */
+export function hasExactOwnKeys(value: object, keys: readonly string[]): boolean {
+  return Object.keys(value).length === keys.length && !keys.some(key => !Object.hasOwn(value, key));
+}
+
 /** Do not trim the caller's value. Whitespace counts only when deciding whether it is blank. */
 export function isNonBlankText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;

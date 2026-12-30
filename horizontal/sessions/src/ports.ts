@@ -46,7 +46,7 @@ export interface SessionSourceFailureInfo {
   readonly retryable: boolean;
 }
 
-const sourceFailureWords = {
+export const sourceFailureWords = {
   tool_missing: "workbench.sessions.reason-tool-missing",
   version_mismatch: "workbench.sessions.reason-version-mismatch",
   timed_out: "workbench.sessions.reason-timed-out",
@@ -345,6 +345,8 @@ export interface AdapterReadOutput {
 /** Attribution's opening sample is independent of the UI's newest history page. Never accepted by the public history action. */
 export type AdapterHistoryInput = Omit<ExternalSessionHistoryInput, "session_key"> & {
   readonly opening?: true;
+  /** All of it in one page, for a copy of the whole: a tool's record is one file, which every page would read again from its beginning. */
+  readonly whole?: true;
   /**
    * Who the page is for. `other` (anyone but the person) gets secrets redacted and an entry over `EXTERNAL_SESSION_ENTRY_MAX_BYTES`
    * in parts; `person` gets the original, every entry whole. The opening sample sets neither: the suggester redacts what it sends.

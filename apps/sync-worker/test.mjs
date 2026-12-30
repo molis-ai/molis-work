@@ -30,7 +30,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     if(url.origin==='http://127.0.0.1:8788'){
       assert.deepEqual([request.method,url.pathname,Object.fromEntries(url.searchParams)],['POST','/api/v1/entitlements/check',{product:'WORK',ownerKind:'USER',ownerId:'alice'}]);
       assert.equal(request.headers.get('Authorization'),'Bearer alice');
-      return RuntimeResponse.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:100000000}}});
+      return RuntimeResponse.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:'100000000'}}});
     }
     assert.equal(url.origin,'http://127.0.0.1:8787');
     const token=request.headers.get('Authorization')?.replace('Bearer ','');

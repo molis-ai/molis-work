@@ -14,10 +14,7 @@ fn storage(data: &Value) -> ApiResult<i64> {
     let rights = &data["entitlements"];
     match rights["syncEnabled"].as_bool() {
         Some(false) => Ok(0),
-        Some(true) => rights["storageLimitBytes"]
-            .as_i64()
-            .filter(|n| (0..=9_007_199_254_740_991).contains(n))
-            .ok_or(UNAVAILABLE),
+        Some(true) => billing_amount(&rights["storageLimitBytes"]),
         None => Err(UNAVAILABLE),
     }
 }
@@ -121,7 +118,7 @@ fn validate_owner(data: &Value, tenant: &str) -> ApiResult<()> {
 
 // Billing serializes Amount fields as unsigned canonical decimal strings.
 // Work exposes only exact, safe integer counts to the desktop.
-fn team_amount(value: &Value) -> ApiResult<i64> {
+fn billing_amount(value: &Value) -> ApiResult<i64> {
     let raw = value.as_str().ok_or(UNAVAILABLE)?;
     let count = raw.parse::<i64>().map_err(|_| UNAVAILABLE)?;
     if !(0..=9_007_199_254_740_991).contains(&count) || count.to_string() != raw {
@@ -169,7 +166,7 @@ impl TenantEntitlement {
         };
         let limit = match data["entitlements"].get("storageLimitBytes") {
             None if !sync_enabled => 0,
-            Some(value) => team_amount(value)?,
+            Some(value) => billing_amount(value)?,
             None => return Err(UNAVAILABLE),
         };
         Ok(Self {
@@ -230,7 +227,7 @@ pub(super) async fn assignment(
 pub(super) async fn credits(env: &Env, bearer: &str, tenant: &str) -> ApiResult<i64> {
     let data = request(env, bearer, "TENANT", tenant, Operation::Balance).await?;
     validate_owner(&data, tenant)?;
-    team_amount(&data["available"])
+    billing_amount(&data["available"])
 }
 
 #[cfg(test)]
@@ -239,7 +236,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn billing_amounts_are_lossless() {
-        assert_eq!(team_amount(&json!("53687091200")), Ok(53687091200));
+        assert_eq!(billing_amount(&json!("53687091200")), Ok(53687091200));
         for invalid in [
             json!("0001"),
             json!("+1"),
@@ -247,7 +244,7 @@ mod tests {
             json!("9007199254740992"),
             json!("-1"),
         ] {
-            assert_eq!(team_amount(&invalid), Err(UNAVAILABLE));
+            assert_eq!(billing_amount(&invalid), Err(UNAVAILABLE));
         }
     }
     #[test]
@@ -284,12 +281,31 @@ mod tests {
 
     #[test]
     fn no_fallback_or_truncation() {
-        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":5368709120_i64}});
-        assert_eq!(storage(&data), Ok(5368709120));
+        let mut data =
+            json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true}});
+        assert_eq!(storage(&data), Err(UNAVAILABLE));
+        for (raw, expected) in [
+            ("0", 0),
+            ("5368709120", 5368709120),
+            ("21474836480", 21474836480),
+            ("9007199254740991", 9007199254740991),
+        ] {
+            data["entitlements"]["storageLimitBytes"] = json!(raw);
+            assert_eq!(storage(&data), Ok(expected));
+        }
         for invalid in [
+            json!(""),
+            json!("0001"),
+            json!("+1"),
+            json!("-1"),
+            json!("1.5"),
+            json!("abc"),
+            json!("9007199254740992"),
+            json!("9223372036854775808"),
+            json!(5368709120_i64),
             json!(-1),
             json!(0.5),
-            json!("42"),
+            json!(42),
             json!(null),
             json!(9007199254740992_i64),
         ] {

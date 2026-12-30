@@ -1,7 +1,7 @@
 import { agentHostNoticeText, type AgentSubagentConversation, type AgentSubagentRequestResult, isAgentHostNotice, isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { answerablePhase, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { AssistantPendingReview, AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPartInLine, AssistantPendingReview, AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerDraftAdapter, InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -10,7 +10,7 @@ import {
   type SubtaskActionOutcome, type SubtaskConversationOptions, type SubtaskConversationSource,
 } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState, runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
 import { agentReviews } from "./agent-review/entry.js";
@@ -49,7 +49,7 @@ interface AssistantTaskOpen {
 }
 
 type WorkDraftAdapter = ComposerDraftAdapter & { prepare(text: string): Promise<number>; flush(): Promise<unknown> };
-type WorkSubtaskRead = { view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string };
+type WorkSubtaskRead = { view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string; in_line?: AssistantPartInLine };
 type SdkView = { conversation: AgentSubagentConversation; parent_title: string; scope: AssistantWork["scope"]; has_reviews: boolean };
 
 const sdkPath = (target: string) => { const [, work, run, child] = JSON.parse(target) as string[]; return `/works/${encodeURIComponent(work!)}/sdk-subtasks/${encodeURIComponent(run!)}/${encodeURIComponent(child!)}`; };
@@ -186,23 +186,33 @@ function createWorkDraftAdapter(api: AssistantSubtaskRequest, target: string): W
   };
 }
 
+/** Why a part has not begun, in a sentence. */
+const inLineWords = ({ behind }: AssistantPartInLine) => !behind ? t.text("workbench.subtask-conversation.in-line")
+  : behind.title ? t.text("workbench.subtask-conversation.in-line-behind", { title: behind.title }) : t.text("workbench.subtask-conversation.in-line-folder");
+
+/** What a part is given: what the person said comes first and as they said it, then what the Assistant made of it. */
+const givenTo = (id: string, words: readonly string[] | undefined, brief: string | undefined, role: "notice" | "user" = "notice"): MwSubtaskConversationView["messages"][number][] => [
+  ...words ? [{ id: `${id}:said`, role: "notice" as const, content: { text: t.text("workbench.subtask-conversation.your-words", { words: words.join("\n\n") }) } }] : [],
+  ...brief === undefined ? [] : [{ id: `${id}:input`, role, content: { text: brief } }],
+];
+
 function buildWorkSubtaskView(
   target: string, result: WorkSubtaskRead, armed: ReadonlySet<string>,
   kept: Awaited<ReturnType<ReturnType<typeof subtaskDraft>["pending"]>>,
   details?: (target: string, binding: string, original: AssistantWorkView, current?: AssistantSubtaskBinding) => MwSubtaskDetail[],
   page?: Pick<AssistantTaskPage, "openSession" | "activityLine">,
 ): MwSubtaskConversationView {
-  const { view: original, binding } = result, { work, rounds } = original, last = rounds.at(-1), phase = last?.phase ?? "unknown", token = JSON.stringify(binding);
+  const { view: original, binding, in_line } = result, { work, rounds } = original, last = rounds.at(-1), phase = last?.phase ?? "unknown", token = JSON.stringify(binding);
   const running = ["starting", "running", "compacting", "awaiting-input", "awaiting-review", "pausing", "paused"].includes(phase);
   const held = ["stopped", "failed"].includes(work.state) || ["stopped", "cancelled", "failed"].includes(phase);
   const needsConsent = held && !armed.has(target + token);
   const current = binding && result.input_unavailable === undefined && binding.run.run_id === last?.run_id ? binding : undefined;
   const parked = current && (phase === "awaiting-input" || phase === "reconcile-required") && last?.awaiting_input.some(question => question.parked && question.answerable !== false);
-  const unavailable = result.input_unavailable ?? (!current ? t.text("workbench.subtask-conversation.not-available")
+  const unavailable = in_line ? t.text("workbench.subtask-conversation.in-line-tell") : result.input_unavailable ?? (!current ? t.text("workbench.subtask-conversation.not-available")
     : parked ? t.text("workbench.assistant-parked-answer.answer-question")
     : phase === "reconcile-required" || phase === "unknown" ? t.text("common.conversation.reconcile")
     : needsConsent ? t.text("common.conversation.continue-note") : undefined);
-  const state: StateRingState = phase === "completed" ? "round-ended" : parked || phase === "awaiting-input" ? "answer" : phase === "awaiting-review" ? "approval" : phase === "failed" && !last?.activity.some(step => step.said_at) ? "failed" : ["failed", "stopped", "cancelled"].includes(phase) ? "stopped" : phase === "unknown" || phase === "reconcile-required" ? "interrupted" : "running";
+  const state: StateRingState = in_line ? runStateRing("queued") : phase === "completed" ? "round-ended" : parked || phase === "awaiting-input" ? "answer" : phase === "awaiting-review" ? "approval" : phase === "failed" && !last?.activity.some(step => step.said_at) ? "failed" : ["failed", "stopped", "cancelled"].includes(phase) ? "stopped" : phase === "unknown" || phase === "reconcile-required" ? "interrupted" : "running";
   // The business session to open is the executor's own object. A runtime session id or a plugin's name does not locate an item on that page.
   const { executor } = work;
   const candidates = page && executor.kind === "plugin" && executor.session_id ? original.objects.filter(object =>
@@ -217,16 +227,12 @@ function buildWorkSubtaskView(
     // What was asked of it, not what came of it.
     ...(work.delegated_by?.acceptance ? { summary: t.text("workbench.subtask-conversation.done-when", { acceptance: work.delegated_by.acceptance }) } : {}),
     // Why it failed is on record with the round: the word alone would leave the person to look for it elsewhere.
-    status: { state, label: phase === "unknown" ? t.text("common.conversation.reconcile")
+    status: { state, label: in_line ? inLineWords(in_line) : phase === "unknown" ? t.text("common.conversation.reconcile")
       : phase === "failed" && last?.stop_reason ? t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: last.stop_reason })
       : runStateText(parked ? "awaiting-input" : phase) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
-    messages: rounds.flatMap(round => [
-      // What the person said comes first and as they said it, then what the Assistant made of it.
-      ...round.person_said ? [{ id: `${round.run_id}:said`, role: "notice" as const, content: { text: t.text("workbench.subtask-conversation.your-words", { words: round.person_said.join("\n\n") }) } }] : [],
-      ...round.trigger === "subtask-update" ? [] : [
-        { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
-      ],
+    messages: [...rounds.flatMap(round => [
+      ...givenTo(round.run_id, round.person_said, round.trigger === "subtask-update" ? undefined : round.text, round.written_by === "host" ? "notice" : "user"),
       // The platform's repeat and reminder notices (62-4B-1f) carry facts this page does not word yet: they are left out. Host notices are worded from `common.agent.*`.
       ...round.turns.filter(turn => (turn.kind !== "user" || turn.steer) && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice))).map(turn => ({
         id: `${round.run_id}:${turn.turn_id}`,
@@ -234,7 +240,7 @@ function buildWorkSubtaskView(
         content: turn.kind === "assistant" && turn.text.trim() ? { html: renderRichText(turn.text) } : { text: turn.steer?.original?.text ?? (turn.kind !== "notice" || turn.text ? turn.text : isAgentPeerNotice(turn.notice) ? subtaskText("notice." + turn.notice) : agentHostNoticeText(turn, t.text) ?? turn.text) },
         ...(turn.steer ? { receipt: subtaskText("receipt." + turn.steer.state) } : {}),
       })),
-    ]),
+    ]), ...in_line ? givenTo("in-line", in_line.person_said, in_line.brief) : []],
     children: original.delegated?.map(child => ({ target: JSON.stringify(["work", child.work_id]), title: child.title })),
     details: [
       ...activity.length ? [{ id: "process", title: t.text("common.conversation.process"), content: { text: activity.join("\n") } }] : [],

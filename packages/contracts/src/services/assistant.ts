@@ -310,6 +310,15 @@ export type AssistantExecutor =
       /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
       runtime_session_id?: string };
 
+/** A part that waits for its turn: what it will begin with, which no round of it shows yet, and what it waits for. */
+export interface AssistantPartInLine {
+  /** The person's own words it goes with, each as they wrote it. */
+  person_said?: readonly string[];
+  brief: string;
+  /** Another part is changing the same folder, and this one begins once that is over. `title`: absent where it is no part of this person's Assistant. Absent altogether: it waits for room. */
+  behind?: { title?: string };
+}
+
 /** Which of the two a part was with as the person opened it (`AssistantSubtaskBinding`). */
 export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; plugin_id: string };
 

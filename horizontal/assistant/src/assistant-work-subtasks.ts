@@ -3,7 +3,7 @@ import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-i
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
-import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskAnswer, type AssistantSubtaskBinding, type AssistantSubtaskResumeAnswer, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantControl, type AssistantPartInLine, type AssistantSendResult, type AssistantSubtaskAnswer, type AssistantSubtaskBinding, type AssistantSubtaskResumeAnswer, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
@@ -22,7 +22,7 @@ export { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 
 // A lost acknowledgement or a failed refresh must lead back to the original receipt, never another command.
 
-type Links = Pick<AssistantWorkReads, "summary" | "publicWork"> & Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "parentOf"> & {
+type Links = Pick<AssistantWorkReads, "summary" | "publicWork"> & Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "inLine" | "parentOf"> & {
   outcomes: AssistantOutcomes;
   applyControl(work: StoredWork, control: Extract<AssistantControl, { kind: "stop" }>, caller?: AgentActionReviewControl): Promise<void>;
   read(workId: string): Promise<AssistantWorkView>;
@@ -57,7 +57,12 @@ export class AssistantWorkSubtasks {
     assertSubtaskRun(binding, latest, operation);
   }
 
-  async conversation(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string }> {
+  async conversation(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string; in_line?: AssistantPartInLine }> {
+    const read = await this.read(workId), in_line = await this.link.inLine(this.store.get(this.actor, workId));
+    return in_line ? { ...read, in_line } : read;
+  }
+
+  private async read(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string }> {
     const work = this.store.get(this.actor, workId), parent = this.link.parentOf(work);
     if (!work.delegated_by || !parent) throw assistantErrors.scope("Work is not a delegated child", { key: "workbench.assistant.error.not-subtask" });
     const view = await this.link.read(workId), latest = await this.latest(work);

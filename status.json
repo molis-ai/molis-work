@@ -1,6 +1,6 @@
 {
   "revision": "35b9b0dfbde1a6f0b37cedf643d2bcf89406ace5",
-  "generatedAt": "2026-12-30T02:34:08Z",
+  "generatedAt": "2026-12-30T02:54:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10279,6 +10279,10 @@
     {
       "number": 4695,
       "title": "「自动」任务到点可以派活：交给本人选好的插件（决定 129 ⑨）"
+    },
+    {
+      "number": 4696,
+      "title": "灵光在编辑时只隐藏对应的阅读标题"
     }
   ]
 }

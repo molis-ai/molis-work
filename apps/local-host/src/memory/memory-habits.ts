@@ -1,4 +1,4 @@
-import { type ActionCallContext, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { MemoryCardRead } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isMemorySessionBindingAction } from "@molis-ai/molis-work-contracts/services/memory";
@@ -11,6 +11,7 @@ import { matchingActions } from "../local-host-project-line.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
+import { bindNamedThings } from "./named-things.js";
 
 /**
  * What the person said of how they like something named, for a call whose prompt declares the card (`PromptDeclaration.memory_cards`, 116-4). The
@@ -26,12 +27,14 @@ export interface HabitsAsker {
 }
 interface Asked extends HabitsAsker { readonly cards: readonly MemoryCardRead[]; readonly names: PromptNamed; readonly signal: AbortSignal }
 type Habits = Awaited<ReturnType<MemoryService["habits"]>>;
-const NONE: Habits = { lines: [], stand: () => true };
+const NONE: Habits = { lines: [], memory_ids: [], stand: () => true };
 /** A name does not wait longer than this for them: it is found without. */
 const HABITS_WAIT_MS = 1_500;
-const readers = homeBinding<(asked: Asked) => Promise<Habits>>("memory-habits");
+/** What a naming call had, and where what came of it is noted; no `note` where nothing is kept of it. */
+interface Found extends Habits { note?(name: string): void }
+const readers = homeBinding<(asked: Asked) => Promise<Found>>("memory-habits");
 
-async function habitsFor(home: string, asked: Omit<Asked, "signal">, signal: AbortSignal | undefined): Promise<Habits> {
+async function habitsFor(home: string, asked: Omit<Asked, "signal">, signal: AbortSignal | undefined): Promise<Found> {
   const read = readers.get(home);
   if (!read) return NONE;
   const enough = AbortSignal.timeout(HABITS_WAIT_MS), within = signal ? AbortSignal.any([signal, enough]) : enough;
@@ -45,38 +48,53 @@ async function habitsFor(home: string, asked: Omit<Asked, "signal">, signal: Abo
 /**
  * Makes a call that may go by those words. `call` prepares its prompt, has it settled, and sends it. What cannot be told or read in time gives
  * nothing. Should the person take one back before the request goes out, it is not sent, and the call is made once more without any. One that had
- * already sent a request ends there: it is not paid for twice, nor its text said twice.
+ * already sent a request ends there: it is not paid for twice, nor its text said twice. The name that came of it (`nameIn`, told by the call which field
+ * of a structured answer it is) is noted with the habits it went by.
  */
-export async function goingByHabits<Result>(home: string, asker: HabitsAsker, call: (settle: (prompt: PreparedPrompt) => Promise<void>) => Promise<Result>, signal?: AbortSignal): Promise<Result> {
-  let sent: PreparedPrompt | undefined;
+export async function goingByHabits<Result>(home: string, asker: HabitsAsker, call: (settle: (prompt: PreparedPrompt) => Promise<void>) => Promise<Result>, signal?: AbortSignal, nameIn?: (result: Result, field?: string) => string | undefined): Promise<Result> {
+  let sent: PreparedPrompt | undefined, found: Found = NONE;
+  const named = (result: Result, { note }: Found): Result => {
+    // The name is given whether or not it can be noted.
+    try { const name = note && nameIn?.(result, sent?.goes_by?.names.field); if (name?.trim()) note!(name.trim()); } catch (error) { hostLog.warn("memory", "name_not_noted", error); }
+    return result;
+  };
   try {
-    return await call(async prompt => {
+    return named(await call(async prompt => {
       sent = prompt;
       if (!prompt.goes_by) return;
-      const { lines, stand } = await habitsFor(home, { ...asker, ...prompt.goes_by }, signal);
-      prompt.withHabits(lines, stand);
-    });
+      found = await habitsFor(home, { ...asker, ...prompt.goes_by }, signal);
+      prompt.withHabits(found.lines, found.stand);
+    }), found);
   } catch (error) {
     signal?.throwIfAborted();
     if (!sent?.habits_gone) throw error;
     return call(async prompt => prompt.withHabits([]));
   }
 }
+/** The name in a model's answer: the field that was named, or all of it. */
+export const nameInAnswer = (value: unknown, text: string, field?: string): string | undefined => {
+  if (field === undefined) return text;
+  const one = value && typeof value === "object" ? (value as Record<string, unknown>)[field] : undefined;
+  return typeof one === "string" ? one : undefined;
+};
 
 interface HabitsPorts {
   readonly home: string;
   readonly localHost: HostPersonEntry;
-  readonly service: Pick<MemoryService, "habits">;
+  readonly service: Pick<MemoryService, "habits" | "noteName" | "dropName">;
   readonly assistantSources?: Pick<AssistantMemorySourcePort, "choiceOf">;
   refreshProjects(): Promise<void>;
 }
 
-/** The conversation that is being named, by the runtime's id for it. `false`: it is one the person wants nothing from before in, or nobody can tell which it is. */
-async function conversationNamed({ localHost, assistantSources }: HabitsPorts, { names, plugin_id, project_id, signal }: Asked): Promise<{ session_id?: string } | false> {
+/**
+ * The conversation that is being named, by the runtime's id for it. `false`: it is one the person wants nothing from before in, or nobody can tell which it is.
+ * `quiet`: 无痕 was chosen on the work, which may be before there is a conversation to keep that on.
+ */
+async function conversationNamed({ localHost, assistantSources }: HabitsPorts, { names, plugin_id, project_id, signal }: Asked): Promise<{ session_id?: string; quiet?: boolean } | false> {
   if (!plugin_id) {
     // The platform's own prompts name works of the Assistant's and nothing else.
     const choice = names.kind === "assistant_work" ? assistantSources?.choiceOf(LOCAL_PERSON_ACTOR_ID, names.id) : undefined;
-    return !!choice && !choice.remembering?.no_earlier && (choice.session_id ? { session_id: choice.session_id } : {});
+    return !!choice && !choice.remembering?.no_earlier && { ...(choice.session_id ? { session_id: choice.session_id } : {}), quiet: Boolean(choice.remembering?.incognito || choice.remembering?.ended_at) };
   }
   const reference = project_id ? localHost.projects().find(row => row.project_id === project_id && row.state !== "closing") : undefined;
   if (project_id && !reference) return false;
@@ -90,16 +108,19 @@ async function conversationNamed({ localHost, assistantSources }: HabitsPorts, {
 }
 
 export function bindHabits(ports: HabitsPorts): () => void {
-  return readers.bind(ports.home, async asked => {
+  const unbindGone = bindNamedThings(ports.home, thing => ports.service.dropName(thing)), unbind = readers.bind(ports.home, async asked => {
     const { plugin_id, project_id, cards, names, call, signal } = asked;
     // A team's space sends to the team's model: what the person keeps for themselves does not go there.
     if (readStorageSpace(ports.home)?.kind === "team" || call?.audience === "mcp" || call?.principal?.kind === "mcp_client") return NONE;
     const conversation = await conversationNamed(ports, asked);
     if (!conversation) return NONE;
+    const { quiet, ...place } = conversation;
     await ports.refreshProjects();
     signal.throwIfAborted();
-    return ports.service.habits({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, signal, ...conversation, ...(plugin_id
-      ? { consumer: "agent" as const, plugin_id, current_scene: pluginMemoryScene(plugin_id, undefined, project_id, ports.home) } : { consumer: "assistant" as const, current_scene: "assistant" as const }) },
-      { cards: cards.map(card => `${card.provider_id}/${card.category_id}/${card.card_id}`), object_kind: names.kind, ...(call?.runtime_session_id ? { asked_in: call.runtime_session_id } : {}) });
+    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, signal, ...place, ...(plugin_id
+      ? { consumer: "agent" as const, plugin_id, current_scene: pluginMemoryScene(plugin_id, undefined, project_id, ports.home) } : { consumer: "assistant" as const, current_scene: "assistant" as const }) }, asked_in = call?.runtime_session_id;
+    const habits = await ports.service.habits(caller, { cards: cards.map(card => `${card.provider_id}/${card.category_id}/${card.card_id}`), object_kind: names.kind, ...(asked_in ? { asked_in } : {}) });
+    return { ...habits, ...(quiet ? {} : { note: (name: string) => ports.service.noteName(caller, { name, by: plugin_id ?? null, project_id: project_id ?? PERSONAL_SPACE_PROJECT_ID, kind: names.kind, id: names.id }, habits.memory_ids, asked_in) }) };
   });
+  return () => { unbind(); unbindGone(); };
 }

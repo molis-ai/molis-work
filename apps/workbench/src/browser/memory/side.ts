@@ -4,7 +4,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryConversation,
-  MemoryHistoryResponse, MemoryItem, MemoryRevisionView, MemoryRound, MemorySessionClearResult, MemorySessionTarget, MemoryTidied,
+  MemoryHistoryResponse, MemoryItem, MemoryNamed, MemoryRevisionView, MemoryRound, MemorySessionClearResult, MemorySessionTarget, MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, erasedParts } from "@molis-ai/molis-work-contracts/services/memory-erase";
 import { afterPress, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -28,6 +28,7 @@ interface Unsaved { text: string; why: string; told?: boolean }
 interface Shown {
   target: SideTarget;
   item?: MemoryItem;
+  names?: MemoryNamed[];
   /** What it said before, the latest first, when it ever said something else. */
   earlier?: MemoryRevisionView[];
   readers?: MemoryCardReader[];
@@ -130,6 +131,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
       : item?.source === "imported" ? `<p class="memory-hint">${e(item.origin)}</p>`
       : item?.created_at ? `<p class="memory-hint">${e(say("workbench.memory-page.kept-on", { date: shortDay(item.created_at) }))}${work ? " " + act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</p>` : at.failure ? unreadHtml(at.failure) : ""}
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
+    ${at.names?.length ? `${heading(say("workbench.memory-page.names"))}<ul class="memory-dids" role="list" data-memory-names>${at.names.map(one => `<li class="memory-line"><span>${e(one.name)}<small>${e([shortDay(one.at), one.by].filter(Boolean).join(" · "))}</small></span></li>`).join("")}</ul>` : ""}
     ${row.state === "disabled" ? `<div class="memory-said"><span>${e(say("workbench.memory-page.put-away", { why: awayWords(row) }))}</span>${over ? "" : `<footer>${act(say("workbench.memory-page.put-back"), "put-back", id)}</footer>`}</div>` : ""}
     ${over || row.state === "disabled" ? "" : toggle(say("workbench.memory-page.every-time"), "always", id, !!row.always)}
     ${over ? "" : `${memorySetting("scope", "folder", say("workbench.memory-page.where"), scope, "<div data-memory-places></div>")}${who && memorySetting("role", "user", say("workbench.memory-page.who"), board.characters ? role : say("common.text.unavailable"), who)}`}
@@ -351,7 +353,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     const one = at.target;
     try {
       if (one.view === "one") {
-        const path = "/items/" + encodeURIComponent(one.id), { item } = await read<{ item: MemoryItem }>(path); if (mine === turn) at.item = item;
+        const path = "/items/" + encodeURIComponent(one.id), { item, names } = await read<{ item: MemoryItem; names: MemoryNamed[] }>(path); if (mine === turn) { at.item = item; at.names = names; }
         const { revisions } = item.version > 1 ? await read<MemoryHistoryResponse>(path + "/history") : { revisions: [] };
         if (mine === turn) at.earlier = revisions.filter((one, index) => one.text && one.snapshot_available && one.text !== item.text && one.text !== revisions[index + 1]?.text).reverse().slice(0, 5);
       }

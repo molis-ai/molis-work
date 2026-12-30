@@ -1,24 +1,26 @@
-import type { UiKeptMemoryAbout, UiLookedMemoryAbout, UiPageMemory } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiKeptMemoryAbout, UiLookedMemoryAbout, UiNamedMemoryAbout, UiPageMemory } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountNamed } from "../memory/named.js";
 import { mountNoted } from "../memory/noted.js";
 import { COVER_WORDS, crosses, rect, watchCover } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame } from "./over-frame.js";
 import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
 import type { FrameHost, FrameScope, MemoryKeptDown, MemoryKeptUp } from "./types.js";
 
-const looked = (about: UiKeptMemoryAbout | UiLookedMemoryAbout): about is UiLookedMemoryAbout => "memory_ids" in about;
+type About = UiKeptMemoryAbout | UiLookedMemoryAbout | UiNamedMemoryAbout;
+const kept = (about: About): about is UiKeptMemoryAbout => "since" in about, named = (about: About): about is UiNamedMemoryAbout => "name" in about;
 /** Lines a page may have open at once on what its answers were given, beside the one on what was kept. */
 const MOST_LOOKED = 8;
 
 /** The page keeps an empty place under its latest answer, and one behind each open line on what an answer was given. The memories, their words and their buttons never cross this channel: only how high they are. */
 export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<HTMLElement> {
   let sequence = 0;
-  const slots = new Map<number, HTMLElement>(), kept = new Set<number>();
+  const slots = new Map<number, HTMLElement>(), latest = new Set<number>();
   const send = (message: MemoryKeptUp) => port.postMessage(message);
   const close = (id: number) => {
     const element = slots.get(id);
     if (!element) return;
-    slots.delete(id); kept.delete(id); places.untrack(id);
+    slots.delete(id); latest.delete(id); places.untrack(id);
     element.style.removeProperty("height");
     send({ type: "memory-kept-close", id });
   };
@@ -37,17 +39,18 @@ export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<
     if (!about) { if (id !== undefined) close(id); return; }
     if (id === undefined) {
       // One answer is the latest: the line on what was kept goes from the one before.
-      if (!looked(about)) for (const other of [...kept]) close(other);
+      if (kept(about)) for (const other of [...latest]) close(other);
       // More lines are open than the shell shows at once: the one opened first gives its place up.
-      else { const open = [...slots.keys()].filter(one => !kept.has(one)); if (open.length >= MOST_LOOKED) close(open[0]!); }
-      id = ++sequence; if (!looked(about)) kept.add(id); slots.set(id, element); element.style.height = "0px"; places.track(id, element);
+      else { const open = [...slots.keys()].filter(one => !latest.has(one)); if (open.length >= MOST_LOOKED) close(open[0]!); }
+      id = ++sequence; if (kept(about)) latest.add(id); slots.set(id, element); element.style.height = "0px"; places.track(id, element);
     }
     send({ type: "memory-kept-show", id, about });
     places.resend(id);
   } };
 }
 
-const validAbout = (value: unknown): value is UiKeptMemoryAbout | UiLookedMemoryAbout => {
+const validAbout = (value: unknown): value is About => {
+  if ("name" in ((value ?? {}) as object)) { const { kind, id, name, ...rest } = value as Record<string, unknown>; return !Object.keys(rest).length && [kind, id].every(one => typeof one === "string" && one.length > 0 && one.length <= 256) && typeof name === "string" && name.length <= 4_000; }
   const { session_id, scene, since, memory_ids } = (value ?? {}) as Record<string, unknown>;
   if (![session_id, scene].every(one => typeof one === "string" && one.length > 0 && one.length <= 256)) return false;
   if (memory_ids !== undefined) return since === undefined && Array.isArray(memory_ids) && memory_ids.length > 0 && memory_ids.length <= 500 && memory_ids.every(one => typeof one === "string" && /^[^\s]{1,200}$/u.test(one));
@@ -56,7 +59,7 @@ const validAbout = (value: unknown): value is UiKeptMemoryAbout | UiLookedMemory
 
 /** The line stands over the page's place, in the shell's own page. The conversation is one of this page's plugin in this page's project, whatever the page says. */
 export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pageId: string, pluginId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean) {
-  type Slot = { readonly holder: HTMLDivElement; readonly content: HTMLDivElement; readonly lifetime: FrameScope; readonly show: (about: UiKeptMemoryAbout | UiLookedMemoryAbout) => Promise<void> };
+  type Slot = { readonly holder: HTMLDivElement; readonly content: HTMLDivElement; readonly lifetime: FrameScope; readonly show: (about: About) => Promise<void> };
   type Box = Extract<MemoryKeptUp, { type: "memory-kept-layout" }>["box"];
   /** `asked`: the places the page has open, also while one is still being looked into. */
   const slots = new Map<number, Slot>(), boxes = new Map<number, Box>(), asked = new Map<number, boolean>();
@@ -108,8 +111,9 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     observer.observe(content); lifetime.own(() => observer.disconnect());
     let line: ReturnType<typeof mountNoted> | undefined, mounted: { readonly of: string; readonly life: AbortController } | undefined;
     return { holder, content, lifetime, async show(about) {
+      if (named(about)) { const { kind, id, name } = about; await mountNamed(content, { project_id: host.projectId?.() || null, by: pluginId, kind, id, name }, lifetime.signal); return; }
       const session = { kind: about.scene, id: about.session_id, project_id: host.projectId?.() || null, plugin_id: pluginId };
-      if (!looked(about)) { await (line ??= mountNoted(content, lifetime.signal, () => tell(true)))({ session, since: about.since }); return; }
+      if (kept(about)) { await (line ??= mountNoted(content, lifetime.signal, () => tell(true)))({ session, since: about.since }); return; }
       const of = `${about.scene} ${about.session_id}`;
       content.classList.add("memory-looked"); content.dataset.memoryLooked = about.memory_ids.join(" ");
       if (mounted?.of === of) return;
@@ -125,7 +129,7 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     if (message.type === "memory-kept-layout") { boxes.set(id, message.box); layout(); return; }
     if (!validAbout(message.about)) return;
     // What a place is for stays as it was first asked: a page has one on what was kept, and a few on what its answers were given.
-    const { about } = message, on = looked(about);
+    const { about } = message, on = !kept(about);
     if (asked.has(id) ? asked.get(id) !== on : [...asked.values()].filter(one => one === on).length >= (on ? MOST_LOOKED : 1)) return;
     asked.set(id, on);
     try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); } catch { if (!slots.has(id)) asked.delete(id); return; }

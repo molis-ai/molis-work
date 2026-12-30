@@ -186,6 +186,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-earlier { display:block; margin:4px auto 24px; min-height:32px; padding:0 16px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
 .coding-earlier:hover:not(:disabled) { color:var(--ink); border-color:color-mix(in srgb,var(--ink) 30%,var(--line)); }
 .coding-earlier:disabled { cursor:progress; }
+.coding-title-habit { flex:1 0 100%; }
 .coding-title-reply { margin:0 0 8px; font-size:12px; color:var(--muted); }
 .coding-title-reply > summary { display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
 .coding-title-reply > summary svg { width:14px; height:14px; }

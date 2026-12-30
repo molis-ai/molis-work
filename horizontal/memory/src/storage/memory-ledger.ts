@@ -24,7 +24,8 @@ import { sqliteTableExists, isRecord, createKeyedQueue } from "@molis-ai/molis-w
  * used, what was done in the interface, which messages a memory came from and which memories are gone. `memory_pending` is what
  * is not finished, waits for the person, or may not be done again. `memory_cards` is where memories are kept: the categories and cards the
  * person made, changed or put something on (`category`, `card`), which memories are on which card (`item`), and the names Characters had
- * when a memory of theirs was kept (`character`). None of them holds the words of a memory or a suggestion.
+ * when a memory of theirs was kept (`character`). `memory_names` is what an AI named with the person's habits at hand: the name it gave, as the
+ * thing itself has it, and by which memories. None of them holds the words of a memory or a suggestion.
  */
 export const MEMORY_LEDGER_STORE = "home";
 
@@ -53,6 +54,10 @@ CREATE TABLE IF NOT EXISTS memory_cards (
   at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, kind, id, memory_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS memory_cards_memory ON memory_cards(memory_id) WHERE kind = 'item';
+CREATE TABLE IF NOT EXISTS memory_names (
+  actor_id TEXT NOT NULL, project_id TEXT NOT NULL, owner TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL,
+  name TEXT NOT NULL, at TEXT NOT NULL, memory_ids TEXT NOT NULL, PRIMARY KEY (actor_id, project_id, owner, kind, id)
+) WITHOUT ROWID;
 `;
 
 export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
@@ -66,6 +71,8 @@ const versionId = (memoryId: string, version: number) => JSON.stringify([memoryI
 const useId = (use: Pick<MemoryUseRecord, "memory_id" | "work">) => JSON.stringify([use.memory_id, use.work]);
 /** Enough to tell that a memory is used in different work, without keeping a history of every answer. */
 const USES_KEPT = 20;
+/** Names given: for looking at what a habit does, and at what the person made of it since. */
+const NAMES_KEPT = 200, NAMES_DAYS = 90;
 const taskRow = (row: Record<string, unknown>): MemoryTaskRow => ({ id: String(row.id), at: String(row.at), body: JSON.parse(String(row.body)) as unknown });
 const parse = <T>(row: Record<string, unknown> | undefined): T | null => row ? JSON.parse(String(row.body)) as T : null;
 const inspectionErrors = defineErrorCodes("storage.memory", { invalid: "invalid", changed: "conflict" });
@@ -199,6 +206,8 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       db.prepare("INSERT OR IGNORE INTO memory_events(entry,id,memory_id,at,body) VALUES ('removed',?,?,?,'{}')").run(memoryId, memoryId, new Date().toISOString());
       db.prepare("DELETE FROM memory_events WHERE entry IN ('version', 'use', 'source') AND memory_id=?").run(memoryId);
       db.prepare("DELETE FROM memory_cards WHERE kind='item' AND memory_id=?").run(memoryId);
+      db.prepare("UPDATE memory_names SET memory_ids=(SELECT json_group_array(value) FROM json_each(memory_names.memory_ids) WHERE value<>?1) WHERE EXISTS (SELECT 1 FROM json_each(memory_names.memory_ids) WHERE value=?1)").run(memoryId);
+      db.prepare("DELETE FROM memory_names WHERE memory_ids='[]'").run();
       // Recent changes stay (what happened, when), with nothing left to read back or take back.
       const saveBody = db.prepare("UPDATE memory_events SET body=? WHERE entry='change' AND id=?"), gone = (step: OperationTaskBody) => step.memory_id === memoryId || step.drop?.memory_id === memoryId || step.result?.memory_id === memoryId;
       for (const row of db.prepare("SELECT id, body FROM memory_events WHERE entry='change' AND memory_id=?").all(memoryId)) {
@@ -245,6 +254,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       }
       const counted = signalSpacePrefix(input.space);
       db.prepare("DELETE FROM memory_events WHERE entry='signal' AND substr(signal, 1, ?)=?").run(counted.length, counted);
+      db.prepare("DELETE FROM memory_names WHERE project_id=?").run(input.space);
     })) as MemoryLedgerPort["forgetSpace"],
   };
 }
@@ -409,6 +419,19 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     }),
     lastUse: (memoryId, apartFrom = "") => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_events WHERE entry='use' AND memory_id=? AND json_extract(id,'$[1]')<>? ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId, apartFrom)),
     usedIn: work => db.prepare("SELECT memory_id FROM memory_events WHERE entry='use' AND json_extract(id,'$[1]')=? ORDER BY at DESC, rowid DESC").all(work).map(row => String(row.memory_id)).filter(id => !retention.isForgotten(id)),
+    noteName: (actorId, { name, at, by, project_id, kind, id }, memoryIds) => ledger.transaction(() => {
+      db.prepare("INSERT OR REPLACE INTO memory_names(actor_id,project_id,owner,kind,id,name,at,memory_ids) VALUES (?,?,?,?,?,?,?,?)")
+        .run(actorId, project_id ?? "", by ?? "", kind, id, name, at, JSON.stringify(memoryIds.filter(one => !retention.isForgotten(one))));
+      db.prepare("DELETE FROM memory_names WHERE actor_id=?1 AND (at<?2 OR (project_id,owner,kind,id) NOT IN (SELECT project_id,owner,kind,id FROM memory_names WHERE actor_id=?1 ORDER BY at DESC LIMIT ?3))")
+        .run(actorId, new Date(Date.parse(at) - NAMES_DAYS * 86_400_000).toISOString(), NAMES_KEPT);
+    }),
+    namesBy: (actorId, memoryId, limit) => retention.isForgotten(memoryId) ? [] : db.prepare(`SELECT name, at, owner, project_id, kind, id FROM memory_names WHERE actor_id=? AND EXISTS (SELECT 1 FROM json_each(memory_ids) WHERE value=?) ORDER BY at DESC LIMIT ?`)
+      .all(actorId, memoryId, limit).map(row => ({ name: String(row.name), at: String(row.at), by: String(row.owner) || null, project_id: String(row.project_id) || null, kind: String(row.kind), id: String(row.id) })),
+    nameOf: (actorId, { by, project_id, kind, id }) => {
+      const row = db.prepare("SELECT name, memory_ids FROM memory_names WHERE actor_id=? AND project_id=? AND owner=? AND kind=? AND id=?").get(actorId, project_id ?? "", by ?? "", kind, id);
+      return row && { name: String(row.name), memory_ids: (JSON.parse(String(row.memory_ids)) as string[]).filter(one => !retention.isForgotten(one)) };
+    },
+    dropName: ({ by, project_id, kind, id }) => { db.prepare("DELETE FROM memory_names WHERE project_id=? AND owner=? AND kind=? AND id=?").run(project_id ?? "", by ?? "", kind, id); },
     characterTitle: characterId => {
       const row = db.prepare("SELECT body FROM memory_cards WHERE kind='character' AND actor_id='' AND id=? AND memory_id=''").get(characterId);
       return row ? (JSON.parse(String(row.body)) as { title: string }).title : null;

@@ -1750,6 +1750,8 @@
     "workbench.memory-page.keeps-example": "用一句话说明，AI 会据此将记忆归入卡片。",
     "workbench.memory-page.kept-on": "记录于 {date}",
     "workbench.memory-page.keys": "↑↓ 移动 · Enter 打开 · {select} 选择 · / 搜索 · Delete 忘掉",
+    "workbench.memory-page.names": "照它起的名字",
+    "workbench.memory-page.named-by": "参考了你的命名习惯",
     "workbench.memory-page.last-used": "最近查看：{what}（{date}）",
     "workbench.memory-page.new-everywhere-hint": "新记忆将适用于我的工作台和所有项目，已有记忆的范围保持不变。",
     "workbench.memory-page.new-here": "记录所在的空间",

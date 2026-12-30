@@ -1755,6 +1755,8 @@
     "workbench.memory-page.keeps-example": "どんなメモリを入れるか一文で説明してください。AI がそれをもとに振り分けます。",
     "workbench.memory-page.kept-on": "{date} に記録",
     "workbench.memory-page.keys": "↑↓ 移動 · Enter 開く · {select} 選択 · / 検索 · Delete 忘れる",
+    "workbench.memory-page.names": "これに沿って付けた名前",
+    "workbench.memory-page.named-by": "名前の付け方を参照しました",
     "workbench.memory-page.last-used": "最終確認：{what}（{date}）",
     "workbench.memory-page.new-everywhere-hint": "新しいメモリはマイワークベンチとすべてのプロジェクトで使えます。既存のメモリの範囲は変わりません。",
     "workbench.memory-page.new-here": "記録したスペース",

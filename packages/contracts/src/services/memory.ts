@@ -914,6 +914,19 @@ export interface MemoryUseRecord {
 export type MemoryTaskKind = "operation" | "forget-soon" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
 export interface MemoryTaskRow { id: string; at: string; body: unknown }
 
+/** A name an AI gave something with the person's own naming habits at hand (`PromptDeclaration.memory_cards`). `by`: the plugin that asked for it; null for the Assistant's own. */
+export interface MemoryNameGiven {
+  readonly name: string;
+  readonly at: string;
+  readonly by: string | null;
+  readonly project_id: string | null;
+  readonly kind: string;
+  readonly id: string;
+}
+
+/** As the person sees it beside the memory: whose name it is, by name. */
+export interface MemoryNamed { readonly name: string; readonly at: string; readonly by: string }
+
 export interface MemoryLedgerPort {
   /** The person's decisions to forget. Each is durable before anything is removed, and never taken back. */
   readonly forgetting: import("./memory-parts.js").MemoryForgettingPort;
@@ -966,6 +979,14 @@ export interface MemoryLedgerPort {
   lastUse(memoryId: string, apartFrom?: string): MemoryUseRecord | null;
   /** The memories one piece of work was given, the latest first. */
   usedIn(work: string): string[];
+  /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by. */
+  noteName(actorId: string, given: MemoryNameGiven, memoryIds: readonly string[]): void;
+  /** The names that went by one memory, the latest first. */
+  namesBy(actorId: string, memoryId: string, limit: number): MemoryNameGiven[];
+  /** The memories one thing's name went by, with that name; undefined where it was given none here. */
+  nameOf(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): { name: string; memory_ids: string[] } | undefined;
+  /** What was named is gone. */
+  dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void;
   /** The name a Character had when a memory of its own was last kept. */
   characterTitle(characterId: string): string | null;
   noteCharacter(input: { character_id: string; title: string }): void;

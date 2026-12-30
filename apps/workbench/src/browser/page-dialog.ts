@@ -18,6 +18,8 @@ export interface PageDialogHooks {
   outermost?: boolean;
   /** Whether this submission counts; host confirmations take only a real click while visible. */
   accepts?: (event: SubmitEvent, trustedClick: boolean) => boolean;
+  /** Something to say under the field, once it is known; `close` gives the dialog up for it. */
+  note?: (close: () => void) => Promise<HTMLElement | undefined>;
 }
 
 /** The design system's alert dialog, inside the page: true or the typed text when accepted, null when cancelled or dismissed. */
@@ -60,6 +62,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
       inputEl.value = initial ?? "";
       inputEl.setAttribute("aria-labelledby", title.id);
       body.append(inputEl);
+      void hooks.note?.(() => finish(null)).then(note => { if (note && !finished) body.append(note); }, () => undefined);
     }
     if (!options.body && !inputEl) {
       body.hidden = true;
@@ -133,8 +136,8 @@ export async function pageConfirm(options: UiConfirmOptions, signal?: AbortSigna
 }
 
 /** Asks for one line inside the page: the text as typed, or null when cancelled, dismissed or once `signal` aborts. */
-export async function pagePrompt(options: UiConfirmOptions & { maxLength?: number }, initial = "", signal?: AbortSignal): Promise<string | null> {
-  const answer = await openPageDialog(options, { initial, signal, maxLength: options.maxLength });
+export async function pagePrompt(options: UiConfirmOptions & { maxLength?: number; note?: PageDialogHooks["note"] }, initial = "", signal?: AbortSignal): Promise<string | null> {
+  const answer = await openPageDialog(options, { initial, signal, maxLength: options.maxLength, ...(options.note ? { note: options.note } : {}) });
   return typeof answer === "string" ? answer : null;
 }
 

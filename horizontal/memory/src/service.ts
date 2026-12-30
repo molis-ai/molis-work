@@ -3,7 +3,7 @@ import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseRec
 import type {
   MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
   MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
-  MemoryHistoryResponse, MemoryItem, MemoryKept, MemoryKind, MemoryListRequest, MemoryListResponse,
+  MemoryHistoryResponse, MemoryItem, MemoryKept, MemoryNameGiven, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryRecallRequest, MemoryRecallResponse,
   MemoryScope, MemorySignalReport, MemorySignalResult, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
@@ -23,7 +23,7 @@ import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
-import { bindableSpaces, readableBy, usedIn } from "./spaces.js";
+import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
 import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
@@ -230,19 +230,38 @@ export class MemoryService {
    * For a name found for them (`PromptDeclaration.memory_cards`). `asked_in`: the conversation it is asked for in, whose own choices hold as well as
    * those of the one being named (`session_id`). `stand` is asked right before the words are sent: false once the person took one of them back.
    */
-  async habits(caller: MemoryCaller, { asked_in, ...request }: MemoryHabitsRequest & { asked_in?: string }): Promise<{ lines: string[]; stand(): boolean }> {
+  async habits(caller: MemoryCaller, { asked_in, ...request }: MemoryHabitsRequest & { asked_in?: string }): Promise<{ lines: string[]; memory_ids: string[]; stand(): boolean }> {
     const { actor_id } = caller, places = [...new Set([caller.session_id, asked_in].flatMap(id => id ? [id] : []))];
     const gives = () => places.every(session_id => this.conversations.gives({ actor_id, session_id }));
     const skipped = () => places.flatMap(id => this.skippedInSession(actor_id, id));
-    if (!gives()) return { lines: [], stand: () => true };
+    if (!gives()) return { lines: [], memory_ids: [], stand: () => true };
     const { reader, habits } = await this.scopeCommands.habits({ ...caller, ...(places[0] ? { session_id: places[0], skipped: skipped() } : {}) }, request), ids = habits.map(one => one.memory_id);
-    return { lines: habits.map(one => one.text), stand: () => {
+    return { lines: habits.map(one => one.text), memory_ids: ids, stand: () => {
       if (!ids.length) return true;
       const out = skipped(), automatic = this.bindableSpaces(reader, true);
       if (!gives() || ids.some(id => out.includes(id)) || !reader.spaces!.every(space => automatic.includes(space))) return false;
       try { this.assertStands(reader, ids); return true; } catch { return false; }
     } };
   }
+  /**
+   * A name was given with those at hand: it is shown beside each of them, and where the person changes it. Nothing is noted of one given without any;
+   * nor of a conversation that was ever in 无痕, the one that is named or the one it was asked for in, nor where nothing is to be learned from what they do.
+   */
+  noteName(caller: MemoryCaller, given: Omit<MemoryNameGiven, "at">, memoryIds: readonly string[], asked_in?: string): void {
+    const { actor_id } = caller, here = spaceOf(caller), { enabled, learn_from_ui } = this.preferences.prefsIn(actor_id, here);
+    // One that was ever in 无痕 may be named after what was said then.
+    if (!memoryIds.length || !given.name.trim()) { this.dropName(given); return; }
+    if (!enabled || !learn_from_ui || !this.preferences.formAllowed(actor_id, here) || [caller.session_id, asked_in].some(session_id => session_id && !this.conversations.keeps({ ...caller, session_id }))) return;
+    this.ports.ledger.noteName(actor_id, { ...given, at: (this.ports.now?.() ?? new Date()).toISOString() }, memoryIds);
+  }
+  /** The names that went by a memory, for the person looking at it. */
+  namesBy(actorId: string, memoryId: string, limit = 5): MemoryNameGiven[] { return this.ports.ledger.namesBy(actorId, memoryId, limit); }
+  /** What a thing's name went by, while it still has the name it was given. */
+  nameWentBy(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, name: string): string[] {
+    const given = this.ports.ledger.nameOf(actorId, thing);
+    return given?.name === name ? given.memory_ids : [];
+  }
+  dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void { this.ports.ledger.dropName(thing); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What was kept or changed without the person in one conversation from `since` on, the latest first, each with where it is used by now. */
   async keptInSession(caller: MemoryCaller, session: { session_id: string }, since: string): Promise<MemoryKept[]> {

@@ -174,6 +174,28 @@ export function readDiscussionPlace(place: string): { thread_id: string; message
   return at < 0 ? { thread_id: place } : { thread_id: place.slice(0, at), message_id: place.slice(at + 1) };
 }
 
+/** Something said in a discussion. `mine`: by the person this Home belongs to. */
+export interface DiscussionLine { message_id: string; author: string; mine: boolean; at: string; text: string }
+/** What one project's discussion says, as this device has it: the names of its topics, and every message that still stands, the newest first. */
+export interface DiscussionRecord { topics: ReadonlyMap<string, { title: string; number: number | null }>; said: Iterable<DiscussionLine & { thread_id: string | null }> }
+
+/** A topic, or a project's main discussion (`thread_id` null), by its latest message. */
+export interface DiscussionTalk {
+  project_id: string;
+  thread_id: string | null;
+  topic: { title: string; number: number | null } | null;
+  last_at: string;
+  /** Its latest messages that hold what was looked for, or its latest one where nothing was; `more`: how many others do. */
+  lines: DiscussionLine[];
+  more: number;
+}
+/** `query` absent: the latest topics. `unread`: the projects whose discussion could not be read. */
+export interface DiscussionSearchRequest { query?: string; project_ids: string[] }
+export interface DiscussionSearchResult { talks: DiscussionTalk[]; unread: string[] }
+/** `message_id`: the one to have in the middle; absent, the latest. */
+export interface DiscussionAroundRequest { project_id: string; thread_id: string | null; message_id?: string; limit?: number }
+export interface DiscussionAroundResult { topic: DiscussionTalk["topic"]; lines: DiscussionLine[]; earlier: string | null; later: string | null }
+
 export interface ImThread {
   id: string;
   room_id: string;

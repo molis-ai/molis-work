@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
+import type { DiscussionRecord, ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
@@ -380,6 +380,13 @@ export function createLocalImServer(
         return found ? { message_id: found.id, thread_id: found.threadId, author: found.authorDisplayName, body: found.body } : undefined;
       }
       return teamSpace ? undefined : (resources ??= initialize()).collab.im.messageIn(projectId, messageId);
+    },
+    /** All of a project's discussion as this device has it, the same way; undefined where it has none. */
+    record(projectId: string): DiscussionRecord | undefined {
+      if (stopping) return undefined;
+      const link = cloud?.cache(cache => cache.link(projectId));
+      if (cloud && link) return link.revoked ? undefined : cloud.cache(cache => cache.record(link.room, cloud.member.id));
+      return teamSpace ? undefined : (resources ??= initialize()).collab.im.record(projectId);
     },
     /** End SSE before http.Server.close waits for its active connections. */
     stop(): void {

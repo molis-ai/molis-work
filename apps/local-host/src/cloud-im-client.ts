@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { catalogAuthorities } from "./team-project-scope.js";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
+import type { DiscussionRecord } from "@molis-ai/molis-work-contracts/services/im";
 import { resolveSyncEndpoint } from "@molis-ai/molis-work-module-sync-replication";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -205,6 +206,14 @@ export class CloudImCache {
   message(room: string, id: string) {
     const row = this.db.prepare("SELECT data FROM cloud_im_messages WHERE room=? AND id=?").get(room, id);
     return row ? (JSON.parse(String(row.data)) as CloudMessage) : null;
+  }
+  /** What is kept of a room, the newest first; `user`: whose own words are told apart. */
+  record(room: string, user: string): DiscussionRecord {
+    const topics = new Map<string, { title: string; number: number | null }>(), seen = new Map<string, number>();
+    // Topics of one name are told apart by a number, from the second one on.
+    for (const { id, title } of this.threads(room).sort((a, b) => a.createdAt - b.createdAt)) { const count = (seen.get(title) ?? 0) + 1; seen.set(title, count); topics.set(id, { title, number: count > 1 ? count : null }); }
+    const rows = this.db.prepare("SELECT data FROM cloud_im_messages WHERE room=? AND json_extract(data,'$.retractedAt') IS NULL ORDER BY seq DESC").all(room).map(row => JSON.parse(String(row.data)) as CloudMessage);
+    return { topics, said: rows.map(one => ({ message_id: one.id, thread_id: one.threadId, author: one.authorDisplayName, mine: one.authorUserId === user, at: new Date(one.createdAt).toISOString(), text: one.body })) };
   }
   byClient(room: string, user: string, client: string) {
     const row = this.db

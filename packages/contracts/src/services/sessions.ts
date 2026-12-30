@@ -424,7 +424,8 @@ export interface ExternalSessionTextHit {
   at: string | null;
   excerpt: string;
 }
-export interface ExternalSessionTextSearchOutput { hits: ExternalSessionTextHit[]; unread: number; more: boolean; trust: "untrusted" }
+/** `sources`: each tool it looked through, as the list has it, with how many of its sessions are still `unread`. */
+export interface ExternalSessionTextSearchOutput { hits: ExternalSessionTextHit[]; unread: number; more: boolean; sources: Array<ExternalSessionSourceSummary & { unread: number }>; trust: "untrusted" }
 
 /**
  * A session as the system search indexes it: title, directory and tool name, nothing of the text. It takes these fields and no others,
@@ -726,7 +727,7 @@ export const sessionsActions = /* @__PURE__ */ (() => ({
       limit: { type: "integer", minimum: 1, maximum: EXTERNAL_SESSION_LIST_MAX } }, required: ["query"] }),
     output_schema: { type: "object", properties: { hits: { type: "array", items: { type: "object", properties: { session_key: sessionKey, title: nullableText, tool: row.properties.tool, last_activity_at: text, position,
       role: { enum: ["you", "tool", "tool_step", "note"] }, at: nullableText, excerpt: text }, required: ["session_key", "title", "tool", "last_activity_at", "position", "role", "at", "excerpt"] } },
-      unread: count, more: bool, trust: untrusted }, required: ["hits", "unread", "more", "trust"] } } } as ActionDefinition<ExternalSessionTextSearchInput, ExternalSessionTextSearchOutput>,
+      unread: count, more: bool, sources: { type: "array", items: { ...source, properties: { ...source.properties, unread: count }, required: [...source.required, "unread"] } }, trust: untrusted }, required: ["hits", "unread", "more", "sources", "trust"] } } } as ActionDefinition<ExternalSessionTextSearchInput, ExternalSessionTextSearchOutput>,
   historyAuthorize: { capability_id: "sessions.history.authorize", operation: "query", action: { ...query, audiences: ["user", "agent"], permissions: [SESSIONS_HISTORY_PERMISSION],
     title: "Recheck session access", description: "Recheck project AI access to the named sessions. Compare returned versions before using materials already read. An empty list checks only project and reading scope. Do not read session bodies.",
     input_schema: inputSchemaFor<ExternalSessionHistoryAuthorizeInput>()({ type: "object", properties: {

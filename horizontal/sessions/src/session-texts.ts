@@ -74,24 +74,30 @@ export class SessionTexts {
   private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
     const query = input.query.trim(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
-    let unread = 0, cursor: string | null = null;
+    const left = new Map<string, number>(), leave = ({ tool }: { tool: { entry_id: string } }) => { unread++; left.set(tool.entry_id, (left.get(tool.entry_id) ?? 0) + 1); };
+    let unread = 0, cursor: string | null = null, sources: ExternalSessionListOutput["sources"] = [];
+    const answer = (more: boolean): ExternalSessionTextSearchOutput => ({ hits, unread, more, trust: "untrusted",
+      sources: sources.map(({ entry_id, display_name, state, reason, session_count, completed_at, next_step }, at) => ({ entry_id, display_name, state, reason, session_count, completed_at, next_step,
+        // One tool may be several sources; what is left of it is said once.
+        unread: sources.findIndex(one => one.entry_id === entry_id) === at ? left.get(entry_id) ?? 0 : 0 }) as ExternalSessionTextSearchOutput["sources"][number]) });
     // The list decides what this caller may see; each session is asked for again when its text is read.
     do {
       const page: ExternalSessionListOutput = await this.list({ view, cursor, limit: EXTERNAL_SESSION_LIST_MAX }, caller);
+      sources = page.sources;
       for (const row of page.sessions) {
-        if (hits.length >= limit) return { hits, unread, more: true, trust: "untrusted" };
+        if (hits.length >= limit) return answer(true);
         caller.signal?.throwIfAborted();
         if (!this.isCurrent(row.session_key)) {
-          if (Date.now() > until || this.isFull()) { unread++; continue; }
+          if (Date.now() > until || this.isFull()) { leave(row); continue; }
           // One source that cannot be read now leaves its sessions out, not the others.
-          try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); unread++; continue; }
+          try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); leave(row); continue; }
         }
         const found = this.find(row.session_key, query);
         if (found) hits.push({ session_key: row.session_key, title: row.title, tool: row.tool, last_activity_at: row.last_activity_at, ...found });
       }
       cursor = page.next_cursor;
     } while (cursor);
-    return { hits, unread, more: false, trust: "untrusted" };
+    return answer(false);
   }
 
   /** The person no longer lets Molis read this source: its copies go with the permission (C-09). */

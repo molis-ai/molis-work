@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishCursorPage } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { IM_REQUEST_MAX_BYTES, type ImConclusionVersion, type ImExcerptInput, type ImExcerptSource, type ImInviteState, type ImMember, type ImMessage, type ImMessagePage, type ImReadState, type ImRoom, type ImRoomState, type ImSearchPage, type ImThread, type ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import { type DiscussionRecord, IM_REQUEST_MAX_BYTES, type ImConclusionVersion, type ImExcerptInput, type ImExcerptSource, type ImInviteState, type ImMember, type ImMessage, type ImMessagePage, type ImReadState, type ImRoom, type ImRoomState, type ImSearchPage, type ImThread, type ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { createImSchema, sha256Hex } from "../database.js";
 import { clientId, collaborationRefusal, ImError, integerQuery, readJsonBody, textInput, writeJson } from "../errors.js";
@@ -636,6 +636,17 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     },
     assertRoomMember: (roomId: string, memberId: string): void => { assertRoomMember(db, roomId, memberId); },
     discussionProject,
+    /** All that is said in a project's room, the newest first, for the person this Home belongs to; undefined where it has none. */
+    record(projectId: string): DiscussionRecord | undefined {
+      const room = db.prepare<[string], { id: string; owner: string }>("SELECT r.id, p.owner_id AS owner FROM im_rooms r JOIN mw_projects p ON p.id = r.project_id WHERE r.project_id = ?").get(projectId);
+      if (!room) return undefined;
+      const topics = db.prepare<[string], { id: string; title: string; number: number | null }>(`SELECT t.id, t.title, ${namesake} AS number FROM im_threads t WHERE t.room_id = ?`).all(room.id);
+      const said = db.prepare<[string], { message_id: string; thread_id: string | null; author: string; author_id: string; at: string; text: string }>(`SELECT m.id AS message_id, m.thread_id, a.display_name AS author, m.author_id,
+        m.created_at AS at, COALESCE(${saidIn("m")}, ${saidIn("shared")}, '') AS text
+        FROM im_messages m JOIN mw_members a ON a.id = m.author_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.room_id = m.room_id AND shared.deleted_at IS NULL
+        WHERE m.room_id = ? AND m.deleted_at IS NULL ORDER BY m.sequence DESC`).all(room.id);
+      return { topics: new Map(topics.map(({ id, title, number }) => [id, { title, number }])), said: said.map(({ author_id, ...line }) => ({ ...line, mine: author_id === room.owner })) };
+    },
     /** One message of a project's room, for the person this Home belongs to. */
     messageIn(projectId: string, messageId: string) {
       const row = db.prepare<[string, string], {

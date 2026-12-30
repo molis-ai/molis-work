@@ -84,15 +84,15 @@ test("one conversation is one entry, with the latest of what was found, a stretc
 });
 
 test("what was not looked through is said: some unreadable, an outside tool the AI may not read or that has more", async () => {
-  const outside = (capability: string) => { if (capability === "sessions.text.search") throw new ActionError("sessions.project_ai_read_off", "off", { kind: "forbidden", text_key: "common.error.forbidden" }); return { sessions: [], sources: states.map(state => ({ state })), next_cursor: more }; };
-  let states = ["complete", "not_allowed", "unsupported"], more: string | null = "more";
-  const { find } = ports(3, { looking: n => n === 1, outside }), sources = async (request: ConversationSearchRequest) => (await find(request)).sources.map(({ looked, reason }) => [looked, reason]);
+  const outside = (capability: string) => { if (capability === "sessions.text.search") throw new ActionError("sessions.project_ai_read_off", "off", { kind: "forbidden", text_key: "common.error.forbidden" }); return { sessions: [], sources: states.map(([state, session_count = 1]) => ({ state, session_count, entry_id: "codex", display_name: "Codex" })), next_cursor: more }; };
+  let states: [string, number?][] = [["complete"], ["not_allowed"], ["complete", 0]], more: string | null = "more";
+  const { find } = ports(3, { looking: n => n === 1, outside }), sources = async (request: ConversationSearchRequest) => (await find(request)).sources.map(({ looked, reason, empty }) => [looked, ...(empty ? ["none"] : reason ? [reason] : [])]);
   assert.deepEqual(await sources({ query: "幕布" }), [["partly", "unreadable"], ["not", "not_allowed"]]);
-  assert.deepEqual(await sources({}), [["all", undefined], ["partly", undefined]]);
-  more = null;
-  assert.deepEqual(await sources({}), [["all", undefined], ["all", undefined]], "a tool that was never opened to it is no gap");
-  states = ["complete", "failed"];
-  assert.deepEqual(await sources({}), [["all", undefined], ["partly", "unreadable"]]);
+  assert.deepEqual(await sources({}), [["all"], ["partly"], ["not", "not_allowed"], ["partly", "none"]]);
+  more = null; states = [["complete"], ["failed"], ["needs_login", 0]];
+  assert.deepEqual(await sources({}), [["all"], ["all"], ["partly", "unreadable"], ["not", "unreadable"]], "each tool by itself");
+  states = [];
+  assert.deepEqual(await sources({}), [["all"], ["all"]]);
 });
 
 test("time runs from when it is known what there is; what it was not enough for is looked through next time, and nothing is passed over", async t => {
@@ -136,11 +136,11 @@ test("the title of a conversation a forgotten memory rests on says nothing, also
 
 test("sessions of outside tools stand among the others by when they were last used, named by their tool, and are read with their own action", async () => {
   const outside = (capability: string) => capability === "sessions.text.search"
-    ? { hits: [{ session_key: "k1", title: null, tool: { display_name: "Claude Code" }, last_activity_at: day(0.5), position: "7", role: "tool", at: null, excerpt: "…幕布…" }], unread: 2, more: false, trust: "untrusted" } : { sessions: [] };
+    ? { hits: [{ session_key: "k1", title: null, tool: { display_name: "Claude Code" }, last_activity_at: day(0.5), position: "7", role: "tool", at: null, excerpt: "…幕布…" }], unread: 2, more: false, sources: [{ state: "complete", session_count: 3, entry_id: "claude-code", display_name: "Claude Code", unread: 2 }], trust: "untrusted" } : { sessions: [], sources: [], next_cursor: null };
   const { find, read } = ports(2, { outside }), found = await find({ query: "幕布" });
   assert.deepEqual(found.conversations.map(one => [one.conversation, one.with, one.outside]), [["s000", "Assistant", undefined], ["k1", "Claude Code", true], ["s001", "Assistant", undefined]]);
   assert.deepEqual(found.conversations[1]!.passages, [{ who: "ai", at: day(0.5), text: "…幕布…", round: "7", cut: true }]);
-  assert.deepEqual(found.sources.at(-1), { name: "Outside tools", looked: "partly", reason: "time" });
+  assert.deepEqual(found.sources.at(-1), { name: "Claude Code", outside: "claude-code", looked: "partly", reason: "time", left: 2 });
   await assert.rejects(read("k1"), { code: "conversations.not_found" });
 });
 

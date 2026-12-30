@@ -1,4 +1,4 @@
-import { releasePage } from "./fixtures/release-pages.js";
+import { expandedStylesheet, releasePage } from "./fixtures/release-pages.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import nodeTest from "node:test";
 import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
 import { pluginFrameServedStylesheet, pluginWorkbenchPacks, renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
 import { pluginOnDemandStylesheet, pluginSurfaceClients, renderCharacters, renderPlatformFrameSurface, type PlatformFramePack } from "@molis-ai/molis-work-app-workbench/testing";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
@@ -43,7 +44,7 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 
 const packs = pluginWorkbenchPacks();
 
-test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand; zero built-in plugin CSS is injected into workbench or settings sheets", () => {
+test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand; zero built-in plugin CSS is injected into workbench or settings sheets", async () => {
   const workbenchSheet = renderMolisWorkWorkbenchStylesheet();
   const settingsSheet = renderMolisWorkSettingsStylesheet();
   let servedTotal = 0;
@@ -54,6 +55,7 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
     assert.equal(Boolean(style), Boolean(workbench.stylesheet), id);
     if (!style) continue;
     assert.ok(client, id);
+    assert.equal(expandedStylesheet(style), expandedStylesheet(await tightenServedCss(workbench.stylesheet!)), id);
     for (const sheet of [workbenchSheet, settingsSheet]) {
       assert.equal(sheet.includes(style.trim()), false, id);
       assert.equal(sheet.includes(workbench.stylesheet!.trim()), false, id);

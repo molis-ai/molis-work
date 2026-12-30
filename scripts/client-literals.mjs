@@ -3,15 +3,35 @@ import ts from 'typescript';
 import { transformSync } from 'esbuild';
 import { isMainScript } from './script-paths.mjs';
 
+// Each piece comes from one static part of an ordinary template. Tags can observe
+// the boundaries, and escapes make cooked and source offsets differ.
+function collectFragments(token, fragments) {
+  const template = ts.isTemplateSpan(token.parent) ? token.parent.parent : token.parent;
+  if (!ts.isTemplateExpression(template) || ts.isTaggedTemplateExpression(template.parent)
+    || token.rawText !== token.text) return;
+  let start = token.getStart() + 1; // skip the backtick or the closing brace
+  for (const piece of token.text.split(/(?=\n|<| [a-z]+[=-])/)) {
+    if (piece.length > 5) {
+      const positions = fragments.get(piece) ?? [];
+      positions.push(start);
+      fragments.set(piece, positions);
+    }
+    start += piece.length;
+  }
+}
+
 /** Replace repeated values and public property names inside one scope. A computed key
  * leaves the receiver, access order and spelling intact. __proto__ in an object literal
  * is a prototype setter, so it must never become a computed key. */
 function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, valueLiteral }) {
   const groups = new Map();
+  const packaged = ts.isSourceFile(scope);
+  const fragments = new Map();
   function collect(node) {
     // Keep small self-contained IIFEs (including shared controls) independent of their enclosing page.
     if (members && ts.isCallExpression(node) && ts.isParenthesizedExpression(node.expression)
       && ts.isFunctionLike(node.expression.expression) && node.getWidth() < 2048) return;
+    if (packaged && ts.isTemplateLiteralToken(node)) collectFragments(node, fragments);
     const access = members && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name);
     const property = members && ts.isPropertyAssignment(node)
       && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text !== '__proto__';
@@ -41,7 +61,6 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
   // Packaged modules are installed locally. Price a prefix reference as a
   // two-byte identifier and '+', and its declaration as name, quotes and syntax.
   // Pages keep the larger margin for transfer compression.
-  const packaged = ts.isSourceFile(scope);
   const referenceCost = packaged ? 3 : 5;
   const prefixOverhead = packaged ? 7 : 12;
   const prefixOf = value => {
@@ -87,6 +106,14 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
       edits.push({ start: use.start, end: use.end, text: use.value ? ' ' + name + ' ' : '[' + name + ']' });
     }
   }
+  for (const [piece, positions] of fragments) {
+    if (positions.length < 2) continue;
+    const literal = JSON.stringify(piece);
+    // Price the reference as a two-byte binding inside a template interpolation.
+    if (positions.length * (Buffer.byteLength(piece) - 5) <= Buffer.byteLength(literal) + 7) continue;
+    const text = '${' + binding(literal) + '}';
+    for (const start of positions) edits.push({ start, end: start + piece.length, text });
+  }
   if (!declarations.length) return;
   let position = ts.isSourceFile(scope) ? 0 : scope.getStart() + 1;
   for (const statement of scope.statements) {
@@ -128,7 +155,7 @@ export function poolModuleLiterals(file, result, valueLiteral) {
   edits.push(result);
   // Local parameters let esbuild shorten repeated references. Keep the module in
   // its own scope so declarations like "const String" can still shadow a builtin.
-  const builtins = ['Math', 'Object', 'JSON', 'Array', 'String', 'Number', 'Promise', 'encodeURIComponent']
+  const builtins = ['globalThis', 'Math', 'Object', 'JSON', 'Array', 'String', 'Number', 'Promise', 'encodeURIComponent']
     .filter(name => names.has(name)).join(',');
   const factory = '(()=>{' + applyEdits(file.text, edits) + '\n})()';
   return 'export default ' + (builtins ? `((${builtins})=>${factory})(${builtins})` : factory) + ';';

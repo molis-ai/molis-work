@@ -1,4 +1,4 @@
-import { releasePage } from "./fixtures/release-pages.js";
+import { expandedStylesheet, releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
@@ -15,7 +15,8 @@ assert.ok(GOAL_CANVAS_STYLES, "the Goals workbench declares a stylesheet");
 
 test("the installed Goals page ships the complete stylesheet including the canvas rules", async () => {
   const served = releasePage(builtinPluginUuid("goals")).style;
-  assert.ok(served && served === await tightenServedCss(GOAL_CANVAS_STYLES));
+  assert.ok(served);
+  assert.equal(expandedStylesheet(served), expandedStylesheet(await tightenServedCss(GOAL_CANVAS_STYLES)));
 });
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");

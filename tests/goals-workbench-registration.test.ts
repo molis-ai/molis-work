@@ -1,4 +1,4 @@
-import { releasePage } from "./fixtures/release-pages.js";
+import { expandedStylesheet, releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { compactClientScript } from "../scripts/client-literals.mjs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
@@ -20,7 +20,7 @@ test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registrati
   const sheet = renderMolisWorkWorkbenchStylesheet(), rules = goals.stylesheet!;
   const own = releasePage(builtinPluginUuid("goals")).style;
   assert.ok(own, "the Goals package ships client.css");
-  // The package build compacts whitespace. Keep descendant combinators and both :is() branches significant.
+  // Resolve package nesting. Keep descendant combinators and both :is() branches significant.
   const filters = /\.goal-event-document\s+\.filters\s*\{/u;
   const workspace = /\.goal-node-workspace\s+:is\(\.goal-event-document,\s*\.trash-goal-document\)\s*\{/u;
   assert.equal(Object.hasOwn(goals, "stylesheetLayer"), false, "PEQ-08: Goals has no beneath-shell special layer");
@@ -29,7 +29,7 @@ test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registrati
   assert.deepEqual(registration.manifest.ui.style_features, ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"]);
   assert.doesNotMatch(sheet, workspace, "Goals' own rules are not bundled into shared workbench.css");
   // The open Goal restyles the Goal document (91B-2). Its overrides must follow the document rules in both versions.
-  for (const css of [rules, own]) {
+  for (const css of [rules, expandedStylesheet(own)]) {
     assert.match(css, filters);
     assert.match(css, workspace);
     assert.ok(css.search(filters) < css.search(workspace), "the document's rules precede the workspace overrides");

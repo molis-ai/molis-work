@@ -86,6 +86,21 @@ test('packaged switch labels and repeated values keep exact keys, including the 
   assert.equal(lookup('filter-00'), null);
 });
 
+test('a packaged page preserves markup, interpolation order, escapes and tagged template boundaries', async () => {
+  const opening = '<button type="button" class="mw-btn mw-btn--ghost" data-group="技能">';
+  const row = '`' + opening + '${next()}\n  <span class="hint">${next()}</span></button>`';
+  const source = 'export default (next, tag) => [' + Array(12).fill(row).join(',') + ',tag' + row + ',`\\`' + opening + '${next()}`]';
+  const code = compactPluginModule(source);
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(source));
+  const client = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  let calls = 0;
+  const rows = client.default(() => ++calls, (strings, ...values) => [strings.raw, values]);
+  assert.equal(rows.pop(), '`' + opening + '27');
+  assert.deepEqual(rows.pop(), [[opening, '\n  <span class="hint">', '</span></button>'], [25, 26]]);
+  assert.deepEqual(rows, Array.from({ length: 12 }, (_, i) =>
+    opening + (2 * i + 1) + '\n  <span class="hint">' + (2 * i + 2) + '</span></button>'));
+});
+
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
   const calls = Array(16).fill('host.encodeURIComponent(String(value))').join(',');
   const source = `const String = n => "标签 " + n;

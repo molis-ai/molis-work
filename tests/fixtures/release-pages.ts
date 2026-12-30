@@ -1,5 +1,11 @@
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { transformSync } from "esbuild";
 import { PREINSTALLED_LIST, preinstalledFile } from "../../apps/local-host/dist/preinstalled-packages.js";
+
+/** Expand nesting with an independent CSS parser to compare selectors, declarations and source order. */
+export function expandedStylesheet(source: string) {
+  return transformSync(source, { loader: "css", supported: { nesting: false }, charset: "utf8", minifyWhitespace: true }).code;
+}
 
 /** Read the exact bytes the release ships, including build-time CSS processing. */
 export function releasePage(pluginId: string) {

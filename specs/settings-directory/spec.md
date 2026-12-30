@@ -108,6 +108,8 @@
 
 新版日历快速添加行在输入前显示装饰加号，输入后仅显示提交按钮。限制样式只命中该行的装饰图标，用 `tests/style-has-scope.test.ts` 和 `tests/jelly-actions.e2e.test.ts` 检查实际切换和连续输入。
 
+同步主线至 `720f4f79a4` 后，远端构建中工作台为 2,816,283 字节，预装插件为 4,087,467 字节。简报新增 81,480 字节，保留定时简报、目标和自动的全部功能。在预装包构建时复用普通模板内重复的静态片段和连续 CSS 规则的相同父选择器。保持插值求值顺序、带标签模板、属性、选择器权重、规则顺序、条件和发布包边界。对照远端产物核对资源总量，用展开后的完整样式与原始规则逐项比较，复验插件真实页面。模型偏好写入复用 #4694 的隔离账户。
+
 ## 验证命令
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。

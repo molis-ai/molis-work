@@ -68,8 +68,9 @@ const naming = (id: string): Leaving[] => [...leaving.values()].filter(one => on
 const memoriesIn = (all: readonly Leaving[]): number => new Set(all.flatMap(one => one.rows.map(row => row.memory_id))).size;
 const failed = (error: unknown) => window.molisToast?.(molisWorkRequest.text(error), { tone: "error" });
 
-function putAway({ forget_id: id, memory_ids, until: over }: MemoryForgetting): Leaving {
-  const until = Date.parse(over), ids = new Set(memory_ids), rows = memory_ids.flatMap(one => store.row(one) ?? []);
+/** `shown`: the rows as they were before it was asked for; the board may have been read again since. */
+function putAway({ forget_id: id, memory_ids, until: over }: MemoryForgetting, shown: readonly MemoryBoardRow[]): Leaving {
+  const until = Date.parse(over), ids = new Set(memory_ids), rows = shown.filter(row => ids.has(row.memory_id));
   // The minute is the Host's: this page's clock only takes the rows away with it, out of any later receipt too.
   const timer = window.setTimeout(() => { leaving.delete(id); for (const one of leaving.values()) one.rows = one.rows.filter(row => !ids.has(row.memory_id)); changed(); }, Math.max(0, until - Date.now()));
   const receipt: Leaving = { id, rows, until, timer };
@@ -83,12 +84,12 @@ function putAway({ forget_id: id, memory_ids, until: over }: MemoryForgetting): 
 
 /** Each is forgotten by itself, so that each row brings back its own memory; several at once can all be brought back in one press too. */
 export async function forget(ids: readonly string[]): Promise<void> {
-  const rows = ids.flatMap(id => store.row(id) ?? []), gone: Leaving[] = [];
+  const rows = ids.flatMap(id => store.row(id) ?? []), gone: Leaving[] = [], shown = store.rows();
   if (!rows.length) return;
-  places = store.rows().map(row => row.memory_id);
+  places = shown.map(row => row.memory_id);
   for (const row of rows) try {
     // One chosen here may have gone along with another of them.
-    if (!gone.some(one => one.rows.some(({ memory_id }) => memory_id === row.memory_id))) gone.push(putAway(await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] })));
+    if (!gone.some(one => one.rows.some(({ memory_id }) => memory_id === row.memory_id))) gone.push(putAway(await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] }), shown));
   } catch (error) { failed(error); break; }
   if (gone.length > 1) for (const receipt of gone) receipt.batch = gone[0]!.id;
   void store.load();
@@ -99,8 +100,13 @@ export async function forget(ids: readonly string[]): Promise<void> {
 }
 
 /** One that went along with two others is back only when both are. */
-export async function takeBack(id: string): Promise<void> {
-  const all = naming(id);
+export async function takeBack(id: string): Promise<void> { await takeBackAll(naming(id)); }
+/** All of one receipt, for the notice that says what went: also what was not on this page when it did. */
+export async function takeBackReceipt(receipt: string): Promise<void> {
+  const one = leaving.get(receipt);
+  await takeBackAll(one ? [...new Set([one, ...one.rows.flatMap(row => naming(row.memory_id))])] : []);
+}
+async function takeBackAll(all: readonly Leaving[]): Promise<void> {
   if (all.some(one => one.asked || one.until <= Date.now())) return;
   for (const one of all) one.asked = true;
   for (const [at, one] of all.entries()) if (!await restore(one)) { for (const rest of all.slice(at + 1)) rest.asked = false; return; }
@@ -156,9 +162,9 @@ export async function moveBack(id: string): Promise<void> {
 interface Change { memory_id: string; action: string; [field: string]: unknown }
 /** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
-  const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined, also = result.also_forgotten;
+  const shown = store.rows(), result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined, also = result.also_forgotten;
   // What went with it stays at its place with the way back, as anything just forgotten does.
-  if (also) { places = store.rows().map(row => row.memory_id); putAway(also); }
+  if (also) { places = shown.map(row => row.memory_id); putAway(also, shown); }
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

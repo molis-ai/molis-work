@@ -67,6 +67,8 @@ test("116-4: what took several rounds is kept at night as one account in the per
   assert.deepEqual(await kept(), ["窗台上的罗勒一到中午就耷拉。一天浇两遍水没有用。\n\n挪到窗帘后面以后，一个星期都挺着。"]);
   assert.deepEqual(await look("d2"), []);
   assert.equal(asked.length, 1, "nothing was said since");
+  const told = async (reader: MemoryCaller) => (await service.list(reader, { card_id: "unfiled" })).items.map(item => item.told_in);
+  assert.deepEqual([await told({ ...person, person: undefined, consumer: "assistant", current_scene: "assistant", spaces: [PROJECT] }), await told(person)], [["conversation-1"], [undefined]], "the Assistant can go back to what was said there");
   const [change] = await service.changes(person, { limit: 5 });
   assert.ok(change?.undoable && change.account, "it can be taken back, and is told apart from what an answer left");
 });

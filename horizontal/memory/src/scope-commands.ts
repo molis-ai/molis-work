@@ -16,7 +16,8 @@ import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import type { PatternBasisApi } from "./patterns.js";
-import { belongsToMemorySession, checkFirst, isAlways, isPattern } from "./policy.js";
+import { belongsToMemorySession, checkFirst, isAlways, isMatter, isPattern } from "./policy.js";
+import { readMemoryInputSource } from "./sources.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, readableBy, spaceOf, stillMeet, usedIn, type MemoryReaderAccess } from "./spaces.js";
 import { memoryErrors, optSignal, personOnly, refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
@@ -396,6 +397,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
     const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), used = use?.work === LOOKED_BY_PERSON ? ports.ledger.lastUse(one.entry.memory_id, LOOKED_BY_PERSON) : use, now = ports.now();
     const expired = meta.state === "active" && isExpired(meta, now);
+    const told_in = !caller.person && caller.consumer === "assistant" && isMatter(one.entry.meta) ? ports.ledger.sources(caller.actor_id, one.entry.memory_id).map(source => readMemoryInputSource(source)?.session_id).find(Boolean) : undefined;
     const otherWork = !caller.person && (() => {
       const scene = memorySceneOfCaller(caller), scenes = one.entry.meta.classification?.scenes;
       if (scenes?.length && !scenes.includes(scene) && !scenes.includes("common")) return true;
@@ -413,7 +415,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
       state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
-      ...(otherWork ? { other_work: true as const } : {}),
+      ...(otherWork ? { other_work: true as const } : {}), ...(told_in ? { told_in } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,
       looked_at: [use?.at, meta.updated_at, meta.created_at].reduce<string | null>((last, at) => at && !(last && last > at) ? at : last, null),

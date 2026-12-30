@@ -223,7 +223,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
-      if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
+      if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work goes on by the person's next message", { key: "workbench.assistant.error.reauthorize" });
     });
     if (!closeForDeletion && !ports.alone && !running && !wait?.wait && !activeChildren.length && !helpers.length && !retry && !(control.kind === "stop" && (queued || goingOn || unsettled))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;

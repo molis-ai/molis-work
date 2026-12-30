@@ -85,7 +85,7 @@
     "images.page.title": "图片",
     "images.project-deletion.data": "图片生成记录与已生成的图片",
     "images.result.delete": "删除记录和图片",
-    "images.result.delete-confirm": "确定删除这条生成记录和对应的图片文件？",
+    "images.result.delete-confirm": "删除这条生成记录和对应的图片文件？30 天内可以在「最近删除」里恢复。",
     "images.result.download": "下载图片",
     "images.result.enlarge": "放大查看",
     "images.result.from-source": "来自 {source}",

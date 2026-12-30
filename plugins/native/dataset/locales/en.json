@@ -34,7 +34,7 @@
     "dataset.create.kind-title": "Data table",
     "dataset.dialog.cancel": "Cancel",
     "dataset.dialog.confirm": "Continue",
-    "dataset.dialog.delete-confirm": "Delete “{title}” and its version history? This can’t be undone. Fixed versions remain in Artifacts.",
+    "dataset.dialog.delete-confirm": "Delete “{title}” and its version history? You can restore it from Recently deleted for 30 days. Fixed versions remain in Artifacts.",
     "dataset.dialog.discard": "Discard and leave",
     "dataset.dialog.discard-confirm": "You have unsaved edits. Leaving now will discard them.",
     "dataset.dialog.reload-confirm": "Reloading will discard unsaved edits. Continue?",

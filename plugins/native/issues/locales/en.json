@@ -31,7 +31,7 @@
     "issues.directory.name": "Issue",
     "issues.directory.summary": "Record, review, and organize your personal issues.",
     "issues.editor.cancel": "Cancel",
-    "issues.editor.delete-text": "This can’t be undone.",
+    "issues.editor.delete-text": "You can restore it from Recently deleted for 30 days.",
     "issues.editor.delete-title": "Delete this issue?",
     "issues.editor.deleted": "Deleted",
     "issues.editor.description": "Issue description",

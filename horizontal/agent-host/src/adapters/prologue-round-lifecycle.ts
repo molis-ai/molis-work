@@ -200,7 +200,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   // A step's end is reported, and the work that delegated it woken, only while the caller is still authorized (`C-09`, `ai-05`).
   // The one exception (S-subtask-stop-record, user 2026-12-09): a round that ended stopped because the person ended its work
   // still records that its step stopped, with no work content, so the work that delegated it is told next round instead of
-  // waiting on it. A revoked round, a withdrawn caller or a changed work permission records nothing, stopped or not.
+  // waiting on it. A revoked round, a withdrawn caller or an ended work records nothing, stopped or not.
   const stoppedByPerson = registered !== undefined && end === "stopped" && at.stoppedByPerson !== undefined && passes(at.stoppedByPerson);
   // What a round that was cut off (the Host's own stop, its grant gone) was given ends where whoever handed it out looks again (`catchUp`).
   if (authorized) deps.workGraphs.ended(started.run.ref, type, at.assertCallerCurrent);

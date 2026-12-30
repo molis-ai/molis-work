@@ -86,7 +86,7 @@
     "images.page.title": "Images",
     "images.project-deletion.data": "Image generation history and generated images",
     "images.result.delete": "Delete entry and images",
-    "images.result.delete-confirm": "Delete this generation record and its image files?",
+    "images.result.delete-confirm": "Delete this generation record and its image files? You can restore it from Recently deleted for 30 days.",
     "images.result.download": "Download image",
     "images.result.enlarge": "View larger",
     "images.result.from-source": "From {source}",

@@ -59,7 +59,7 @@
     "schedule.leave.confirm": "Discard changes",
     "schedule.leave.stay": "Keep editing",
     "schedule.delete.title": "Delete {title}?",
-    "schedule.delete.body": "This task won’t start again, and its run history will be permanently deleted. Existing conversations will remain.",
+    "schedule.delete.body": "This task won’t start again, and its run history is deleted with it. You can restore it from Recently deleted for 30 days. Existing conversations will remain.",
     "schedule.delete.done": "Deleted",
     "schedule.error.action": "Action failed. Please try again.",
     "schedule.error.load": "Couldn’t load scheduled tasks.",

@@ -31,7 +31,7 @@
     "issues.directory.name": "问题记录",
     "issues.directory.summary": "记录、查看和整理个人问题与需求。",
     "issues.editor.cancel": "取消",
-    "issues.editor.delete-text": "删除后无法恢复。",
+    "issues.editor.delete-text": "30 天内可以在「最近删除」里恢复。",
     "issues.editor.delete-title": "删除这条问题？",
     "issues.editor.deleted": "已删除",
     "issues.editor.description": "问题描述",

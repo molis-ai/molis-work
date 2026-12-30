@@ -34,7 +34,7 @@
     "dataset.create.kind-title": "数据表",
     "dataset.dialog.cancel": "取消",
     "dataset.dialog.confirm": "继续",
-    "dataset.dialog.delete-confirm": "删除「{title}」及其全部历史版本？此操作无法撤销。已保存的固定版本仍保留在「成果」中。",
+    "dataset.dialog.delete-confirm": "删除「{title}」及其全部历史版本？30 天内可以在「最近删除」里恢复。已保存的固定版本仍保留在「成果」中。",
     "dataset.dialog.discard": "放弃并离开",
     "dataset.dialog.discard-confirm": "当前有未保存的修改，现在离开将丢失这些修改。",
     "dataset.dialog.reload-confirm": "重新加载会丢弃未保存的修改，确定要继续吗？",

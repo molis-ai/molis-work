@@ -32,7 +32,7 @@
     "ppt.color.swatch": "{role} · {color}",
     "ppt.create.kind-title": "プレゼンテーション",
     "ppt.dialog.cancel": "キャンセル",
-    "ppt.dialog.delete-confirm": "「{title}」を削除しますか？この操作は元に戻せません。",
+    "ppt.dialog.delete-confirm": "「{title}」を削除しますか？30 日以内なら「最近削除した項目」から復元できます。",
     "ppt.dialog.discard": "破棄して移動",
     "ppt.dialog.leave-confirm": "未保存の変更があります。このまま移動すると変更が失われます。",
     "ppt.dialog.reload-confirm": "再読み込みすると未保存の編集内容が失われます。続けますか？",

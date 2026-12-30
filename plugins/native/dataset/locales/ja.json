@@ -34,7 +34,7 @@
     "dataset.create.kind-title": "データテーブル",
     "dataset.dialog.cancel": "キャンセル",
     "dataset.dialog.confirm": "続行",
-    "dataset.dialog.delete-confirm": "「{title}」とそのバージョン履歴を削除しますか？この操作は元に戻せません。固定版は「成果物」に残ります。",
+    "dataset.dialog.delete-confirm": "「{title}」とそのバージョン履歴を削除しますか？30 日以内なら「最近削除した項目」から復元できます。固定版は「成果物」に残ります。",
     "dataset.dialog.discard": "破棄して移動",
     "dataset.dialog.discard-confirm": "未保存の変更があります。このまま移動すると変更は失われます。",
     "dataset.dialog.reload-confirm": "再読み込みすると未保存の変更が失われます。続けますか？",

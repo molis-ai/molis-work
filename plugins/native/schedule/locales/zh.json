@@ -53,7 +53,7 @@
     "schedule.leave.confirm": "放弃更改",
     "schedule.leave.stay": "继续编辑",
     "schedule.delete.title": "删除{title}？",
-    "schedule.delete.body": "删除后将不再启动该任务，执行记录也会永久删除。已开启的对话会保留。",
+    "schedule.delete.body": "删除后将不再启动该任务，执行记录会一并删除；30 天内可以在「最近删除」里恢复。已开启的对话会保留。",
     "schedule.delete.done": "已删除",
     "schedule.error.action": "操作未能完成，请重试。",
     "schedule.error.load": "无法加载定时任务列表。",

@@ -46,7 +46,7 @@
     "todo.batch.unplan": "Clear planned date",
     "todo.chrome.search": "Search to-dos",
     "todo.chrome.views-label": "Todo views",
-    "todo.confirm.delete": "Delete “{title}” permanently? This can’t be undone, and its edit history will also be deleted.",
+    "todo.confirm.delete": "Delete “{title}” and its edit history? You can restore it from Recently deleted for 30 days.",
     "todo.confirm.reload": "Reloading will discard unsaved changes. Continue?",
     "todo.date.month-day": "{m}/{d}",
     "todo.date.today": "Today",

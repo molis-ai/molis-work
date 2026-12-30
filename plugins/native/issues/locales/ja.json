@@ -31,7 +31,7 @@
     "issues.directory.name": "Issue",
     "issues.directory.summary": "個人の Issue を記録・確認・整理できます。",
     "issues.editor.cancel": "キャンセル",
-    "issues.editor.delete-text": "削除すると元に戻せません。",
+    "issues.editor.delete-text": "30 日以内なら「最近削除した項目」から復元できます。",
     "issues.editor.delete-title": "この Issue を削除しますか？",
     "issues.editor.deleted": "削除しました",
     "issues.editor.description": "問題の説明",

@@ -128,7 +128,7 @@
     "pages.directory.view-comments": "Comments and notes",
     "pages.doc.back": "Back to document list",
     "pages.doc.discard-confirm": "Discard this new blank document? This can’t be undone.",
-    "pages.doc.delete-confirm": "Delete this document and its comments? This can’t be undone.",
+    "pages.doc.delete-confirm": "Delete this document and its comments? You can restore it from Recently deleted for 30 days.",
     "pages.doc.name": "Document",
     "pages.doc.untitled": "Untitled",
     "pages.editor-size-keys.column-n": "Column width {n}%",
@@ -465,8 +465,8 @@
     "pages.list.delete-confirm": {
       "plural_arg": "count",
       "forms": {
-        "one": "Delete {count} document and its comments? This can’t be undone.",
-        "other": "Delete these {count} documents and their comments? This can’t be undone."
+        "one": "Delete {count} document and its comments? You can restore it from Recently deleted for 30 days.",
+        "other": "Delete these {count} documents and their comments? You can restore them from Recently deleted for 30 days."
       }
     },
     "pages.list.picked": "{count} selected",

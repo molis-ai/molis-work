@@ -452,7 +452,6 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-account--account-tenants-list.description" } },
   "system.action-usages/mcp.grants.usages": { title: { key: "workbench.capability-library.system-action-usages--mcp-grants-usages.title" } },
   "system.agent-reviews/agent.reviews.decide": { title: { key: "workbench.capability-library.system-agent-reviews--agent-reviews-decide.title" } },
-  "system.agent-reviews/agent.reviews.permission.set": { title: { key: "workbench.capability-library.system-agent-reviews--agent-reviews-permission-set.title" } },
   "system.agent-reviews/agent.reviews.recover": { title: { key: "workbench.capability-library.system-agent-reviews--agent-reviews-recover.title" } },
   "system.artifacts/artifacts.files.entries": { title: { key: "workbench.capability-library.system-artifacts--artifacts-files-entries.title" } },
   "system.artifacts/artifacts.plugin_inputs.bind": { title: { key: "workbench.capability-library.system-artifacts--artifacts-plugin_inputs-bind.title" } },

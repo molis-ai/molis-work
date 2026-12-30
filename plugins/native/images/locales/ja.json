@@ -85,7 +85,7 @@
     "images.page.title": "画像",
     "images.project-deletion.data": "画像の生成履歴と生成された画像",
     "images.result.delete": "履歴と画像を削除",
-    "images.result.delete-confirm": "この生成履歴と画像ファイルを削除しますか？",
+    "images.result.delete-confirm": "この生成履歴と画像ファイルを削除しますか？30 日以内なら「最近削除した項目」から復元できます。",
     "images.result.download": "画像をダウンロード",
     "images.result.enlarge": "拡大表示",
     "images.result.from-source": "{source} より",

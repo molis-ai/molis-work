@@ -260,7 +260,7 @@ function homeBlockProjectOwners(home: string, block: HomeBlock, overridden: Read
  */
 export function staticHomeProjectOwners(home: string): ProjectDeletedOwner[] {
   return [
-    // The running Assistant closes original work permissions; another process leaves that step pending.
+    // The running Assistant ends the work it was at; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
     // What the owners of tables in home.db keep of the project (mainline, permissions, onboarding, knowledge, originals, attachments, rules, characters, blueprints, external sessions).
     // Memory's step is owned by `memoryOwnerWithoutService` below so it defers when the Agent runtime is present.

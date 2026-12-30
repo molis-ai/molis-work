@@ -53,7 +53,7 @@
     "schedule.leave.confirm": "変更を破棄",
     "schedule.leave.stay": "編集を続ける",
     "schedule.delete.title": "{title}を削除しますか？",
-    "schedule.delete.body": "このタスクは今後実行されず、実行履歴も完全に削除されます。すでに開かれた会話は残ります。",
+    "schedule.delete.body": "このタスクは今後実行されず、実行履歴も一緒に削除されます。30 日以内なら「最近削除した項目」から復元できます。すでに開かれた会話は残ります。",
     "schedule.delete.done": "削除しました",
     "schedule.error.action": "操作を完了できませんでした。もう一度お試しください。",
     "schedule.error.load": "スケジュール実行を読み込めませんでした。",

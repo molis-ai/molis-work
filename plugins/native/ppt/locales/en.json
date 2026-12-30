@@ -32,7 +32,7 @@
     "ppt.color.swatch": "{role} · {color}",
     "ppt.create.kind-title": "Presentation",
     "ppt.dialog.cancel": "Cancel",
-    "ppt.dialog.delete-confirm": "Delete “{title}”? This can’t be undone.",
+    "ppt.dialog.delete-confirm": "Delete “{title}”? You can restore it from Recently deleted for 30 days.",
     "ppt.dialog.discard": "Discard and leave",
     "ppt.dialog.leave-confirm": "You have unsaved changes. Leaving now will discard them.",
     "ppt.dialog.reload-confirm": "Reloading discards unsaved edits. Continue?",

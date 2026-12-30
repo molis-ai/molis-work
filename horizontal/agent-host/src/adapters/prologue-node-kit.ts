@@ -33,7 +33,7 @@ export type CredentialChannel = "model" | "mcp";
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
-   * The Host's one unified permission service (batch 113 P3b / P1-05): required; work delegations converge onto it
+   * The Host's one unified permission service (batch 113 P3b / P1-05): required; every answer an AI is asked for is its
    * (`check` / `recordActionGrant` / `revocationSignal`) with zero parallel ledger or in-memory fallback.
    */
   permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;

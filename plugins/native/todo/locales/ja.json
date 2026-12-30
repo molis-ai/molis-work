@@ -46,7 +46,7 @@
     "todo.batch.unplan": "予定日を解除",
     "todo.chrome.search": "ToDo を検索",
     "todo.chrome.views-label": "ToDo ビュー",
-    "todo.confirm.delete": "「{title}」を完全に削除しますか？この操作は取り消せず、変更履歴も一緒に削除されます。",
+    "todo.confirm.delete": "「{title}」と変更履歴を削除しますか？30 日以内なら「最近削除した項目」から復元できます。",
     "todo.confirm.reload": "再読み込みすると、未保存の変更が破棄されます。続けますか？",
     "todo.date.month-day": "{m}月{d}日",
     "todo.date.today": "今日",

@@ -32,7 +32,7 @@
     "ppt.color.swatch": "{role} · {color}",
     "ppt.create.kind-title": "演示稿",
     "ppt.dialog.cancel": "取消",
-    "ppt.dialog.delete-confirm": "删除「{title}」？删除后无法恢复。",
+    "ppt.dialog.delete-confirm": "删除「{title}」？30 天内可以在「最近删除」里恢复。",
     "ppt.dialog.discard": "放弃并离开",
     "ppt.dialog.leave-confirm": "尚有未保存的修改，离开后将会丢失。",
     "ppt.dialog.reload-confirm": "重新加载会丢弃未保存的修改，确定继续吗？",

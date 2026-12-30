@@ -39,6 +39,7 @@ import { handleEvaluationHttp } from "./evaluation/host.js";
 import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
 import { handleHomeDockJudgmentHttp } from "./home-actions.js";
 import { backgroundTaskAttention } from "./home-overview.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
@@ -432,7 +433,8 @@ export const agentChecksRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-ch
     .sort((a, b) => Number(b.default) - Number(a.default)).map(folder => ({ ...folder, read_only: folder.access !== "read_write",
       // The default location is made the first time something is run or written in it (SSC-24), a check of the person's too.
       ...(folder.state === "not_created" ? { prepare: () => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory! }, catalog => { catalog.prepareWorkspaceDirectory(options.projectId, folder.workspace_id, "write"); }) } : {}) }));
-  return handleAgentChecksHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, folders, assertAccountCurrent: serverOptions.assertAccountCurrent });
+  return handleAgentChecksHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, folders, assertAccountCurrent: serverOptions.assertAccountCurrent,
+    settingsPage: () => effectivePluginManifests(options.projectId, serverOptions.homeDirectory!).find(manifest => manifest.ui.views?.some(view => view.settings_checks))?.plugin_uuid });
 } };
 
 /** The person's network switches beside a conversation (115-2). */

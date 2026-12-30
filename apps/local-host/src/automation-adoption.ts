@@ -6,7 +6,7 @@ import {
   type ActionUserAction, type ExactActionReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { isDirectLocalPerson, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectLocalPerson, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions as actions,
   type AutomationAdoptInput, type AutomationAdoptResult, type AutomationGap, type AutomationUndoResult,
@@ -352,10 +352,10 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   if (!permissions || !checksPage) gaps.push({ code: "directory-unavailable", category: "hooks" });
   gaps.push({ code: "directory-unavailable", category: "commands" });
   const checks = (found: readonly ScannedCommands[]): AutomationCandidate[] => !permissions || !checksPage ? [] : found.flatMap(({ workspace_id, path, commands }) => {
-    const existing = permissions.listGrantsSync({ subjectKey: subjectKeyOf({ kind: "folder_checks", workspaceId: workspace_id }), effect: "allow" }).length > 0;
+    const existing = permissions.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: project.project_id }), subjectKey: subjectKeyOf({ kind: "folder_checks", workspaceId: workspace_id }), effect: "allow" }).length > 0;
     return commands.map(({ command, kind }): AutomationCandidate => ({ category: "hooks", key: JSON.stringify([workspace_id, command]), title: readWorkbenchText(CHECK_KINDS[kind], loc), names: [], named_in: { workspace_id, path }, existing,
       reason: readWorkbenchText("workbench.automation-candidates.check-reason", loc), effect: readWorkbenchText("workbench.automation-candidates.check-effect", loc), requirements: [command],
-      risk: readWorkbenchText("workbench.automation-candidates.check-risk", loc), next: { kind: "check", plugin_id: checksPage } }));
+      risk: readWorkbenchText("workbench.automation-candidates.check-risk", loc), next: { kind: "check", plugin_id: checksPage, workspace_id } }));
   });
   return { rows, gaps, checks, hints: connectors.hints, assertCurrent: () => {
     const settings = definitions?.skills.effectiveSettings(project.project_id);

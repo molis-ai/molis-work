@@ -35,12 +35,22 @@ export async function announceAssistantWorkChanged(homeDirectory: string, store:
 /**
  * How the conversations stand that a plugin's times opened (`assistant.scheduled.run`): the plugin hears of one once it stands otherwise than
  * before, by what it keeps waiting for it (`services.due.watch` on `ASSISTANT_SCHEDULED_KIND`), so it need not stay up or ask again and again.
- * Told of every change of a conversation; what the person went on to say there changes nothing here (`hostedOutcome`).
+ * Its pages that are open hear of it too, whether or not it waits for anything: `host.assistant.work.changed@1` with the conversation alone.
+ * Told of every change of a conversation; what the person went on to say there changes nothing here (`hostedOutcome`). A part it handed out is
+ * part of how that time went, so a change there is looked at as one of the conversation the time opened.
  */
-export function scheduledTellings(homeDirectory: string, store: Pick<AssistantStore, "get">, actorId: string, read: (workId: string, projectId: string, pluginId: string) => Promise<AssistantScheduledWork["state"]>): (workId: string) => void {
+export function scheduledTellings(homeDirectory: string, store: Pick<AssistantStore, "get" | "list">, actorId: string, read: (workId: string, projectId: string, pluginId: string) => Promise<AssistantScheduledWork["state"]>): (workId: string) => void {
   const stood = new Map<string, { readonly project: string; readonly plugin: string; readonly state: AssistantScheduledWork["state"] }>();
   /** Looked at now: whether to look once more after that. */
   const looking = new Map<string, boolean>();
+  const opened = (workId: string) => {
+    const board = whenThere(() => store.get(actorId, workId))?.delegated_by?.taskboard_id;
+    return board === undefined ? workId : store.list(actorId, { archived: "any", root_taskboard_id: board, limit: 1 })[0]?.work_id ?? workId;
+  };
+  const tellPages = async ({ project, plugin }: { readonly project: string; readonly plugin: string }, work_id: string) => {
+    for (const { projectId, platform } of await runningProjectPlatforms(homeDirectory))
+      if (projectId === project) platform.hostEvents.notifyPlugin(plugin, { event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1, payload: { work_id } satisfies HostAssistantWorkChangedPayload, correlation_id: work_id });
+  };
   const look = async (workId: string) => {
     const work = whenThere(() => store.get(actorId, workId)), project = work && workPartition(work), before = stood.get(workId);
     const whose = work?.scheduled_by && project ? { project, plugin: work.scheduled_by } : before;
@@ -51,9 +61,12 @@ export function scheduledTellings(homeDirectory: string, store: Pick<AssistantSt
     if (state !== "gone") stood.set(workId, { ...whose, state });
     // One told of again after a thousand others is looked at again by the plugin, and nothing more.
     if (stood.size > 1000) stood.delete(stood.keys().next().value!);
-    if (before || state !== "running") partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone" });
+    if (!before && state === "running") return;
+    partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone" });
+    await tellPages(whose, workId);
   };
-  return workId => {
+  return changed => {
+    const workId = opened(changed);
     if (looking.has(workId)) { looking.set(workId, true); return; }
     looking.set(workId, false);
     void (async () => {

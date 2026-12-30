@@ -135,6 +135,7 @@ export function hostConditionChecks(options: AgentHostCompositionOptions): NonNu
   return {
     directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
+    foldersOf: async project => (await runPlaces(options, project)).directories?.folders ?? [],
     folderState,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {

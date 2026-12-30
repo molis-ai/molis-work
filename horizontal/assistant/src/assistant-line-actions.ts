@@ -1,6 +1,6 @@
 import { refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
-import { ASSISTANT_WORK_KIND, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
+import { ASSISTANT_WORK_KIND, callingWork, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
 import { pluginBehind, RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -450,9 +450,6 @@ export const ASSISTANT_METHOD_ACTIONS = {
     plugin_id: { type: "string" }, role_id: { type: "string" }, name: { type: "string" }, plugin_title: { type: "string" }, body: { type: "string" }, notice: { type: "string" },
     kind: { type: "string", enum: ["role"] }, effective: { type: "string", enum: ["default", "user"] }, user_revision: { type: ["integer", "null"] } } } } },
 } as const;
-
-/** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`). */
-const callingWork = (context: { audit_actor_id?: string }) => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
 
 export function registerAssistantRuleActions(registry: ActionRegistryPort, service: () => AssistantService, extra: { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } = { definitions: [], handlers: [] }): () => void {
   const handlers: ActionHandlerBinding[] = [

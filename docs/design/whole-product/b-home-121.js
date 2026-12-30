@@ -1,7 +1,7 @@
 /* 121-3 首页自己排、说一句让助理排、自己做一块，和对话里的工作卡。
    接着 121-1 已确认的那一组细化：编辑仍在原位，建议仍在输入框里。改了什么、为什么写在 README「121-3 首页怎么做」。全部是模拟数据。 */
 {
-  const on = () => S.bat !== null && (TOPICS()[S.bat]?.n === "121-3" || !!F().b4h || !!F().p5h), h = () => (F().h3 ||= fresh()), me = () => S.m === "p:me";
+  const on = () => S.bat !== null && (TOPICS()[S.bat]?.n === "121-3" || !!F().b4h), h = () => (F().h3 ||= fresh()), me = () => S.m === "p:me";
   const fresh = (o = {}) => ({ list: null, hid: [], form: {}, n: {}, w: {}, tall: {}, bg: {}, bare: {}, inst: {}, pics: {}, ink: null, pen: { c: "ink", w: 3 }, edit: 0, see: "", ask: "", ai: null, undo: null, notes: {}, web: 0, webs: "", card: 0, err: "", nomodel: 0, ...o });
   const NOW = "14:20"; P.grip = "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01";
 

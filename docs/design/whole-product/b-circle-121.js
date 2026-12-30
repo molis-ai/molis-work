@@ -1,8 +1,8 @@
 /* 121-2c 「在办」圆钮的第一层：输入框左边那个圆，点一次就看懂发生了什么、和我有什么关系、现在能做什么。
    沿用 121-1 已定的外壳、输入框和圆的位置，只换点开以后的那一层。改了什么、为什么写在 README「121-2 圆钮怎么做」。全部是模拟数据。 */
 {
-  const on = () => S.bat !== null && (TOPICS()[S.bat]?.n === "121-2" || TOPICS()[S.bat]?.n === "122-3" && !!F().relring), c = () => (F().c2 ||= { has: [], got: {}, open: "", later: null, n: 2 });
-  const GROUPS = () => [["you", L("等你", "Needs you", "あなた待ち")], ["run", L("在办", "Under way", "進行中")], ["next", L("接下来", "Next", "このあと")], ["done", L("办完", "Done", "完了")]];
+  const on = () => S.bat !== null && (TOPICS()[S.bat]?.n === "121-2" || TOPICS()[S.bat]?.n === "122-3" && !!F().relring || !!F().p5r), c = () => (F().c2 ||= { has: [], got: {}, open: "", later: null, n: 2 });
+  const GROUPS = () => [["you", L("等你", "Needs you", "あなた待ち")], ["sug", L("建议", "Suggestions", "提案")], ["run", L("在办", "Under way", "進行中")], ["next", L("接下来", "Next", "このあと")], ["done", L("办完", "Done", "完了")]];
 
   /* 同一层里四种不同的内容：批准看清后果，别人的话看原话，在做的看成果，建议看依据。字和按钮来自各自的主人，批准由平台画 */
   const facts = rows => `<dl class="c2k">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
@@ -24,27 +24,29 @@
     img: { g: "run", i: "img", t: () => L("海报第二版", "Poster, second version", "ポスター第2版"), r: () => `${c().n} / 4`,
       h: () => `<div class="c2g">${[0, 1, 2, 3].map(n => shot(n, n < c().n)).join("")}</div>`,
       go: () => [bt(L("停下", "Stop", "停止"), "c2do", "img|" + L("停下了，画好的留着", "Stopped. Finished ones are kept", "停止しました。完成分は残ります"), "s"), bt(L("看过程", "See the work", "過程を見る"), "open", "art:1", "q s"), `<span class="sp"></span>`, bt(L("模拟画好一张", "Simulate one more", "1枚完成を試す"), "c2more", "", "q s", "data-demo")] },
-    two: { g: "next", i: "cal", t: () => L("周六下午有两件事撞了", "Two things clash on Saturday", "土曜の午後に予定が重なっています"), r: () => L("助理发现的", "Found by the assistant", "アシスタントが発見"),
+    two: { g: "sug", i: "cal", t: () => L("周六下午有两件事撞了", "Two things clash on Saturday", "土曜の午後に予定が重なっています"), r: () => L("助理发现的", "Found by the assistant", "アシスタントが発見"),
       h: () => `<div class="c2l" role="img" aria-label="${L("场地走位 14:00 到 15:30，和印刷厂核对 15:00 到 16:00，重叠半小时", "Venue walk-through 14:00 to 15:30, printer check 15:00 to 16:00, half an hour overlaps", "会場リハーサル14:00〜15:30、印刷所と確認15:00〜16:00、30分重複")}"><div>${bar(14, 15.5, L("场地走位 14:00", "Walk-through 14:00", "会場リハ 14:00"))}</div><div>${bar(15, 16, L("印刷厂 15:00", "Printer 15:00", "印刷所 15:00"), "b")}</div><i style="left:50%;width:25%"></i></div><p class="low sm">${L("走位要你在场，印刷厂那边可以电话说。", "You are needed at the walk-through. The printer can be a call.", "リハーサルは立ち会いが必要です。印刷所は電話でも可能です。")}</p>`,
       go: () => [bt(L("帮我挪印刷厂", "Move the printer", "印刷所の予定を動かす"), "c2do", "two|" + L("助理在起草改期的话，发出前先给你看", "Drafting a note to move it. You see it before it goes", "変更の連絡文を作成中。送信前に確認できます"), "s"), bt(L("看日程", "Calendar", "予定を見る"), "open", "cal", "q s"), bt(L("不用管", "Leave it", "このままで"), "c2do", "two|" + L("知道了。时间没变就不再提", "Noted. Not raised again unless the times change", "了解。時間が変わらなければ再通知しません"), "q s")] },
     pr: { g: "you", i: "branch", t: () => L("开 PR 时断线了，不知道建成没有", "Connection dropped while opening the PR", "PR作成中に切断。作成済みか不明です"), r: () => "Git", open: "diff:signup",
       h: () => `<p class="low sm">${L("再来一次可能会多出一个。核对只是去看，不改任何东西。", "Trying again could create a second one. Checking only looks.", "再実行すると重複の可能性があります。確認は読み取りだけです。")}</p>`,
       go: () => [bt(L("先去核对", "Check first", "先に確認") + "<kbd>1</kbd>", "c2do", "pr|" + L("核对过了，PR #42 已经建成", "Checked: PR #42 exists", "確認済み：PR #42 は作成済み"), "p s")] },
     /* 122-3：事项页那一条原样列在这里，字和按钮都一样 */
-    rel: { g: "next", i: "flag", t: () => L("报名页加场次选择", "Add sessions to signup", "申込時に回を選べるようにする"), r: () => L("要定谁先", "Who goes first", "順番を決める"),
+    rel: { g: "sug", i: "flag", t: () => L("报名页加场次选择", "Add sessions to signup", "申込時に回を選べるようにする"), r: () => L("要定谁先", "Who goes first", "順番を決める"),
       h: () => `<p class="low sm">${L("和「更新入场指引」都在改《周六入场指引》。", "This and “Update the entry guide” are both editing the Saturday entry guide.", "「入場案内を更新」と同じ『土曜の入場案内』を編集しています。")}</p>`,
       go: () => [bt(L("让它先", "Let it go first", "先に譲る"), "relRing", "clash", "s"), bt(L("让这件先", "This one first", "こちらを先に"), "relRing", "clash!", "s"), bt(L("不用", "No", "不要"), "relRing", "", "q s")] },
     bare: { g: "run", i: "plug", t: () => L("周会签到", "Weekly check-in", "週次チェックイン"), r: () => L("签到 · 还在进行", "Check-in · under way", "チェックイン · 進行中"),
       h: () => `<p class="low sm">${L("这个插件只说了名字和状态，详细的在它自己的页面里。", "This plugin only gives a name and a state. The rest is on its own page.", "このプラグインは名前と状態だけを提供しています。詳細は専用ページにあります。")}</p>`,
       go: () => [bt(L("打开", "Open", "開く"), "toast", L("打开签到插件的页面", "Opens the plugin's page", "プラグインのページを開きます"), "s")] }
   };
+  /* 别的批次自己的几件也放进同一层：字、按钮和撤销由它们给 */
+  A.c2add = o => Object.assign(IT, o);
   const live = () => c().has.filter(k => !c().got[k] && c().later !== k), group = k => (c().got[k]?.old || (k === "img" && c().n > 3) ? "done" : IT[k].g), waits = () => live().filter(k => group(k) === "you"), LATER = () => [L("1 小时后", "In an hour", "1時間後"), L("今晚", "Tonight", "今夜"), L("明早", "Tomorrow", "明日の朝")];
 
   function item(k) {
     const x = IT[k], got = c().got[k], open = !got && c().open === k, cut = c().off ? "disabled" : "", keys = x.acts?.();
     if (got) return `<div class="c2i got" data-k="${k}">${`<div class="c2h">${st("ok")}<span class="nm el">${got.t}</span>${got.undo ? bt(L("撤销", "Undo", "元に戻す"), "c2un", k, "s q") : ""}</div>`}</div>`;
-    const does = keys ? keys.map(([t, r, u], n) => bt(`${t}<kbd>${n + 1}</kbd>`, "c2do", `${k}|${r}|${u || ""}`, `${n ? "" : "p"} s`, cut)) : k === "img" && c().n > 3 ? [bt(L("看这四张", "See all four", "4枚を見る"), "open", "art:1", "p s")] : x.go().map(b => (cut && /c2do|c2more/.test(b) ? b.replace("<button", `<button ${cut}`) : b));
-    const more = group(k) === "you" ? `<span class="fx c2m">${x.open ? bt(L("看原件", "Open it", "原本を見る"), "open", x.open, "q s") : ""}${bt(L("稍后", "Later", "あとで"), "c2late", k, "q s", `aria-expanded="${c().ask === k}"`)}</span>` : "";
+    const does = keys ? keys.map(([t, r, u], n) => bt(`${t}<kbd>${n + 1}</kbd>`, "c2do", `${k}|${r}|${u || ""}`, `${n ? "" : "p"} s`, cut)) : k === "img" && c().n > 3 ? [bt(L("看这四张", "See all four", "4枚を見る"), "open", "art:1", "p s")] : x.go().map(b => (cut && /c2do|c2more|p5/.test(b) ? b.replace("<button", `<button ${cut}`) : b));
+    const more = group(k) === "you" ? `<span class="fx c2m">${x.open ? bt(L("看原件", "Open it", "原本を見る"), "open", x.open, "q s") : ""}${bt(L("稍后", "Later", "あとで"), "c2late", k, "q s", `aria-expanded="${c().ask === k}"`)}</span>` : x.more ? `<span class="fx c2m">${x.more()}</span>` : "";
     const late = c().ask === k ? `<div class="fx wrap c2w"><span class="low sm">${L("什么时候再提？", "When should it come back?", "いつ戻しますか？")}</span>${LATER().map(t => bt(t, "c2put", `${k}|${t}`, "s")).join("")}</div>` : "";
     return `<div class="c2i ${open ? "open" : ""}" data-k="${k}"><button class="c2h" data-a="c2see" data-v="${k}" aria-expanded="${open}">${I(x.i)}<span class="nm el">${x.t()}</span><span class="r">${k === "img" && c().n > 3 ? L("画好了", "Ready", "完成") : x.r()}</span></button><div class="c2b" ${open ? "" : "inert"}><div><div class="c2x">${x.h()}<div class="fx wrap c2a">${does.join("")}${more}</div>${late}</div></div></div></div>`;
   }
@@ -59,7 +61,7 @@
 
   /* 圆上的样子：有真正等你的才变橙；对话里也在，数的是等你的，不是这段对话的步数 */
   const foot0 = foot; foot = () => {
-    foot0(); if (!on()) return; const n = waits().length, r = live().some(k => group(k) === "run") || (S.conv && c().board), s = $("#stt"), t = n ? L(`${n} 件等你`, `${n} need you`, `あなた待ち ${n}件`) : r ? L("在办", "Under way", "進行中") : L("没有在办的", "Nothing under way", "進行中なし");
+    foot0(); if (!on()) return; const n = waits().length, r = live().some(k => group(k) === "run") || (S.conv && c().board), g = live().filter(k => group(k) === "sug").length, s = $("#stt"), t = n ? L(`${n} 件等你`, `${n} need you`, `あなた待ち ${n}件`) : r ? L("在办", "Under way", "進行中") : g ? L(`${g} 条建议`, `${g} ${g > 1 ? "suggestions" : "suggestion"}`, `提案 ${g}件`) : L("没有在办的", "Nothing under way", "進行中なし");
     s.innerHTML = I(n ? "clip" : "clock"); Object.assign(s.dataset, { a: "c2", s: n ? "wait" : r ? "run" : "", cap: t }); s.setAttribute("aria-label", t); s.setAttribute("aria-expanded", S.pop === "at|c2");
   };
   /* 只重画这一层：草稿、选区和下面的页面都不动；展开收起走高度，不闪。等这一下点击走完再换，按下的那个按钮还在原处 */
@@ -74,7 +76,7 @@
     c2: () => { const o = S.pop === "at|c2"; S.pop = o ? null : "at|c2"; Object.values(c().got).forEach(g => { g.old = 1; g.undo = ""; }); /* 刚答的留在原处能撤销，关掉再开才归到办完 */ if (!o && !live().includes(c().open)) next(); pops(); foot(); if (!o) $("#pop .c2i.open .c2h, #pop .c2h")?.focus({ preventScroll: true }); },
     c2see: k => { c().open = c().open === k ? "" : k; c().ask = ""; paint(`[data-k="${k}"] .c2h`); },
     c2do: v => { const [k, t, u] = v.split("|"); c().got[k] = { t, undo: u }; next(); paint(c().open ? `[data-k="${c().open}"] .c2h` : ".c2h"); },
-    c2un: k => { if (k === "rel") A.relRingBack(); delete c().got[k]; c().open = k; paint(`[data-k="${k}"] .c2h`); },
+    c2un: k => { if (k === "rel") A.relRingBack(); IT[k].undo?.(); delete c().got[k]; c().open = k; paint(`[data-k="${k}"] .c2h`); },
     c2late: k => { c().ask = c().ask === k ? "" : k; paint(c().ask ? ".c2w .bt" : `[data-k="${k}"] .c2h`); },
     c2put: v => { const [k, t] = v.split("|"); c().later = k; c().at = t; next(); paint(".c2h"); },
     c2back: () => { const k = c().later; c().later = null; c().open = k; paint(`[data-k="${k}"] .c2h`); },
@@ -103,7 +105,7 @@
     ["circle-ask", L("批准", "Approval", "承認"), L("谁要在哪做什么、动到哪、管多久；放行整个项目的写明在哪撤", "Who, what, where and for how long, and where to undo it", "誰が何をどこで、有効範囲と取り消し場所"), () => go(["dep", "send"])],
     ["circle-say", L("有人找我", "Someone asked", "質問が届く"), L("看到原话；点「回复」带着引用过去，底下写了一半的话还在", "The actual words. Reply takes the quote along and keeps your draft", "原文を表示。返信は引用付き、下書きは保持"), () => go(["say", "img"], { say: half() })],
     ["circle-run", L("在做的", "Under way", "作成中"), L("看得到成果在长出来；画好了就能打开", "Watch it take shape, open it when ready", "できあがりを確認、完成後に開く"), () => go(["img"], { open: "img" })],
-    ["circle-two", L("助理的建议", "A suggestion", "提案"), L("安静放在接下来，写明依据；不算等你，圆不变橙", "Quiet, with its reason. Not counted, so the circle stays calm", "控えめに理由付きで表示。件数には含めない"), () => go(["two"], { open: "two" })],
+    ["circle-two", L("助理的建议", "A suggestion", "提案"), L("单独一栏，在等你下面，写明依据；不算等你，圆不变橙", "In a group of its own under Needs you, with its reason. Not counted, so the circle stays calm", "「あなた待ち」の下に独立した欄。理由付きで、件数には含めない"), () => go(["two"], { open: "two" })],
     ["circle-conv", L("在对话里", "In a conversation", "会話の中"), L("先说这段对话办到哪，再说别处等你的；两处各数各的", "This conversation first, then what waits elsewhere", "この会話の進み具合、その下にほかの場所"), () => go(["send", "say"], { board: 1 }, { conv: 1 })],
     ["circle-max", L("对话放大", "Conversation enlarged", "会話を拡大"), L("放大了也在同一个圆里", "Still the same circle", "拡大しても同じ丸"), () => go(["send"], { board: 1, max: 1 }, { conv: 1 })],
     ["circle-chat", L("只是聊聊", "Just chatting", "雑談だけ"), L("这段对话没有任务，别处等你的照样找得到", "No task here, yet what waits elsewhere is still found", "タスクがなくても、ほかの待ちは見つかる"), () => go(["say"], {}, { conv: 1 })],

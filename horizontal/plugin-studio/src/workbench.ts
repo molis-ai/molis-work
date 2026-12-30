@@ -83,6 +83,9 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-shown figcaption{color:var(--ink-soft);font-size:14px;line-height:1.7;text-wrap:pretty}
 .as-sketch{display:block;height:280px;border-radius:14px;background:var(--paper);box-shadow:var(--lift-1);overflow:hidden}
 .as-sketch iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
+/* Beside a tool the conversation is a column: the names stand over what the one in view looks like, not beside it. */
+.as-work[data-beside] .as-ways{grid-template-columns:minmax(0,1fr);min-height:0}.as-work[data-beside] .as-names .as-credit{grid-template-columns:minmax(0,1fr);row-gap:1px}.as-work[data-beside] .as-names .as-credit__small{justify-self:start;text-align:start}
+.as-work[data-beside] .as-names .as-name{font-size:20px}.as-work[data-beside] .as-names .as-buttons{margin-inline-start:0}.as-work[data-beside] .as-sketch{height:220px}
 /* What it is, small, at the left of what there is to say of it. */
 .as-row>h2{display:flex;align-items:baseline;justify-content:space-between;gap:9px;margin-bottom:6px;color:var(--muted);font-size:13px;font-weight:400;letter-spacing:.03em}
 .as-work[data-stage=pick]:not([data-beside]) :is(.as-thread,.as-panel){--small:168px}
@@ -145,7 +148,7 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-lead,.as-work[data-stage=make] .as-head>.as-now{font-size:21px}
 .as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work>.as-sash{display:none}
 .as-bar{display:flex;gap:6px;padding-inline-end:48px}.as-bar__talk{flex:1;padding-inline-end:0}.as-bar__tool{padding:0}.as-work[data-beside] .as-sides{display:flex}
-.as-work[data-beside][data-side=tool]>.as-bar{flex-wrap:wrap;row-gap:0}.as-work[data-side=tool] .as-bar__tool{flex:1 1 100%;min-height:36px}
+.as-work[data-beside][data-side=tool]>.as-bar{flex-wrap:wrap;row-gap:0}.as-work[data-side=tool] .as-bar__tool{flex:1 1 100%;min-height:36px;padding-inline:20px 12px}
 .as-work:not([data-side=tool]) .as-bar__tool,.as-work[data-side=tool] .as-turns{display:none}
 .as-shell:has(>.as-work[data-beside]:not([hidden])) .as-more{inset-inline-end:8px}.as-shell:has(>.as-work[data-beside][data-side=tool]:not([hidden])) .as-more{display:none}
 .as-talk{padding-inline:16px}.as-tool{padding-inline:12px}

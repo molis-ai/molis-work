@@ -21,17 +21,19 @@ export function drawingPad(root: HTMLElement, signal: AbortSignal, done: (pictur
     + `<div class="as-buttons">${press("pad-show", t("plugin-builder.page.draw.show"), { variant: "primary", disabled: true })}${press("pad-undo", t("plugin-builder.page.draw.undo"), { disabled: true })}${press("pad-leave", t("plugin-builder.page.draw.leave"))}</div></div>`;
   const hint = root.querySelector<HTMLElement>(".as-pad__hint")!, button = (act: string) => root.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!;
   const settle = () => { const none = !ink.strokes.length; hint.hidden = !none; button("pad-show").disabled = none; button("pad-undo").disabled = none; };
-  // The sheet is as large as it is seen, or a circle drawn on a wide one would reach the assistant as an egg. It keeps that shape when the pane changes.
-  const sheet = root.querySelector("svg")!, { clientWidth: width, clientHeight: height } = sheet, size = { width: width || 600, height: height || 300 };
-  sheet.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
-  sheet.setAttribute("preserveAspectRatio", "none");
-  sheet.style.cssText = `height:auto;aspect-ratio:${size.width}/${size.height}`;
+  // The sheet is measured in what is seen of it, also when the pane changes: a circle drawn on a wide one would else reach the assistant as an egg.
+  const sheet = root.querySelector("svg")!, size = { width: 0, height: 0 };
+  const measure = () => { Object.assign(size, { width: sheet.clientWidth || size.width || 600, height: sheet.clientHeight || size.height || 300 }); sheet.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`); };
+  const seen = new ResizeObserver(measure);
+  measure();
+  seen.observe(sheet);
+  signal.addEventListener("abort", () => seen.disconnect(), { once: true });
   const ink = inkSheet(sheet, signal, settle);
   button("pad-undo").addEventListener("click", event => { event.stopPropagation(); ink.undo(); }, { signal });
   button("pad-leave").addEventListener("click", event => { event.stopPropagation(); void done(null); }, { signal });
   button("pad-show").addEventListener("click", event => {
     event.stopPropagation();
     button("pad-show").disabled = true;
-    void pictureOf(ink.strokes, size).then(done, failed).finally(settle);
+    void pictureOf(ink.strokes, { ...size, width: Math.max(size.width, ...ink.strokes.flatMap(stroke => stroke.filter((_value, index) => index % 2 === 0).map(x => x + 8))) }).then(done, failed).finally(settle);
   }, { signal });
 }

@@ -368,6 +368,8 @@ function studioPage(host: StudioHost): void {
       parts.head.querySelector("[data-pad]")!.replaceChildren();
       await refresh();
     }, () => failed(undefined, t("plugin-builder.page.failed.act")));
+    // The sheet stands above what was pressed for it.
+    parts.talk.scrollTop = 0;
   }
   async function readCode(one: Open, path?: string): Promise<void> {
     const found = await call<{ files: readonly StudioDraftFile[]; text?: string }>("files.read", { build_uuid: one.id, ...(path ? { path } : {}) });

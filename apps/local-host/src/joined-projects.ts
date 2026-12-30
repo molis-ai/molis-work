@@ -31,7 +31,7 @@ export const joinedProjects = (ports: JoinedProjectsPorts): NonNullable<Relation
           // Held while it is read, so that one about to go to sleep is either read or gone, never opened again for this.
           const lifetime = host.observeProjectActivity(reference, hold.signal), signal = AbortSignal.any([lifetime, ...(caller.signal ? [caller.signal] : [])]);
           const there: ActionCallContext = await host.localPersonContext(reference, signal);
-          open.push({ project, client: host.actionClient(reference), caller: { ...there, query_only: true, allowed_effects: ["read"], beforeEffect: caller.beforeEffect } as ActionExecutionContext });
+          open.push({ project, client: host.actionClient(reference), caller: { ...there, query_only: true, allowed_effects: ["read"], beforeEffect: caller.beforeEffect, ...(caller.person_only ? { person_only: true as const } : {}) } as ActionExecutionContext });
         } catch { caller.signal?.throwIfAborted(); refused.push(project); }
       }));
       return await work({ open, asleep, refused, withheld, still: now });

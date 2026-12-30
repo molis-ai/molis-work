@@ -18,6 +18,8 @@ export interface LinkScenePorts {
   order(linked: Linked, first: string): Promise<boolean>;
   unset(linked: Linked): Promise<boolean>;
   pass(linked: Linked): Promise<boolean>;
+  /** Of two things that are used together, the other one goes into the matter that is looked at as well. */
+  join(linked: Linked, on: string): Promise<boolean>;
   /** `on`: the one of the two that is looked at. */
   thing(linked: Linked, on: string): void;
   /** Gone again: another one may be drawn. */
@@ -352,11 +354,11 @@ export function createLinkScene(ports: LinkScenePorts) {
     else if (what === "choose") order(on, true);
     else if (what === "swap") order(otherOf(seen()!, seen()!.a), false);
     else if (what === "thing") ports.thing(linked, on);
-    else if (what === "pass") void answer(() => ports.pass(linked), taken => {
+    else if (what === "pass" || what === "join") void answer(() => what === "join" ? ports.join(linked, on) : ports.pass(linked), taken => {
       const next = ports.linked();
       if (!taken) return;
-      // What was read is said to be settled, and for how long, before it goes.
-      if (next?.passed && next.relation.read) { rearrange(() => { shown = next; }); stays = window.setTimeout(close, STAYS_MS + 700); } else close();
+      // What came of it is said before it goes: how long what was read is settled for, or where the thing is now.
+      if (next?.passed && (next.relation.read || next.relation.habit)) { rearrange(() => { shown = next; }); stays = window.setTimeout(close, STAYS_MS + 700); } else close();
     });
     else if (what === "unset") void answer(() => ports.unset(linked), taken => {
       if (!taken) return;

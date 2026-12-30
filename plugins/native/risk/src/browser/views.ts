@@ -438,7 +438,8 @@ function reviewOutcome(review: RiskReview): string {
     const why = review.problem ? tryUiText(review.problem.text_key, review.problem.text_args) : undefined;
     return `${renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.failed"), ...(why ? { body: why } : {}) })}${open}`;
   }
-  if (!review.result) return review.last_run_at ? `<p class="rk-muted">${esc(globalThis.t.text("risk.review.no-result"))}</p>${open}` : "";
+  // A reply can be visible only to the person in the original conversation.
+  if (!review.result) return open || (review.last_run_at ? `<p class="rk-muted">${esc(globalThis.t.text("risk.review.no-result"))}</p>` : "");
   return `<div class="rk-result" data-rk-result><div class="rk-result__head"><span class="rk-label">${esc(globalThis.t.text("risk.review.result", { when: when(review.result.at) }))}</span>${open}</div>${prose(review.result.text)}</div>`;
 }
 

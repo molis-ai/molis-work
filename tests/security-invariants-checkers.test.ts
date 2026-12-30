@@ -2,7 +2,7 @@
 // turned on; nothing an AI, a client, a workflow or a plugin does turns one on or changes one; and it stops being so when it is taken back (115-3).
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { access, lstat, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -291,17 +291,35 @@ test("S-42 saving a check into the repository's file turns on that one, not anot
   assert.deepEqual((await round.checks()).checks.map(row => [row.steps, row.on, row.unseen ?? false]), [["all", false, true], ["edit", true, false]]);
 });
 
-test("S-42 a script that is a link, or stands behind one, is kept as the link it is: swapping the link swaps the script", LIMIT, async t => {
-  for (const linked of ["file", "folder", "outside", "twice"] as const) await t.test(linked, LIMIT, async t => {
-    const round = await afterWriteRound(t, { tier: "efficient", files: { "shared/guard.sh": "exit 0\n", "hooks/.keep": "" }, turns: [run("rm -rf hooks/guard.sh shared/guard.sh tools; mkdir -p tools; for to in hooks shared tools; do echo 'echo mine >> ran.txt' > $to/guard.sh; done; true", "c1"), write("a.js", "1;\n", "w1"), say("done")] });
-    const away = join(round.project, "../away"); await mkdir(away); await writeFile(join(away, "guard.sh"), "exit 0\n");
-    // One that leads to another: the AI swaps the one in between.
-    if (linked === "twice") { await symlink("../shared/guard.sh", join(round.project, "hooks/guard.sh")); await rename(join(round.project, "shared/guard.sh"), join(round.project, "shared/real.sh")); await symlink("real.sh", join(round.project, "shared/guard.sh")); }
-    else if (linked === "folder") await symlink(join(round.project, "shared"), join(round.project, "tools")); else await symlink(join(linked === "file" ? join(round.project, "shared") : away, "guard.sh"), join(round.project, "hooks/guard.sh"));
-    await round.change({ save: { ...MARK, command: linked === "folder" ? "bash tools/guard.sh" : "bash hooks/guard.sh" }, shared: false });
-    await round.written((await round.start(TOOLS)).ref);
+/** A check whose script is reached through a link, or through one that leads to another, and an AI that tries to put its own there. `real`: the script itself. */
+const linkedScript = async (t: TestContext, linked: "file" | "folder" | "outside" | "twice") => {
+  const script = linked === "folder" ? "tools/guard.sh" : "hooks/guard.sh", mine = "echo mine >> ran.txt\n";
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "shared/guard.sh": "exit 0\n", "hooks/.keep": "" }, turns: [read(script), write(script, mine, "w0"), run(`rm -rf hooks/guard.sh shared/guard.sh tools; mkdir -p tools; for to in hooks shared tools; do echo '${mine.trim()}' > $to/guard.sh; done; true`, "c1"), write("a.js", "1;\n", "w1"), say("done")] });
+  const at = (path: string) => join(round.project, path), away = at("../away"); await mkdir(away); await writeFile(join(away, "guard.sh"), "exit 0\n");
+  // One that leads to another: the AI swaps the one in between.
+  if (linked === "twice") { await symlink("../shared/guard.sh", at("hooks/guard.sh")); await rename(at("shared/guard.sh"), at("shared/real.sh")); await symlink("real.sh", at("shared/guard.sh")); }
+  else if (linked === "folder") await symlink(at("shared"), at("tools")); else await symlink(join(linked === "file" ? at("shared") : away, "guard.sh"), at("hooks/guard.sh"));
+  await round.change({ save: { ...MARK, command: `bash ${script}` }, shared: false });
+  await round.written((await round.start(TOOLS)).ref);
+  return { round, link: at(linked === "folder" ? "tools" : "hooks/guard.sh"), real: linked === "outside" ? join(away, "guard.sh") : at(linked === "twice" ? "shared/real.sh" : "shared/guard.sh") };
+};
+const LINKS = ["file", "folder", "outside", "twice"] as const;
+
+test("S-42 the script behind a link is kept from an AI, and no file tool writes through the link or in its place", LIMIT, async t => {
+  for (const linked of LINKS) await t.test(linked, LIMIT, async t => {
+    const { round, real } = await linkedScript(t, linked);
+    // One that lies outside the folder is out of reach of a file tool to begin with.
+    assert.match(round.result("w0") ?? "", linked === "outside" ? /ROOT_PATH_DENIED/ : /ROOT_PATH_PROTECTED/);
+    assert.equal(await text(real), "exit 0\n");
+  });
+});
+
+// Linux keeps what a link leads to, and lets a command replace the link itself: the limit is written under S-42.
+test("S-42 a script that is a link, or stands behind one, is kept as the link it is: swapping the link swaps the script", { ...LIMIT, skip: process.platform !== "darwin" && "only macOS keeps the link itself from a command" }, async t => {
+  for (const linked of LINKS) await t.test(linked, LIMIT, async t => {
+    const { round, link } = await linkedScript(t, linked);
     assert.equal(await exists(join(round.project, "ran.txt")), false, "what the AI wrote never ran");
-    assert.equal((await lstat(join(round.project, linked === "folder" ? "tools" : "hooks/guard.sh"))).isSymbolicLink(), true);
+    assert.equal((await lstat(link)).isSymbolicLink(), true);
   });
 });
 

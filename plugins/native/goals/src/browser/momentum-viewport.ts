@@ -35,7 +35,7 @@ const isPoint = (value: unknown): value is Point => Boolean(value) && typeof val
 
 const viewportOf = (host: ViewportHost) => host.graphElement()?.querySelector<HTMLElement>("[data-graph-viewport]") ?? null;
 const stageOf = (host: ViewportHost) => host.graphElement()?.querySelector<HTMLElement>("[data-graph-stage]") ?? null;
-const nodesOf = (host: ViewportHost) => [...(stageOf(host)?.querySelectorAll<HTMLElement>("[data-graph-node]") || [])];
+const nodesOf = (host: ViewportHost) => [...(stageOf(host)?.querySelectorAll<HTMLElement>("[data-graph-node]:not([hidden])") || [])];
 const idOf = (node: HTMLElement) => node.dataset.goalId || "";
 const pointOf = (state: ViewportState, node: HTMLElement): Point => state.positions[idOf(node)] || { x: Number(node.dataset.nodeX), y: Number(node.dataset.nodeY) };
 const sizeOf = (host: ViewportHost, node: HTMLElement) => host.isExpanded() && idOf(node) === host.getSelected()
@@ -62,7 +62,7 @@ function drawGoalGraphCanvas(host: ViewportHost, state: ViewportState): void {
     node.toggleAttribute("aria-current", selected);
     if (selected) node.setAttribute("aria-current", "true");
   });
-  const edges = [...world.querySelectorAll<SVGElement>("[data-graph-edge]")];
+  const edges = [...world.querySelectorAll<SVGElement>("[data-graph-edge]:not([hidden])")];
   const upstream = new Set([host.getSelected()]);
   const downstream = new Set([host.getSelected()]);
   const from = (edge: SVGElement) => edge.dataset.edgeFrom || "", to = (edge: SVGElement) => edge.dataset.edgeTo || "";

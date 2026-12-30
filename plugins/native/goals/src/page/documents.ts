@@ -19,6 +19,7 @@ import { createMomentumRenderer } from "../momentum-ui.js";
 import { createStatusRenderer } from "../panel-ui.js";
 import { buildDecisionGroups, countGoalDecisions } from "../decision-ui.js";
 import { buildGoalsNavigationItems } from "../collection-model.js";
+import { goalRelationLabel } from "../view-models.js";
 import { findGoalTreeItem, goalWorkSatisfied, partOfChildViews } from "../tree-ui.js";
 import { createDocumentRenderer } from "../document-ui.js";
 import { createDialogsRenderer } from "../panel-ui.js";
@@ -261,7 +262,12 @@ export interface GoalChromePrimitives {
 export function renderImmersiveGoalHeader(primitives: GoalChromePrimitives): string {
   const { escapeHtml, icon } = primitives;
   const place = uiText.text("goals.workbench-stage.list");
-  return `<header class="goal-node-toolbar"><button class="mw-btn mw-btn--ghost mw-btn--sm goal-node-back" type="button" data-goal-collapse aria-label="${uiText("goals.chrome.back-to", { place })}" title="${uiText("goals.chrome.back-to", { place })}">${icon("chevron-left")}<span data-goal-back-label>${escapeHtml(place)}</span></button><div class="goal-node-end" data-goal-bar-end></div>
+  return `<header class="goal-node-toolbar"><button class="mw-btn mw-btn--ghost mw-btn--sm goal-node-back" type="button" data-goal-collapse aria-label="${uiText("goals.chrome.back-to", { place })}" title="${uiText("goals.chrome.back-to", { place })}">${icon("chevron-left")}<span data-goal-back-label>${escapeHtml(place)}</span></button>
+    <div class="goal-pager" data-goal-pager hidden>
+      <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only" data-goal-previous aria-label="${uiText("goals.reading.previous")}" title="${uiText("goals.reading.previous")}">${icon("chevron-up")}</button>
+      <span class="mw-num" data-goal-position></span>
+      <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only" data-goal-next aria-label="${uiText("goals.reading.next")}" title="${uiText("goals.reading.next")}">${icon("chevron-down")}</button>
+    </div><div class="goal-node-end" data-goal-bar-end></div>
   </header>`;
 }
 
@@ -381,7 +387,14 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
       goal_id: child.goal.goal_id, title: child.goal.title, status_html: renderVisibleGoalStatus(child),
       done: goalWorkSatisfied(child) || child.display_status === "cancelled" || Boolean(child.goal.archived_at),
     }));
-    return { parent: parent ? { goal_id: parent.goal.goal_id, title: parent.goal.title } : null, children };
+    const linked = item.relations.flatMap(relation => {
+      if (relation.state !== "active") return [];
+      const out = relation.from_goal_id === item.goal.goal_id;
+      const target = findGoalTreeItem(view, out ? relation.to_goal_id : relation.from_goal_id);
+      return target ? [{ goal_id: target.goal.goal_id, title: target.goal.title, status_html: renderVisibleGoalStatus(target),
+        relation: goalRelationLabel(relation.type, out ? "out" : "in") ?? relation.type }] : [];
+    });
+    return { linked, parent: parent ? { goal_id: parent.goal.goal_id, title: parent.goal.title } : null, children };
   }
 
   function renderGoalDocument(item: WebGoalView, view: TView, selected: boolean): string {

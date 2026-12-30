@@ -72,7 +72,7 @@ export function mountReviewGroup(card: HTMLElement, { readText, bind, answer, se
       const item = el("li"), label = el("label", "assistant-review-group__item"), tick = el("input");
       tick.type = "checkbox"; tick.checked = !out.has(review.review_id);
       tick.addEventListener("change", () => { if (tick.checked) out.delete(review.review_id); else out.add(review.review_id); paintActions(); });
-      label.append(tick, el("span", "", own || readText("workbench.agent-review.group-nth", { n: index + 1 })));
+      label.append(tick, el("span", "assistant-review-group__name", own || readText("workbench.agent-review.group-nth", { n: index + 1 })));
       const more = el("details"), body = el("div");
       for (const part of content.querySelectorAll(".assistant-card-head,.assistant-card-title,.assistant-card-actions,.assistant-card-hint")) part.remove();
       body.append(content); bind(body, review); more.append(el("summary", "", readText("workbench.agent-review.deck-more-detail")), body);

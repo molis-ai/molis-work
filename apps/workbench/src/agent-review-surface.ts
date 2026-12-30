@@ -211,8 +211,8 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-group > li:hover { background:var(--nav-hover); }
 .agent-review-group__item { display:flex; align-items:flex-start; gap:10px; min-height:32px; padding:5px 0; cursor:pointer; }
 .agent-review-group__item input { flex:none; margin-top:3px; }
-.agent-review-group__item span { min-width:0; overflow-wrap:anywhere; }
-.agent-review-group__item:has(input:not(:checked)) span { color:var(--muted); text-decoration:line-through; }
+.agent-review-group__name { min-width:0; overflow-wrap:anywhere; }
+.agent-review-group__item:has(input:not(:checked)) .agent-review-group__name { color:var(--muted); text-decoration:line-through; }
 .agent-review-group details { padding-left:24px; color:var(--muted); font-size:12px; }
 .agent-review-group summary { cursor:pointer; }
 .agent-review-group__count { margin:-4px 0 0; color:var(--muted); font-size:13px; }
@@ -426,7 +426,7 @@ function renderTogether(rows: readonly AgentReviewRow[], p: AgentReviewPrimitive
   const names = togetherNames(rows, p);
   return `<ul class="agent-review-group" aria-label="${p.escape(uiText.text("workbench.agent-review.group-label"))}">${rows.map((row, index) => {
     const id = p.escape(row.request.review_id);
-    return `<li><label class="agent-review-group__item"><input type="checkbox" checked data-deck-member="${id}" data-deck-member-version="${p.escape(row.request.reference.version)}" data-deck-key="member:${id}"><span>${names[index]}</span></label>
+    return `<li><label class="agent-review-group__item"><input type="checkbox" checked data-deck-member="${id}" data-deck-member-version="${p.escape(row.request.reference.version)}" data-deck-key="member:${id}"><span class="agent-review-group__name">${names[index]}</span></label>
       <details data-review-detail="member:${id}"><summary>${p.escape(uiText.text("workbench.agent-review.deck-more-detail"))}</summary>${renderAgentReviewDocument(row.request.document, p, undefined, { headed: true })}</details></li>`;
   }).join("")}</ul><p class="agent-review-group__count" data-deck-group-count role="status" hidden></p>`;
 }

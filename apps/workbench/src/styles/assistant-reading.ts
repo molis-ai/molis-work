@@ -44,8 +44,8 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     & .assistant-review-group { display:grid; gap:2px; margin:0; padding:0; list-style:none; font-size:13px; line-height:1.55 }
     & .assistant-review-group__item { display:flex; align-items:flex-start; gap:10px; min-height:30px; padding:4px 0; cursor:pointer }
     & .assistant-review-group__item > input { flex:none; margin-top:3px }
-    & .assistant-review-group__item > span { min-width:0; overflow-wrap:anywhere }
-    & .assistant-review-group__item:has(input:not(:checked)) > span { color:var(--muted); text-decoration:line-through }
+    & .assistant-review-group__name { min-width:0; overflow-wrap:anywhere }
+    & .assistant-review-group__item:has(input:not(:checked)) .assistant-review-group__name { color:var(--muted); text-decoration:line-through }
     & .assistant-review-group details { padding-left:24px; color:var(--muted); font-size:12px }
     & .assistant-review-group summary { cursor:pointer }
     & .assistant-card-actions > .mw-btn, & .mw-ix-question .mw-btn--primary { min-height:var(--compact-h); padding-inline:10px }

@@ -264,7 +264,7 @@ test("scenario adoption and the person's permissions keep human actions out of t
   const home = await openTestHome(t);
   const project = await home.createProject("Scenario and delegation", []);
   const grants = new Map<string, string>();
-  const declaration = [blueprintActions.draftRead, blueprintActions.draftSave];
+  const declaration = [blueprintActions.draftRead, blueprintActions.draftSave, blueprintActions.draftRestore];
   const providers = new Set<string>([BLUEPRINTS_PROVIDER_ID, AGENT_AUTHORIZATIONS_PROVIDER_ID]);
   const expected = declaration.map(entry => entry.capability_id).sort();
   const query = new URLSearchParams({ project: project.project_id, q: "修改授权" });

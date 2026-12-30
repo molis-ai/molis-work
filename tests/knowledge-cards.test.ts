@@ -670,6 +670,8 @@ test("bringing a project's sources current looks nothing up: one reading of the 
   read = 0;
   await f.search.query({ ...access, client }, { query: "试用", scope: "project", limit: 1 });
   assert.equal(read, 2);
+});
+
 test("one pass over the catalog checks its sources' authority once however many pieces there are, and writes no card once it is withdrawn", async t => {
   const f = await fixture(t); await f.indexAll();
   let current = true, checks = 0;

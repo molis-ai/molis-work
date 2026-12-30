@@ -33,7 +33,7 @@ const asked = (id: string, over: Partial<AgentReviewRequest> = {}): AgentReviewR
   reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: PLUGIN, install_id: PLUGIN }, id, version: "1" },
   run: { runtime_id: "prologue", session_id: "session-1", run_id: "run-1" }, requested_at: new Date().toISOString(), ...over } as AgentReviewRequest);
 
-const shown = (home: string, queue: AgentReviewQueue) => personNotifications(home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; }).items;
+const shown = (home: string, queue: AgentReviewQueue) => personNotifications(home, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; }).items;
 
 function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "notification-sources-"));
@@ -240,14 +240,14 @@ test("what a plugin said is not shown while it is turned off in that project, or
     for (const { project_id } of [project, other]) notices.say({ plugin_id: todo, install_id: todo, partition_id: project_id }, { channel_id: "nudge", recommended: "gentle" }, { text: { literal: project_id }, open: { surface: todo, id: "1", project_id } }, "one");
     notices.raise("done", project.project_id, { text: { literal: "platform" } }, "one");
   });
-  const texts = () => personNotifications(home.home, null, () => ({})).items.map(one => (one.text as { literal: string }).literal).sort();
+  const texts = () => personNotifications(home.home, () => ({})).items.map(one => (one.text as { literal: string }).literal).sort();
   const path = `/api/settings/projects/${project.project_id}/plugins`, change = async () => ({ plugin_id: todo, expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const all = [project.project_id, other.project_id, "platform"].sort();
   assert.deepEqual(texts(), all);
   // A page has no dictionary of the plugin's: its sentence is read before it gets there, in the reader's language.
   withPersonNotices(home.home, true, notices => { notices.say({ plugin_id: todo, install_id: todo, partition_id: project.project_id }, { channel_id: "nudge", recommended: "gentle" },
     { text: { literal: project.project_id }, detail: { owner: todo, key: "todo.notification.nudge-who", args: [{ name: "who", kind: "text", text: "场地方" }] }, open: { surface: todo, id: "1", project_id: project.project_id } }, "one"); });
-  const details = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => personNotifications(home.home, null, () => ({})).items.flatMap(one => one.detail ?? []));
+  const details = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => personNotifications(home.home, () => ({})).items.flatMap(one => one.detail ?? []));
   assert.deepEqual([details("zh"), details("en"), details("ja")], [[{ literal: "等待 场地方 回复的事项已到跟进日期" }], [{ literal: "Still waiting on 场地方 — it’s time to follow up" }], [{ literal: "场地方 からの返信待ちがフォローアップ日になりました" }]]);
   await home.web.delete(path, await change());
   assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "only there, and what the platform said stands");

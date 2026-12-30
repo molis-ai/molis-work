@@ -244,7 +244,7 @@ export function notificationSettings(home: string, pages: NotificationSettings["
 export interface NotificationsHttpPorts extends Entry {
   readonly host: HostActionClients & HostAuthorizationAccess & HostHomeParts & HostProjects;
   readonly assertAccountCurrent?: () => void;
-  /** What counts now, with no page in front. */
+  /** What counts now. */
   readonly current: () => Promise<PersonNotifications>;
 }
 

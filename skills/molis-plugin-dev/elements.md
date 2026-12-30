@@ -24,7 +24,22 @@ Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/plat
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
   - **Lazy frame mounting** (`C-10`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
 - **Public web access (`materials:fetch`)**: Once the person consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
-- **Partition database**: Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). For an action with a `request_id`, do the work in `tx.requests.once({ operation, key, input }, make)` (or `madeOnce` from the SDK for something with an id): a repeated request gets what the first one made, another use of the id is refused, and you keep no table of requests. Never touch foreign tables or attempt cross-DB transactions.
+- **Partition database**: Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema, see [keeping data over a change](#keeping-data-over-a-change)). For an action with a `request_id`, do the work in `tx.requests.once({ operation, key, input }, make)` (or `madeOnce` from the SDK for something with an id): a repeated request gets what the first one made, another use of the id is refused, and you keep no table of requests. Never touch foreign tables or attempt cross-DB transactions.
+
+### Keeping data over a change
+
+A new version of a plugin opens the database the version before it filled. The platform creates the tables that are missing and leaves the ones that are there as they are, and the plugin's own statements are `SELECT`, `INSERT`, `UPDATE` and `DELETE`. Nobody adds a column, so a changed `CREATE TABLE` of a table that is there does nothing on the person's data and works only on an empty database.
+
+- **One more thing to keep**: leave the table alone and put it in a table of its own, by the entry's id. What was kept before has no row there, so say what that means as you read.
+
+  ```sql
+  CREATE TABLE IF NOT EXISTS entry_payers (entry_id TEXT PRIMARY KEY, paid_by TEXT NOT NULL)
+  -- SELECT e.*, COALESCE(p.paid_by, 'me') AS paid_by FROM entries e LEFT JOIN entry_payers p ON p.entry_id = e.id
+  ```
+- **A table that has to look different**: declare it under a new name beside the old one, and fill it in `start` with `INSERT OR IGNORE INTO entries_2 (…) SELECT … FROM entries`, so that starting again adds nothing twice.
+- Never write to or drop what an earlier version kept to make room for the change.
+
+In Plugin Studio, `plugin_builder.sandbox.test` tries this for you once the person has the plugin installed: `replaces` says whether the new version still reads and writes on what the installed one keeps.
 
 ## Side views
 
@@ -184,7 +199,7 @@ Pending operations, receipts, person-authored input provenance, and read-only pr
 
 ## Platform services and `system.*` actions
 
-`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. Studio's isolated test sandbox provides `storage`, `interaction` and `retrieval`. It adds `ui` when `ui:register` is granted and `database` when the Manifest declares `databases.partition`. Installed services depend on the Manifest and granted permissions.
+`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. Studio's isolated test sandbox provides `storage`, `interaction`, `retrieval`, `actions`, `notifications` and `due`. It adds `ui` when `ui:register` is granted, `database` when the Manifest declares `databases.partition` and `model` when it declares `model:read` or `model:invoke`. Notices and due entries are only kept there: nobody is told and no time comes. Any other service is there once the plugin is installed. Installed services depend on the Manifest and granted permissions.
 
 | Group | `PluginHostServices` fields |
 | --- | --- |

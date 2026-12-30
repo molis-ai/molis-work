@@ -91,6 +91,8 @@ export interface AgentHostCompositionOptions {
   prologue?: Omit<PrologueNodeAdapterOptions, "app" | "permissions"> & { permissions?: UnifiedPermissionService };
   /** The composition's own: the plugins given what comes of a conversation (`answeredPlugins`). */
   answered?(runtimeId: string, sessionId: string): Promise<ReadonlySet<string>>;
+  /** The composition's own: work a round's action started that goes on by itself stands on that conversation's board (`PluginDispatches.followJob`). */
+  followJob?(caller: HostPluginCaller, sessionId: string, view: ActionView, output: unknown, assertCurrent: () => void): Promise<void>;
 }
 
 /** Whether the call still counts: asked before each write, and in the tick it is made in. */
@@ -160,7 +162,9 @@ export interface AgentHostComposition {
  * Its capability matrix stays read-only until effect approval is connected.
  */
 export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostComposition {
-  const options: AgentHostCompositionOptions = { ...given, answered: (runtimeId, sessionId) => answeredPlugins({ homeDirectory: home, agentHost }, runtimeId, sessionId) };
+  const options: AgentHostCompositionOptions = { ...given, answered: (runtimeId, sessionId) => answeredPlugins({ homeDirectory: home, agentHost }, runtimeId, sessionId),
+    // The change is made whatever becomes of this: the board then has no line for it, as before.
+    followJob: async (caller, session_id, ...started) => { await agentHost.dispatches(ownerOf(caller))?.followJob(session_id, ...started).catch(error => { hostLog.warn("agent-host", "job_not_followed", error, { plugin_id: caller.plugin_id }); }); } };
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "Agent Host requires the permissions service", { text_key: "common.error.unavailable" });
   const home = options.homeDirectory ?? resolveConfiguredHome();

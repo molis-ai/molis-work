@@ -36,7 +36,7 @@ import { bindSash, createDrag } from "./tab-workspace-drag.js";
 import { createMenus, placeLayoutMenu } from "./tab-workspace-menus.js";
 import { createPanes } from "./tab-workspace-panes.js";
 import { bindPlaceShortcuts, createPlaces } from "./tab-workspace-places.js";
-import { createOpenings } from "./tab-workspace-plugins.js";
+import { createOpenings, opensInPersonalSpace } from "./tab-workspace-plugins.js";
 import { createStrip } from "./tab-workspace-strip.js";
 
 export { placeLayoutMenu };
@@ -136,6 +136,7 @@ function restoreWorkspaceLayout(
     dropParams("openPlugin", "openItem", "openTitle", "openView", "openAt");
   }
   const requestedRecord = paneParams.get("openRecord");
+  if (requestedPlugin && !requestedItem && !requestedRecord && opensInPersonalSpace(requestedPlugin, "address")) requestedPlugin = null;
   if (requestedPlugin && !requestedItem && !requestedRecord && placeOf(requestedPlugin)) {
     if (requestedPlugin === "home" || offeredPlugin(requestedPlugin)) {
       workspace.column = "main";
@@ -379,6 +380,7 @@ function bindWorkspaceRuntimeEvents(
       workspace.directory = readClientPluginDirectory((event as CustomEvent).detail.next);
     refreshPluginTitles();
     workspace.clones.dropRemovedTemplates((event as CustomEvent).detail?.gone);
+    for (const surface of (event as CustomEvent).detail?.replaced ?? []) workspace.clones.surfaceTemplates.delete(surface);
     workspace.clones.captureSurfaceTemplates();
     workspace.panes.apply();
   });

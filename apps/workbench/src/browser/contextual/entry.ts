@@ -47,8 +47,8 @@ function listenToCarryKey(bus: Bus, bar: Bar, landing: Landing, ports: CarryPort
 
 /** What a tab or a row stands for, or several picked together: of a surface that opens several kinds, its owner is asked which each one is. Null for what is no object. */
 const objectOf = (route: ContextHost["route"], known: KnownSurfaces, { plugin, more = [], ...row }: CarriedItem) => known().then(async all => {
-  const one = async ({ id, title }: CarriedRow) => {
-    const found = all[plugin] ?? (await molisWorkRequest<{ object: KnownSurface | null }>(route("/api/contextual/object"), { body: { surface: plugin, id } })).object;
+  const one = async ({ id, title, kind }: CarriedRow) => {
+    const found = !kind && all[plugin] || (await molisWorkRequest<{ object: KnownSurface | null }>(route("/api/contextual/object"), { body: { surface: plugin, id, ...(kind ? { kind } : {}) } })).object;
     // A tab or a row of the 成果库 goes by the version's address, an object by its id.
     return found && focusFor({ plugin_id: found.plugin_id, object: { kind: found.kind, id: found.kind === ARTIFACT_SUBJECT_KIND ? id.split("/").at(-1)! : id, title } });
   };

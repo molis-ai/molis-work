@@ -128,6 +128,12 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         }
         await round.settle(); return;
       }
+      case "scroll": {
+        const { x, y, dx, dy } = action;
+        // Whatever scrolls under that point does, in the page or in a frame of it, as it does under the person's own wheel.
+        await session.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy }, () => { round.mark(readWorkbenchText("workbench.browser.step.scroll", undefined, textArgs({ origin })), null); sent(); });
+        await round.settle(); return;
+      }
       case "wait":
         round.mark(readWorkbenchText("workbench.browser.step.wait", undefined, textArgs({ seconds: String(Math.round(Math.min(action.ms, 10_000) / 100) / 10) })), null);
         await wait(session, Math.max(0, Math.min(action.ms, 10_000))); return;

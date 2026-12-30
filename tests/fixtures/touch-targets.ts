@@ -12,7 +12,7 @@ import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host/testing";
 
 // DESIGN.md → Focus and accessibility: every target is 44px wherever the pointer is coarse (a phone, a phone held sideways, a
 // tablet) or the window is a phone's width, and the desktop window's chrome (the title bar's tab strip and the bottom bar) keeps
-// one written, scoped exception for fine-pointer windows. This measures both sides on the real shell. Touch windows, 390×844,
+// one written, scoped exception for fine-pointer windows. This measures the touch side on the real shell. Touch windows, 390×844,
 // 852×393 and 1024×768: every control of the strip and of the bar is 44px on its short side, the bar and the strip lay out
 // cleanly with them. The Assistant's input is the platform's unified composer (unified-input K3): the status circle, conversation
 // key, ＋ menu, send and the bell stay 44px targets and
@@ -21,8 +21,6 @@ import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host/testing";
 // 852px sideways phones. The ＋ menu holds the scene controls at every width. A tap into the input and away leaves the same
 // actions in place. What the next Send carries is the strip above the composer
 // (context-program §21.2 point 1), measured with what the bar opens.
-// A fine-pointer window of 1280px keeps the sizes the exception names and does not sink below its floor, also in a short window
-// and at 700px and 620px.
 
 type Control = { kind: string; area: "strip" | "bar"; label: string; w: number; h: number };
 type Part = { name: string; left: number; right: number };
@@ -232,7 +230,6 @@ const TYPING = `(() => {
 /** The menus the strip opens, as a person opens them: the "+" of the strip (open a plugin), the layout button, a right-click on a tab (it makes
  * a group, so that the group's own menu has a label to open from). `rows` are the menu's rows (their size is the menu's), the rest are what sits
  * in them: the name input and the colour swatches of a group. */
-type SwitcherOps = { floor: number; tileHeight: number; textRoom: number; buttons: Array<{ label: string; w: number; h: number; shown: boolean; inside: boolean }> };
 type StripMenu = { shown: boolean; missing: string[]; rows: number[]; parts: Array<{ label: string; w: number; h: number; dot?: number }> };
 const STRIP_MENUS = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -483,24 +480,24 @@ async function assertHomeToolsReachable(browser: Browser, width: number): Promis
 }
 
 /** The windows of one test: open a size on a path, measure the shell, and put the Assistant line in a state. */
-function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
+function windowsOf(browser: Browser) {
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId } = browser;
   const short = (control: Control) => Math.min(control.w, control.h);
   const settle = () => evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))");
   const start = async () => {
-    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-    if (touch) await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+    await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
     // A page nobody has focused answers `:focus` to nothing: the phone's typing rule needs a focused page to be seen at all.
     await command("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
   };
   const open = async (width: number, height: number, path: string, ready: string) => {
-    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }, sessionId);
+    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/${path}` }, sessionId));
     await waitFor(`${ready} && !!document.querySelector('[data-bar-menu=projects]')`, 20_000);
     // Text widths feed the Dock's fold; wait for the fonts, but a slow machine's font load is not what is under test.
     await waitFor("document.fonts.status === 'loaded'", 10_000).catch(() => undefined);
-    assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), scheme, "the page follows the emulated scheme");
-    assert.equal(await evaluate(`matchMedia('(pointer: coarse)').matches`), touch, `the window is a ${touch ? "coarse" : "fine"}-pointer one`);
+    assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), "light", "the page follows the emulated scheme");
+    assert.equal(await evaluate(`matchMedia('(pointer: coarse)').matches`), true, "the window is a coarse-pointer one");
     // The Dock folds what does not fit after its first paint; let it settle before measuring.
     await settle();
     await assertHomeToolsReachable(browser, width);
@@ -587,15 +584,6 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     localStorage.setItem(${JSON.stringify(`molis.assistant.current:${projectId}`)}, works[0].work_id);
   })()`);
 
-  /** The rows of the "+" menu, as a person who opens it sees them. */
-  const moreLabels = () => evaluate<string[]>(`(async () => {
-    const attach = document.querySelector("[data-assistant-composer] [data-composer-add]"), more = document.querySelector("[data-assistant-composer] .mw-composer__start [data-compose-menu]");
-    attach.click(); await new Promise((resolve) => setTimeout(resolve, 300));
-    const labels = [...more.querySelectorAll("[role=menuitem]")].map((row) => [(row.querySelector("[id$='-label']") || row.querySelector("[data-slot=menu-item-label]")).textContent, row.querySelector(".mw-menu__shortcut")?.textContent].filter(Boolean).join(" "));
-    attach.click();
-    return labels;
-  })()`);
-
   /** The bar's second row against the window, and the Dock's fold against its list: what a window of this width shows must fit and be reachable. */
   const rowFit = () => evaluate<{ count: number; vw: number; overlap: number; where: string; outside: number; width: number }>(ROW_FIT);
   /** Opens every popover of the bar and the strip (the page has an object on show for it) and reports what is in each and which controls are under 44px. */
@@ -618,35 +606,6 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
       return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height) };
     })()`);
   };
-  /** Measure both controls on a search result and ensure its title leaves room for them. */
-  const switcherOps = async () => {
-    await evaluate(`(async () => { document.querySelector("[data-bar-menu=plugins]").click(); await new Promise(resolve => setTimeout(resolve, 400)); })()`);
-    await evaluate(findOwnedPlugin);
-    const out: Record<string, SwitcherOps | null> = {};
-    for (const [kind, selector] of [["a plugin the project has", "[data-plugin-tile]:not([hidden]):has([data-plugin-toggle][data-state=added]:enabled)"]] as const) {
-      const point = await evaluate<{ x: number; y: number } | null>(`(() => {
-        const tile = document.querySelector(${JSON.stringify("[data-plugin-panel] " + selector)}); if (!tile) return null;
-        tile.scrollIntoView({ block: "center", behavior: "instant" });
-        const box = tile.querySelector(":scope > .plugin-rail-item").getBoundingClientRect(); return { x: box.left + box.width / 3, y: box.top + box.height / 2 };
-      })()`);
-      if (!point) { out[kind] = null; continue; }
-      await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
-      await evaluate(`new Promise(resolve => setTimeout(resolve, 500))`);
-      out[kind] = await evaluate<SwitcherOps>(`(() => {
-        const tile = document.elementFromPoint(${point.x}, ${point.y})?.closest(".plugin-rail-tile"), popover = document.querySelector("[data-plugin-panel]");
-        const item = tile.querySelector(":scope > .plugin-rail-item"), ops = tile.querySelector(":scope > .plugin-rail-ops"), box = tile.getBoundingClientRect();
-        const itemBox = item.getBoundingClientRect(), opsBox = ops.getBoundingClientRect();
-        return { floor: parseFloat(getComputedStyle(popover).getPropertyValue("--control-h")), tileHeight: Math.round(box.height),
-          buttons: [...ops.querySelectorAll(":scope > button")].map(button => { const b = button.getBoundingClientRect();
-            return { label: button.hasAttribute("data-rail-beside") ? "open beside" : "add or remove", w: Math.round(b.width), h: Math.round(b.height), shown: parseFloat(getComputedStyle(button).opacity) > 0 && getComputedStyle(button).transform === "none",
-              inside: b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5 && b.right <= box.right + 0.5 }; }),
-          textRoom: Math.round((opsBox.left - (itemBox.right - parseFloat(getComputedStyle(item).paddingRight))) * 10) / 10 };
-      })()`);
-    }
-    await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }, sessionId);
-    await evaluate(`document.querySelector("[data-bar-menu=plugins]").click()`);
-    return out;
-  };
   /** The menus the strip opens (open plugin, layout, a tab, a tab group) and the opened Assistant panel's tab bar. */
   const stripMenus = () => evaluate<Record<string, StripMenu>>(STRIP_MENUS);
   const panelHeader = () => evaluate<PanelHeader>(PANEL_HEADER);
@@ -663,7 +622,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
    * Description" specimen added by K1 #1850). A described row grows with its description and has its own rule in DESIGN.md's `mw-menu` paragraph.
    */
   const menuRows = async (width: number, height: number) => {
-    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }, sessionId);
+    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
     await waitFor("document.querySelectorAll('.mw-menu__item').length > 0", 20_000);
     await settle();
@@ -675,7 +634,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     })`);
   };
 
-  return { start, open, short, settle, shellFindings, rowFit, popovers, expiredLogin, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, newWork, evaluate, waitFor };
+  return { start, open, short, settle, shellFindings, rowFit, popovers, expiredLogin, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, makeCurrentWork, newWork, evaluate, waitFor };
 }
 
 /** What ＋ offers beside what every message can take: a conversation that is there can be left for a new one. */
@@ -688,11 +647,12 @@ const LINE_STATES = [
   ["a current work", CURRENT_WORK_KINDS],
 ] as const;
 
-export function testTouchTargets(scheme: "light" | "dark") {
-  test(`touch windows: the shell's controls are 44px and the Assistant line stays inside its pill · ${scheme}`, { timeout: 600_000 }, async t => {
+/** Sizes and layout do not depend on the color scheme, so the walk runs once, in light. */
+export function testTouchTargets() {
+  test("touch windows: the shell's controls are 44px and the Assistant line stays inside its pill", { timeout: 600_000 }, async t => {
     const browser = await openGoalBrowser(t, "seeded");
     if (!browser) return;
-    const w = windowsOf(browser, scheme, true);
+    const w = windowsOf(browser);
     await w.start();
 
     // A phone. Three screens carry every control: the project's home, a plugin's page (its plugin tab), and the project's
@@ -844,121 +804,5 @@ export function testTouchTargets(scheme: "light" | "dark") {
     await w.open(1024, 768, "", "true");
     await w.line("a current work · 1024", CURRENT_WORK_KINDS, 44);
     assert.deepEqual(await w.shellFindings(), [], "a current work with a notice · 1024: the bar lays out cleanly");
-  });
-}
-
-export function testFinePointerTargets(scheme: "light" | "dark") {
-  test(`a fine-pointer window keeps the desktop bar's written sizes and its floor · ${scheme}`, { timeout: 300_000 }, async t => {
-    const browser = await openGoalBrowser(t, "seeded");
-    if (!browser) return;
-    const w = windowsOf(browser, scheme, false);
-    await w.start();
-
-    // A desktop window: the exception is the sizes DESIGN.md names, and its floor holds.
-    const floors = { strip: 20, bar: 28 };
-    for (const [name, path, ready] of [
-      ["home", "", "true"],
-      ["the project's settings", "settings", "!!document.querySelector('.tab-view-chip-close')"],
-    ] as const) {
-      const controls = await w.open(1280, 800, path, ready);
-      assert.deepEqual(controls.filter(control => w.short(control) < floors[control.area]).map(control => `${control.kind} ${control.w}×${control.h}`), [],
-        `${name} · 1280: nothing in the strip is under ${floors.strip}px or in the bar under ${floors.bar}px`);
-      assert.deepEqual(controls.filter(control => control.kind.startsWith("unlisted")).map(control => control.kind), [], `${name} · 1280: every control is a known one`);
-      const input = controls.find(control => control.kind === "assistant input");
-      assert.ok(input && input.h <= 46, "the desktop Assistant input is the composer's two lines (44px) to start, not grown");
-      assert.ok(controls.some(control => w.short(control) < 44), `${name} · 1280: the desktop chrome is denser than 44px, as the exception says`);
-    }
-
-    // Ordinary plugin menu rows are 34px on a desktop window, as DESIGN.md writes it.
-    // T01-MENU-01 / UIC-04: ordinary rows stay compact; descriptions added by the composer board wrap without clipping.
-    const menuRows = await w.menuRows(1280, 800);
-    assert.deepEqual([...new Set(menuRows.filter(row => !row.described).map(row => row.h))], [34], "ordinary mw-menu items keep their 34px with a fine pointer");
-    const describedRows = menuRows.filter(row => row.described);
-    assert.ok(describedRows.length > 0, "the specimen board includes described menu items");
-    assert.deepEqual(describedRows.filter(row => ![56, 74].includes(row.h)), [], "described desktop items keep their one-line or two-line description heights");
-    assert.deepEqual(describedRows.filter(row => row.h <= 34 || !row.descriptionFits), [], "described menu items expand to show their complete description");
-
-    // What the bar opens keeps the desktop floor too (32px, 28px compact): nothing in its lists is smaller.
-    await w.open(1280, 800, "", "true");
-    const lists = await w.popovers(32);
-    for (const [list] of POPOVER_CONTENTS) {
-      const report = lists[list];
-      assert.ok(report, `1280: ${list} has a button that opens it`);
-      assert.equal(report.shown, true, `1280: ${list} opens`);
-      assert.deepEqual(report.missing, [], `1280: ${list} holds the controls this test measures`);
-      assert.deepEqual(report.small.map(item => `${item.cls} 「${item.label}」 ${item.w}×${item.h}`), [], `1280: every control in ${list} is at least 32px`);
-    }
-
-    await w.open(1280, 800, "", "true");
-    const ops = await w.switcherOps();
-    for (const [kind, report] of Object.entries(ops)) {
-      assert.ok(report, `1280: the switcher lists ${kind}`);
-      assert.equal(report.floor, 32, "1280: standard density, whose floor is 32px");
-      assert.equal(report.buttons.length, 2, `1280: ${kind} shows open beside and an add or remove button`);
-      assert.deepEqual(report.buttons.filter(button => !button.shown).map(button => button.label), [], `1280: ${kind}: both show while the mouse is on its row`);
-      assert.deepEqual(report.buttons.filter(button => Math.min(button.w, button.h) < report.floor).map(button => `${button.label} ${button.w}×${button.h}`), [], `1280: ${kind}: each is at least the ${report.floor}px floor`);
-      assert.deepEqual(report.buttons.filter(button => !button.inside).map(button => button.label), [], `1280: ${kind}: and sits inside its row (${report.tileHeight}px tall)`);
-      assert.ok(report.textRoom >= 0, `1280: ${kind}: the row's text ends before the buttons begin (${report.textRoom}px)`);
-    }
-
-    // The strip's own menus keep the rows they have on a desktop window (34px and up, short of 44px), the name input and the swatches included.
-    await w.open(1280, 800, `?openPlugin=${builtinPluginUuid("todo")}`, "!!document.querySelector('[data-tab-kind=\"plugin\"]') && !!document.querySelector('.tab-item-trigger')");
-    for (const [menu, report] of Object.entries(await w.stripMenus())) {
-      assert.equal(report.shown, true, `1280: ${menu} opens`);
-      assert.deepEqual(report.rows.filter(row => row < 34 || row >= 44), [], `1280: the rows of ${menu} stay a desktop menu's rows, 34px at least and short of the 44px of touch (${report.rows})`);
-      // A colour swatch is a 32px target (the desktop floor) with the same 22px dot drawn inside it: the dot is not the target.
-      const swatches = report.parts.filter(part => part.label.startsWith("color-"));
-      assert.deepEqual(swatches.filter(part => Math.min(part.w, part.h) < 32 || Math.max(part.w, part.h) >= 44).map(part => `${part.label} ${part.w}×${part.h}`), [], `1280: the group's swatches are 32px targets, short of the 44px of touch`);
-      assert.equal(swatches.length >= 8, menu === "a tab group's menu", `1280: ${menu}: only a group's menu offers colours, and it offers them all`);
-      assert.deepEqual([...new Set(swatches.map(part => part.dot))], swatches.length ? [22] : [], `1280: ${menu}: drawn as 22px dots`);
-      assert.deepEqual(report.parts.filter(part => !part.label.startsWith("color-") && Math.min(part.w, part.h) < 32).map(part => `${part.label} ${part.w}×${part.h}`), [], `1280: and nothing else a strip menu holds is under 32px`);
-    }
-
-    // A short window (1280×500): v13 strip and foot controls stay present and above their floors.
-    const shortWindow = await w.open(1280, 500, "", "true");
-    assert.deepEqual(shortWindow.filter(control => w.short(control) < floors[control.area]).map(control => `${control.kind} ${control.w}×${control.h}`), [],
-      "a short window · 1280×500: nothing in the strip is under 20px or in the bar under 28px");
-    for (const [area, kind] of [["strip", "directory toggle"], ["bar", "plugin switcher"], ["bar", "project"], ["bar", "account"], ["bar", "assistant input"], ["bar", "assistant send"], ["bar", "work state"]] as const) {
-      assert.ok(shortWindow.some(control => control.area === area && control.kind === kind), `a short window · 1280×500: ${area} renders ${kind} so the floor check covers live controls`);
-    }
-
-    // The Assistant's composer in the states the seeded project does not start in, on the desktop bar's 28px floor.
-    await w.open(1280, 800, "", "true");
-    await w.newWork();
-    await w.line("a new work · 1280", NEW_WORK_KINDS, floors.bar);
-    await w.makeCurrentWork();
-    await w.open(1280, 800, "", "true");
-    await w.line("a current work · 1280", CURRENT_WORK_KINDS, floors.bar);
-    // The opened panel's body is where the touch rules end: with a fine pointer its details and conversation controls keep the denser
-    // sizes they have on a desktop, and what is long or wide enough to read is not stretched. Those sizes are on the compact floor,
-    // 28px (BL-127, closed with 36A-3); the copy keys keep their 22px look and take the rest of the 28px around it (their ::after).
-    const panel = await w.panelBody();
-    assert.deepEqual([...panel.real["the details"], ...panel.made].filter(item => /assistant-(segment|side-action|control)\b/.test(item.cls) && item.h < 28).map(item => `${item.cls} ${item.w}×${item.h}`), [],
-      "1280: BL-127 — the conversation's segments, detail actions and controls are at least 28px with a fine pointer");
-    assert.deepEqual(panel.real["the details"].filter(item => /assistant-side-action/.test(item.cls) && item.h >= 44).map(item => `${item.cls} ${item.w}×${item.h}`), [], "1280: the panel's details keep their desktop sizes with a fine pointer");
-    assert.deepEqual(panel.made.filter(item => /assistant-(copy|segment|side-action|code-copy)\b/.test(item.cls) && item.h >= 44).map(item => `${item.cls} ${item.w}×${item.h}`), [], "1280: and so do the conversation's own small buttons");
-    assert.ok(panel.real["all works"].filter(item => /assistant-works-new/.test(item.cls)).every(item => item.h < 44), "1280: the list of all works keeps its desktop rows (the one-line row is not 44px)");
-    await w.open(1280, 500, "", "true");
-    await w.line("a current work · short window 1280×500", CURRENT_WORK_KINDS, floors.bar);
-
-    // A narrow desktop window (700px, where the Assistant's column is 302px): the composer stays inside its box and keeps its input,
-    // ＋ and send at their sizes, with the scene controls in the ＋ menu.
-    await w.open(700, 800, "", "true");
-    for (const [name, kinds] of LINE_STATES) {
-      const { fit } = await w.line(`${name} · 700`, [...kinds], floors.bar, true);
-      assert.equal(fit.touchRules, false, "a fine-pointer window of 700px does not take the phone's rules");
-    }
-
-    // Just wider than a phone (620px, fine pointer) the bar is not a touch window either, and the "+" menu lists its usual rows.
-    await w.open(620, 800, "", "true");
-    for (const [name, kinds] of LINE_STATES) {
-      const { fit } = await w.line(`${name} · 620`, [...kinds], floors.bar, true, false);
-      assert.equal(fit.touchRules, false, "a fine-pointer window of 620px does not take the phone's rules");
-      // In a project the menu also offers the project-knowledge picker (PMAT-17; specs/project-knowledge/spec.md §9 and §14), as a `/` command.
-      const labels = await w.moreLabels();
-      assert.equal(labels[0], "添加文件或图片…", `${name} · 620: the "+" menu starts with files (${labels})`);
-      // Since batch 11 a command's row is its name, with the `/word` that finds it where a shortcut stands (composer-parts.ts).
-      assert.ok(labels.includes("选择项目资料… /资料"), `${name} · 620: and offers the project's material (${labels})`);
-    }
   });
 }

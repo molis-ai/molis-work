@@ -1,5 +1,5 @@
 import { settingsPath } from "../settings/assets.js";
-import { offeredBundle, PACKAGE_INSTALL_UNAVAILABLE, type pagePackageInstall as install } from "./package-install.js";
+import { offeredPackage, PACKAGE_INSTALL_UNAVAILABLE, type pagePackageInstall as install } from "./package-install.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { PackageInstallDown, PackageInstallUp } from "./types.js";
 
@@ -30,7 +30,7 @@ export const pagePackageInstall: typeof install = (...args) => {
     if (!scope.alive || !message || !isSafePositiveId(message.id)) return;
     if (receive) return receive(message);
     if (message.type === "package-install-open") {
-      if (!scope.visible || pending?.id === message.id || !offeredBundle(message)) return refuse(message.id);
+      if (!scope.visible || pending?.id === message.id || !offeredPackage(message)) return refuse(message.id);
       if (pending) refuse(pending.id, "AbortError");
       pending = message;
       layout = undefined;

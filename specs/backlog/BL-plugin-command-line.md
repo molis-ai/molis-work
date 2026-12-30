@@ -4,7 +4,7 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-plugin-command-line | 插件在 Manifest 声明命令行子命令，`molis-work` 按已装插件生成，例如 `molis-work coding run "修好导出乱码"` | [决定 43](../post-anticorruption-roadmap/reference/decisions.md#decision-43) ③、[`84-A`](../post-anticorruption-roadmap/reference/batches/84.md#batch-84-item-1) 的 ①，由[决定 143](../post-anticorruption-roadmap/reference/decisions.md#decision-143) 从 `115-5` 移出 | 明确后续做 | 2026-12-30 一骏定「先不做」：平时在 Molis 里说就行，定时的事「自动」页已能到点派活 | 无。不挡任何一步 | 低 | 执行会话待分配 |
+| BL-plugin-command-line | 插件在 Manifest 声明命令行子命令，`molis-work` 按已装插件生成，例如 `molis-work coding run "修好导出乱码"` | [决定 43](../post-anticorruption-roadmap/reference/decisions.md#decision-43) ③、[`84-A`](../post-anticorruption-roadmap/reference/batches/84.md#batch-84-item-1) 的 ①，由[决定 146](../post-anticorruption-roadmap/reference/decisions.md#decision-146) 从 `115-5` 移出 | 明确后续做 | 2026-12-30 一骏定「先不做」：平时在 Molis 里说就行，定时的事「自动」页已能到点派活 | 无。不挡任何一步 | 低 | 执行会话待分配 |
 
 重新做之前先让本人定三件事。下面是 2026-12-30 查代码后的推荐，本人还没有定：
 

@@ -17,18 +17,18 @@ import { requestAsWorkTitle } from "./work-title.js";
 export async function assistantTextModel(t: TestContext, home: string, text: string, pace?: { pieces: number; pause: number }, withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   const finish = Promise.withResolvers<void>();
-  let first = true, nextReview: { name: "change-capability" | "change-reversible"; input: ExactActionReference & { input: Record<string, unknown> } } | null = null;
-  const change = (action: ExactActionReference, input: Record<string, unknown>) => { nextReview = { name: "change-capability", input: { ...action, input } }; };
+  let first = true, nextCalls: { name: "change-capability" | "change-reversible"; input: ExactActionReference & { input: Record<string, unknown> } }[] = [];
+  /** The next reply asks for a change with a card; with more inputs, for the same change to each of them. */
+  const change = (action: ExactActionReference, ...inputs: Record<string, unknown>[]) => { nextCalls = inputs.map(input => ({ name: "change-capability", input: { ...action, input } })); };
   /** The tool the directory names for a change that can be taken back: it runs without a card. */
-  const direct = (action: ExactActionReference, input: Record<string, unknown>) => { nextReview = { name: "change-reversible", input: { ...action, input } }; };
+  const direct = (action: ExactActionReference, input: Record<string, unknown>) => { nextCalls = [{ name: "change-reversible", input: { ...action, input } }]; };
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     // The ending review (D1②) and knowledge's background cards are answered aside: neither is held as the first reply nor spends a scripted turn.
     // A new work's automatic title (decision 91 ④) is the request itself here, so a test finds each work by what was asked.
     const review = requestAsWorkTitle(raw) ?? asideReply(raw);
-    const pending = review ? null : nextReview; if (!review) nextReview = null;
-    const tool = pending;
+    const [tool, ...more] = review ? [] : nextCalls; if (!review) nextCalls = [];
     response.writeHead(200, { "content-type": "text/event-stream" });
     const emit = (type: string, value: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: randomUUID(), type: "message", role: "assistant", model: "fixture-model", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
@@ -44,6 +44,11 @@ export async function assistantTextModel(t: TestContext, home: string, text: str
       }
     } else emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text: review ?? "这一轮结束。" } });
     emit("content_block_stop", { index: 0 });
+    more.forEach(({ name, input }, at) => {
+      emit("content_block_start", { index: at + 1, content_block: { type: "tool_use", id: randomUUID(), name, input: {} } });
+      emit("content_block_delta", { index: at + 1, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
+      emit("content_block_stop", { index: at + 1 });
+    });
     emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
     emit("message_stop", {}); response.end();
   });

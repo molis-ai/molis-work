@@ -214,7 +214,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   await page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.revoked-toast-handover', { title: ${JSON.stringify(title)} })`);
 });
 
-test("decision 143: asked for every change, an AI's edit waits for the person; 「始终允许」 on its card ends the asking, and the list brings it back", { timeout: 240_000 }, async t => {
+test("decision 143: asked for every change, an AI's edit waits for the person; 「始终允许」 on its card ends the asking, and the list brings it back; several alike are one card", { timeout: 240_000 }, async t => {
   let model!: Awaited<ReturnType<typeof assistantTextModel>>;
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
     chrome,
@@ -239,10 +239,11 @@ test("decision 143: asked for every change, an AI's edit waits for the person; �
   };
   const action = { capability_id: pagesActions.update.capability_id, provider_id: PAGES_PLUGIN_ID };
   let workId = "";
-  const send = async (text: string, markdown: string, tool: "change" | "direct" = "change") => {
+  const send = async (text: string, markdown: string | string[], tool: "change" | "direct" = "change") => {
     await go(projectPath);
     await openWork(browser, workId);
-    model[tool](action, { id: document.id, markdown });
+    const [first, ...more] = [markdown].flat().map(one => ({ id: document.id, markdown: one }));
+    if (tool === "direct") model.direct(action, first!); else model.change(action, first!, ...more);
     await putInput(browser, text);
     await click("[data-assistant-composer] [data-composer-send]");
   };
@@ -275,4 +276,15 @@ test("decision 143: asked for every change, an AI's edit waits for the person; �
   await click("[data-review] [data-assistant-decision=reject]");
   await settled();
   assert.doesNotMatch(written(), /又要先问/u);
+
+  // The same change asked for three times in one reply is one card with a tick for each, answered once.
+  await send("一起改三处", ["合在一起甲", "合在一起乙", "合在一起丙"]);
+  const item = "[data-review] .assistant-review-group > li";
+  await waitFor(`document.querySelectorAll(${JSON.stringify(item)}).length === 3`, 15_000);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll(${JSON.stringify(item + " .assistant-review-group__name")})].map(name => name.textContent)`), ["合在一起甲", "合在一起乙", "合在一起丙"]);
+  await click(item + ":nth-child(3) input");
+  await click("[data-review] .assistant-card-actions button");
+  await settled();
+  assert.match(written(), /合在一起乙/u);
+  assert.doesNotMatch(written(), /合在一起丙/u, "what was taken out is not done");
 });

@@ -151,7 +151,8 @@ const STAGE_ENTRY_LAYER_STYLES = `
 
 /** Structured plugin-frame stage rules: drops outer-shell prefixes and shell-only artifact-detail rules with zero regex transforms (102-1). */
 export const PLUGIN_STAGE_LAYER_STYLES = /* @__PURE__ */ (() => STAGE_ENTRY_LAYER_STYLES + `
-  body > .plugin-stage-shell { position: absolute; inset: 0; overflow: hidden; padding: 0; }
+  /* A page longer than its pane scrolls, whether or not its plugin thought of it. One that lays out its own scrolling parts fills the pane exactly. */
+  body > .plugin-stage-shell { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0; }
   .plugin-stage-shell [hidden] { display: none !important; }
   .plugin-stage-list, .plugin-stage-workspace { overflow: auto; overscroll-behavior: contain; }
   .plugin-stage-list {

@@ -1,7 +1,7 @@
 import type { TextRef } from "./ui-surface-types.js";
 import { MAX_TIMER_MS } from "./timer.js";
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ExactActionReference, ActionReference, ActionCallContext, ActionView } from "./actions.js";
-import { isRecord, type JsonSchema } from "./json.js";
+import { isPositiveSafeInteger, isRecord, type JsonSchema } from "./json.js";
 import type { SkillRef, SkillSelection } from "../services/agent-definitions.js";
 import type { SurfacePlace } from "../services/contextual.js";
 
@@ -62,13 +62,11 @@ export interface ActionExecutionPolicy {
 }
 
 export function validActionExecutionPolicy(value: unknown): value is ActionExecutionPolicy {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const policy = value as Record<string, unknown>;
-  if (Object.keys(policy).some(key => !["timeout_ms", "cost", "max_calls_per_minute"].includes(key))) return false;
-  const positive = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-  return (policy.timeout_ms === undefined || (positive(policy.timeout_ms) && Number(policy.timeout_ms) <= MAX_TIMER_MS))
-    && (policy.max_calls_per_minute === undefined || positive(policy.max_calls_per_minute))
-    && (policy.cost === undefined || (typeof policy.cost === "string" && ["none", "metered", "unknown"].includes(policy.cost)));
+  if (!isRecord(value)) return false;
+  if (Object.keys(value).some(key => !["timeout_ms", "cost", "max_calls_per_minute"].includes(key))) return false;
+  return (value.timeout_ms === undefined || (isPositiveSafeInteger(value.timeout_ms) && Number(value.timeout_ms) <= MAX_TIMER_MS))
+    && (value.max_calls_per_minute === undefined || isPositiveSafeInteger(value.max_calls_per_minute))
+    && (value.cost === undefined || (typeof value.cost === "string" && ["none", "metered", "unknown"].includes(value.cost)));
 }
 
 // ── action-input.ts ──

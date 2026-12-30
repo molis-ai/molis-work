@@ -82,6 +82,12 @@ function fillTabMenu(
       document.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { detail: { phase: "put", item } }));
       return false;
     });
+  const installed = tab.kind === "system" ? undefined : document.querySelector<HTMLElement>(`[data-work-surface="${CSS.escape(tab.plugin)}"]`)?.dataset.installedPlugin;
+  if (installed)
+    add(globalThis.t.text("workbench.tab-workspace-menus.what-it-uses"), "key", "uses", () => {
+      location.assign(workspace.host.route(`/settings/plugins?plugin=${encodeURIComponent(installed)}`));
+      return false;
+    });
   add(
     globalThis.t.text(tab.pinned ? "workbench.tab-workspace-menus.unpin-tab" : "workbench.tab-workspace-menus.pin-tab"),
     "lock",

@@ -362,6 +362,26 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_uuid);
 });
 
+test("BL-366 a round that wrote many files is read once to place them, and one that was not there is asked for again", async t => {
+  const watching = watcher(W), found: Record<string, string> = { "run-1": "/repo" }, known = places(found), read: string[] = [];
+  const { queue, settled } = await platform(t, [watching], { ...known, runDirectory: run => { read.push(run.run_id); return known.runDirectory(run); } });
+  const write = async (run_id: string, id: string) => {
+    queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id, version: "proposal-1" }, review_id: id, run: { run_id, session_id: "s" }, project_id: DEMO_PROJECT_ID, plugin_id: A,
+      kind: "text-edit", document: { kind: "text-edit", target_path: `${id}.ts`, exists: true, before_text: "a", after_text: "b" }, requested_at: "2026-12-29T00:00:00Z" });
+    await queue.respond({ review_id: id, version: "proposal-1", decision: "approve", actor_id: "owner" });
+    queue.consumeApproval(id);
+    queue.settle(id, { ok: true });
+  };
+  for (let at = 0; at < 20; at += 1) await write("run-1", `many-${at}`);
+  await write("run-late", "early");
+  await placed(); await settled();
+  assert.deepEqual([read, watching.heard().length], [["run-1", "run-late"], 20]);
+  found["run-late"] = "/repo";
+  await write("run-late", "again");
+  await placed(); await settled();
+  assert.deepEqual([read.at(-1), read.length, watching.heard().length], ["run-late", 3, 21]);
+});
+
 test("RAC-331 BL-366 S-54 an Agent's write still being placed when the Host stops forwarding is not announced", async t => {
   const watching = watcher(W);
   let open!: () => void;

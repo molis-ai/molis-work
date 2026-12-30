@@ -1,33 +1,32 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionExecutionContext, type ActionSchema, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginDefinition, pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { dirname, join } from "node:path";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { stageContributionId, stageDataAction, stageObjectAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { pluginHoldsNow, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxRef, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
-import { readSnapshotFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { createPluginUiClient, type PluginTextReader, UiHost } from "@molis-ai/molis-work-ui-host";
+import type { SandboxDraftRef, StudioRehearsal, StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxRef, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { describeSqliteBaseline, describeSqliteSchema, readSnapshotFile, readSqliteStore } from "@molis-ai/molis-work-storage";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
-import type { InstalledRelease } from "../installed-release.js";
-import { carriedPermissions } from "../plugin-callers.js";
-import { PartitionPrivateStorage } from "../partition-private-storage.js";
-import { pluginInteraction } from "../plugin-agent-service.js";
-import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
-import { pluginRetrieval } from "../plugin-host-services.js";
-import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, runWithLocale, secretMatches } from "@molis-ai/molis-work-host-base";
+import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
+import { pluginHomeFor } from "../home-side.js";
+import { type InstalledRelease, isAvailableInstallState } from "../installed-release.js";
+import { PluginPackageStore } from "../plugin-package-store.js";
+import { packagedBodies } from "../preinstalled-packages.js";
+import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
-import { invalidationTarget } from "../shell-events.js";
-import { isWebLocale } from "../web-locale.js";
+import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
+import { type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION, studioSandboxLibraryScope } from "./sandbox-space.js";
 
 /**
  * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio/sandbox.ts`). It is inside the
@@ -35,8 +34,6 @@ import { isWebLocale } from "../web-locale.js";
  * is never taken for an installed plugin.
  */
 export const STUDIO_SANDBOX_DIRECTORY = ".studio-sandbox";
-/** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
-export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
 
 export interface StudioSandboxOptions {
   /** The Home's ExtensionHost; tests may hand another. */
@@ -112,21 +109,23 @@ interface Running {
   readonly code: string;
   readonly data: string;
   readonly definition: PluginDefinition;
-  readonly context: PluginStartContext;
-  readonly contribution: PluginContribution | undefined;
-  readonly invalidated: unknown[];
+  readonly space: SandboxSpace;
+  /** The draft's plugin, once it started. */
+  plugin?: SandboxPlugin;
+  /** The plugins it works with, each in this sandbox's own project of the room; and how that project is left. */
+  beside: readonly RoomPlugin[];
+  leaveRoom?: () => void;
   readonly followers: Set<(frame: ShellEventFrame) => void>;
   readonly ended: AbortController;
-  readonly release: () => void;
   /** The preview page whose call is under way; one draft's calls run one at a time. */
   page?: string;
   active: boolean;
 }
 
 /** Tell the open previews what went stale, in the frame an installed page's shell gets. */
-function announceChange(running: Running, { topics, subjects, revision }: InvalidateTarget): void {
+function announceChange(running: Running, plugin_uuid: string, { topics, subjects, revision }: InvalidateTarget): void {
   const frame: ShellEventFrame = {
-    seq: 0, kind: "invalidate", partition_id: STUDIO_SANDBOX_PARTITION, plugin_uuid: running.context.plugin_id, topics: topics ?? ["self"],
+    seq: 0, kind: "invalidate", partition_id: STUDIO_SANDBOX_PARTITION, plugin_uuid, topics: topics ?? ["self"],
     ...(subjects ? { subjects } : {}), ...(revision !== undefined ? { revision } : {}), ...(running.page ? { origin_page: running.page } : {}),
   };
   for (const changed of running.followers) changed(frame);
@@ -175,26 +174,7 @@ function stagedBuildDigest(root: string): string {
   return hash.digest("hex");
 }
 
-/**
- * The sandbox library's scope in its temporary partition `data`: the library is `libraries/<plugin_uuid>.db` there, and any path the
- * library client is about to use is resolved as far as it exists and refused unless it stays inside `data` (C-03, S-studio-sandbox-contained).
- */
-export function studioSandboxLibraryScope(data: string, pluginUuid: string, installId: string) {
-  return {
-    partition_id: STUDIO_SANDBOX_PARTITION, plugin_id: pluginUuid, install_id: installId, root: data,
-    libraryPath: () => join(data, "libraries", `${pluginUuid}.db`),
-    assertOwnPath: (candidate: string) => {
-      let existing = candidate;
-      while (lstatSync(existing, { throwIfNoEntry: false }) === undefined) existing = dirname(existing);
-      const real = join(realpathSync(existing), relative(existing, candidate));
-      if (real !== data && !real.startsWith(data + sep)) throw pluginErrors.declaration_invalid("Sandbox library path escapes its temporary partition", { key: "common.error.invalid" });
-      return real;
-    },
-  };
-}
-
 const DATA_PREFIX = "molis-work-studio-sandbox-";
-const stopped = () => pluginErrors.state_invalid("Studio sandbox stopped", { key: "workbench.plugin-studio.error.sandbox-stopped" });
 const cancelled = () => new ActionError("actions.cancelled", "Sandbox call cancelled", { kind: "cancelled", text_key: "common.error.cancelled" });
 
 /** The caller's own wait on `work`: cancelling ends it at once, whatever `work` is still waiting on (the queue, a start that hangs). */
@@ -236,12 +216,11 @@ function discardSandboxDirs(running: Pick<Running, "code" | "data">): void {
 
 async function stopRunningSandbox(running: Running): Promise<void> {
   running.active = false;
-  try { await running.definition.stop?.(running.context); }
-  catch { /* stopping is best effort: the worker ends either way */ }
-  finally { running.release(); }
+  running.ended.abort();
+  try { await running.space.close(); } finally { running.leaveRoom?.(); }
 }
 
-function parseDraftBuildManifest(draft: Parameters<StudioSandboxPort["start"]>[0]): { ok: true; manifest: PluginManifest; version: string } | { ok: false; report: StudioSandboxReport } {
+function parseDraftBuildManifest(draft: SandboxDraftRef): { ok: true; manifest: PluginManifest; version: string } | { ok: false; report: StudioSandboxReport } {
   const failed = (problem: StudioSandboxProblem): { ok: false; report: StudioSandboxReport } => ({ ok: false, report: { ok: false, problems: [problem], actions: [], views: [] } });
   let result: { ok?: unknown; version?: unknown } | undefined;
   try { result = JSON.parse(readFileSync(join(draft.build, "build-result.json"), "utf8")) as { ok?: unknown; version?: unknown }; }
@@ -272,96 +251,77 @@ function stageDraftDefinition(draftBuild: string, code: string, manifest: Plugin
   const files: SandboxPageFiles = Object.fromEntries([PLUGIN_PACKAGE_FILES.client, PLUGIN_PACKAGE_FILES.style].filter(file => existsSync(join(code, file)))
     .map(file => [file, createHash("sha256").update(readFileSync(join(code, file))).digest("hex")]));
   const { [PLUGIN_PACKAGE_FILES.client]: clientSha256, [PLUGIN_PACKAGE_FILES.style]: styleSha256 } = files;
-  const localePacks = pluginLocaleReader(manifest, path => {
-    try { return readSnapshotFile(join(code, path), MAX_STAGED_FILE_BYTES).toString("utf8"); } catch { return null; }
-  });
+  const read = (path: string) => { try { return readSnapshotFile(join(code, path), MAX_STAGED_FILE_BYTES); } catch { return null; } };
+  const localePacks = pluginLocaleReader(manifest, path => read(path)?.toString("utf8") ?? null);
   const release: InstalledRelease = {
     pluginId: manifest.plugin_uuid, digest: stagedBuildDigest(code), directory: code, publishedAt: new Date().toISOString(),
-    packaged: { manifest, localePacks, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex"), ...(clientSha256 ? { clientSha256 } : {}), ...(styleSha256 ? { styleSha256 } : {}) } },
+    packaged: { manifest, localePacks, ...packagedBodies(manifest, read), code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex"), ...(clientSha256 ? { clientSha256 } : {}), ...(styleSha256 ? { styleSha256 } : {}) } },
   };
   return { definition: codePackageDefinition(release, { host: extensionHost }), files };
 }
 
-function createSandboxRunning(
-  draft: Parameters<StudioSandboxPort["start"]>[0], { manifest, version }: { manifest: PluginManifest; version: string }, code: string, data: string, buildDigest: string,
-  staged: { definition: PluginDefinition; files: SandboxPageFiles },
-): { running: Running; attachServices: () => void } {
-  const install_id = `${STUDIO_SANDBOX_PARTITION}:${draft.build_uuid}`, installation_generation = randomUUID();
-  // The Manifest's own permissions, in memory for this sandbox only: never the person's grants, never written anywhere.
-  const grants = [...new Set(manifest.permissions.map(item => item.permission))];
-  const releases: Array<() => void> = [];
-  let running: Running | undefined;
-  const context: PluginStartContext = {
-    install_id, installation_generation, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
-    deployment: "local", grants, project_id: STUDIO_SANDBOX_PARTITION, actor_id: LOCAL_PERSON_ACTOR_ID,
-    requireGrant: (permission: string) => {
-      if (!running?.active) throw stopped();
-      if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Sandbox plugin did not declare ${permission}`, { key: "workbench.plugin-studio.error.permission-missing" });
-    },
-  };
-  running = {
-    key: sandboxKey(draft), buildUuid: draft.build_uuid, instanceId: randomUUID(), buildDigest, version, files: staged.files,
-    title: manifest.name || draft.plugin_uuid, code, data, definition: staged.definition, context, contribution: undefined, invalidated: [], followers: new Set(), ended: new AbortController(), active: true,
-    release: () => { running!.active = false; running!.ended.abort(); for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } },
-  };
-  const current = running;
-  const attachServices = () => {
-    // Only services that stay inside, the same implementations an installed plugin gets: no connection, secret, model, sync or real partition.
-    // Its private values are in this process's memory and go with the sandbox.
-    const storage = new PartitionPrivateStorage({ homeDirectory: null, partitionRoot: null });
-    releases.push(() => storage.close());
-    const services: Record<string, unknown> = { storage: storage.forPlugin(context, manifest), interaction: pluginInteraction,
-      retrieval: pluginRetrieval(() => { if (!current.active) throw stopped(); }) };
-    if (grants.includes("ui:register")) {
-      const ui = createPluginUiClient(new UiHost(), context, manifest, { invalidate: target => {
-        if (!current.active) return;
-        const checked = invalidationTarget(target);
-        current.invalidated.push(target ?? null);
-        announceChange(current, checked);
-      }, active: () => current.active });
-      services.ui = ui.client;
-      releases.push(() => ui.dispose());
-    }
-    if (manifest.databases?.partition) {
-      let database: ReturnType<typeof openPartitionPluginDatabase> | undefined;
-      releases.push(() => { database?.close(); releaseHeldHomeSqlite(data); });
-      database = openPartitionPluginDatabase(studioSandboxLibraryScope(data, manifest.plugin_uuid, install_id), data, manifest, context.requireGrant, { install_id, installation_generation });
-      services.database = database.client;
-    }
-    Object.assign(context, { services });
-  };
-  return { running: current, attachServices };
+/** What the draft calls of other plugins: what its Manifest requires and what its plan names, less its own actions. */
+function neededActions(draft: SandboxDraftRef, manifest: PluginManifest): ReadonlySet<string> {
+  const own = new Set(manifest.actions?.map(({ capability_id }) => capability_id));
+  return new Set([...(manifest.requires ?? []).map(({ capability_id }) => capability_id), ...draft.needs ?? []].filter(id => !own.has(id)));
 }
+
+/** The plugins the Home has installed that offer one of `needed`. */
+const installedPackages = (home: string, needed: ReadonlySet<string>): InstalledPackageRef[] => [...homeInstallationDirectory(home).values()].flatMap(({ manifest, record }) =>
+  record?.package_digest && isAvailableInstallState(record) && manifest?.actions?.some(({ capability_id }) => needed.has(capability_id)) ? [{ manifest, package_digest: record.package_digest }] : []);
+
+/** The copy of the draft's plugin the Home has installed. */
+function installedCopy(home: string, pluginUuid: string): InstalledRelease | undefined {
+  const { record } = homeInstallationDirectory(home).get(pluginUuid) ?? {};
+  return record?.package_digest && record.state !== "uninstalled" ? new PluginPackageStore(home).installed(record) : undefined;
+}
+
+/**
+ * What the library does not have as this version's schema declares it. Nobody changes a table that is there, the platform no more than the
+ * plugin: a version that counts on a changed one would fail on the person's data, and only there.
+ */
+function schemaLeftUndone(library: string, manifest: PluginManifest): string[] {
+  const declared = manifest.databases?.partition;
+  if (!declared || !existsSync(library)) return [];
+  return readSqliteStore(library, db => {
+    const { tables: has } = describeSqliteSchema(db), wants = describeSqliteBaseline(declared).tables;
+    return Object.entries(wants).flatMap(([table, { columns }]) => {
+      const here = has[table]?.columns ?? [], named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
+      return [...columns.filter(({ name }) => !named.has(name)).map(({ name }) => `${table}.${name} is not there`),
+        ...here.filter(({ name, notnull, default: fallback, pk }) => !wanted.has(name) && notnull && fallback === null && !pk).map(({ name }) => `${table}.${name} must still be filled`)];
+    });
+  });
+}
+
+/** What anyone can read of the plugin without giving anything, and without asking a model. */
+const openReads = (manifest: PluginManifest) => (manifest.actions ?? []).filter(({ operation, action }) => operation === "query" && !(action.input_schema as { required?: readonly unknown[] } | undefined)?.required?.length
+  && !action.permissions.includes("model:invoke")).map(({ capability_id }) => capability_id);
 
 /** What the draft's Manifest declares the action takes. The extension process offers no action the Manifest does not declare. */
 const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSchema =>
   manifest.actions?.find(action => action.capability_id === capabilityId)?.action?.input_schema ?? {};
 
-async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, signal?: AbortSignal): Promise<StudioSandboxCall> {
-  if (call.provider_id !== undefined && call.provider_id !== running.context.provider_id) return { ok: false, error: problemOf("actions.forbidden", "common.error.forbidden", locale), invalidated: [] };
-  const handler = (running.contribution?.actions ?? []).find(item => item.capability_id === call.capability_id);
-  if (!handler) return { ok: false, error: problemOf("action-missing", "common.error.not-found", locale), invalidated: [] };
+/** `from`: the draft's page, which reaches what its plugin may; whoever tests the draft may also call a plugin beside it, to give it something to work with. */
+async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, from: "page" | "tester", signal?: AbortSignal): Promise<StudioSandboxCall> {
+  const { space } = running, draft = running.plugin!, asked = call.provider_id ?? draft.context.provider_id;
+  const owner = asked === draft.context.provider_id ? draft.definition : undefined, manifest = owner?.manifest ?? running.beside.find(plugin => plugin.manifest.plugin_uuid === asked && plugin.problem === undefined)?.manifest;
+  const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition): StudioSandboxCall => ({ ok: false, error: problemOf(code, key, locale, error, owner), invalidated: [], ...keptOf() });
+  const keptOf = () => { const kept = space.kept(locale); return kept.length ? { kept } : {}; };
+  if (!manifest) return refused("actions.forbidden", "common.error.forbidden");
+  if (!manifest.actions?.some(({ capability_id }) => capability_id === call.capability_id)) return refused("action-missing", "common.error.not-found");
   // The input is held to the action's own contract as an installed call's is (kernel `assertActionInput`): what it refuses after installing it refuses here.
   let input: unknown;
-  try { input = assertActionInput(declaredInput(running.definition.manifest, call.capability_id), call.input); }
-  catch (error) { return { ok: false, error: problemOf(error instanceof ActionError ? error.code : "action-failed", "common.error.invalid", locale, error, running.definition), invalidated: [] }; }
-  const from = running.invalidated.length;
-  const context: ActionExecutionContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
-    permissions: carriedPermissions(running.context.grants, permission => pluginHoldsNow(running.context, permission)), call_id: randomUUID(),
-    ...(locale ? { locale } : {}), ...(signal ? { signal } : {}),
-    current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id },
-    beforeEffect: async () => { signal?.throwIfAborted(); if (!running.active) throw stopped(); },
-  };
+  try { input = assertActionInput(declaredInput(manifest, call.capability_id), call.input); }
+  catch (error) { return refused(error instanceof ActionError ? error.code : "action-failed", "common.error.invalid", error, owner); }
+  const stale = space.invalidated(draft), before = stale.length;
   running.page = call.page;
   try {
-    const handled = async () => handler.handle(context, input);
-    const output = await raced(isWebLocale(locale) ? runWithLocale(locale, handled) : handled(), signal);
-    const settled = settledInvalidation(running.definition.manifest, handler.capability_id, input, output);
-    if (settled && running.active) announceChange(running, settled.target);
-    return { ok: true, output, invalidated: running.invalidated.slice(from) };
+    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, signal) : space.call(manifest, { capability_id: call.capability_id, input }, locale, signal), signal);
+    const settled = settledInvalidation(manifest, call.capability_id, input, output);
+    if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
+    return { ok: true, output, invalidated: stale.slice(before), ...keptOf() };
   } catch (error) {
-    return { ok: false, error: problemOf(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", locale, error, running.definition), invalidated: running.invalidated.slice(from) };
+    return { ...refused(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", error, owner), invalidated: stale.slice(before) };
   } finally { running.page = undefined; }
 }
 
@@ -371,12 +331,12 @@ export const previewContribution = (manifest: PluginManifest, contributions: rea
 
 /** One stage or object read, by the rules and in the shape of `handlePluginStageDataHttp`. A sandbox has no artifacts and no other plugins. */
 async function readRunningStage(running: Running, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall> {
-  const { manifest } = running.definition, view = previewContribution(manifest, running.contribution?.views ?? []);
+  const { manifest } = running.definition, view = previewContribution(manifest, running.plugin?.contribution.views ?? []);
   const target = stageRequest(address), object = target?.object;
   const action = target?.plugin === manifest.plugin_uuid ? object ? stageObjectAction(manifest) : stageDataAction(manifest) : undefined;
   if (!action || !view) throw new ActionError("actions.missing", "Draft did not declare this stage read", { text_key: "common.error.not-found" });
   const input = stageReadInput(manifest, view, address, object);
-  const read = await invokeRunningSandbox(running, locale, { capability_id: action.capability_id, input: object ? { ...input, object_id: object.id } : input }, signal);
+  const read = await invokeRunningSandbox(running, locale, { capability_id: action.capability_id, input: object ? { ...input, object_id: object.id } : input }, "page", signal);
   if (!read.ok) return read;
   const facts = object ? undefined : stageOpeningView(manifest)?.stage_data?.context;
   return { ...read, output: { producer: running.instanceId, page: { data: read.output, request: input, object, ...(facts ? { context: { creatable_kinds: [] } } : {}) } } };
@@ -387,6 +347,7 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #codeRoot: string;
   readonly #tempParent: string;
   readonly #prefix: string;
+  readonly #room: SandboxRoom;
   #dataRoot: string | undefined;
   readonly #running = new Map<string, Running>();
   readonly #stopping = new Set<Promise<void>>();
@@ -398,6 +359,7 @@ class StudioSandbox implements StudioSandboxPort {
     this.#codeRoot = join(this.#home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY);
     this.#tempParent = realpathSync(options.dataRoot ?? tmpdir());
     this.#prefix = `${DATA_PREFIX}${homeKey(this.#home)}-`;
+    this.#room = new SandboxRoom(pluginHomeFor(this.#home), () => this.#data());
   }
 
   #data(): string {
@@ -419,7 +381,7 @@ class StudioSandbox implements StudioSandboxPort {
     return next;
   }
 
-  start(draft: Parameters<StudioSandboxPort["start"]>[0], signal?: AbortSignal): Promise<StudioSandboxReport> {
+  start(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioSandboxReport> {
     return raced(this.#queued(draft, queue => this.#start(draft, queue, signal)), signal);
   }
 
@@ -427,14 +389,14 @@ class StudioSandbox implements StudioSandboxPort {
     const key = sandboxKey(draft);
     return raced(this.#queued(draft, async queue => {
       signal?.throwIfAborted();
-      if (this.#queues.get(key) !== queue || !this.#running.get(key)?.contribution) {
+      if (this.#queues.get(key) !== queue || !this.#running.get(key)?.plugin) {
         const report = await this.#start(draft, queue, signal);
         if (!report.ok) return { ok: false, error: report.problems[0] ?? problemOf("not-started", "workbench.plugin-studio.error.start-failed", draft.locale), invalidated: [] };
       }
       signal?.throwIfAborted();
       const running = this.#running.get(key);
-      if (!running?.contribution) return { ok: false, error: resetProblem(draft.locale), invalidated: [] };
-      return invokeRunningSandbox(running, draft.locale, call, signal);
+      if (!running?.plugin) return { ok: false, error: resetProblem(draft.locale), invalidated: [] };
+      return invokeRunningSandbox(running, draft.locale, call, "tester", signal);
     }), signal);
   }
 
@@ -444,23 +406,55 @@ class StudioSandbox implements StudioSandboxPort {
       signal?.throwIfAborted();
       let current = this.#queues.get(key) === queue ? this.#running.get(key) : undefined;
       const nextDigest = existsSync(draft.build) ? stagedBuildDigest(draft.build) : null;
-      if (!current?.contribution || !current.active || nextDigest === null || current.buildDigest !== nextDigest) {
+      if (!current?.plugin || !current.active || nextDigest === null || current.buildDigest !== nextDigest) {
         const report = await this.#start(draft, queue, signal);
         if (!report.ok) return failedSandboxPreview(draft, report.problems);
         current = this.#running.get(key);
       }
       signal?.throwIfAborted();
-      if (!current?.contribution || !current.active) return failedSandboxPreview(draft, [resetProblem(draft.locale)]);
+      if (!current?.plugin || !current.active) return failedSandboxPreview(draft, [resetProblem(draft.locale)]);
       const preview_url = `/studio-sandbox/${encodeURIComponent(draft.build_uuid)}?i=${encodeURIComponent(current.instanceId)}&k=${studioSandboxPreviewKey(draft.build_uuid, current.instanceId)}`;
       const client_url = sandboxFileUrl(current, PLUGIN_PACKAGE_FILES.client);
       return {
         ok: true, problems: [], build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid,
         version: current.version, instance_id: current.instanceId, has_client: client_url !== undefined, preview_url,
         ...(client_url ? { client_url } : {}),
-        actions: (current.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
-        views: (current.contribution.views ?? []).map(view => view.descriptor.contribution_id),
+        actions: current.space.offered(current.plugin, draft.locale),
+        views: (current.plugin.contribution.views ?? []).map(view => view.descriptor.contribution_id),
       };
     }), signal);
+  }
+
+  async rehearse(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioRehearsal> {
+    const own = { ...draft, conversation: `rehearsal-${randomUUID()}` };
+    try { return await raced(this.#queued(own, queue => this.#rehearse(own, queue, signal)), signal); }
+    finally { await this.#drop(sandboxKey(own)); }
+  }
+
+  async #rehearse(draft: SandboxDraftRef, queue: DraftQueue, signal?: AbortSignal): Promise<StudioRehearsal> {
+    const problem = (code: string, key: string, error?: unknown) => ({ ok: false, problems: [problemOf(code, key, draft.locale, error)] });
+    const installed = installedCopy(this.#home, draft.plugin_uuid);
+    if (!installed) return problem("not-installed", "common.error.not-found");
+    const report = await this.#start(draft, queue, signal, codePackageDefinition(installed, { host: this.#extensionHost }));
+    if (!report.ok) return { ok: false, problems: report.problems };
+    const running = this.#running.get(sandboxKey(draft)), manifest = running?.definition.manifest;
+    if (!running?.plugin || !manifest) return { ok: false, problems: [resetProblem(draft.locale)] };
+    const ask = (capability_id: string, input: unknown = {}) => invokeRunningSandbox(running, draft.locale, { capability_id, input }, "tester", signal);
+    const answered: string[] = [];
+    for (const id of openReads(installed.packaged.manifest)) if ((await ask(id)).ok) answered.push(id);
+    const before = running.plugin;
+    try { running.plugin = await running.space.replace(before, running.definition); } catch (error) { return problem("start-failed", "workbench.plugin-studio.error.data-left-behind", error); }
+    const problems: StudioSandboxProblem[] = [];
+    const lost = (code: string, detail: string) => problems.push({ ...problemOf(code, "workbench.plugin-studio.error.data-left-behind", draft.locale), detail });
+    for (const detail of schemaLeftUndone(studioSandboxLibraryScope(running.data, draft.plugin_uuid, "").libraryPath(), manifest)) lost("schema-undone", detail);
+    // What it no longer offers was taken away on purpose; what it still offers has to answer.
+    for (const id of openReads(manifest).filter(one => answered.includes(one))) {
+      const { ok, error } = await ask(id);
+      if (!ok) lost("read-failed", `${id}: ${error?.text ?? ""} (${error?.code ?? ""})`);
+    }
+    const refused = await draft.tables?.oneMore(ask);
+    if (refused) lost("write-failed", refused);
+    return { ok: problems.length === 0, problems };
   }
 
   readPreviewFile(file: SandboxPageFile, buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
@@ -483,7 +477,7 @@ class StudioSandbox implements StudioSandboxPort {
   #previewed(buildUuid: string, instanceId: string | null, key: string | null): Running | null {
     if (!isUuid(buildUuid) || !instanceId || !key || !secretMatches(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
     const running = this.#instance(buildUuid, instanceId);
-    return running?.active && running.contribution ? running : null;
+    return running?.active && running.plugin ? running : null;
   }
 
   readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
@@ -491,9 +485,9 @@ class StudioSandbox implements StudioSandboxPort {
     if (!running) return null;
     const client_url = sandboxFileUrl(running, PLUGIN_PACKAGE_FILES.client), style_url = sandboxFileUrl(running, PLUGIN_PACKAGE_FILES.style);
     return {
-      build_uuid: buildUuid, plugin_uuid: running.context.plugin_id, instance_id: running.instanceId, title: running.title,
+      build_uuid: buildUuid, plugin_uuid: running.definition.manifest.plugin_uuid, instance_id: running.instanceId, title: running.title,
       ...(client_url ? { client_url } : {}), ...(style_url ? { style_url } : {}), manifest: running.definition.manifest,
-      contributions: running.contribution!.views ?? [], words: installedLocalePacks(running.definition),
+      contributions: running.plugin!.contribution.views ?? [], words: installedLocalePacks(running.definition),
     };
   }
 
@@ -501,7 +495,7 @@ class StudioSandbox implements StudioSandboxPort {
     buildUuid: string, instanceId: string | null, key: string | null, locale: string | null,
     call: StudioSandboxPageCall, signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null> {
-    return this.#onPreviewed(buildUuid, instanceId, key, running => invokeRunningSandbox(running, locale, call, signal), signal);
+    return this.#onPreviewed(buildUuid, instanceId, key, running => invokeRunningSandbox(running, locale, call, "page", signal), signal);
   }
 
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null> {
@@ -532,7 +526,12 @@ class StudioSandbox implements StudioSandboxPort {
 
   running(sandbox: StudioSandboxRef): string | null {
     const running = this.#running.get(sandboxKey(sandbox));
-    return running?.active && running.contribution ? running.version : null;
+    return running?.active && running.plugin ? running.version : null;
+  }
+
+  kept(sandbox: StudioSandboxRef, locale: string | null) {
+    const running = this.#running.get(sandboxKey(sandbox));
+    return running?.active ? running.space.kept(locale) : [];
   }
 
   async clear(buildUuid: string): Promise<void> {
@@ -561,6 +560,7 @@ class StudioSandbox implements StudioSandboxPort {
     this.#closed = true;
     this.#queues.clear();
     await Promise.allSettled([...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
+    await this.#room.close();
     this.clearLeftovers();
   }
 
@@ -574,7 +574,10 @@ class StudioSandbox implements StudioSandboxPort {
     this.#dataRoot = undefined;
   }
 
-  async #start(draft: Parameters<StudioSandboxPort["start"]>[0], queue: DraftQueue, signal?: AbortSignal): Promise<StudioSandboxReport> {
+  readonly #extensionHost = () => (this.options.extensionHost ?? (() => homeExtensionHost(this.#home)))();
+
+  /** `first`: another version of the draft's plugin to start in its stead, whose place the draft's build is to take. */
+  async #start(draft: SandboxDraftRef, queue: DraftQueue, signal?: AbortSignal, first?: PluginDefinition): Promise<StudioSandboxReport> {
     const failed = (problem: StudioSandboxProblem): StudioSandboxReport => ({ ok: false, problems: [problem], actions: [], views: [] });
     const reset = () => failed(resetProblem(draft.locale));
     const key = sandboxKey(draft);
@@ -594,27 +597,52 @@ class StudioSandbox implements StudioSandboxPort {
     const code = mkdtempSync(join(base.code, "s-")), data = realpathSync(mkdtempSync(join(base.data, "s-")));
     const buildDigest = stagedBuildDigest(draft.build);
     let staged: { definition: PluginDefinition; files: SandboxPageFiles };
-    try { staged = stageDraftDefinition(draft.build, code, parsed.manifest, this.options.extensionHost ?? (() => homeExtensionHost(this.#home))); }
+    try { staged = stageDraftDefinition(draft.build, code, parsed.manifest, this.#extensionHost); }
     catch (error) { discardSandboxDirs({ code, data }); return failed(problemOf("stage-failed", "workbench.plugin-studio.error.stage-failed", draft.locale, error)); }
-    const { running: current, attachServices } = createSandboxRunning(draft, parsed, code, data, buildDigest, staged);
+    const { manifest, version } = parsed;
+    const current: Running = {
+      key, buildUuid: draft.build_uuid, instanceId: randomUUID(), buildDigest, version, files: staged.files, title: manifest.name || draft.plugin_uuid, code, data,
+      definition: staged.definition, beside: [], followers: new Set(), ended: new AbortController(), active: true,
+      space: new SandboxSpace({ data, buildUuid: draft.build_uuid, home: pluginHomeFor(this.#home), changed: (pluginUuid, target) => announceChange(current, pluginUuid, target) }),
+    };
     this.#running.set(key, current);
+    const replaced = () => this.#running.get(key) !== current;
     try {
-      attachServices();
-      const contribution = await staged.definition.start(current.context);
-      if (this.#running.get(key) !== current) {
+      const needed = neededActions(draft, manifest);
+      await this.#bringBeside(current, needed, draft, signal);
+      if (!replaced()) current.plugin = await current.space.start(first ?? staged.definition);
+      if (replaced()) {
         await this.#remove(current);
         return reset();
       }
-      Object.assign(current, { contribution });
+      // The person's own tables are in it before anyone looks at it.
+      const placed = await draft.tables?.place((capability_id, input) => invokeRunningSandbox(current, draft.locale, { capability_id, input }, "tester", signal), signal) ?? [];
+      const { contribution } = current.plugin!, offered = new Set(current.beside.flatMap(({ manifest: { actions }, problem }) => problem === undefined ? (actions ?? []).map(({ capability_id }) => capability_id) : []));
+      const absent = [...needed].filter(id => !offered.has(id));
       return {
-        ok: true, version: parsed.version, problems: [],
+        ok: true, version, problems: [],
         actions: (contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (contribution.views ?? []).map(view => view.descriptor.contribution_id),
+        ...(current.beside.length ? { beside: current.beside.map(({ manifest: { plugin_uuid, name, actions }, problem }) => problem === undefined
+          ? { plugin_uuid, name, ok: true, actions: (actions ?? []).map(({ capability_id }) => capability_id) }
+          : { plugin_uuid, name, ok: false, actions: [], problem: problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, problem) }) } : {}), ...(absent.length ? { absent } : {}), ...(placed.length ? { placed } : {}),
       };
     } catch (error) {
       try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition)); }
       finally { await this.#remove(current); }
     }
+  }
+
+  /** The plugins the draft works with, in the room. One that does not start there is said to be missing; the draft starts without it, as it would without it installed. */
+  async #bringBeside(current: Running, needed: ReadonlySet<string>, draft: SandboxDraftRef, signal?: AbortSignal): Promise<void> {
+    if (!needed.size) return;
+    const packages = installedPackages(this.#home, needed).filter(({ manifest }) => manifest.plugin_uuid !== draft.plugin_uuid);
+    if (!packages.length) return;
+    const { plugins, close } = await this.#room.project(packages, signal);
+    current.leaveRoom = close;
+    current.beside = plugins;
+    if (current.active) for (const plugin of plugins) if (plugin.problem === undefined) current.space.offer(plugin);
+    if (!current.active) close();
   }
 }
 

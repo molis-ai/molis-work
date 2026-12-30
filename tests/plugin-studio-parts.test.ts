@@ -1,0 +1,117 @@
+import "./fixtures/host-provisions.js";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { buildSync } from "esbuild";
+import ts from "typescript";
+import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
+import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { answersUnnamed, drawnIn, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+
+registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
+const CHAPTER = readFileSync("skills/molis-plugin-dev/parts.md", "utf8"), [TOOL, PAGE, CALLS] = [...CHAPTER.matchAll(/```ts\n([\s\S]*?)```/gu)].map(([, code]) => code!);
+
+/** What the compiler says of the chapter's code, written where a package's code would be, against the types a plugin author gets. */
+function typeProblems(code: string): string[] {
+  const file = resolve("tests/handbook-parts.ts"), options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, resolveJsonModule: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, types: ["node"] };
+  const host = ts.createCompilerHost(options), { getSourceFile, fileExists } = host;
+  host.fileExists = name => name === file || fileExists(name);
+  host.getSourceFile = (name, ...rest) => name === file ? ts.createSourceFile(name, code, ts.ScriptTarget.ES2022, true) : getSourceFile(name, ...rest);
+  return ts.getPreEmitDiagnostics(ts.createProgram([file], options, host)).map(({ messageText, start }) => `${code.slice(0, start ?? 0).split("\n").length}: ${ts.flattenDiagnosticMessageText(messageText, " ")}`);
+}
+
+test("every part the handbook shows is called as it is written, and looks as the component board does on any plugin's page", { timeout: 120_000 }, async () => {
+  assert.deepEqual([...typeProblems(TOOL!.replace("../manifest.json", "../examples/plugin-sample/manifest.json")), ...typeProblems(PAGE!), ...typeProblems(CALLS!)], []);
+  const { text } = buildSync({ stdin: { contents: CALLS!, resolveDir: process.cwd(), loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false }).outputFiles[0]!;
+  const { samples } = await import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`) as { samples: Record<string, string> };
+  const base = renderMolisWorkPluginBaseStylesheet(), charts = pluginFrameServedStylesheet("feature-charts")!, styled = (css: string, name: string) => new RegExp(`\\.${name}(?![\\w-])`, "u").test(css);
+  assert.ok((PLUGIN_FRAME_STYLE_FEATURES as readonly string[]).includes("charts"));
+  const charted = new Set(["figure", "columns", "trend", "shares"]);
+  for (const [name, html] of Object.entries(samples)) {
+    const classes = [...new Set([...html.matchAll(/class="([^"]*)"/gu)].flatMap(([, names]) => names!.split(" ")).filter(one => one.startsWith("mw-")))];
+    assert.ok(classes.length, name);
+    // The part itself or what it is made of has a rule on the page it is told to stand on.
+    assert.ok(classes.some(one => styled(base, one) || charted.has(name) && styled(charts, one)), `${name}: ${classes.join(" ")}`);
+    const own = classes.filter(one => one.includes("__") && !styled(base, one) && !(charted.has(name) && styled(charts, one)));
+    assert.deepEqual(own, [], name);
+  }
+});
+
+test("the team reads the exact declaration of anything a draft may import, and finds its name by what it is for", () => {
+  const { declarations: [button, host, model, ...along], unknown, found, mentioned } = sdkDeclarations({ names: ["renderButton", "UiPluginClientHost", "PluginModelImage", "renderNothing"], words: ["picture"] });
+  assert.deepEqual([button!.from, button!.text.includes("renderButton(options: MwButtonOptions): string"), unknown], ["@molis-ai/molis-work-plugin-sdk/ui", true, ["renderNothing"]]);
+  assert.ok(host!.text.includes("readonly root: Element") && model!.text.startsWith("/**") && model!.text.includes("interface PluginModelImage"));
+  assert.ok(found!.some(({ name, about }) => name === "PluginImageGenerationClient" && about) && found!.length <= 60);
+  // What they mention comes with them, once each and within a bound; the rest is named.
+  assert.ok(along.some(({ name, text }) => name === "MwButtonOptions" && text.includes("label: string")) && new Set(along.map(({ name }) => name)).size === along.length);
+  assert.ok(along.reduce((sum, { text }) => sum + text.length, 0) <= 16_000 && mentioned!.length > 0 && !mentioned!.some(name => along.some(one => one.name === name)));
+  // Every part the handbook names can be looked up, where the handbook says it is imported from.
+  const parts = [...new Set([...CHAPTER.matchAll(/`(render[A-Z][A-Za-z]+)`/gu)].map(([, name]) => name!))];
+  for (const part of parts) assert.deepEqual(sdkDeclarations({ names: [part] }).declarations[0]?.from, "@molis-ai/molis-work-plugin-sdk/ui", part);
+});
+
+test("what an answer has no word for is named before the person meets it, and what nobody reads by its name is not", () => {
+  const word = { title_text: { key: "units.word" } }, action = (audiences: string[], output: object, more: object = {}) => ({ audiences, output_schema: { type: "object", properties: output }, ...more });
+  const list = { type: "array", items: { type: "object", properties: { id: { type: "string" }, symbol: { type: "string" }, name: { type: "string", ...word } } } };
+  const found = answersUnnamed({ actions: [
+    { capability_id: "units.convert", action: action(["user", "agent"], { said: { type: "string" }, value: { type: "number", ...word }, category: { type: "string" }, kind: { type: "string", enum: ["length"], ...word }, scale: { type: "string", oneOf: [{ const: "si", ...word }], ...word } }, { result_view: { summary: "Converted", title_pointer: "/said" } }) },
+    { capability_id: "units.list", action: action(["user"], { units: list, next_cursor: { type: "string" } }) },
+    { capability_id: "units.check", action: action(["plugin"], { ok: { type: "boolean" } }) },
+  ] } as never);
+  assert.deepEqual(found, [{ capability_id: "units.convert", unnamed: ["category", "kind (its choices)"] }, { capability_id: "units.list", unnamed: ["units.symbol"] }]);
+});
+
+test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {
+  const page = [
+    "root.innerHTML = `<style>.page { display: grid; gap: 16px; margin: 0 auto; border: 0 } .row:hover { color: var(--ink) }</style>",
+    "<button type=\"button\" data-act=\"${act}\"></button><input type=\"file\" hidden><button class=\"mw-btn\"></button>",
+    "<p style=\"margin: 0\">${renderButton({ label })}</p><p style=\"font-size: 11px\"></p>`;",
+    "list.append(document.createElement('select'));",
+  ].join("\n");
+  assert.deepEqual(drawnIn("src/client.ts", page).map(({ line, what, take }) => [line, what, take]), [
+    [1, "color", "the parts bring their own look: keep only what places them"], [2, "<button>", "renderButton"], [3, "font-size", "the parts bring their own look: keep only what places them"], [4, "createElement(\"select\")", "renderSelect"],
+  ]);
+  assert.deepEqual(drawnIn("client.css", "/* color: red */\n.a { display: flex }\n@media (max-width: 600px) { .a { gap: 4px; background: none } }"), []);
+  assert.deepEqual(drawnIn("client.css", ".a { gap: 4px }\n.b { border-top: 1px solid var(--line); box-shadow: 0 1px 2px #000 }").map(({ line, what }) => [line, what]), [[2, "border-top, box-shadow"]]);
+});
+
+test("a page that draws its own controls is not done until the person asked for a look of its own", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-parts-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), qa = new StudioQa(home), draft = await drafts.create("Expenses"), { build_uuid } = draft;
+  const written = (body: string) => writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), `import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = ${body}; };\n`);
+  const state = () => qa.state(build_uuid, drafts.version(build_uuid), drafts.drawn(build_uuid));
+  const passed = () => { const { version, requirements } = state(); qa.record(build_uuid, version!, "qa", requirements.map(({ requirement_id }) => ({ requirement_id, result: "passed", evidence: "seen" }))); return studioQaVerdict(state()); };
+  qa.save(build_uuid, [{ statement: "Add an entry", expected: "It is listed" }]);
+
+  written('"<button>Add</button>"');
+  assert.equal((await drafts.build(build_uuid)).ok, true, "it can still be built and tried");
+  assert.deepEqual([passed(), state().drawn], ["continue", ["src/client.ts:2 <button>: renderButton"]]);
+
+  written('renderButton({ label: "+" })');
+  await drafts.build(build_uuid);
+  assert.deepEqual([passed(), state().drawn], ["met", []]);
+
+  // A figure has its look only with its group of styles, which the Manifest asks for.
+  const { draft: folder } = drafts.folders(build_uuid), client = join(folder, "src", "client.ts"), manifest = join(folder, "manifest.json"), declared = readFileSync(manifest, "utf8");
+  writeFileSync(client, readFileSync(client, "utf8").replaceAll("renderButton", "renderFigure").replace("label:", "value:"));
+  await drafts.build(build_uuid);
+  assert.match(state().drawn.join("\n"), /^src\/client\.ts:2 .*style_features": \["charts"\]/u);
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(declared), ui: { ...JSON.parse(declared).ui, style_features: ["charts"] } }));
+  await drafts.build(build_uuid);
+  assert.deepEqual([passed(), state().drawn], ["met", []]);
+
+  written('"<button>Add</button>"');
+  await drafts.build(build_uuid);
+  qa.save(build_uuid, state().requirements, undefined, "Like the paper form, in green");
+  assert.deepEqual([passed(), state().drawn, state().look], ["met", [], "Like the paper form, in green"]);
+  qa.save(build_uuid, state().requirements);
+  assert.equal(state().look, "Like the paper form, in green", "a list saved again leaves it as it was");
+  qa.save(build_uuid, state().requirements, undefined, null);
+  assert.equal(studioQaVerdict(state()), "continue");
+  await drafts.remove(build_uuid);
+  assert.equal(state().look, null);
+});

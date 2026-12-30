@@ -1165,36 +1165,77 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   const dock = "document.querySelector('[data-discussion-form]')", drafts = (box: string) => page.evaluate<string[]>(`[...document.querySelectorAll('${box} .mw-disc-excerpt')].map(one => one.querySelector('p').textContent + ' | ' + one.querySelector('.mw-disc-excerpt-from').textContent)`);
   const from = await page.evaluate<string>("t.text('workbench.discussion.excerpt-from', { title: 'Venue notice.md' })"), gone = await page.evaluate<string>("t.text('workbench.discussion.excerpt-gone')"), count = async () => (await page.evaluate<string[]>("readMessages()")).length;
   const line = "[...document.querySelectorAll('.side-files-body p')].find(one => one.checkVisibility() && one.textContent.includes('Doors open'))";
-  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
-  await page.wait(line);
+  const preview = async () => {
+    await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
+    await page.wait(line);
+    assert.equal(await page.evaluate(`document.querySelector('${railInput}').checkVisibility()`), false);
+  };
+  const target = "document.querySelector('[data-carry-place=discussion]')";
+  await preview();
   const mouse = (type: string, at: { x: number; y: number }) => page.command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
   const middle = (node: string) => page.evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-  /** Selects "Doors open" where it is shown, presses on it and carries it over `to`. A preview drawn again meanwhile has lost what was selected in it. */
-  const carry = async (to: string) => {
-    await page.wait(`(() => {
-      const shown = ${line}, chosen = getSelection();
-      if (!shown) return false;
-      if (!chosen.isCollapsed && shown.contains(chosen.anchorNode)) return Boolean(document.querySelector('.mw-ctx:not([hidden]) button[data-key]'));
-      const words = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
-      // Selecting by hand leaves the box that was being written in.
-      document.activeElement?.blur();
-      chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
-      return false;
-    })()`);
+  const select = () => page.wait(`(() => {
+    const shown = ${line}, chosen = getSelection();
+    if (!shown) return false;
+    if (!chosen.isCollapsed && shown.contains(chosen.anchorNode)) return Boolean(document.querySelector('.mw-ctx:not([hidden]) button[data-key]'));
+    const words = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
+    // Selecting by hand leaves the box that was being written in.
+    document.activeElement?.blur();
+    chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
+    return false;
+  })()`);
+  /** Select "Doors open" where it is shown and carry it to the discussion. */
+  const carry = async () => {
+    await select();
     const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     await mouse("mousePressed", start);
     await holdWords();
-    const end = await middle(to);
+    await mouse("mouseMoved", await middle("document.querySelector('[data-assistant-composer] .mw-composer__box')"));
+    await page.wait(`${target}?.checkVisibility()`);
+    const end = await middle(target);
     for (let step = 1; step <= 10; step++) await mouse("mouseMoved", { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 });
+    await page.wait(`${target}?.hasAttribute('data-dropping')`);
+    assert.ok(await page.evaluate(`Boolean(${line})`), "the preview is still visible before release");
     return end;
   };
   const says = (key: string) => page.wait(`document.querySelector('.mw-carry')?.textContent.includes(t.text('workbench.carry.${key}', { name: molisWorkDiscussion.activeTitle() }))`);
 
-  const right = await carry(`document.querySelector('${railInput}')`);
+  // The discussion remains out of the way on cancellation and on a refusal, even one first seen on release.
+  const unchanged = async () => {
+    assert.ok(await page.evaluate(`Boolean(${line}) && !document.querySelector('${railInput}').checkVisibility()`));
+    assert.deepEqual(await drafts("[data-discussion-form]"), []);
+    assert.equal(await count(), 0);
+  };
+  const cancel = await carry();
   await says("to-receiver");
-  assert.ok(await page.evaluate(`document.querySelector('${railInput}').hasAttribute('data-dropping')`));
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await page.wait("!document.querySelector('.mw-carry')");
+  await mouse("mouseReleased", cancel);
+  await unchanged();
+
+  const checked = await carry();
+  await says("to-receiver");
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/surfaces' && options?.body?.sources) return { sources: [{ state: "unread" }] };
+    return imRequest(path, options);
+  }, imRequest)`);
+  await mouse("mouseReleased", checked);
+  await page.wait("document.querySelector('.placement-toast')?.textContent.includes(t.text('workbench.carry.source-unread'))");
+  await unchanged();
+  await page.evaluate("getSelection().removeAllRanges()");
+  const denied = await carry();
+  await says("source-unread");
+  assert.ok(await page.evaluate(`${target}.hasAttribute('data-refused')`));
+  await mouse("mouseReleased", denied);
+  await unchanged();
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; getSelection().removeAllRanges()");
+
+  const right = await carry();
+  await says("to-receiver");
+  assert.ok(await page.evaluate(`${target}.checkVisibility() && ${target}.hasAttribute('data-dropping')`));
   assert.deepEqual(await drafts("[data-discussion-form]"), [], "over the box nothing is there yet");
   await mouse("mouseReleased", right);
+  await page.wait(`document.querySelector('${railInput}').checkVisibility()`);
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
   assert.deepEqual(await drafts("[data-discussion-form]"), ["Doors open | " + from]);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "", "S-13: never in the person's own words");
@@ -1203,10 +1244,29 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
   assert.equal(await count(), 0, "put there and taken back, nothing was sent");
 
+  // The same reference can be made and undone with the keyboard alone.
+  await preview();
+  await page.evaluate("getSelection().removeAllRanges()");
+  await select();
+  await page.evaluate("document.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus()");
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 });
+  const way = "[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === t.text('workbench.carry.give-to', { name: molisWorkDiscussion.activeTitle() }))";
+  await page.wait(way);
+  await unchanged();
+  await page.evaluate(`${way}.focus()`);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')?.checkVisibility()`);
+  assert.deepEqual(await drafts("[data-discussion-form]"), ["Doors open | " + from]);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "");
+  await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
+  await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
+  assert.equal(await count(), 0);
+
   // Its words can go without any of the person's own. Let go of once, what is still selected has no bar any more: it is selected again.
   const carried = "[data-discussion-form]";
+  await preview();
   await page.evaluate("getSelection().removeAllRanges()");
-  await mouse("mouseReleased", await carry(`document.querySelector('${railInput}')`));
+  await mouse("mouseReleased", await carry());
   await page.wait(`document.querySelector('${carried} .mw-disc-excerpt')?.checkVisibility()`);
   assert.deepEqual(await drafts(carried), ["Doors open | " + from]);
   await page.evaluate(loseAnswer());
@@ -1231,11 +1291,10 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.evaluate(`document.querySelector('[data-side-tools] [data-side-plugin^="system.shelf"]').click()`);
   await page.wait(`!document.querySelector('[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]')?.checkVisibility()`);
   await page.evaluate("openDiscussion()");
-  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
-  await page.wait(line);
   await page.evaluate(`document.querySelector('[data-discussion-messages] > [data-message] [data-discussion-act=quote]').click()`);
   await page.wait("document.querySelector('[data-discussion-quote-copy]').textContent.includes('Doors open')");
-  await mouse("mouseReleased", await carry(`document.querySelector('${railInput}')`));
+  await preview();
+  await mouse("mouseReleased", await carry());
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
   assert.ok((await f.request(`/api/platform/shelf/items/${item.item_id}/delete`, { method: "POST", body: {} })).ok);
   await reload(page);

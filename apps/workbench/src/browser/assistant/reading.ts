@@ -4,7 +4,7 @@ import { isMiswrittenCall } from "@molis-ai/molis-work-contracts/services/agent-
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb, readTurn, renderTurn, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { checkReasonText, escapeHtml, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activityLine, failureWords, memoryPlace, stepIcon, stepName } from "./process.js";
 import type { Round } from "./types.js";
 
@@ -112,6 +112,28 @@ function wordsOf(round: Round, item: AssistantActivity, context: ReadingContext)
   return { name, doing: say(about ? "workbench.assistant-reading.doing-about" : "workbench.assistant-reading.doing", values), done: name, short: item.title };
 }
 
+/** How much of what a check said when it stopped a step stands in the step's own line. */
+const SAID = 160;
+/** What a check wrote, whole: it is bounded where it is kept. */
+const written = (text: string) => `<pre class="mw-process__tail" translate="no" tabindex="0">${escapeHtml(text)}</pre>`;
+/** Which check of the person's held a step back, and what it said or why it could not. */
+function heldBack({ held_by }: AssistantActivity): { readonly reason: string; readonly detail?: string } | undefined {
+  if (!held_by) return undefined;
+  const { name, reason } = held_by, whole = held_by.said?.trim() ?? "", [first = ""] = whole.split("\n"), said = first.length > SAID ? `${first.slice(0, SAID)}…` : first;
+  if (reason) return { reason: say("workbench.assistant-reading.held-not-run", { name, reason: checkReasonText(reason) }) };
+  return { reason: said ? say("workbench.assistant-reading.held-by", { name, said }) : say("workbench.assistant-reading.held-by-bare", { name }), ...(whole !== said ? { detail: written(whole) } : {}) };
+}
+/** What the person's checks of the folder found amiss or did not look at, each a row under the answer. */
+function checkRows({ run_id, checks }: Round): MwMadeRow[] {
+  const row = (key: string, more: MwMadeRow): MwMadeRow => ({ ...more, attrs: { "data-reading-key": `check:${run_id}:${key}` } });
+  return [...(checks?.amiss ?? []).map(({ check_id, name, state, reason, exit_code, output }) => row(check_id, { mark: state === "failed" ? "failed" : "verify", attention: true,
+    name: say(state === "failed" ? "workbench.assistant-reading.check-failed" : state === "broke" ? "workbench.assistant-reading.check-broke" : "workbench.assistant-reading.check-not-run", { name }),
+    meta: state === "not-run" ? checkReasonText(reason) : exit_code === undefined ? "" : say("workbench.assistant-reading.check-exit", { code: exit_code }),
+    ...(output?.trim() ? { changes: { id: `check-output:${run_id}@${check_id}`, label: say("workbench.assistant-reading.check-output"), closeLabel: say("workbench.assistant-reading.check-hide-output"), html: written(output.trim()) } } : {}) })),
+    ...(checks?.unseen ? [row("unseen", { mark: "idle", name: say("workbench.assistant-reading.checks-unseen", { count: checks.unseen }), meta: say("workbench.assistant-reading.checks-unseen-why") })] : []),
+    ...(checks?.blind ? [row("blind", { mark: "idle", name: say("workbench.assistant-reading.checks-blind"), meta: say(checks.blind === "no-git" ? "workbench.assistant-reading.checks-blind-no-git" : checks.blind === "background" ? "workbench.assistant-reading.checks-blind-background" : "workbench.assistant-reading.checks-blind-unknown") })] : [])];
+}
+
 /** Where a person can go on from a refusal they can lift themselves. */
 function nextStep(round: Round, item: AssistantActivity, context: ReadingContext): Pick<ReadingStep, "reason" | "action" | "alternative"> | undefined {
   if (item.state !== "failed") return undefined;
@@ -144,14 +166,14 @@ const pastFound = ({ capability_id, state, looked }: AssistantActivity): string 
 function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: boolean, context: ReadingContext): ReadingStep {
   const words = wordsOf(round, item, context), outcome = outcomeOf(item, waiting), key = round.run_id + ":" + item.call_id;
   const reports = item.verb === "child" ? context.reports.get(item.call_id) ?? [] : [];
-  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") + pastFound(item); const next = nextStep(round, item, context);
+  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") + pastFound(item) + (heldBack(item)?.detail ?? ""); const next = nextStep(round, item, context), held = heldBack(item);
   const heard = context.asked.get(key), answer = item.settled && item.settled !== "pending" ? item.settled : heard === "checking" || heard === "no-word" ? undefined : heard;
   const settled = answer ? { happened: answer === "completed", text: say(SETTLED[answer], { what: words.short ?? words.name }) } : undefined;
   const tally = tallyOf(item), same = sameThing(item, outcome);
   return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item), outcome, words, ...(tally ? { tally } : {}),
     ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
     ...(same ? { same } : {}),
-    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item), ...next } : {}), ...(detail ? { detail } : {}),
+    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: held?.reason ?? failureWords(item), ...next } : {}), ...(detail ? { detail } : {}),
     ...(outcome === "unknown" ? settled ? { checked: settled } : heard === "checking" ? { checked: heard } : { ...(heard === "no-word" ? { checked: heard } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
 }
 
@@ -212,7 +234,7 @@ function assistantTurn(round: Round, activity: readonly AssistantActivity[], con
   const steps = activity.map(item => stepOf(round, item, phase === "waiting" && item === activity.at(-1), shown.has(item.call_id) && item.state === "completed", context));
   const seconds = round.ended_at ? (Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000 : undefined;
   return { id: round.run_id, phase, steps: [...memoryStep(round), ...skillStep(round), ...steps.filter((_, at) => !saidByMemoryStep(round, activity[at]!))], writing: round.turns.at(-1)?.kind === "assistant" && !activity.some(item => item.state === "started"),
-    ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: made.map(({ row }) => row) };
+    ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: made.map(({ row }) => row), ...(over ? { checks: checkRows(round) } : {}) };
 }
 
 /** The markup of a round's own parts, either empty when there is nothing to say, and whether one of its steps is still in doubt. */

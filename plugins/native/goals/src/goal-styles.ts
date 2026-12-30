@@ -32,7 +32,7 @@ export const GOALS_DETAIL_STYLES = `
   .goal-pager::before { content: ""; width: 1px; height: 14px; margin-right: 6px; background: var(--line); }
   .goal-pager .mw-num { padding-inline: 4px; }
   .goal-node-end { display: flex; align-items: center; min-width: 0; margin-left: auto; margin-right: -6px; }
-  .goal-node-workspace:has(.is-editing-goal) .goal-doc-acts > :not(.goal-more) { display: none; }
+  .goal-node-workspace:has(.is-editing-goal) .goal-doc-acts > :is(.timeline-compose, .mw-btn) { display: none; }
   .goal-node-end .goal-more { position: relative; }
   .goal-node-end .goal-more > summary { list-style: none; }
   .goal-node-end .goal-more > summary::-webkit-details-marker { display: none; }
@@ -85,8 +85,8 @@ export const GOALS_DETAIL_STYLES = `
   .goal-options label { cursor: pointer; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
   .goal-options label > span:first-child { min-width: 0; display: flex; align-items: baseline; gap: 9px; }
   .goal-options input { flex: none; align-self: flex-start; margin: 4px 0 0; }
-  .goal-options strong { font-weight: var(--weight-title); color: var(--ink); }
-  .goal-options label:is(:hover, :has(:checked)) strong { color: var(--accent-strong); }
+  .goal-options strong { font-weight: var(--weight-title); color: var(--option-ink, var(--ink)); }
+  .goal-options label:is(:hover, :has(:checked)) { --option-ink: var(--accent-strong); }
   .goal-decision-scope > summary { cursor: pointer; color: var(--ink-soft); padding-block: 8px; font-size: 13px; }
   .goal-event-document .goal-sections { display: flex; width: 100%; min-width: 0; margin-top: 24px; gap: 6px 22px; flex-wrap: wrap; }
   .goal-event-document .goal-sections .mw-toggle { padding-inline: 0; font-size: 14px; gap: 5px; }
@@ -381,8 +381,8 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .check-row input { margin: 3px 0 0; inline-size: 15px; block-size: 15px; }
   .goal-event-document [data-event-form=decision] .check-row { cursor: pointer; padding-block: 8px; }
   .goal-event-document [data-event-form=decision] .check-row > span { overflow-wrap: anywhere; line-height: 1.6; }
-  .goal-event-document [data-event-form=decision] .check-row strong { display: block; color: var(--ink); font-size: 15px; }
-  .goal-event-document [data-event-form=decision] .check-row:has(:checked) strong { color: var(--accent-strong); }
+  .goal-event-document [data-event-form=decision] .check-row strong { display: block; color: var(--option-ink, var(--ink)); font-size: 15px; }
+  .goal-event-document [data-event-form=decision] .check-row:has(:checked) { --option-ink: var(--accent-strong); }
   .goal-event-document [data-event-form=decision] .check-row small { display: block; font-size: 14px; }
   .goal-event-document .composer-bottom { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   .goal-event-document .type-field-row { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -417,11 +417,6 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
     .goal-event-document .detail-toolbar .mobile-back { display: inline-flex !important; }
     .goal-event-document .event-form .button.primary { width: 100%; }
     .goal-event-document .check-row input { margin: 3px 0 0; inline-size: 15px; block-size: 15px; }
-  .goal-event-document [data-event-form=decision] .check-row { cursor: pointer; padding-block: 8px; }
-  .goal-event-document [data-event-form=decision] .check-row > span { overflow-wrap: anywhere; line-height: 1.6; }
-  .goal-event-document [data-event-form=decision] .check-row strong { display: block; color: var(--ink); font-size: 15px; }
-  .goal-event-document [data-event-form=decision] .check-row:has(:checked) strong { color: var(--accent-strong); }
-  .goal-event-document [data-event-form=decision] .check-row small { display: block; font-size: 14px; }
   .goal-event-document .composer-bottom { flex-direction: column; align-items: stretch; }
     .goal-event-document .event-form input, .goal-event-document .event-form select, .goal-event-document .event-form textarea { font-size: 16px; }
     .goal-edit-disclosure { margin-left: 0; }

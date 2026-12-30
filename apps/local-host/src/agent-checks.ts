@@ -21,13 +21,15 @@ interface ChecksEntry {
   readonly chosen: CheckFolder;
   /** The last round of the conversation asked about. */
   readonly run?: AgentRunRef;
+  /** The plugin whose settings page has the list in this project. */
+  readonly settings_page?: string;
   readonly page?: { assertCurrent(): void; beforeEffect(): Promise<void> };
 }
 
 const door = webEntryDoor<ChecksEntry>("agent:checks");
 
 const shown = ({ workspace_id, name, read_only }: CheckFolder): AgentCheckFolder => ({ workspace_id, name, read_only });
-const viewOf = async (entry: ChecksEntry): Promise<AgentChecksView> => ({ ...await entry.desk.read(entry.chosen.at), folders: entry.folders.map(shown), folder: shown(entry.chosen), ...(entry.run ? { round: await entry.desk.round(entry.chosen.at, entry.run) } : {}) });
+const viewOf = async (entry: ChecksEntry): Promise<AgentChecksView> => ({ ...await entry.desk.read(entry.chosen.at), folders: entry.folders.map(shown), folder: shown(entry.chosen), ...(entry.settings_page ? { settings_page: entry.settings_page } : {}), ...(entry.run ? { round: await entry.desk.round(entry.chosen.at, entry.run) } : {}) });
 
 const text = { type: "string" } as const, ids = { type: "array", maxItems: 200, items: text } as const;
 const check = { type: "object", required: ["display_name", "when", "command"], properties: {
@@ -54,7 +56,8 @@ export const agentChecksActions = {
   }, async (entry, input, caller): Promise<AgentCheckRun> => {
     await caller.beforeEffect(); await entry.page?.beforeEffect();
     await entry.chosen.prepare?.();
-    return entry.desk.tryOnce(entry.chosen.at, input.check as AgentCheckInput);
+    // Stopped with the request: the person pressed stop, or left the page they tried it from.
+    return entry.desk.tryOnce(entry.chosen.at, input.check as AgentCheckInput, caller.signal);
   }),
   catchUp: door.define({ capability_id: "agent_checks.catch_up", ...write, title: "补跑检查",
     description: "本人开了检查以后，把刚才那一轮的改动补查一遍。", input_schema: { type: "object", required: ["session_id", "run_id", "checks"], properties: { session_id: text, run_id: text, checks: ids } },
@@ -88,6 +91,8 @@ export interface AgentChecksHttpPorts {
   readonly agentHost: AgentHost;
   /** The project's folders as they stand now, the default one first. */
   readonly folders: () => Promise<readonly { readonly workspace_id: string; readonly display_name: string; readonly canonical_path: string; readonly read_only: boolean; readonly prepare?: () => Promise<void> }[]>;
+  /** The plugin in use here whose settings page has a place for the list (`settings_checks`); none when there is none. */
+  readonly settingsPage: () => string | undefined;
   readonly assertAccountCurrent?: () => void;
 }
 
@@ -114,7 +119,7 @@ export async function handleAgentChecksHttp(request: IncomingMessage, response: 
     const worked = session === undefined ? undefined : await workedIn(ports, desk, session, page?.plugin_id), wanted = worked?.workspace_id ?? url.searchParams.get("workspace") ?? undefined;
     const chosen = checksFolder(folders, wanted, worked?.folder);
     if (!chosen) throw new ActionError("actions.missing", "The folder is not in this project", { text_key: folders.length ? "common.error.not-found" : "workbench.checks.refusal.no-folder" });
-    const entry: ChecksEntry = { desk, folders, chosen, ...(worked ? { run: worked.run } : {}), ...(page ? { page } : {}) };
+    const settings_page = ports.settingsPage(), entry: ChecksEntry = { desk, folders, chosen, ...(settings_page ? { settings_page } : {}), ...(worked ? { run: worked.run } : {}), ...(page ? { page } : {}) };
     const call = { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
     const answer = body === undefined ? await door.invoke(call, agentChecksActions.read.definition, {})

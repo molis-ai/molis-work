@@ -103,6 +103,8 @@ export interface PrologueCheckPorts {
   directoryAuthorized?(projectId: string, path: string): Promise<boolean>;
   /** The project's workspace at this directory, authorized with its real path verified now, for its after-write checks; none when it is not. */
   workspaceAt?(projectId: string, path: string): Promise<string | undefined>;
+  /** Every folder of the project as it stands now, writable or not: where checks the person keeps are looked for. */
+  foldersOf?(projectId: string): Promise<readonly { readonly workspace_id: string; readonly canonical_path: string }[]>;
   /**
    * Every file of the folder Git would know of, with a mark that changes when the file does: what a command changed is the difference of two.
    * `no-git` when the folder is no Git repository; none when its files could not be listed.

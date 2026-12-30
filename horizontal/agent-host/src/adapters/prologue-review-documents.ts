@@ -143,7 +143,9 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
   const review = await readResource(deps.runtime, ref);
   const index = pending.origin?.session ? await deps.index.read(pending.origin.session) : undefined;
   const attempt = index?.attempts.find(each => each.run_id === pending.origin?.run);
-  const root = pending.origin?.run && (deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runRoots.get(pending.origin.run) : attempt?.root_ref);
+  // What runs beside a round's own steps, for this very conversation, has a root the Host took for it in the same folder.
+  const beside = pending.origin?.session && deps.folderChecks.rootFor(review.rootRef?.id)?.session === pending.origin.session;
+  const root = pending.origin?.run && (beside ? review.rootRef : deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runRoots.get(pending.origin.run) : attempt?.root_ref);
   if (!root || review.rootRef?.kind !== root.kind || review.rootRef?.id !== root.id || review.rootRef?.revision !== root.revision) throw agentErrors.review_not_permitted("Review root does not match the authorized workspace", { key: "common.error.forbidden" });
   const childDirectory = index?.parent_run && attempt?.frozen.directory?.canonical_path;
   if (review.kind === WORKSPACE_COMMAND_KIND && review.version === 1
@@ -230,6 +232,11 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   return {
     async read(ref) {
       return runtime.effects.pendings.read(ref);
+    },
+    async withdrawn(pending) {
+      const ref = pending.effectRef && runtime.effects.get(pending.effectRef)?.proposal.reviewRef;
+      const review = pending.state === "open" && ref ? await readResource(runtime, ref).catch(() => undefined) : undefined;
+      return review?.kind === WORKSPACE_COMMAND_KIND && await deps.folderChecks.withdrawn(pending.ref, review.stdin);
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different
@@ -373,8 +380,9 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       run.assertAuthority();
       // Turning a check off stops that check (`prologue-checks.ts`), not the round it looks at.
       const held = queue.holdForRun(source, request, permission, permission?.standing_only ? async () => {} : run.stop);
+      // For the same reason the round's later requests do not lean on its allow: the check itself is asked about again before each of its processes.
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
-        activate: () => run.usePolicy!(source.id, held.assertCurrent), release: held.release };
+        activate: () => { if (!permission?.standing_only) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
     },
     // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {
@@ -437,8 +445,11 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       const restored = await pendings.read(pending.ref);
       if (!restored) throw agentErrors.review_unreadable("Cannot read historical approval reference", { key: "common.error.unavailable" });
       const reference = await pendings.reference(restored);
+      const subject = effect.proposal.subject;
+      const plain: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
       const undecided = async () => {
-        const document = await pendings.document(restored);
+        // Nobody can answer it any more: one whose card cannot be drawn again is told in the runtime's words, and keeps none of the others back.
+        const document = await pendings.document(restored).catch(() => plain);
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
         // No decision was saved: the runtime either ended the wait itself (as a live refresh reports it) or it was left unanswered.
@@ -449,10 +460,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       let recorded;
       try { recorded = await deps.decisions.read(reference); }
       catch {
-        const subject = effect.proposal.subject;
-        const document: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
         queue.restoreUnreadableDecision({ review_id: reference.id, reference, run: { session_id: pending.origin.session, run_id: pending.origin.run },
-          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
+          project_id: projectId, plugin_id: index.owner.plugin_id, kind: plain.kind, document: plain, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
         deps.state.reviewEffects.set(reference.id, effect.ref);
         continue;
       }

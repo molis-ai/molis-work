@@ -12,7 +12,7 @@ import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
 import { closeReport, showReport, renderCommandRows, renderNextSteps, renderOutcomes, offerApproval } from "./report.js";
 import type { ArtifactRow, RunView } from "./shapes.js";
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { standingCheckRuns, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderFacts } from "./run-facts.js";
 import { runPrep } from "./prep-fold.js";
 import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
@@ -358,22 +358,22 @@ function placePictures(page: Page, block: HTMLElement, run: RunView, ordered: HT
  * back. The platform draws the card and turns them on or off (S-42); the page says which round, and goes on from what was decided.
  */
 function placeChecks(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], end: HTMLElement) {
-  const { s } = page, over = isTerminalOrReconcilingAgentPhase(run.phase), last = run.checks?.runs.filter(one => one.when === "before-step").at(-1);
+  const { s } = page, over = isTerminalOrReconcilingAgentPhase(run.phase), held = [...standingCheckRuns(run.checks?.runs ?? [], "before-step").values()].flat().some(one => one.state === "not-run");
   let place = block.querySelector<HTMLElement>(":scope > [data-coding-checks]");
-  if (run !== all.at(-1) || !over || !s.runtimeSessionId || !run.checks?.unseen && last?.state !== "not-run" || s.checksAnswered === run.ref.run_id) { place?.remove(); return; }
+  if (run !== all.at(-1) || !over || !s.runtimeSessionId || !run.checks?.unseen && !held || s.checksAnswered === run.ref.run_id) { place?.remove(); return; }
   if (place) { if (place.nextElementSibling !== end) block.insertBefore(place, end); return; }
   place = el("div", "", "coding-checks-place");
   place.dataset.codingChecks = "";
   block.insertBefore(place, end);
-  const held = place, id = s.current;
-  void page.host.checksCard(held, { session_id: s.runtimeSessionId, run_id: run.ref.run_id }, { ...(s.viewSignal ? { signal: s.viewSignal } : {}) }).then(async ({ status: decided }) => {
-    held.remove();
+  const spot = place, id = s.current;
+  void page.host.checksCard(spot, { session_id: s.runtimeSessionId, run_id: run.ref.run_id }, { ...(s.viewSignal ? { signal: s.viewSignal } : {}) }).then(async ({ status: decided }) => {
+    spot.remove();
     if (s.current !== id) return;
     s.checksAnswered = run.ref.run_id;
     // None: it was settled elsewhere meanwhile, and what came of it is not in what this page last read.
     if (decided === "on" || decided === "none") await readCurrent(page);
     else if (decided === "go-on") await sendBeside(page, id, uiText.text("coding.checks.go-on-prompt"), () => undefined);
-  }).catch(error => { held.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
+  }).catch(error => { spot.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
 }
 
 /** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */

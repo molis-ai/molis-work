@@ -1,4 +1,4 @@
-import { manifestSettingsViews, type DynamicPluginSettingsNavItem, type ManifestSettingsViewDescriptor, type MolisWorkSettingsView, type SettingsEditor, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
+import { manifestSettingsViews, type checksAddress, type DynamicPluginSettingsNavItem, type ManifestSettingsViewDescriptor, type MolisWorkSettingsView, type SettingsEditor, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, isPlatformTextKey, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SettingSource, SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -68,6 +68,8 @@ export interface InactiveSettingsPlugin {
   readonly supervisorState: { readonly status: string; readonly code: string | null } | null;
   readonly recoveryError: string | null;
   readonly navItem: DynamicPluginSettingsNavItem;
+  /** Its page has a place for the platform's list of the person's checks. */
+  readonly settings_checks: boolean;
 }
 
 export const toDynamicSettingsNavItem = ({ kind, section_id, plugin_id, label, icon, order, address, record }: DiscoveredDynamicSettingsPlugin): DynamicPluginSettingsNavItem => ({
@@ -291,12 +293,12 @@ export async function findInactiveSettingsPlugin(
     const resolve = manifestWordResolver(localePacks, locale);
     const scope: "home" | "project" = isHomeScoped ? "home" : "project";
     const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });
-    let matched: { section_id: string; label: string; navItem: DynamicPluginSettingsNavItem } | null = null;
+    let matched: { section_id: string; label: string; navItem: DynamicPluginSettingsNavItem; settings_checks: boolean } | null = null;
     if (settingsViews.length > 0) {
       const view = settingsViews.find(item => item.section_id === slug) ?? (manifest.plugin_uuid === slug ? settingsViews[0] : undefined);
       if (view) {
         matched = {
-          section_id: view.section_id, label: view.label,
+          section_id: view.section_id, label: view.label, settings_checks: view.settings_checks,
           navItem: { kind: "view", section_id: view.section_id, plugin_id: manifest.plugin_uuid, label: view.label, icon: view.icon, ...(view.order !== undefined ? { order: view.order } : {}), address: view.address },
         };
       }
@@ -305,7 +307,7 @@ export async function findInactiveSettingsPlugin(
       if (manifest.plugin_uuid === slug || sectionId === slug) {
         const name = manifest.name_text !== undefined ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : manifest.name;
         const navLabel = name + " · " + readText(scope === "home" ? "workbench.settings-assistant.personal" : "workbench.settings-assistant.current-project");
-        matched = { section_id: sectionId, label: name, navItem: { kind: "entries", section_id: sectionId, plugin_id: manifest.plugin_uuid, label: navLabel } };
+        matched = { section_id: sectionId, label: name, settings_checks: false, navItem: { kind: "entries", section_id: sectionId, plugin_id: manifest.plugin_uuid, label: navLabel } };
       }
     }
     if (!matched) continue;
@@ -335,7 +337,7 @@ export async function findInactiveSettingsPlugin(
     return {
       plugin_id: manifest.plugin_uuid, section_id: matched.section_id, preview, label: matched.label, isHomeScoped,
       record: runtimeStatus?.projectRecord ?? entry.record ?? null, supervisorState: runtimeStatus?.supervisorState ?? null,
-      recoveryError: runtimeStatus?.recoveryError ?? null, navItem: matched.navItem,
+      recoveryError: runtimeStatus?.recoveryError ?? null, navItem: matched.navItem, settings_checks: matched.settings_checks,
     };
   }
   return null;
@@ -387,8 +389,8 @@ export async function buildPluginSettingsContent(input: {
   platformSettings: ManifestSettingsViewDescriptor | undefined;
   inactive: InactiveSettingsPlugin | null;
   dynamicTarget: DiscoveredDynamicSettingsPlugin | undefined;
-  /** The folder the address opens the platform's checks on. */
-  checksFolder?: string | undefined;
+  /** Where the address opens the platform's checks. */
+  checksAt: ReturnType<typeof checksAddress>;
 }): Promise<{ sectionId: string; settings_frame?: MolisWorkSettingsView["settings_frame"]; settings_notice?: MolisWorkSettingsView["settings_notice"]; settings_checks?: MolisWorkSettingsView["settings_checks"] }> {
   const { ctx: { localHost, serverOptions, agentRuntimes }, projects, contextProject, effectiveContextProject, membership, platformPage, platformSettings, inactive, dynamicTarget } = input;
   if (platformSettings && platformPage) {
@@ -430,7 +432,9 @@ export async function buildPluginSettingsContent(input: {
       const state = isFailed ? (supervisorState?.status === "blocked" || record?.state === "quarantined" ? "blocked" : "failed") : "disabled";
       settings_notice = { plugin_id: pluginId, label, state, code: supervisorState?.code ?? recoveryError ?? record?.last_error_code };
     }
-    return { sectionId: inactive.section_id, settings_frame, settings_notice };
+    // The checks of a folder go on whoever works there, so the platform's list of them stays where it is while the plugin that gives it a place is off.
+    const checks = inactive.settings_checks && effectiveContextProject ? { settings_checks: { prefix: `/projects/${encodeURIComponent(effectiveContextProject.project_id)}`, ...input.checksAt } } : {};
+    return { sectionId: inactive.section_id, settings_frame, settings_notice, ...checks };
   }
   const target = dynamicTarget!;
   const projectRef = effectiveContextProject ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id }) : undefined;
@@ -450,7 +454,7 @@ export async function buildPluginSettingsContent(input: {
     const installed = owner.packaged ? { owner: target.plugin_id, page: installedStagePath(prefix, target.plugin_id, owner.installation) + "&settings=" + encodeURIComponent(target.view.view_id) } : undefined;
     return {
       sectionId: target.section_id,
-      ...(target.view.settings_checks && effectiveContextProject ? { settings_checks: { prefix, ...(input.checksFolder ? { folder: input.checksFolder } : {}) } } : {}),
+      ...(target.view.settings_checks && effectiveContextProject ? { settings_checks: { prefix, ...input.checksAt } } : {}),
       settings_frame: {
         surface: { id: target.section_id, title: target.label, hidden: false, pluginId: target.plugin_id, mount, producer: owner.producer, installed, help: target.manifest.ui.help, settings: { routePrefix: prefix, styleFeatures: target.manifest.ui.style_features } },
         source: { initial: { settings, data: data as UiPageData["data"] } },

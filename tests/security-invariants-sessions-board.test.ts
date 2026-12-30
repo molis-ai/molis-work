@@ -126,7 +126,7 @@ test("a followed session is one task on the project's latest conversation: it sa
   const [task, ...more] = await s.tasks(first);
   assert.deepEqual(more, []);
   assert.equal((await s.tasks(second)).length, 0);
-  assert.deepEqual(task!.holder, { kind: "external", entry_id: "claude-code", session_key: s.session_key, open: { surface: "sessions", id: s.session_key } }, "the task leads back to the session");
+  assert.deepEqual(task!.holder, { kind: "external", entry_id: "claude-code", session_key: s.session_key, tool: "Claude Code", new_count: 0, open: { surface: "sessions", id: s.session_key } }, "the task names the tool and leads back to the session; nobody follows the project, so nothing is new");
   assert.ok(task!.title.startsWith("Fix the signup button") && !task!.title.includes(SECRET), "its title carries no secret");
   await s.state(first, "held");
   assert.deepEqual((await s.adapter().projectBoard!.read("web")).items.find(item => item.session_id === first.session_id)?.state, "idle", "a session that goes on by itself leaves nothing for the person there");

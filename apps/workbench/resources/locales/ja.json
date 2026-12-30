@@ -15044,6 +15044,7 @@
     "workbench.agent-host.wait.file-old": "{path} は待機を登録したターンより古いため対象外です。",
     "workbench.agent-host.wait.file-satisfied": "{path} が見つかりました。存在することのみを確認しており、内容や生成結果の正しさは未確認です。",
     "workbench.agent-host.wait.file-satisfied-marker": "{path} と完了マーカー {marker} が見つかりました。ファイルの内容が正しいか、生成に成功したかは未確認です。",
+    "workbench.agent-host.wait.external-session": "外部セッション",
     "workbench.agent-host.wait.session-reply": "セッション「{title}」の返信",
     "workbench.agent-host.wait.started-without-waiting": "待たずにこのターンを開始しました",
     "workbench.agent-host.wait.step": "手順「{title}」",

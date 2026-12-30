@@ -30,7 +30,7 @@ const task = (id: string, state: AgentBoardTask["state"], more: Partial<AgentBoa
 const states = Object.fromEntries(["queued", "running", "waiting", "held", "checking", "failed", "skipped", "done", "unknown"].map(state => [state, state])) as Record<AgentBoardTask["state"], string>;
 const board = (hand: BoardHand, ...more: AgentBoardTask[]) => withPageText("zh", [], () => {
   const tasks = [task("look", "running", { attempt: { session_id: "s", run_id: "r" } }), task("guide", "queued", { title: "写说明", changeable: true }), ...more];
-  return renderTaskBoard({ label: "任务", lines: conversationTaskLines({ session_id: "s", version: 1, tasks }, { words: { states, elapsed: String }, worker: () => undefined, now: 0, hand }), foot: renderBoardFoot(hand, tasks) });
+  return renderTaskBoard({ label: "任务", lines: conversationTaskLines({ session_id: "s", version: 1, tasks }, { words: { states, elapsed: String, fresh: String }, worker: () => undefined, now: 0, hand }), foot: renderBoardFoot(hand, tasks) });
 });
 
 let files = 0;

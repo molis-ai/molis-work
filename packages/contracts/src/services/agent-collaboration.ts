@@ -13,6 +13,8 @@ export interface AgentCollaborationCondition {
   ref: string;
   /** For a person: "会话「A」的答复", "后台命令 npm test", "「A」那一轮". */
   label: string;
+  /** The session of another tool it is; `label` names that tool. */
+  session?: { surface: string; id: string };
   last: { status: AgentCollaborationObservation; at: string; note?: string; checker_error?: string };
 }
 

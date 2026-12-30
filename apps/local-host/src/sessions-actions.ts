@@ -10,9 +10,10 @@ import {
   type ExternalSessionScopeSource, type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService, evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
-import { homeBinding, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { liveObservation } from "./observation-live.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";
@@ -133,6 +134,15 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.boardRead, (input, caller) => service.pins.read(input, caller)),
     bindActionHandler(sessionsActions.boardSet, (input, caller) => service.pins.set(input, caller)),
   ];
+
+  service.follows.onNews(({ session, project_id, news, added }) => {
+    if (!added) return;
+    try {
+      liveObservation(homeDirectory)?.sink("sessions").bind({ kind: "background", entry: "background", actor_id: `tool:${session.entry_id}`, project_id }).record({
+        fact: "sessions.news", outcome: "succeeded", occurred_at: news.changed_at ?? news.read_at!, subjects: [{ kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key }],
+        detail: { entry_id: session.entry_id, messages: added, total: news.total, ...(news.last_position ? { up_to: news.last_position } : {}) } });
+    } catch (error) { hostLog.warn("observation", "session_news_record_failed", error); }
+  });
 
   let closed = false;
   let stepDown = () => {};

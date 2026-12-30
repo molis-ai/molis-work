@@ -16393,6 +16393,7 @@
     "workbench.agent-host.wait.file-old": "{path} predates the turn that registered the wait and doesn’t count as a result.",
     "workbench.agent-host.wait.file-satisfied": "Found {path}. Only its existence is confirmed; the contents and generation result are unverified.",
     "workbench.agent-host.wait.file-satisfied-marker": "Found {path} and completion marker {marker}. The file contents and generation result are unverified.",
+    "workbench.agent-host.wait.external-session": "An outside session",
     "workbench.agent-host.wait.session-reply": "Reply from session “{title}”",
     "workbench.agent-host.wait.started-without-waiting": "Started this turn without waiting",
     "workbench.agent-host.wait.step": "Step “{title}”",

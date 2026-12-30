@@ -1,5 +1,5 @@
 import type { ExternalSessionListOutput, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { escapeHtml as e, format, renderFirstPageSection, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as e, format, renderFirstPageSection, renderStateRing, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionMark, sessionName } from "../sessions/mark.js";
 
 // 「外部会话」 on the home: the sessions of other tools with something in them the person has not seen. The sessions page says the same of each.
@@ -18,8 +18,9 @@ export function sessionsHtml({ rows, total }: SessionNews, title: string, count:
   const link = (key: string, label: string, attrs = "") => `<button type="button" class="mw-first-page__link" data-home-control="${key}"${attrs}>${e(label)}</button>`;
   return renderFirstPageSection({ title, attrs: { "data-home-group": "sessions" }, body: `<div class="home-rows">${shown.map(row => {
     const at = new Date(row.last_activity_at), today = at.toDateString() === new Date().toDateString();
-    return `<div class="home-going" data-home-session="${e(row.session_key)}">${sessionMark(row.tool)}<div class="home-going__said"><button type="button" class="mw-first-page__link" data-home-control="session:${encodeURIComponent(row.session_key)}"><span class="mw-sr-only">${
-      e(row.tool.display_name)} · </span><span class="home-going__name">${e(sessionName(row))}</span></button><small>${e(word("workbench.sessions.follow.new", row.news!.new_count))}</small></div><time datetime="${e(row.last_activity_at)}">${
-      e(format.date(row.last_activity_at, today ? "time" : "month-day"))}</time></div>`;
+    return `<div class="home-going is-waiting" data-home-session="${e(row.session_key)}">${sessionMark(row.tool)}<div class="home-going__said"><button type="button" class="mw-first-page__link" data-home-control="session:${encodeURIComponent(row.session_key)}"><span class="mw-sr-only">${
+      e(row.tool.display_name)} · </span><span class="home-going__name">${e(sessionName(row))}</span></button></div><div class="home-going__end"><b>${e(word("workbench.sessions.follow.new", row.news!.new_count))}</b>${row.activity === "running"
+      ? `<small>${renderStateRing({ state: "running", size: 12 })}${e(say.text({ owner: "workbench", key: "workbench.sessions.follow.running" }))}</small>`
+      : `<time datetime="${e(row.last_activity_at)}">${e(format.date(row.last_activity_at, today ? "time" : "month-day"))}</time>`}</div></div>`;
   }).join("")}</div><p class="mw-first-page__quiet">${fold ? `${link(fold.key, fold.label, ` aria-expanded="${opened}"`)} ` : ""}${link("sessions", word("workbench.home.sessions-all", total))}</p>` });
 }

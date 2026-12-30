@@ -547,8 +547,8 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     </div></div>
     <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
     <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
-      <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
-      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> <span data-session-read-only hidden title="${uiText("workbench.sessions.readonly-notice")}">· ${icon("lock")}${uiText("workbench.sessions.read-only")}</span>${row.news ? `<span>· ${row.news.skipped ? uiText("workbench.sessions.follow.skipped") : row.news.checked_at ? uiText("workbench.sessions.follow.checked", { time: lookedAt(row.news.checked_at) }) : uiText("workbench.sessions.follow.checking")}</span>` : ""}
+      <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button>
+      <span>· <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time></span> <span data-session-read-only hidden title="${uiText("workbench.sessions.readonly-notice")}">· ${icon("lock")}${uiText("workbench.sessions.read-only")}</span>${row.news ? `<span>· ${row.news.skipped ? uiText("workbench.sessions.follow.skipped") : row.news.checked_at ? uiText("workbench.sessions.follow.checked", { time: lookedAt(row.news.checked_at) }) : uiText("workbench.sessions.follow.checking")}</span>` : ""}
     </div>
     <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
       ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>

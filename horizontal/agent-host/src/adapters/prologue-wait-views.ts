@@ -3,6 +3,7 @@ import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { agentErrors } from "../errors.js";
 import { ACTION_QUERY_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
@@ -115,6 +116,8 @@ export interface WaitSessions {
   project(sessionId: string): Promise<string | undefined>;
   /** How the person knows a session. */
   title(sessionId: string): Promise<string>;
+  /** The tool a session of another tool is in, as far as this runtime was told of it. */
+  toolOf(sessionKey: string): string | undefined;
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
   lastStarted: AgentCollaborationPort["lastStarted"];
   /** The round that handed out the part a step of this session's board stands for, or last called it back. */
@@ -136,7 +139,7 @@ const task = (one: BackgroundTask): AgentBackgroundTask => ({
 });
 
 /** One condition as a person would say it. */
-const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<{ ref: string; label: string }> => {
+const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<Pick<AgentCollaborationCondition, "ref" | "label" | "session">> => {
   if (condition.kind === "command") {
     const task = runtime.background.get(condition.task)?.summary ?? condition.task;
     const label = condition.until === "output"
@@ -159,6 +162,10 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
     return { ref: `${condition.board}/${condition.node}`, label: tryUiText("workbench.agent-host.wait.step", { title }) ?? `Step "${title}"` };
   }
   if (condition.kind === "pending") return { ref: condition.pending.id, label: tryUiText("workbench.agent-host.wait.your-answer") ?? "Your answer" };
+  if (condition.check.checker.id === EXTERNAL_SESSION_CHECKER.id) {
+    const { session_key } = condition.check.params as { readonly session_key: string };
+    return { ref: condition.check.checker.id, label: sessions.toolOf(session_key) ?? tryUiText("workbench.agent-host.wait.external-session") ?? "Another tool's session", session: { surface: EXTERNAL_SESSION_SURFACE, id: session_key } };
+  }
   return { ref: condition.check.checker.id, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : tryUiText("workbench.agent-host.wait.external-check") ?? "External check" };
 };
 

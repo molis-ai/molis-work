@@ -143,9 +143,9 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
-  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns">) {
+  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns" | "toldSessions">) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
-  const told = new Map<string, AgentFollowedSession & AgentFollowedNews>(), watchers = new Set<() => void>();
+  const told = state?.toldSessions ?? new Map<string, AgentFollowedSession & AgentFollowedNews>(), watchers = new Set<() => void>();
   const known = new Map<string, { plugin?: string; conversation: string; handed_on?: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
     const board = await boards.read(session), conversation = (await index.read(session))?.conversation ?? session;

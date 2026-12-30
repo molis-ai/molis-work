@@ -15124,6 +15124,7 @@
     "workbench.agent-host.wait.file-old": "{path} 早于登记等待的轮次，不计为本次结果。",
     "workbench.agent-host.wait.file-satisfied": "已检测到 {path}；仅确认文件存在，无法证明内容正确或生成成功。",
     "workbench.agent-host.wait.file-satisfied-marker": "已找到 {path} 和完成标记 {marker}。文件内容是否正确、生成是否成功仍未核实。",
+    "workbench.agent-host.wait.external-session": "外部会话",
     "workbench.agent-host.wait.session-reply": "对话「{title}」的答复",
     "workbench.agent-host.wait.started-without-waiting": "未等待完成，已直接开始本轮",
     "workbench.agent-host.wait.step": "步骤「{title}」",

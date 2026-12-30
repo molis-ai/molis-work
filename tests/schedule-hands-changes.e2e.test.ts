@@ -81,10 +81,11 @@ test("a task's changes go to the plugin the person chose: they are asked once on
 
     // Nobody presses anything on the page from here on: it stays open on the task and says by itself how the run goes.
     await frame.click(act("run"));
+    await frame.click('dialog[data-page-dialog="confirm"] button[type="submit"]');
     await frame.waitFor("document.querySelector('[data-schedule-work]')", 30_000);
     const work_id = await frame.evaluate<string>("document.querySelector('[data-schedule-work]').dataset.scheduleWork");
     // What Coding asks stops the run as well, though the conversation the time opened is not the one that asks.
-    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(say("schedule.run.waiting"))})`, 60_000);
+    await frame.waitFor(`document.querySelector('.sch-results')?.textContent.includes(${JSON.stringify(say("schedule.run.waiting"))})`, 60_000);
     await shot("waiting");
     const read = (id: string) => home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${id}`), part = (await read(work_id)).delegated![0]!.work_id;
     const round = (await read(part)).rounds.at(-1)!, question = round.awaiting_input[0]!;
@@ -97,8 +98,8 @@ test("a task's changes go to the plugin the person chose: they are asked once on
       if (view.work.state === "completed" && said() === CHECKED) break;
     }
     assert.deepEqual([view.work.state, said(), view.reviews.length, view.delegated?.map(part => [part.title, part.state])], ["completed", CHECKED, 0, [["登录页按钮", "completed"]]]);
-    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(CHECKED)}) && ${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
-    assert.ok((await frame.evaluate<string>("document.querySelector('.sch-runs').textContent")).includes(say("schedule.run.succeeded")));
+    await frame.waitFor(`document.querySelector('.sch-results')?.textContent.includes(${JSON.stringify(CHECKED)}) && ${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
+    assert.ok((await frame.evaluate<string>("document.querySelector('.sch-results').textContent")).includes(say("schedule.run.succeeded")));
     await shot("ran");
   } finally { await browser.close(); }
 });

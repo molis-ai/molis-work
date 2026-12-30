@@ -849,6 +849,7 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   await source.evaluate("(({ elements }) => { elements.title.value = 'Morning status'; elements.instructions.value = 'Read the project'; })(document.querySelector('[data-schedule-form]'))");
   await source.click('[data-schedule-act="save"]');
   await source.waitFor("document.querySelector('[data-schedule-row]') && !document.querySelector('[data-schedule-form]')", 20_000);
+  await source.click('[data-schedule-act="close"]');
   await source.click(add);
   await source.waitFor(`document.querySelector('${link}')?.getClientRects().length > 0 && document.querySelector('${field}')`);
   await source.evaluate(`(() => {

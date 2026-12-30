@@ -14,7 +14,7 @@ const HEIGHTS = { least: 72, most: 480 } as const;
 interface Entry {
   readonly id: number; readonly target: UiChecksCardTarget; readonly heights: { narrow: number; wide: number };
   area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver;
-  rows: readonly AgentCheckRow[]; held?: AgentHeldCheck; folder?: string; scripts?: string; busy: boolean; catching?: true; refused?: string;
+  rows: readonly AgentCheckRow[]; held?: AgentHeldCheck; folder?: string; /** The plugin whose settings page has the whole list. */ page?: string; scripts?: string; busy: boolean; catching?: true; refused?: string;
   /** Its height is known and the page has not brought it into view yet. */
   arrives?: boolean;
 }
@@ -28,12 +28,12 @@ function roundOf(value: unknown): UiChecksCardTarget | null {
  * The shell's half (115-3, S-42): what a round's folder waits to be told about its checks, over the place its page keeps. The page names the round
  * and nothing else; every command here is read from the Host, and only the person's press on this card turns one on or off.
  */
-export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string, pluginId: string) {
+export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string) {
   let entry: Entry | null = null;
   const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "checks-card-" + kind, id, ...more } as ChecksCardDown); };
   const ask = <T>(own: Entry, body?: AgentChecksChange | { readonly catch_up: string; readonly checks: readonly string[] }) =>
     molisWorkRequest<T>(route(`/api/agent/checks?${new URLSearchParams({ session: own.target.session_id })}`), { ...(body ? { body } : {}), headers: { "x-molis-context-page": pageId }, scope });
-  const htmlOf = (own: Entry) => own.catching ? renderCatchingUp() : own.held ? renderHeldStep(own.held, own) : renderRepositoryAsk(own);
+  const htmlOf = (own: Entry) => own.catching ? renderCatchingUp() : own.held ? renderHeldStep(own.held, own) : renderRepositoryAsk({ ...own, look: own.page !== undefined });
   const fit = (own: Entry) => {
     const card = own.area?.surface?.firstElementChild as HTMLElement | null | undefined;
     if (!card) return;
@@ -88,7 +88,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
       await ask(own, { decide: on ? shown : [], shown });
       if (name === "decide:some") {
         settle(own, "off");
-        document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: new URL(`/settings/${pluginId}?project=${route("").split("/").at(-1) ?? ""}${own.folder ? `&checks_folder=${encodeURIComponent(own.folder)}` : ""}`, location.origin).href } }));
+        document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: new URL(`/settings/${own.page}?project=${route("").split("/").at(-1) ?? ""}${own.folder ? `&checks_folder=${encodeURIComponent(own.folder)}` : ""}`, location.origin).href } }));
       }
       if (!on) { settle(own, "off"); return; }
       await catchUp(own, shown);
@@ -109,7 +109,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
       const view = await ask<AgentChecksView>(own);
       if (entry !== own) return;
       own.rows = view.checks.filter(row => row.unseen);
-      own.folder = view.folder.workspace_id;
+      own.folder = view.folder.workspace_id; own.page = view.settings_page;
       own.held = own.rows.length ? undefined : view.round?.held;
       if (view.round?.catching_up) own.catching = true;
       else if (!own.rows.length && !own.held) { settle(own, "none"); return; }

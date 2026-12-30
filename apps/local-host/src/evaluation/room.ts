@@ -272,6 +272,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       const done = await runtime.schedule!.enqueue({ key: `${key}:over`, session_id, kind, payload, due_at: new Date().toISOString(), max_attempts: 2 });
       await learnedFrom(runtime.schedule, done.key, signal);
     }
+    // So are the tidying and the summing up of what they left.
+    if (task.before) await host.homeActionClient().invoke(await host.localPersonContext(undefined, signal), { capability_id: memoryActions.upkeep.capability_id, provider_id: MEMORY_PROVIDER_ID }, {});
     const kept = !task.before ? undefined : (await memoriesNow()).filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text }) => ({ memory_id, kind, text }));
     for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
 

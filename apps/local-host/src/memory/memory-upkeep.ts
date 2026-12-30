@@ -186,7 +186,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
   const signal = input.signal ?? input.caller.signal;
   const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
-  const generate = "generate" in input ? input.generate : hostTextGeneration({ homeDirectory: input.homeDirectory });
+  const generate = "generate" in input ? input.generate : learningModel.get(input.homeDirectory) ?? hostTextGeneration({ homeDirectory: input.homeDirectory });
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);

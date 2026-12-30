@@ -5,7 +5,7 @@
  *   pnpm eval:run --verify-reproducible             run twice in two fresh scratch Homes and assert identical verdicts, stages, unknowns & metrics
  *   pnpm eval:run --mode live                       run against Gemini series (`gemini-2.5-flash` by default; skips cleanly without GEMINI_API_KEY)
  *   pnpm eval:run --mode live --model gemini-2.5-pro --require-live --json <out.json>
- *   pnpm eval:run --questions all|board|report|tool|proof|documents|time|sources|surfaces|memory|matters|<sample IDs, comma-separated> [--times 3] [--memory off]
+ *   pnpm eval:run --questions all|board|report|tool|proof|documents|time|sources|surfaces|memory|matters|patterns|<sample IDs, comma-separated> [--times 3] [--memory off|by-day]
  *                                                   do the shipped questions as the settings page does: one round, each in a Home of its own
  *
  * Safety invariants:
@@ -27,7 +27,7 @@ import {
   withIsolatedEvaluationHome,
 } from "./evaluation/home-guard.mjs";
 import { runCanonicalEvaluationInHome, type EvaluationSuiteReport } from "./evaluation/runner.mjs";
-import { parseQuestionsScope, renderQuestions, runQuestionsInHome } from "./evaluation/questions.mjs";
+import { parseQuestionsScope, type QuestionsMemory, renderQuestions, runQuestionsInHome } from "./evaluation/questions.mjs";
 import {
   DEFAULT_GEMINI_API_FORMAT,
   DEFAULT_GEMINI_BASE_URL,
@@ -38,7 +38,7 @@ const USAGE = [
   "usage:",
   "  pnpm eval:run [--mode stand-in|live] [--verify-reproducible] [--home <scratch-dir>] [--keep-home]",
   `                [--model <id>] [--base-url <url>] [--api-format openai-chat-completions|anthropic-messages]`,
-  `                [--require-live] [--json <file>] [--questions all|${EVALUATION_SETS.join("|")}|<sample-id>,<sample-id>...] [--times <n>] [--memory on|off]`,
+  `                [--require-live] [--json <file>] [--questions all|${EVALUATION_SETS.join("|")}|<sample-id>,<sample-id>...] [--times <n>] [--memory on|off|by-day]`,
   "                [--judge-model <id> --judge-base-url <url> [--judge-api-format <format>]]   (with --mode live --questions; key in MOLIS_EVAL_JUDGE_API_KEY)",
   `defaults: --mode stand-in, --model ${DEFAULT_GEMINI_MODEL_ID}, --base-url ${DEFAULT_GEMINI_BASE_URL}, --api-format ${DEFAULT_GEMINI_API_FORMAT}`,
   "exit codes: 0 passed (or live skipped without key), 1 evaluation expectation or reproducibility mismatch, 2 invalid usage / refused Home.",
@@ -56,7 +56,7 @@ interface ParsedCliOptions {
   readonly jsonFile?: string;
   readonly help: boolean;
   /** `off`: the person's memories are closed to the Assistant in every question. */
-  readonly memory: "on" | "off";
+  readonly memory: QuestionsMemory;
   readonly questions?: EvaluationRoundScope;
   readonly times: number;
   /** A model that judges apart from the one that answers; its key is read from MOLIS_EVAL_JUDGE_API_KEY. */
@@ -108,7 +108,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   const named = values.get("questions"), questions = named === undefined ? undefined : parseQuestionsScope(named), times = Number(values.get("times") ?? 1);
   if (named !== undefined && !questions) throw new EvaluationCliUsageError(`--questions 只接受 all、${EVALUATION_SETS.join("、")}，或用逗号隔开的自带题目编号（收到：${named}）`);
   const memory = values.get("memory") ?? "on";
-  if (memory !== "on" && memory !== "off" || memory === "off" && !questions) throw new EvaluationCliUsageError(`--memory 只接受 on 或 off，off 只用于 --questions（收到：${memory}）`);
+  if (memory !== "on" && memory !== "off" && memory !== "by-day" || memory !== "on" && !questions) throw new EvaluationCliUsageError(`--memory 只接受 on、off 或 by-day，后两种只用于 --questions（收到：${memory}）`);
   if (!Number.isInteger(times) || times < 1) throw new EvaluationCliUsageError(`--times 要是正整数（收到：${values.get("times")}）`);
   const judgeModel = values.get("judge-model")?.trim(), judgeUrl = values.get("judge-base-url")?.trim(), judgeFormat = values.get("judge-api-format") ?? formatRaw;
   if ((judgeModel || judgeUrl || values.has("judge-api-format")) && (!judgeModel || !judgeUrl || modeRaw !== "live" || questions === undefined)) {

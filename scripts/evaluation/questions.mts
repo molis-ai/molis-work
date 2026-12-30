@@ -3,6 +3,7 @@ import {
   EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationSampleInput, type EvaluationRoundView, type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { defaultPrefs, MEMORY_SETTING_KEYS, memorySettingActions } from "@molis-ai/molis-work-service-memory";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { EVALUATION_BANK, EVALUATION_BANK_NEEDS } from "@molis-ai/molis-work-service-evaluation";
 import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -21,15 +22,19 @@ export function parseQuestionsScope(value: string): EvaluationRoundScope | undef
 
 /**
  * `--memory off`: the same questions with the person's memories closed to the Assistant, before anything is said. It neither uses nor keeps any, and
- * still finds earlier conversations: what memory adds is the difference. They go on record as questions of their own, and are reported as what they are.
+ * still finds earlier conversations: what memory adds is the difference. `--memory by-day`: only what is noted as each round ends, with the nightly tidying
+ * and summing up off: what the nights add is the difference. Both go on record as questions of their own, and are reported as what they are.
  */
 const CLOSED = (["personal", "project"] as const).map(scope => ({ capability_id: memoryActions.saveReader.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope, reader: "assistant", allowed: false } }));
-const WITHOUT = "without-memory.";
+const BY_DAY = (["personal", "project"] as const).map(scope => ({ capability_id: memorySettingActions.write.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { key: MEMORY_SETTING_KEYS[scope], layer: "personal", request_id: `by-day-${scope}`, change: { set: { ...defaultPrefs(), auto_merge: false } } } }));
+const ARMS = { off: { name: "without-memory.", setup: CLOSED }, "by-day": { name: "by-day.", setup: BY_DAY } } as const;
+export type QuestionsMemory = "on" | keyof typeof ARMS;
 const inScope = (scope: EvaluationRoundScope) => EVALUATION_BANK.filter(sample => sample.task && !sample.awaits
   && (scope.kind === "all" || scope.kind === "set" && sample.set_id === scope.set_id || scope.kind === "samples" && scope.sample_ids.includes(sample.sample_id)));
-const withoutMemory = ({ set_id: _set, ...sample }: ReturnType<typeof inScope>[number]): EvaluationSampleInput =>
-  ({ ...sample, sample_id: `${WITHOUT}${sample.sample_id}`, purpose: "own", task: { ...sample.task!, setup: [...sample.task!.setup ?? [], ...CLOSED] } });
-const shippedOf = (sample_id: string) => EVALUATION_BANK.find(sample => sample_id === `${WITHOUT}${sample.sample_id}`);
+/** One question for one of them, as a question of one's own. */
+export const sampleForArm = (memory: keyof typeof ARMS, { set_id: _set, ...sample }: ReturnType<typeof inScope>[number]): EvaluationSampleInput =>
+  ({ ...sample, sample_id: `${ARMS[memory].name}${sample.sample_id}`, purpose: "own", task: { ...sample.task!, setup: [...sample.task!.setup ?? [], ...ARMS[memory].setup] } });
+const shippedOf = (sample_id: string) => EVALUATION_BANK.find(sample => Object.values(ARMS).some(arm => sample_id === `${arm.name}${sample.sample_id}`));
 
 /** A model that judges apart from the one that answers (`--judge-model`): its own provider in the scratch Home, with its own key. */
 export interface QuestionsJudge { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: WorkloadModelConfig["apiFormat"]; readonly apiKey: string }
@@ -87,7 +92,7 @@ function questionRun({ run_id, sample_id, sample_version, sample_purpose, usage,
  * The shipped questions, done as the settings page does them: one round through `evaluation.rounds.start`, each question in a process and Home of its
  * own, with the model this scratch Home is given. Returns the round as `evaluation.rounds.get` reads it, with what each question took and was given.
  */
-export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: EvaluationRoundScope, times = 1, judge?: QuestionsJudge, memory: "on" | "off" = "on"): Promise<QuestionsReport> {
+export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: EvaluationRoundScope, times = 1, judge?: QuestionsJudge, memory: QuestionsMemory = "on"): Promise<QuestionsReport> {
   installHostUiText();
   const standIn = model.mode === "stand-in" ? await startEvaluationStandInServer() : undefined;
   let withCatalog!: LocalWebCatalogRunner;
@@ -104,8 +109,8 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
     const client = host.homeActionClient();
     const call = async <O>(action: ActionDefinition<never, O>, input: unknown): Promise<O> =>
       await client.invoke({ ...await host.localPersonContext(), actor_id: LOCAL_PERSON_ACTOR_ID }, action, input as never) as O;
-    if (memory === "off") {
-      const samples = inScope(scope).map(withoutMemory);
+    if (memory !== "on") {
+      const samples = inScope(scope).map(sample => sampleForArm(memory, sample));
       for (const sample of samples) await call(evaluationActions.samplesPut as ActionDefinition<never, unknown>, sample);
       scope = { kind: "samples", sample_ids: samples.map(sample => sample.sample_id) };
     }

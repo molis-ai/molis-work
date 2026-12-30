@@ -97,7 +97,7 @@
 | 121-1 智能呈现（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/121.md#batch-121-review)） | 全宽和分屏都在输入框内推荐下一步。首页首次记录后可移动、隐藏、找回和撤销，智能整理先预览。项目只投影有工作在进行的对话。 | `next-in` `next-split` `choose` `choose-one` `workcard` `workcard-text` `home-empty` `home-personal` `home` `home-split` `home-first-split` `tidy` `tidy-error` `home-error` `home-off` `confirm` `worklist` `accept` |
 | 121-2 在办圆钮（**已确认**，用户 2026-12-25，[决定 125](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)；[怎么做](#circle-121)，[源码](b-circle-121.js)） | 输入框左边那个圆点一次就看懂：批准看清后果，别人的话看原话，在做的看成果，助理的建议看依据，四种内容四种样子。一层平铺，只展开一件，答完自动换下一件。对话里先说这段对话，再说别处的 | `circle` `circle-split` `circle-ask` `circle-say` `circle-run` `circle-two` `circle-conv` `circle-max` `circle-chat` `circle-later` `circle-know` `circle-off` `circle-gone` `circle-bare` `circle-none` |
 | 121-3 自定义首页与工作卡（已确认，2026-12-27，[决定 132](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-132)；[怎么做](#home-121)，[源码](b-home-121.js)） | 首页是一张能自由摆的版：图片、文字、手绘、助理画的，和每个插件声明过的各种样子；拖到旁边就并排，拖角改宽度；说一句让助理排，先在原处看；对话里拼一张工作卡，点了就办，能留在首页 | `hm` `hm-free` `hm-free-ed` `hm-pic` `hm-add` `hm-edit` `hm-ask` `hm-pre` `hm-back` `hm-make` `hm-ink` `hm-draw` `hm-made` `hm-bad` `hm-kept` `wc` `wc-swap` `wc-send` `wc-text` `wc-plain` `wc-gone` `hm-fail` `hm-nomodel` `hm-save` `hm-split` `hm-me` |
-| 121-4 插件的卡和按钮（样子已定，2026-12-30；[怎么做](#cards-121)，[源码](b-cards-121.js)） | 收着是一条浅底，点一下在原处展开成画幅，露出它自己的图和数据。靠底色、圆角和间隔分开，不画线。8 个要补样子，11 个已有样子、补按钮。一处办了，对话、首页、右边和圆钮里的同一份一起变 | `pk-talk` `pk-open` `pk-out` `pk-need` `pk-bad` `pk-peek` `pk-ring` `pk-home` `pk-doc` `pk-disc` `pk` `pk-have` `pk-split` |
+| 121-4 插件的卡和按钮（样子已定，2026-12-30；[怎么做](#cards-121)，[源码](b-cards-121.js)） | 收着是一条浅底，名字前面有插件的灰色小图标，点一下在原处展开成画幅，露出它自己的图和数据。靠底色、圆角和间隔分开，不画线。8 个要补样子，11 个已有样子、补按钮。一处办了，对话、首页、右边和圆钮里的同一份一起变 | `pk-talk` `pk-open` `pk-out` `pk-need` `pk-bad` `pk-peek` `pk-ring` `pk-home` `pk-doc` `pk-disc` `pk` `pk-have` `pk-split` |
 | 122-1 事项（2026-12-24 重做，**已确认**；[体检](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)） | 打开先是「顺着做」：一条线，办完的一段变实，眼前只有一件，用最大的字问，下面写明定下以后会带动什么。定下后先看见那几件动起来，再换下一件上来，回车就能一路走完，每件都能撤销。旗子是终点，写着「做到这里，就没你的事了」。旗子以后是虚线，列出到点会来找你的事，不用记。先后只看两件事：别的事在不在等它、日子近不近。理由写在旁边，点后面任意一件就能先做它，也能「先放一放」。中途来了新的排在后面，不打断眼前这件。日期和「顺着做 / 全部」固定在上面，只有线滚动，眼前这件一直停在同一个高度。去插件里写时，这条线平滑收到左边目录的位置陪着，写完点一下，下一件上来，右边也打开下一件的地方；要在原处定的就在右边定，线照样往下走。左边上方能换回目录，也能展开回整页。半屏和手机收成正文上面的一条。记一件事只要名字，页顶、项目菜单、跟助理说一句，三处都行；还没动的列在线的最后「还没开始的」，不催也不丢。空的事项点开后选去处：让助理看着办、写一篇文稿、建成待办、放进日历，建好的东西自动放进来。有东西的点开写明每样在哪个插件，点哪样去哪处理，只有一样就直接过去；事项只记着东西在哪，拿出去不动原件。「全部」是整理用的清单：分组、拖动、变成待办，名字旁的小图标就是它连着的插件。页名从「整理主线」改成「事项」，入口是项目菜单里的「全部事项」。跨项目和「撞上了」归 [122-3](#links-122-3) | `lines` `lines-go` `lines-ride` `lines-in` `lines-clear` `lines-new` `lines-start` `lines-where` `lines-all0` `lines-open` `lines-conv` `lines-group` `switch-matter` `lines-empty` `lines-load` `lines-error` `lines-off` |
 | 122-3 [事和事的关联](#links-122-3)（**已定稿**：①～⑥ 用户 2026-12-28，⑦ 2026-12-29；以实物为准） | 关联只有五种：先后、抢同一样、受影响、该放一起、只是有关。项目里：两件事各引几根发丝线，收到后一件那一行右端的一句话；点开，两个名字走到前面，右边写共同修改的内容和能做的事；定好先后，各自走回原处。排好以后，前一件做完它自己上来。个人空间勾选项目才带进来，只能看，要办去那个项目办；项目之间的由助理提 | `rel-order` `rel-clash` `rel-source` `rel-pair` `rel-share` `rel-new` `rel-follow` `rel-why` `rel-after` `rel-first` `rel-turn` `rel-wait` `rel-in` `rel-ring` `rel-tell` `rel-say` `rel-me` `lines-all` `rel-go` `finds` `rel-give` `rel-look` `rel-none` `rel-off` `rel-recs` `rel-bad` |
 | [123-1 文稿与数据](../../../specs/post-anticorruption-roadmap/reference/batches/123.md#batch-123-review)（**已确认**，2026-12-21） | 用[报名表](index.html#data)并入加映，再刷新、定稿。问卷可断开后补齐。文稿用原工具栏比较固定版本，选一版预览 Word，评论与出处各自留在右栏。模拟项在页末，切换场景重置样例 | `data` `data-rows` `data-save` `data-retry` `data-form` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `doc-split` `flow` |
@@ -225,6 +225,7 @@
 - **字号平常**：名字 14.5，其余 13.5，只有问你的那句到 15。
 - **动得少**：淡入 0.18 秒，展开收起 0.22 秒，没有依次出场。
 - **不加颜色**：颜色只来自插件自己的图；橙点只表示等你。
+- **看得出来自哪个插件**：名字前面放插件自己的小图标，灰色，读屏念插件名。用插件声明的那一个，不另画；19 个互不相同。细看和句子旁边的那一小块同时写出插件名。
 
 **操作上定了什么**
 
@@ -237,7 +238,7 @@
 | 名字带「…」的要再选一样。对话和首页里原处选，圆钮里打开插件页 | 声明里的按钮只能用对象已有的值（`input_from`），要填的走动作卡 |
 | 不知道成没成的只给「先去核对」；看不到了的不写是什么；别人的东西写明改动要谁来 | 防止办两次，也不透露内容 |
 
-**待用户定的一处**：样稿里没有[2026-11-03 方案 B](../../../specs/intelligent-surfaces/spec.md#15-决策记录) 的插件色块和顶上色带，现在的产品还有。做进产品前先问清留不留。
+**不再用插件色块和顶上色带**：[2026-11-03 方案 B](../../../specs/intelligent-surfaces/spec.md#15-决策记录) 用颜色分插件，现在的产品还是那样。2026-12-30 用户看过三种并排的对照图后定「加小图标」，做进产品时一起换掉。
 
 **没采用的几版**：带框的一格格（「太普通」）；大字加虚焦（「太夸张了，要克制」）；去框缩小（「还是不好看，感觉怪怪的」，毛病是悬在半中间、和正文对不齐、没有边界）；行间用细线；几样装在一块面板里、一次展开一样。
 

@@ -86,6 +86,29 @@
   const meter = (n, m) => `<i role="img" aria-label="${n} / ${m}"><u style="width:${n / m * 100}%"></u></i>`;
   const rowsk = (l, max, q) => `${q ? `<p class="kcsub">${q}</p>` : ""}<div class="kcfill">${l.map(([t, n, m]) => `<span><em>${t}</em>${meter(n, m || max)}<b class="num">${n}</b></span>`).join("")}</div>`;
   const X = k => OBJ()[k], cur4 = k => h().s[k] || X(k).at, now = k => X(k).s[cur4(k)], KEYS = g => Object.keys(OBJ()).filter(k => X(k).g === g);
+  /* 插件自己的小图标：名字前面灰色一个，看得出来自哪个插件。照抄产品图标表里各插件声明的那一个，读屏念插件名 */
+  const OWN = {
+    form: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+    ppt: '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>',
+    img: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    spark: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+    cog: '<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/>',
+    git: '<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>',
+    iss: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+    diff: '<circle cx="5" cy="6" r="3"/><path d="M12 6h5a2 2 0 0 1 2 2v7"/><path d="m15 9-3-3 3-3"/><circle cx="19" cy="18" r="3"/><path d="M12 18H7a2 2 0 0 1-2-2V9"/><path d="m9 15 3 3-3 3"/>',
+    todo: '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
+    inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    feed: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+    risk: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+    flow: '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>',
+    goal: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    page: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    cal: '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>',
+    data: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+    code: '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>',
+    brief: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>'
+  };
+  const own = k => `<span class="kco" role="img" aria-label="${X(k).p}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${OWN[k]}</svg></span>`;
   const mark = s => (s === "bad" ? `<span class="kcx">${I("x")}</span>` : s && s !== "ok" ? st(s) : ""), later = (ms, f) => setTimeout(f, still() ? Math.min(ms, 60) : ms);
   const steps = l => `<ul class="kcli">${l.map(([s, t]) => `<li class="${s}">${s === "run" ? st("run") : s === "you" ? st("you") : `<span>${s === "ok" ? I("check") : s === "bad" ? I("x") : ""}</span>`}${t}</li>`).join("")}</ul>`;
 
@@ -123,16 +146,16 @@
     /* 一条：收着是名字、现状、一个按钮；展开是画幅；要确认、要填时原处换成那句问话 */
     strip: (k, w) => {
       const open = h().at[w] === k, q = parts(k, w, open), at = `data-k="${k}" data-d="strip" data-w="${w}"`;
-      if (q.ask) return `<div class="kcr ask" ${at}><header><span class="kcs">${q.name}</span>${q.state ? `<span class="kcs">${q.state}</span>` : ""}</header>${words(q)}<div class="kcb">${q.btns}</div></div>`;
-      const nm = `<button class="nm" data-a="kctog" data-v="${k}|${w}" aria-expanded="${open}">${q.name}</button>`, v = open ? vis(k) : "";
+      if (q.ask) return `<div class="kcr ask" ${at}><header><span class="kcs">${own(k)}${q.name}</span>${q.state ? `<span class="kcs">${q.state}</span>` : ""}</header>${words(q)}<div class="kcb">${q.btns}</div></div>`;
+      const nm = `<button class="nm" data-a="kctog" data-v="${k}|${w}" aria-expanded="${open}">${own(k)}<span>${q.name}</span></button>`, v = open ? vis(k) : "";
       return open ? `<div class="kcr open ${v ? "vis" : ""}" ${at}><div class="kct"><header>${nm}<span class="kcs">${q.state}</span></header>${words(q)}<div class="kcb">${q.btns}</div></div>${v ? `<div class="kcv">${v}</div>` : ""}</div>` : `<div class="kcr" ${at}>${nm}<p class="kcw">${pic2(k)}${q.lead}${q.line ? `<span>${q.line}</span>` : ""}</p><div class="kcb">${q.btns}</div></div>`;
     },
     /* 首页的一行：平时没有底，指到才有底和按钮；点名字同样在原处展开成画幅 */
-    line: (k, w) => { const open = h().at[w] === k, q = parts(k, w, open); return open || q.ask ? DRAW.strip(k, w).replace('data-d="strip"', 'data-d="line"') : `<div class="kcl" data-k="${k}" data-d="line" data-w="${w}"><button class="nm" data-a="kctog" data-v="${k}|${w}" aria-expanded="false">${q.name}</button><p class="kcw">${pic2(k)}${q.lead}${q.line ? `<span>${q.line}</span>` : ""}</p><span class="kcb">${q.btns}</span><span class="kcs">${q.state}</span></div>`; },
+    line: (k, w) => { const open = h().at[w] === k, q = parts(k, w, open); return open || q.ask ? DRAW.strip(k, w).replace('data-d="strip"', 'data-d="line"') : `<div class="kcl" data-k="${k}" data-d="line" data-w="${w}"><button class="nm" data-a="kctog" data-v="${k}|${w}" aria-expanded="false">${own(k)}<span>${q.name}</span></button><p class="kcw">${pic2(k)}${q.lead}${q.line ? `<span>${q.line}</span>` : ""}</p><span class="kcb">${q.btns}</span><span class="kcs">${q.state}</span></div>`; },
     /* 细看：右边一列，图在上，字和按钮在下，更细的另放一块 */
-    peek: (k, w) => { const q = parts(k, w, 1), v = q.ask ? "" : vis(k), more = X(k).peek(); return `<div class="kcp" data-k="${k}" data-d="peek" data-w="${w}"><div class="kcr open col ${v ? "vis" : ""}">${v ? `<div class="kcv">${v}</div>` : ""}<div class="kct">${q.state ? `<header><span class="kcs">${q.state}</span><span class="kcs">${X(k).p}</span></header>` : ""}${words(q)}<div class="kcb">${q.btns}</div></div></div>${more ? `<div class="kcr more">${more}</div>` : ""}</div>`; },
+    peek: (k, w) => { const q = parts(k, w, 1), v = q.ask ? "" : vis(k), more = X(k).peek(); return `<div class="kcp" data-k="${k}" data-d="peek" data-w="${w}"><div class="kcr open col ${v ? "vis" : ""}">${v ? `<div class="kcv">${v}</div>` : ""}<div class="kct">${q.state ? `<header><span class="kcs">${q.state}</span><span class="kcs">${own(k)}<span aria-hidden="true">${X(k).p}</span></span></header>` : ""}${words(q)}<div class="kcb">${q.btns}</div></div></div>${more ? `<div class="kcr more">${more}</div>` : ""}</div>`; },
     /* 圆钮里的一件：外壳是 121-2 定的，展开的那件垫一块浅底 */
-    ring: (k, w) => { const open = h().at[w] === k, q = parts(k, w, 1); return `<div class="kcq ${open ? "open" : ""}" data-k="${k}" data-d="ring" data-w="${w}"><button class="c2h" data-a="kctog" data-v="${k}|${w}" aria-expanded="${open}">${I(X(k).i)}<span class="nm el">${X(k).t}</span><span class="r">${now(k)[0]}</span></button>${open ? `<div class="kcqb">${words(q)}${!q.ask && k === "img" ? `<div class="kcv">${vis(k)}</div>` : ""}<div class="kcb">${q.btns}</div></div>` : ""}</div>`; }
+    ring: (k, w) => { const open = h().at[w] === k, q = parts(k, w, 1); return `<div class="kcq ${open ? "open" : ""}" data-k="${k}" data-d="ring" data-w="${w}"><button class="c2h" data-a="kctog" data-v="${k}|${w}" aria-expanded="${open}">${own(k)}<span class="nm el">${X(k).t}</span><span class="r">${now(k)[0]}</span></button>${open ? `<div class="kcqb">${words(q)}${!q.ask && k === "img" ? `<div class="kcv">${vis(k)}</div>` : ""}<div class="kcb">${q.btns}</div></div>` : ""}</div>`; }
   };
   const group = (ks, w, tail = "") => `<div class="kc">${ks.map(k => DRAW.strip(k, w)).join("")}${tail}</div>`;
 
@@ -199,7 +222,7 @@
 
   /* 句子里的名字：停一下，右边空白处给一小块现状；没有空白时接在这一段下面 */
   let tip = 0; const hide = () => { clearTimeout(tip); $(".kctip")?.remove(); };
-  const show = el => { hide(); if (!on() || S.fl.includes("kcp:" + el.dataset.n)) return; tip = setTimeout(() => { if (!el.isConnected) return; const k = el.dataset.n, q = parts(k, "t"), a = $(".app").getBoundingClientRect(), r = el.getBoundingClientRect(), p = el.closest("p"), b = p.getBoundingClientRect(), d = document.createElement("div"); d.className = "kctip"; d.setAttribute("role", "note"); d.innerHTML = `${k === "img" ? `<div class="kcv">${art(0)}</div>` : ""}<div>${q.state ? `<span class="kcs">${q.state}</span>` : ""}${words(q)}</div>`; const room = a.right - b.right - 52; if (room > 190) { $(".app").append(d); Object.assign(d.style, { position: "absolute", left: b.right - a.left + 24 + "px", width: Math.min(260, room) + "px", top: r.top - a.top - 10 + "px" }); } else p.after(d); if (!still()) d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); }, 260); };
+  const show = el => { hide(); if (!on() || S.fl.includes("kcp:" + el.dataset.n)) return; tip = setTimeout(() => { if (!el.isConnected) return; const k = el.dataset.n, q = parts(k, "t"), a = $(".app").getBoundingClientRect(), r = el.getBoundingClientRect(), p = el.closest("p"), b = p.getBoundingClientRect(), d = document.createElement("div"); d.className = "kctip"; d.setAttribute("role", "note"); d.innerHTML = `${k === "img" ? `<div class="kcv">${art(0)}</div>` : ""}<div><header><span class="kcs">${own(k)}<span aria-hidden="true">${X(k).p}</span></span>${q.state ? `<span class="kcs">${q.state}</span>` : ""}</header>${words(q)}</div>`; const room = a.right - b.right - 52; if (room > 190) { $(".app").append(d); Object.assign(d.style, { position: "absolute", left: b.right - a.left + 24 + "px", width: Math.min(260, room) + "px", top: r.top - a.top - 10 + "px" }); } else p.after(d); if (!still()) d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); }, 260); };
   document.addEventListener("pointerover", e => { const c = e.target.closest?.(".kci"); if (c && e.pointerType !== "touch") show(c); else if ($(".kctip")) hide(); });
   document.addEventListener("focusin", e => { const c = e.target.closest?.(".kci"); if (c && c.matches(":focus-visible")) show(c); });
   document.addEventListener("focusout", hide); document.addEventListener("click", hide, true);

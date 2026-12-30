@@ -1,6 +1,6 @@
 {
-  "revision": "0b87f6f935209ff9464d7245620bcaf2c8866360",
-  "generatedAt": "2026-12-30T21:00:04Z",
+  "revision": "0b38b12616f1281c35405fb6dc2e5c85f292cae2",
+  "generatedAt": "2026-12-30T21:18:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -9100,7 +9100,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0b87f6f935209ff9464d7245620bcaf2c8866360/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0b38b12616f1281c35405fb6dc2e5c85f292cae2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10149,10 +10149,6 @@
     {
       "number": 4713,
       "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
-    },
-    {
-      "number": 4730,
-      "title": "精简 29 · 删除宿主未使用的 InstallRef 类型"
     },
     {
       "number": 4733,

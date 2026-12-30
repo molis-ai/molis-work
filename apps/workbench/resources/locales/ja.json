@@ -11790,6 +11790,7 @@
     "workbench.sessions.source-unsupported": "未対応",
     "workbench.sessions.sources-status": "ソースの状態",
     "workbench.sessions.sources-summary": "準備完了 {ready} · 読み取り中 {reading} · 要確認 {attention}",
+    "workbench.sessions.stale": "現在更新できません。以下は以前に読み取った内容です。",
     "workbench.sessions.step-failed": "未完了",
     "workbench.sessions.step-ok": "完了",
     "workbench.sessions.step-tool": "ツール手順",

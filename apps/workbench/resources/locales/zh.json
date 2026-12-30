@@ -11865,6 +11865,7 @@
     "workbench.sessions.source-unsupported": "暂不支持",
     "workbench.sessions.sources-status": "来源状态",
     "workbench.sessions.sources-summary": "已就绪 {ready} · 读取中 {reading} · 需处理 {attention}",
+    "workbench.sessions.stale": "暂时无法更新，以下是之前读到的内容。",
     "workbench.sessions.step-failed": "未完成",
     "workbench.sessions.step-ok": "已完成",
     "workbench.sessions.step-tool": "工具步骤",

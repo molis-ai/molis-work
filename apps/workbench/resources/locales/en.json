@@ -12878,6 +12878,7 @@
     "workbench.sessions.source-unsupported": "Unsupported",
     "workbench.sessions.sources-status": "Source status",
     "workbench.sessions.sources-summary": "Ready {ready} · Reading {reading} · Needs attention {attention}",
+    "workbench.sessions.stale": "Can’t update right now. This is what was read earlier.",
     "workbench.sessions.step-failed": "Failed",
     "workbench.sessions.step-ok": "Done",
     "workbench.sessions.step-tool": "Tool step",

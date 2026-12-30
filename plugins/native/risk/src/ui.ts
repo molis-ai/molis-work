@@ -10,5 +10,5 @@ export const riskUiContribution: UiPageContribution = definePrimaryPageContribut
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "record", target_slot_id: "workbench.side", format: "declarative-html" },
   ],
-  slots: [{ slot_id: RISK_LINKS_SLOT, accepts: [], accepts_forms: ["card"], max: 1 }],
+  slots: [{ slot_id: RISK_LINKS_SLOT, accepts: [], accepts_forms: ["row"], max: 1 }],
 });

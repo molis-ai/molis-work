@@ -466,3 +466,91 @@ test("matrix-11 P0-02 C-09: Home explicit deny blocks holdsService in partition 
   disabledInPartition = true;
   assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", permission: "terminal:run", effect: "exec" }), false);
 });
+
+test("matrix-13 what each kind of permission answers while the person said nothing, to a plugin that holds nothing and to the person's own act", () => {
+  const { service } = rig(), plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const said = (capability: string, effect: EffectClass, subject: PermissionSubject, caller: PermissionCaller) => {
+    const answer = service.check({ scope: PROJECT_A, subject, caller, capability, effect });
+    return answer.verdict === "deny" ? answer.reasonKey.replace("permissions.deny.", "") : answer.verdict;
+  };
+  // [permission, effect, to the plugin, to the person]
+  const answers: readonly (readonly [string, EffectClass, string, string])[] = [
+    [cap.action("notes.write"), "local_write", "allow", "allow"],
+    [cap.action("notes.run"), "exec", "prompt", "allow"],
+    [cap.action("notes.send"), "external_send", "prompt", "allow"],
+    ["review:own-name", "local_write", "allow", "allow"],
+    [cap.dirRead("folder"), "read", "allow", "allow"],
+    [cap.dirRead("folder"), "local_write", "prompt", "allow"],
+    [cap.exec("npm test"), "exec", "allow", "allow"],
+    [cap.exec("npm test"), "local_write", "prompt", "allow"],
+    [cap.service("terminal:run"), "exec", "service_not_held", "allow"],
+    [cap.service("materials:fetch_local"), "read", "service_not_held", "allow"],
+    [cap.service("work-records:read"), "read", "service_not_held", "service_not_held"],
+    [cap.assetEdit("skill", "one"), "local_write", "asset_edit", "allow"],
+    [cap.assetRead("one"), "read", "asset_not_published", "allow"],
+    [cap.spacePush("proj-b"), "external_send", "space_push", "allow"],
+    [cap.runsByItself, "exec", "not_turned_on", "allow"],
+    // Only the stored allow counts for these, the person's own act included.
+    [cap.mcpTrustAnnotations, "read", "permission_required", "permission_required"],
+    [cap.localFiles, "read", "local_access", "local_access"],
+    [cap.readPredecessor(PLUGIN_B), "read", "predecessor_not_held", "predecessor_not_held"],
+    [cap.pluginDir("/somewhere"), "read", "directory_not_held", "directory_not_held"],
+    ["plugin:consent:one", "read", "consent_not_held", "consent_not_held"],
+    ["delegation:one", "read", "delegation_not_held", "delegation_not_held"],
+    [cap.operateComputer, "read", "computer_disabled", "computer_disabled"],
+  ];
+  for (const [name, effect, toPlugin, toPerson] of answers) {
+    assert.equal(said(name, effect, plugin, PLUGIN_CALLER_A), toPlugin, `${name} ${effect}, a plugin`);
+    assert.equal(said(name, effect, { kind: "human" }, HUMAN_ACT_A), toPerson, `${name} ${effect}, the person`);
+  }
+});
+
+test("matrix-14 what the Home's own rows and switches do to a question asked in a project", async () => {
+  let on = PROJECT_A as PermissionScope | undefined;
+  const { service } = rig({ holdsPermission: () => true, enabled: (_subject, scope) => on !== undefined && permissionScopeKey(scope) === permissionScopeKey(on) });
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A }, subjectKey = subjectKeyOf(plugin);
+  const may = (capability: string, effect: EffectClass = "read", scope = PROJECT_A) => service.check({ scope, subject: plugin, caller: PLUGIN_CALLER_A, capability, effect }).verdict === "allow";
+  const set = (scope: PermissionScope, capability: string, enabled: boolean, key = subjectKey) => service.patchToggle(HUMAN_A, { scope, subjectKey: key, capability, enabled });
+
+  // A folder picked once and a service that reaches this computer hold in every project; another service's allow stays where it was given.
+  for (const [name, effect, reaches] of [[cap.pluginDir("/somewhere"), "read", true], [cap.service("commands:read"), "read", true], [cap.service("terminal:run"), "exec", false]] as const) {
+    assert.equal(may(name, effect), false, name);
+    await set(HOME, name, true);
+    assert.equal(may(name, effect), reaches, name);
+  }
+
+  // What the person is working on: an item is an ordinary read and work records are agreed to one by one, both under the wider switch,
+  // for this plugin or for every plugin.
+  const item = cap.service("context:page"), records = cap.service("work-records:read");
+  await set(PROJECT_A, records, true);
+  for (const key of [subjectKey, "plugins"]) {
+    assert.deepEqual([may(item), may(records)], [true, true]);
+    await set(HOME, cap.pluginContext, false, key);
+    assert.deepEqual([may(item), may(records)], [false, false], key);
+    await set(HOME, cap.pluginContext, true, key);
+  }
+
+  // A connected tool kept in the Home, called by a plugin at work in a project: it has to be on in that project.
+  const tool = cap.mcpTool("server", "search");
+  assert.equal(may(tool, "read", HOME), true);
+  on = undefined;
+  assert.equal(may(tool, "read", HOME), false);
+});
+
+test("matrix-15 a lasting allow is not enough where something else has to be true as well", async () => {
+  let declares = true;
+  const { service } = rig({ holdsPermission: () => declares });
+  const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A }, records = cap.service("work-records:read");
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey: subjectKeyOf(plugin), capability: records, enabled: true });
+  const reads = () => service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: records, effect: "read" }).verdict;
+  assert.equal(reads(), "allow");
+  declares = false;
+  assert.equal(reads(), "deny");
+
+  // Publishing for the person: the Assistant they turned it on for, at work in the personal space, and nobody else holding the same allow.
+  const publishes = cap.spacePush("proj-a"), assistant: PermissionSubject = { kind: "assistant" };
+  for (const subject of [assistant, plugin]) await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: subjectKeyOf(subject), capability: publishes, enabled: true });
+  const may = (subject: PermissionSubject, caller: PermissionCaller) => service.check({ scope: PERSONAL, subject, caller, capability: publishes, effect: "external_send" }).verdict;
+  assert.equal(may(assistant, ASSISTANT_PERSONAL), "allow");
+  assert.equal(may(plugin, { ...PLUGIN_CALLER_A, project_id: PERSONAL_SPACE_PROJECT_ID }), "deny");
+});

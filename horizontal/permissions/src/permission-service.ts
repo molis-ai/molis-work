@@ -11,7 +11,8 @@ import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contract
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { compareCodeUnits, isRecord, pageCaller, pageCursor, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
-import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
+import { evaluatePermission, type PermissionHost } from "./permission-evaluate.js";
+import { spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView } from "./permission-rules.js";
 
 /**
  * The permission service's tables in `home.db` (113-4 ②): one table of lasting grants, keyed by (scope, subject key, capability) and nothing

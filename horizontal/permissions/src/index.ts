@@ -6,9 +6,9 @@ export {
   recordConsumedDecision, reviewRequirementCoverage, type ApprovalOutcome,
 } from "./project-decisions.js";
 export {
-  canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed, spaceSubjectKey,
-  THIS_COMPUTER_SERVICES, type PermissionHost, type PersonalSpaceAssetMode,
+  canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed, type PermissionHost, type PersonalSpaceAssetMode,
 } from "./permission-evaluate.js";
+export { spaceSubjectKey, THIS_COMPUTER_SERVICES } from "./permission-rules.js";
 export {
   createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES,
   type CopyGrantsOptions, type LocalPermissionService, type PermissionChange, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp,

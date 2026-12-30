@@ -212,9 +212,41 @@ test("what an AI named by a habit is shown beside it and where the name is chang
   await f.web.post("/api/memory/change", { memory_id: habit, action: "remove", operation_id: randomUUID() });
   await untilSetup(async () => (await named(thing, title)).length === 1 || undefined, "forgetting it");
   assert.deepEqual(await named(thing, title), [other]);
-  const { service } = memoryHostFor(f.host)!;
-  service.noteName({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "assistant" }, { name: "一", by: null, project_id: project, kind: "assistant_work", id: "gone" }, [other]);
-  assert.equal((await names(other))[0]!.name, "一");
-  namedThingGone(f.home, { by: null, project_id: project, kind: "assistant_work", id: "gone" });
-  assert.notEqual((await names(other))[0]!.name, "一", "what was named is gone, and its name with it");
+  // Renamed by the person, it is no longer a name the thing has.
+  assert.equal((await f.call(project, `/api/assistant/works/${work.work_id}/rename`, { title: "我自己起的" })).status, 200);
+  assert.deepEqual((await names(other)).map(one => one.name), [coding]);
+
+  // 无痕 turned on while the name is on its way: it is given, and not noted.
+  const quiet = await send({ text: "说到一半才想起" }); await titled(4);
+  const again = async (before: () => Promise<unknown>) => goingByHabits(f.home, { project_id: project }, async settle => {
+    const prompt = materialPrompt(f.home, ASSISTANT_WORK_TITLE, fencedMaterials({ request: "说到一半才想起" }, "OWN"), undefined, undefined, { kind: "assistant_work", id: quiet.work_id });
+    await settle(prompt); await before();
+    return "说到一半";
+  }, undefined, answer => answer);
+  const noted = () => memoryHostFor(f.host)!.service.namesBy(LOCAL_PERSON_ACTOR_ID, other).map(one => one.name);
+  await again(async () => {});
+  assert.ok(noted().includes("说到一半"));
+  namedThingGone(f.home, { by: null, project_id: project, kind: "assistant_work", id: quiet.work_id });
+  await again(() => f.call(project, `/api/assistant/works/${quiet.work_id}/remembering`, { incognito: true, no_earlier: false }));
+  assert.ok(!noted().includes("说到一半"));
+});
+
+test("an issue's name is told while the issue has it; one only put to the person, or of an issue taken back, is not", { timeout: 60_000 }, async t => {
+  let title = "保存｜没有反应";
+  const f = await serveHomeRuntime(t, { completeText: async () => JSON.stringify({ status: "named", title, type: "bug" }) }), space = await f.personal([ISSUES]);
+  const post = async <T>(path: string, body: unknown) => { const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
+  const habit = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "写成「事｜要点」", kind: "preference", card_id: NAMING, spaces: ["*"] })).memory!.memory_id;
+  const names = async () => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${habit}`)).names.map(one => one.name);
+  const record = async () => { const draft_id = randomUUID(); await post("prepare", { draft_id, description: "点保存没反应" }); return (await post<{ issue: { id: string; creation_token: string } }>("name-draft", { draft_id })).issue; };
+  const kept = await record();
+  assert.deepEqual(await names(), ["保存｜没有反应"]);
+  title = "只是建议";
+  await post("suggest-name", { id: kept.id, description: "点保存还是没反应" });
+  assert.deepEqual(await names(), ["保存｜没有反应"], "what is only put to the person takes nothing's place");
+  title = "记错了｜这条";
+  const wrong = await record();
+  assert.deepEqual(await names(), ["记错了｜这条", "保存｜没有反应"]);
+  await post("discard", { id: wrong.id, creation_token: wrong.creation_token });
+  assert.deepEqual(await names(), ["保存｜没有反应"]);
+  assert.deepEqual(memoryHostFor(f.host)!.service.namesBy(LOCAL_PERSON_ACTOR_ID, habit).map(one => one.name), ["保存｜没有反应"], "nothing of it is left");
 });

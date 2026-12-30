@@ -8,6 +8,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
+  type MemoryNameGiven,
   MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions,
   type MemoryBoard, type MemoryCategory, type MemoryReaderCards,
 } from "@molis-ai/molis-work-contracts/services/memory";
@@ -37,7 +38,7 @@ import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./m
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader } from "./memory-session-binding.js";
-import { memoryExtractor, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
+import { memoryExtractor, memoryObjectKey, objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
 
 export { prologueMemoryBackend } from "./memory-effect.js";
 export { memoryConversationSetAction, type MemoryConversationSetInput } from "./memory-http.js";
@@ -77,6 +78,8 @@ interface MemoryHost {
   refreshProjects(): Promise<void>;
   /** What of these the Assistant and each plugin with an AI opens (谁能用, 谁会翻). */
   readerCards(categories: readonly MemoryCategory[]): MemoryReaderCards[];
+  /** The latest names that went by a memory, of things that still have them: in one project, or everywhere for the person's own pages. */
+  namesOf(memoryId: string, projectId?: string): Promise<MemoryNameGiven[]>;
   /** The projects a memory can be used in, by name. The personal space is a choice of its own. */
   projectNames(): Promise<MemoryBoard["projects"]>;
   /** The person's own Characters, for whom a memory can be kept; null when they cannot be read just now. */
@@ -84,6 +87,19 @@ interface MemoryHost {
   /** Reject new business while the original runtime drains its persisted usage. */
   stopBusiness(): void;
   close(): void;
+}
+
+const NAMES_SHOWN = 5;
+/**
+ * Whether the thing still has that name, asked of its own plugin's reader: the answer may never have been used, or have been changed since. In a
+ * project that is not running nobody is asked, and it is told as it was given.
+ */
+async function nameStands({ localHost, assistantSources }: Pick<MemoryHostPorts, "localHost" | "assistantSources">, { name, by, project_id, kind, id }: MemoryNameGiven): Promise<boolean> {
+  if (!by) { try { return assistantSources?.choiceOf(LOCAL_PERSON, id).title === name; } catch { return false; } }
+  const reference = localHost.projects().find(row => row.project_id === project_id && row.state !== "closing");
+  if (!reference) return true;
+  const object = { plugin_id: by, kind, id }, titles = await objectTitles(localHost, reference, [object]).catch(() => ({}) as Awaited<ReturnType<typeof objectTitles>>);
+  return titles[memoryObjectKey(object)]?.title.includes(name) ?? false;
 }
 
 const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void; assistantSourceWork?: AssistantMemorySourceWork; messageTaken?: AssistantMemorySourcePort["messageTaken"] }>();
@@ -506,6 +522,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     learnLater,
     refreshProjects,
     readerCards: categories => readReaderCards(ports.homeDirectory, permissions, categories),
+    namesOf: async (memoryId, projectId) => {
+      const given = service.namesBy(LOCAL_PERSON, memoryId, projectId), standing: MemoryNameGiven[] = [];
+      for (const one of given) {
+        if (standing.length >= NAMES_SHOWN) break;
+        if (await nameStands(ports, one)) standing.push(one);
+      }
+      return standing;
+    },
     projectNames: async () => (await Promise.all((await ports.projects?.() ?? []).filter(id => id !== PERSONAL_SPACE_PROJECT_ID)
       .map(async project_id => ({ project_id, display_name: await ports.projectTitle?.(project_id) ?? "" })))).filter(one => one.display_name),
     characters: () => {

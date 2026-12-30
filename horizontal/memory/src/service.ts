@@ -13,7 +13,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
-import { isExpired, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork } from "./facts.js";
+import { isExpired, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memoryNamesSince } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
@@ -254,12 +254,13 @@ export class MemoryService {
     if (!enabled || !learn_from_ui || !this.preferences.formAllowed(actor_id, here) || [caller.session_id, asked_in].some(session_id => session_id && !this.conversations.keeps({ ...caller, session_id }))) return;
     this.ports.ledger.noteName(actor_id, { ...given, at: (this.ports.now?.() ?? new Date()).toISOString() }, memoryIds);
   }
-  /** The names that went by a memory, for the person looking at it. */
-  namesBy(actorId: string, memoryId: string, limit = 5): MemoryNameGiven[] { return this.ports.ledger.namesBy(actorId, memoryId, limit); }
-  /** What a thing's name went by, while it still has the name it was given. */
+  private namesSince(): string { return memoryNamesSince(this.ports.now?.() ?? new Date()); }
+  /** The names that went by a memory, the latest first, as they were given: in one place, or in all of them. */
+  namesBy(actorId: string, memoryId: string, projectId?: string): MemoryNameGiven[] { return this.ports.ledger.namesBy(actorId, memoryId, this.namesSince(), projectId); }
+  /** What a thing's name went by, while it still has the name it was given and the person has not taken the habit back. */
   nameWentBy(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, name: string): string[] {
-    const given = this.ports.ledger.nameOf(actorId, thing);
-    return given?.name === name ? given.memory_ids : [];
+    const given = this.ports.ledger.nameOf(actorId, thing, this.namesSince());
+    return given?.name === name ? given.memory_ids.filter(id => !this.forgetting.hidden("memory", id)) : [];
   }
   dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void { this.ports.ledger.dropName(thing); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }

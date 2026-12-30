@@ -311,9 +311,9 @@ export function conversationDirectory(opts: DirectoryOptions) {
   const update = async (work: AssistantWork, action: "rename" | "archive" | "restore") => {
     const before = session.curId, id = work.work_id, here = scoped("current"), name = say("workbench.assistant-workspace.rename");
     const active = () => !session.signal.aborted && scoped("current") === here;
-    const title = action === "rename" ? await globalThis.molisWorkPagePrompt({ title: name, confirmLabel: name, note: async close => {
+    const title = action === "rename" ? await globalThis.molisWorkPagePrompt({ title: name, confirmLabel: name, note: async leave => {
       const memory_id = await habitOf({ project_id: work.scope.project_id === PERSONAL_SPACE_PROJECT_ID ? null : work.scope.project_id, kind: "assistant_work", id, name: work.title }, session.signal);
-      return memory_id === undefined ? undefined : namedByHabit(memory_id, close);
+      return memory_id === undefined ? undefined : namedByHabit(memory_id, leave);
     } }, work.title, session.signal) : null;
     if (action === "rename" && (!title?.trim() || title === work.title)) return;
     if (action === "archive" && !await globalThis.molisWorkPageConfirm({ title: say("workbench.assistant-workspace.archive"), body: say("workbench.assistant-workspace.archive-body", { title: work.title }), confirmLabel: say("workbench.assistant-workspace.archive") }, session.signal)) return;

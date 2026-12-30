@@ -50,7 +50,8 @@ export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<
 }
 
 const validAbout = (value: unknown): value is About => {
-  if ("name" in ((value ?? {}) as object)) { const { kind, id, name, ...rest } = value as Record<string, unknown>; return !Object.keys(rest).length && [kind, id].every(one => typeof one === "string" && one.length > 0 && one.length <= 256) && typeof name === "string" && name.length <= 4_000; }
+  if (typeof value !== "object" || value === null) return false;
+  if ("name" in value) { const { kind, id, name, ...rest } = value as Record<string, unknown>; return !Object.keys(rest).length && [kind, id].every(one => typeof one === "string" && one.length > 0 && one.length <= 256) && typeof name === "string" && name.length <= 4_000; }
   const { session_id, scene, since, memory_ids } = (value ?? {}) as Record<string, unknown>;
   if (![session_id, scene].every(one => typeof one === "string" && one.length > 0 && one.length <= 256)) return false;
   if (memory_ids !== undefined) return since === undefined && Array.isArray(memory_ids) && memory_ids.length > 0 && memory_ids.length <= 500 && memory_ids.every(one => typeof one === "string" && /^[^\s]{1,200}$/u.test(one));
@@ -111,7 +112,13 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     observer.observe(content); lifetime.own(() => observer.disconnect());
     let line: ReturnType<typeof mountNoted> | undefined, mounted: { readonly of: string; readonly life: AbortController } | undefined;
     return { holder, content, lifetime, async show(about) {
-      if (named(about)) { const { kind, id, name } = about; await mountNamed(content, { project_id: host.projectId?.() || null, by: pluginId, kind, id, name }, lifetime.signal); return; }
+      if (named(about)) {
+        const { kind, id, name } = about;
+        // Another thing in the same place: what is still being asked of the one before is not said of this one.
+        mounted?.life.abort(); const life = new AbortController(); mounted = { of: `${kind} ${id} ${name}`, life };
+        await mountNamed(content, { project_id: host.projectId?.() || null, by: pluginId, kind, id, name }, AbortSignal.any([lifetime.signal, life.signal]));
+        return;
+      }
       const session = { kind: about.scene, id: about.session_id, project_id: host.projectId?.() || null, plugin_id: pluginId };
       if (kept(about)) { await (line ??= mountNoted(content, lifetime.signal, () => tell(true)))({ session, since: about.since }); return; }
       const of = `${about.scene} ${about.session_id}`;

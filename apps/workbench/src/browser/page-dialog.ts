@@ -18,8 +18,8 @@ export interface PageDialogHooks {
   outermost?: boolean;
   /** Whether this submission counts; host confirmations take only a real click while visible. */
   accepts?: (event: SubmitEvent, trustedClick: boolean) => boolean;
-  /** Something to say under the field, once it is known; `close` gives the dialog up for it. */
-  note?: (close: () => void) => Promise<HTMLElement | undefined>;
+  /** Something to say under the field, once it is known; `leave` goes on elsewhere: what was written in the field by then is the answer, as a field in the page keeps it. */
+  note?: (leave: () => void) => Promise<HTMLElement | undefined>;
 }
 
 /** The design system's alert dialog, inside the page: true or the typed text when accepted, null when cancelled or dismissed. */
@@ -62,7 +62,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
       inputEl.value = initial ?? "";
       inputEl.setAttribute("aria-labelledby", title.id);
       body.append(inputEl);
-      void hooks.note?.(() => finish(null)).then(note => { if (note && !finished) body.append(note); }, () => undefined);
+      void hooks.note?.(() => finish(inputEl.value === (initial ?? "") ? null : inputEl.value)).then(note => { if (note && !finished) body.append(note); }, () => undefined);
     }
     if (!options.body && !inputEl) {
       body.hidden = true;

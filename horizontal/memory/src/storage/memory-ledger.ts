@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { decideMemoryForgetting, decodeMemoryForgetting } from "./memory-forgetting.js";
 import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
 import { sqliteTableExists, isRecord, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
+import { memoryNamesSince } from "../facts.js";
 
 /**
  * The Host's memory ledger: what the platform knows around Prologue memory entries, in the unified `home` block
@@ -71,8 +72,8 @@ const versionId = (memoryId: string, version: number) => JSON.stringify([memoryI
 const useId = (use: Pick<MemoryUseRecord, "memory_id" | "work">) => JSON.stringify([use.memory_id, use.work]);
 /** Enough to tell that a memory is used in different work, without keeping a history of every answer. */
 const USES_KEPT = 20;
-/** Names given: for looking at what a habit does, and at what the person made of it since. */
-const NAMES_KEPT = 200, NAMES_DAYS = 90;
+/** Names given: for looking at what a habit does. */
+const NAMES_KEPT = 200;
 const taskRow = (row: Record<string, unknown>): MemoryTaskRow => ({ id: String(row.id), at: String(row.at), body: JSON.parse(String(row.body)) as unknown });
 const parse = <T>(row: Record<string, unknown> | undefined): T | null => row ? JSON.parse(String(row.body)) as T : null;
 const inspectionErrors = defineErrorCodes("storage.memory", { invalid: "invalid", changed: "conflict" });
@@ -420,17 +421,20 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     lastUse: (memoryId, apartFrom = "") => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_events WHERE entry='use' AND memory_id=? AND json_extract(id,'$[1]')<>? ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId, apartFrom)),
     usedIn: work => db.prepare("SELECT memory_id FROM memory_events WHERE entry='use' AND json_extract(id,'$[1]')=? ORDER BY at DESC, rowid DESC").all(work).map(row => String(row.memory_id)).filter(id => !retention.isForgotten(id)),
     noteName: (actorId, { name, at, by, project_id, kind, id }, memoryIds) => ledger.transaction(() => {
-      db.prepare("INSERT OR REPLACE INTO memory_names(actor_id,project_id,owner,kind,id,name,at,memory_ids) VALUES (?,?,?,?,?,?,?,?)")
-        .run(actorId, project_id ?? "", by ?? "", kind, id, name, at, JSON.stringify(memoryIds.filter(one => !retention.isForgotten(one))));
+      const still = memoryIds.filter(one => !retention.isForgotten(one)), place = [actorId, project_id ?? "", by ?? "", kind, id];
+      if (still.length) db.prepare("INSERT OR REPLACE INTO memory_names(actor_id,project_id,owner,kind,id,name,at,memory_ids) VALUES (?,?,?,?,?,?,?,?)").run(...place, name, at, JSON.stringify(still));
+      else db.prepare("DELETE FROM memory_names WHERE actor_id=? AND project_id=? AND owner=? AND kind=? AND id=?").run(...place);
       db.prepare("DELETE FROM memory_names WHERE actor_id=?1 AND (at<?2 OR (project_id,owner,kind,id) NOT IN (SELECT project_id,owner,kind,id FROM memory_names WHERE actor_id=?1 ORDER BY at DESC LIMIT ?3))")
-        .run(actorId, new Date(Date.parse(at) - NAMES_DAYS * 86_400_000).toISOString(), NAMES_KEPT);
+        .run(actorId, memoryNamesSince(new Date(at)), NAMES_KEPT);
     }),
-    namesBy: (actorId, memoryId, limit) => retention.isForgotten(memoryId) ? [] : db.prepare(`SELECT name, at, owner, project_id, kind, id FROM memory_names WHERE actor_id=? AND EXISTS (SELECT 1 FROM json_each(memory_ids) WHERE value=?) ORDER BY at DESC LIMIT ?`)
-      .all(actorId, memoryId, limit).map(row => ({ name: String(row.name), at: String(row.at), by: String(row.owner) || null, project_id: String(row.project_id) || null, kind: String(row.kind), id: String(row.id) })),
-    nameOf: (actorId, { by, project_id, kind, id }) => {
-      const row = db.prepare("SELECT name, memory_ids FROM memory_names WHERE actor_id=? AND project_id=? AND owner=? AND kind=? AND id=?").get(actorId, project_id ?? "", by ?? "", kind, id);
+    namesBy: (actorId, memoryId, since, projectId) => retention.isForgotten(memoryId) ? [] : db.prepare(`SELECT name, at, owner, project_id, kind, id FROM memory_names WHERE actor_id=?1 AND at>=?2 AND (?3 IS NULL OR project_id=?3)
+        AND EXISTS (SELECT 1 FROM json_each(memory_ids) WHERE value=?4) ORDER BY at DESC`)
+      .all(actorId, since, projectId ?? null, memoryId).map(row => ({ name: String(row.name), at: String(row.at), by: String(row.owner) || null, project_id: String(row.project_id) || null, kind: String(row.kind), id: String(row.id) })),
+    nameOf: (actorId, { by, project_id, kind, id }, since) => {
+      const row = db.prepare("SELECT name, memory_ids FROM memory_names WHERE actor_id=? AND project_id=? AND owner=? AND kind=? AND id=? AND at>=?").get(actorId, project_id ?? "", by ?? "", kind, id, since);
       return row && { name: String(row.name), memory_ids: (JSON.parse(String(row.memory_ids)) as string[]).filter(one => !retention.isForgotten(one)) };
     },
+    replaceInNames: (actorId, was, now) => { db.prepare("UPDATE memory_names SET memory_ids=(SELECT json_group_array(CASE value WHEN ?2 THEN ?3 ELSE value END) FROM json_each(memory_names.memory_ids)) WHERE actor_id=?1 AND EXISTS (SELECT 1 FROM json_each(memory_names.memory_ids) WHERE value=?2)").run(actorId, was, now); },
     dropName: ({ by, project_id, kind, id }) => { db.prepare("DELETE FROM memory_names WHERE project_id=? AND owner=? AND kind=? AND id=?").run(project_id ?? "", by ?? "", kind, id); },
     characterTitle: characterId => {
       const row = db.prepare("SELECT body FROM memory_cards WHERE kind='character' AND actor_id='' AND id=? AND memory_id=''").get(characterId);

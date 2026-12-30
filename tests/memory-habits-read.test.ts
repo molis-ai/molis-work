@@ -11,8 +11,9 @@ import { HABITS_FIELD, MEMORY_HABITS, type PreparedPrompt } from "@molis-ai/moli
 import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
-import { bindHabits, goingByHabits } from "../apps/local-host/dist/memory/memory-habits.js";
+import { bindHabits, goingByHabits, nameInAnswer } from "../apps/local-host/dist/memory/memory-habits.js";
 import { declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // What a call that goes by a card is given (116-4): which memories, how many, and where in the request.
@@ -145,4 +146,41 @@ test("a declaration names a few cards with a reason each, on an instruction", ()
   const problems = (memory_cards: unknown, more: object = {}) => promptDeclarationProblems({ ...declared, memory_cards, ...more }, "plugin").filter(line => line.includes("memory_cards")).length;
   assert.deepEqual([problems([card]), problems([]), problems([card, card, card, card]), problems([{ ...card, reason: "" }]), problems([{ ...card, reason: "a\nb" }]), problems([{ ...card, card_id: "All" }]), problems([{ ...card, all: true }]), problems([card], { kind: "fragment" }), problems([card, card]), problems([{ ...card, provider_id: "films" }])],
     [0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+});
+
+test("a name is noted with the habits it went by: one for each thing, two hundred for ninety days, and not once learning from what they do is off", { timeout: 60_000 }, async t => {
+  let now = Date.parse("2026-12-01T08:00:00.000Z");
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"], now: () => new Date(now), cards: { brought: () => [films], opens: () => "usual" } }), service = await f.open();
+  const keep = async (text: string) => (await service.write(person, { text, spaces: ["*"], kind: "preference", card_id: NAMES })).memory!;
+  const habit = await keep("写成「事｜要点」，别写林"), other = await keep("不写日期"), ids = [habit.memory_id, other.memory_id];
+  const note = (id: string, name: string, went: readonly string[] = ids, project_id = "project-a") => { now += 1_000; service.noteName({ ...naming, project_id }, { name, by: FILMS, project_id, kind: "sheet", id }, went); };
+  const names = (memory = habit.memory_id, project?: string) => service.namesBy(LOCAL_PERSON_ACTOR_ID, memory, project).map(one => one.name), sheet = (id: string) => ({ by: FILMS, project_id: "project-a", kind: "sheet", id });
+  note("1", "放映｜一"); note("1", "放映｜一改"); note("2", "放映｜二", [other.memory_id]); note("3", "别处｜三", ids, "project-b");
+  assert.deepEqual([names(), names(habit.memory_id, "project-a"), names(other.memory_id)], [["别处｜三", "放映｜一改"], ["放映｜一改"], ["别处｜三", "放映｜二", "放映｜一改"]]);
+  note("2", "放映｜二改", []);
+  assert.deepEqual(names(other.memory_id), ["别处｜三", "放映｜一改"], "given anew without a habit, it goes by none");
+  assert.deepEqual([service.nameWentBy(LOCAL_PERSON_ACTOR_ID, sheet("1"), "放映｜一改"), service.nameWentBy(LOCAL_PERSON_ACTOR_ID, sheet("1"), "放映｜一")], [ids, []]);
+
+  // A word taken out of the habit, what went by it still does; forgotten, for the minute it may be taken back too, the line leads nowhere.
+  await service.change(person, { action: "erase", memory_id: habit.memory_id, passage: "林" });
+  const erased = (await service.list(person)).items.find(one => one.text.startsWith("写成"));
+  assert.ok(erased && erased.memory_id !== habit.memory_id);
+  assert.deepEqual(service.nameWentBy(LOCAL_PERSON_ACTOR_ID, sheet("1"), "放映｜一改"), [erased.memory_id, other.memory_id]);
+  await service.change(person, { action: "remove", memory_id: other.memory_id, expected_version: other.version });
+  assert.deepEqual([names(other.memory_id), service.nameWentBy(LOCAL_PERSON_ACTOR_ID, sheet("1"), "放映｜一改")], [[], [erased.memory_id]]);
+  note("4", "晚到｜四", [other.memory_id]);
+  assert.equal(f.ledger().nameOf(LOCAL_PERSON_ACTOR_ID, sheet("4"), ""), undefined, "all it went by was forgotten on the way");
+
+  savePrefs(service, person, "project", { learn_from_ui: false });
+  note("5", "不学｜五", [erased.memory_id]);
+  assert.ok(!names(erased.memory_id).includes("不学｜五"));
+  savePrefs(service, person, "project", { learn_from_ui: true });
+  for (let n = 0; n < 205; n++) note("many-" + n, "第 " + n + " 张", [erased.memory_id]);
+  assert.deepEqual([names(erased.memory_id).length, names(erased.memory_id)[0]], [200, "第 204 张"]);
+  now += 91 * 86_400_000;
+  assert.deepEqual([names(erased.memory_id), service.nameWentBy(LOCAL_PERSON_ACTOR_ID, sheet("many-204"), "第 204 张")], [[], []], "also where nothing new is noted since");
+});
+
+test("a structured answer names nothing unless it is told which field does", () => {
+  assert.deepEqual([nameInAnswer(undefined, "放映表"), nameInAnswer({ title: "放映表" }, '{"title":"放映表"}', "title"), nameInAnswer({ title: "放映表" }, '{"title":"放映表"}'), nameInAnswer({ title: 3 }, "{}", "title")], ["放映表", "放映表", undefined, undefined]);
 });

@@ -981,10 +981,12 @@ export interface MemoryLedgerPort {
   usedIn(work: string): string[];
   /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by. */
   noteName(actorId: string, given: MemoryNameGiven, memoryIds: readonly string[]): void;
-  /** The names that went by one memory, the latest first. */
-  namesBy(actorId: string, memoryId: string, limit: number): MemoryNameGiven[];
-  /** The memories one thing's name went by, with that name; undefined where it was given none here. */
-  nameOf(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): { name: string; memory_ids: string[] } | undefined;
+  /** The names given since then that went by one memory, the latest first; `projectId`: in one place alone. */
+  namesBy(actorId: string, memoryId: string, since: string, projectId?: string): MemoryNameGiven[];
+  /** The memories one thing's name went by, with that name; undefined where it was given none here since then. */
+  nameOf(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, since: string): { name: string; memory_ids: string[] } | undefined;
+  /** One memory took another's place: what went by that one goes by it. */
+  replaceInNames(actorId: string, was: string, now: string): void;
   /** What was named is gone. */
   dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void;
   /** The name a Character had when a memory of its own was last kept. */

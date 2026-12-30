@@ -357,3 +357,6 @@ export function packageFingerprint(entries: MemoryExportPackage["entries"]): str
 }
 
 export const pairKey = (a: string, b: string, kind: string): string => [kind, ...[a, b].sort()].join("|");
+
+/** A name that went by a habit is told of for ninety days. */
+export const memoryNamesSince = (now: Date): string => new Date(now.getTime() - 90 * 86_400_000).toISOString();

@@ -30,8 +30,8 @@ type Habits = Awaited<ReturnType<MemoryService["habits"]>>;
 const NONE: Habits = { lines: [], memory_ids: [], stand: () => true };
 /** A name does not wait longer than this for them: it is found without. */
 const HABITS_WAIT_MS = 1_500;
-/** What a naming call had, and where what came of it is noted; no `note` where nothing is kept of it. */
-interface Found extends Habits { note?(name: string): void }
+/** What a naming call had, and where what came of it is noted, unless it went out without; no `note` where nothing is kept of it. */
+interface Found extends Habits { note?(name: string, without?: true): void }
 const readers = homeBinding<(asked: Asked) => Promise<Found>>("memory-habits");
 
 async function habitsFor(home: string, asked: Omit<Asked, "signal">, signal: AbortSignal | undefined): Promise<Found> {
@@ -53,9 +53,9 @@ async function habitsFor(home: string, asked: Omit<Asked, "signal">, signal: Abo
  */
 export async function goingByHabits<Result>(home: string, asker: HabitsAsker, call: (settle: (prompt: PreparedPrompt) => Promise<void>) => Promise<Result>, signal?: AbortSignal, nameIn?: (result: Result, field?: string) => string | undefined): Promise<Result> {
   let sent: PreparedPrompt | undefined, found: Found = NONE;
-  const named = (result: Result, { note }: Found): Result => {
+  const named = (result: Result, { note }: Found, without?: true): Result => {
     // The name is given whether or not it can be noted.
-    try { const name = note && nameIn?.(result, sent?.goes_by?.names.field); if (name?.trim()) note!(name.trim()); } catch (error) { hostLog.warn("memory", "name_not_noted", error); }
+    try { const name = note && nameIn?.(result, sent?.goes_by?.names.field); if (name?.trim()) note!(name.trim(), without); } catch (error) { hostLog.warn("memory", "name_not_noted", error); }
     return result;
   };
   try {
@@ -68,15 +68,22 @@ export async function goingByHabits<Result>(home: string, asker: HabitsAsker, ca
   } catch (error) {
     signal?.throwIfAborted();
     if (!sent?.habits_gone) throw error;
-    return call(async prompt => prompt.withHabits([]));
+    return named(await call(async prompt => prompt.withHabits([])), found, true);
   }
 }
-/** The name in a model's answer: the field that was named, or all of it. */
+/** The name in a model's answer: the field that was named, or all of one that is plain words. A structured one that does not say which field it is tells no name. */
 export const nameInAnswer = (value: unknown, text: string, field?: string): string | undefined => {
-  if (field === undefined) return text;
+  if (field === undefined) return value === undefined ? text : undefined;
   const one = value && typeof value === "object" ? (value as Record<string, unknown>)[field] : undefined;
   return typeof one === "string" ? one : undefined;
 };
+
+/** The Assistant's work as it stands: its conversation, once it has one. `undefined`: 无痕 was turned on for it, or it is gone. */
+function assistantPlace({ assistantSources }: Pick<HabitsPorts, "assistantSources">, workId: string): { session_id?: string } | undefined {
+  let choice: ReturnType<AssistantMemorySourcePort["choiceOf"]> | undefined;
+  try { choice = assistantSources?.choiceOf(LOCAL_PERSON_ACTOR_ID, workId); } catch { return undefined; }
+  return !choice || choice.remembering?.incognito || choice.remembering?.ended_at ? undefined : choice.session_id ? { session_id: choice.session_id } : {};
+}
 
 interface HabitsPorts {
   readonly home: string;
@@ -120,7 +127,13 @@ export function bindHabits(ports: HabitsPorts): () => void {
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, signal, ...place, ...(plugin_id
       ? { consumer: "agent" as const, plugin_id, current_scene: pluginMemoryScene(plugin_id, undefined, project_id, ports.home) } : { consumer: "assistant" as const, current_scene: "assistant" as const }) }, asked_in = call?.runtime_session_id;
     const habits = await ports.service.habits(caller, { cards: cards.map(card => `${card.provider_id}/${card.category_id}/${card.card_id}`), object_kind: names.kind, ...(asked_in ? { asked_in } : {}) });
-    return { ...habits, ...(quiet ? {} : { note: (name: string) => ports.service.noteName(caller, { name, by: plugin_id ?? null, project_id: project_id ?? PERSONAL_SPACE_PROJECT_ID, kind: names.kind, id: names.id }, habits.memory_ids, asked_in) }) };
+    if (quiet || names.proposed) return habits;
+    return { ...habits, note(name, without) {
+      // Asked again as the name comes: 无痕 may have been turned on since, the conversation have begun, or the project be gone.
+      const now = plugin_id ? {} : assistantPlace(ports, names.id);
+      if (!now || project_id && project_id !== PERSONAL_SPACE_PROJECT_ID && !ports.localHost.projects().some(row => row.project_id === project_id && row.state !== "closing")) return;
+      ports.service.noteName({ ...caller, ...now }, { name, by: plugin_id ?? null, project_id: project_id ?? PERSONAL_SPACE_PROJECT_ID, kind: names.kind, id: names.id }, without ? [] : habits.memory_ids, asked_in);
+    } };
   });
   return () => { unbind(); unbindGone(); };
 }

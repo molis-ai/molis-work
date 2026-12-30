@@ -285,9 +285,9 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
 }
 
 function copyNames(names: unknown): PromptNamed {
-  const { kind, id, field } = (names ?? {}) as Partial<Record<keyof PromptNamed, unknown>>, told = (one: unknown): one is string => typeof one === "string" && one.trim() !== "" && one.length <= 200;
-  if (!told(kind) || !told(id) || field !== undefined && !told(field)) throw pluginModelErrors.model_request_invalid("names must give the kind and id of what is being named, and may give the answer's field that is its name", { key: "common.error.invalid" });
-  return { kind, id, ...(field === undefined ? {} : { field }) };
+  const { kind, id, field, proposed } = (names ?? {}) as Partial<Record<keyof PromptNamed, unknown>>, told = (one: unknown): one is string => typeof one === "string" && one.trim() !== "" && one.length <= 200;
+  if (!told(kind) || !told(id) || field !== undefined && !told(field) || proposed !== undefined && proposed !== true) throw pluginModelErrors.model_request_invalid("names must give the kind and id of what is being named, and may give the answer's field that is its name", { key: "common.error.invalid" });
+  return { kind, id, ...(field === undefined ? {} : { field }), ...(proposed ? { proposed } : {}) };
 }
 
 function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {

@@ -1,11 +1,11 @@
 {
-  "revision": "c2b8e81cc0f76fa8ebe55bb023269eb325189841",
-  "generatedAt": "2026-12-30T14:57:47Z",
+  "revision": "72c9459ba58d8b057ff6ac1bf4c53124d5067c45",
+  "generatedAt": "2026-12-30T15:07:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 4,
-    "ready": 3,
+    "active": 5,
+    "next": 3,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -16,19 +16,18 @@
       "115-4",
       "115-12",
       "117-5",
-      "118-5",
       "122-4"
     ],
     "next": [
       "114-4",
       "115-5",
-      "117-6",
-      "118-6"
+      "117-6"
     ],
     "ready": [
       "57",
       "114-3",
-      "116-4"
+      "116-4",
+      "118-6"
     ],
     "design": [],
     "check": [],
@@ -3531,7 +3530,6 @@
       "note": "",
       "waiting": [],
       "partial": [
-        "118-5",
         "118-6"
       ],
       "externalPrereqs": []
@@ -7099,19 +7097,36 @@
       "batch": "118",
       "title": "个人事务与每日简报场景包",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4716"
       ],
-      "openPrs": [
-        "4716"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4716 lane/118-5-personal-day",
+      "who": "",
+      "note": "个人事务与每日简报场景包；剩本人试用、真实账号与桌面版。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "118-6": {
+      "code": "118-6",
+      "anchor": "batch-118-item-6",
+      "batch": "118",
+      "title": "连续两期场景实操和新一期接续",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8742,23 +8757,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "118-6": {
-      "code": "118-6",
-      "anchor": "batch-118-item-6",
+    "118-7": {
+      "code": "118-7",
+      "anchor": "batch-118-item-7",
       "batch": "118",
-      "title": "连续两期场景实操和新一期接续",
+      "title": "引导整体验收",
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 118-5",
-      "group": "next",
+      "condition": "等 118-6",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "118-5"
+        "118-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8958,27 +8973,6 @@
       ],
       "externalPrereqs": []
     },
-    "118-7": {
-      "code": "118-7",
-      "anchor": "batch-118-item-7",
-      "batch": "118",
-      "title": "引导整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 118-6",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "118-6"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "119-7": {
       "code": "119-7",
       "anchor": "batch-119-item-7",
@@ -9156,7 +9150,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c2b8e81cc0f76fa8ebe55bb023269eb325189841/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/72c9459ba58d8b057ff6ac1bf4c53124d5067c45/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9512,7 +9506,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 43 项",
+      "condition": "等 57、73-B 等 42 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9549,7 +9543,6 @@
         "117-7",
         "117-8",
         "117-9",
-        "118-5",
         "118-6",
         "118-7",
         "119-6",

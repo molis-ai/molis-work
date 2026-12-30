@@ -6,7 +6,7 @@ import { createBoardChanges } from "./prologue-board-changes.js";
 import { createHash } from "node:crypto";
 import { createPrologueError, isPrologueError, type Runtime, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
+import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerPlanKept, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchControl, createCommandDispatchGuard, prepareDispatchFence } from "./prologue-approvals.js";
 import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
@@ -555,6 +555,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   registerStepResume({ runtime, index, conversationBoards, state });
+  registerPlanKept({ runtime, state });
   registerHandedOutPutDown({ runtime, state });
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards, starts.again, undefined, options.unwoken);
   handedOut = workGraphs.port;

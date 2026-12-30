@@ -1,5 +1,5 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey as subjectKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_DECIMAL, PRESENTATION_FORM_KINDS, type PresentationBlockAnswer, type PresentationBlockAnswers, type PresentationBlockDeclaration, type PresentationBlockGives,
@@ -106,8 +106,6 @@ export function presentationFormFields(object: PresentationObject, form: FormKin
   }
   return null;
 }
-
-const subjectKey = (subject: { readonly kind: string; readonly id: string }) => JSON.stringify([subject.kind, subject.id]);
 
 /**
  * What is wrong with an owner's answer to a values call, beyond its schema: an object not asked for or answered twice, a field not asked for,

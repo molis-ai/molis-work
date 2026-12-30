@@ -509,7 +509,7 @@ test("matrix-14 what the Home's own rows and switches do to a question asked in 
   let on = PROJECT_A as PermissionScope | undefined;
   const { service } = rig({ holdsPermission: () => true, enabled: (_subject, scope) => on !== undefined && permissionScopeKey(scope) === permissionScopeKey(on) });
   const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A }, subjectKey = subjectKeyOf(plugin);
-  const may = (capability: string, effect: EffectClass = "read", scope = PROJECT_A) => service.check({ scope, subject: plugin, caller: PLUGIN_CALLER_A, capability, effect }).verdict === "allow";
+  const may = (capability: string, effect: EffectClass = "read", scope: PermissionScope = PROJECT_A) => service.check({ scope, subject: plugin, caller: PLUGIN_CALLER_A, capability, effect }).verdict === "allow";
   const set = (scope: PermissionScope, capability: string, enabled: boolean, key = subjectKey) => service.patchToggle(HUMAN_A, { scope, subjectKey: key, capability, enabled });
 
   // A folder picked once and a service that reaches this computer hold in every project; another service's allow stays where it was given.

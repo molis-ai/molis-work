@@ -214,7 +214,7 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.equal(asks.kind, "command");
   // The conversation that handed it out shows the same card and whose it is. It is decided in the part: under this conversation's own id it is refused.
   const above = (await h.read(id)).delegated_reviews as Array<AssistantPendingReview & { html: string }>;
-  assert.deepEqual(above.map(one => [one.review_id, one.delegated_from, one.permission_available]), [[asks.review_id, { work_id: part.work_id }, undefined]]);
+  assert.deepEqual(above.map(one => [one.review_id, one.delegated_from]), [[asks.review_id, { work_id: part.work_id }]]);
   assert.match(above[0]!.html, /Coding 处理「登录页按钮」时需要你确认/u);
   assert.equal((await h.f.call(h.project_id, `/api/assistant/works/${id}/reviews/${encodeURIComponent(asks.review_id)}`, { version: asks.version, decision: "approve" }, "zh")).status, 403);
   assert.equal(existsSync(join(h.f.directory, "button.css")), false);
@@ -382,7 +382,7 @@ test("S-agent-handout what the person says for a part goes into no round they ha
   assert.equal(JSON.stringify((await runs()).map(run => run.turns)).includes("WORDS"), false);
 });
 
-type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; changes: string[] };
+type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; answers: string[]; removable: boolean };
 
 test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stands for this project alone, is listed in Settings with who hands out, and is asked for again once taken back", { timeout: 300_000 }, async t => {
   const refused = (said: string) => { assert.match(said, /handout_scope/u); return "那我自己先看看。"; };

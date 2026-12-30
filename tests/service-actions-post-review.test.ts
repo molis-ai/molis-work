@@ -145,7 +145,7 @@ test("a refused account query reaches the person through change-capability and s
       stop.abort();
       return {};
     } }, view, input, { control, view, tool: "change-capability", args: JSON.stringify(input),
-      assertChoiceCurrent() {}, automatic: () => undefined });
+      automatic: () => undefined });
     return "";
   }, feedbackFor());
   await assert.rejects(cancelled, { code: "CANCELLED" });

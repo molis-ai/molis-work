@@ -35,9 +35,6 @@ import { assistantLifetime } from "./fixtures/work-lifetimes.js";
 installHostUiText();
 
 const person = LOCAL_PERSON_ACTOR_ID;
-const update = { capability_id: "pages.update", provider_id: PAGES_PLUGIN_ID };
-const updateReply = (input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { ...update, input } });
-const body = (text: string) => ({ type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text }] }] });
 
 async function until<T>(label: string, check: () => T | undefined | Promise<T | undefined>): Promise<T> {
   const deadline = Date.now() + 12_000;
@@ -211,7 +208,6 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   const original = await pending(f);
   const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/reviews/`;
   assert.deepEqual(original.decisions.keep, ["permanent"]);
-  assert.equal(original.permission_available, undefined);
   assert.ok(original.fields.some(field => field.value === JSON.stringify({ note: originalNote }, null, 2)));
   assert.deepEqual(writes, [], "preview sends no business request");
   await web.web.post(path + original.review_id, { version: original.version, decision: "approve" });

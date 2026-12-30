@@ -17,8 +17,10 @@ import { requestAsWorkTitle } from "./work-title.js";
 export async function assistantTextModel(t: TestContext, home: string, text: string, pace?: { pieces: number; pause: number }, withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   const finish = Promise.withResolvers<void>();
-  let first = true, nextReview: (ExactActionReference & { input: Record<string, unknown> }) | null = null;
-  const change = (action: ExactActionReference, input: Record<string, unknown>) => { nextReview = { ...action, input }; };
+  let first = true, nextReview: { name: "change-capability" | "change-reversible"; input: ExactActionReference & { input: Record<string, unknown> } } | null = null;
+  const change = (action: ExactActionReference, input: Record<string, unknown>) => { nextReview = { name: "change-capability", input: { ...action, input } }; };
+  /** The tool the directory names for a change that can be taken back: it runs without a card. */
+  const direct = (action: ExactActionReference, input: Record<string, unknown>) => { nextReview = { name: "change-reversible", input: { ...action, input } }; };
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
@@ -26,7 +28,7 @@ export async function assistantTextModel(t: TestContext, home: string, text: str
     // A new work's automatic title (decision 91 ④) is the request itself here, so a test finds each work by what was asked.
     const review = requestAsWorkTitle(raw) ?? asideReply(raw);
     const pending = review ? null : nextReview; if (!review) nextReview = null;
-    const tool = pending ? { name: "change-capability", input: pending } : null;
+    const tool = pending;
     response.writeHead(200, { "content-type": "text/event-stream" });
     const emit = (type: string, value: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: randomUUID(), type: "message", role: "assistant", model: "fixture-model", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
@@ -57,6 +59,6 @@ export async function assistantTextModel(t: TestContext, home: string, text: str
     const connection = withConnectorConnections(home, store => { const created = store.createToken({ serviceId: "model-api", displayName: "local-only", token: "fixture-local-model-key" }); store.assertTarget(created.connection_id, "model-api", base); return created; });
     catalog.models.upsert({ credential_ref: connection.credential_ref!, provider_id: "local-only", display_name: "本机 HTTP 模型", base_url: base, api_format: "anthropic-messages", models: [{ model_id: "fixture-model", enabled: true }] });
   }));
-  return { finish: () => finish.resolve(), change,
+  return { finish: () => finish.resolve(), change, direct,
     review: (title: string) => change({ capability_id: "todo.items.create", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, { title }) };
 }

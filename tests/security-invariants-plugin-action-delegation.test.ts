@@ -986,7 +986,7 @@ test("S-irreversible-callers a plugin page does not set off a deletion its owner
   const shape = { kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } as const;
   const remove: ActionDefinition = { capability_id: "delegate.remove", operation: "command", action: { ...shape, title: "Remove", description: "Remove", deletes: true, undo: { capability_id: "delegate.restore", input: { id: "id" } },
     output_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } } };
-  const restore: ActionDefinition = { capability_id: "delegate.restore", operation: "command", action: { ...shape, title: "Restore", description: "Restore", output_schema: { type: "object" } } };
+  const restore: ActionDefinition = { capability_id: "delegate.restore", operation: "command", action: { ...shape, title: "Restore", description: "Restore", input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object" } } };
   t.after(s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "deletion-targets", title: "Targets", kind: "system" }, definitions: [remove, restore],
     handlers: [remove, restore].map(def => ({ ...def, handle: async () => { ran.push(def.capability_id); return { id: "n1", title: "Milk" }; } })) }));
   const page = await openedPage(s, project.project_id, probe);

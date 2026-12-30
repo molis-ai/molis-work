@@ -191,7 +191,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   // The row's own choice gives it another answer, and the page says what it is now.
   const client = "[data-authorization-row^='[\"mcp-client\",']";
   const choose = (selector: string, value: string) => page.evaluate<string>(`(() => { const select = document.querySelector(${JSON.stringify(selector)}); select.value = ${JSON.stringify(value)};
-    select.dispatchEvent(new Event('change', { bubbles: true })); return select.getAttribute('aria-label'); })()`);
+    const name = select.closest('.up-grant').querySelector('strong').textContent; select.dispatchEvent(new Event('change', { bubbles: true })); return name; })()`);
   const told = (name: string, answer: string) => page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.answered-toast', { title: ${JSON.stringify(name)}, answer: t.text('workbench.authorization.answer-${answer}') })`);
   await told(await choose(client + " .up-answer", "deny"), "deny");
   const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.actionOf(provider_id, capability_id));
@@ -239,10 +239,10 @@ test("decision 143: asked for every change, an AI's edit waits for the person; �
   };
   const action = { capability_id: pagesActions.update.capability_id, provider_id: PAGES_PLUGIN_ID };
   let workId = "";
-  const send = async (text: string, markdown: string) => {
+  const send = async (text: string, markdown: string, tool: "change" | "direct" = "change") => {
     await go(projectPath);
     await openWork(browser, workId);
-    model.change(action, { id: document.id, markdown });
+    model[tool](action, { id: document.id, markdown });
     await putInput(browser, text);
     await click("[data-assistant-composer] [data-composer-send]");
   };
@@ -253,7 +253,7 @@ test("decision 143: asked for every change, an AI's edit waits for the person; �
   await go(`/locale?lang=zh&next=${encodeURIComponent(projectPath)}`);
   workId = await seedWork(browser, "整理项目文档");
   // An edit that can be taken back runs without a card.
-  await send("改一下正文", "不用问就改好");
+  await send("改一下正文", "不用问就改好", "direct");
   await settled();
   assert.match(written(), /不用问就改好/u);
 

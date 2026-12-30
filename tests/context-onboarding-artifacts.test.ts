@@ -23,7 +23,7 @@ test("original file snapshots retain bytes in exact project versions, retry is i
   const input = { source: "file", filename: "material.md", source_id: "onboarding:fixture:brief", content: "Extracted words", original_file: original };
   try {
     const first = await importArtifactDocument(input, ports);
-    const { made_version_uuid: _made, ...kept } = first;
+    const { made_version_uuid: _made, ...kept } = first as typeof first & { made_version_uuid?: string };
     assert.deepEqual(await importArtifactDocument(input, ports), { ...kept, reused: true }, "nothing was made, so there is nothing to take back");
     const record = artifacts.query.getArtifactVersion("project-a", first)!;
     assert.deepEqual((withBody(home, record).payload as any).original_file, original);

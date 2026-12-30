@@ -77,7 +77,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
       const { draft } = await bound.invoke(actions.synthesize, { material_ids: [material.id] });
       assert.equal(draft.references[0]!.body, "Fixed evidence");
       assert.equal((await bound.invoke(actions.workspace, {})).items.length, 1, "generation leaves a draft until explicit adoption");
-      const { undo_id, ...saved } = await bound.invoke(actions.saveDraft, { id: draft.id });
+      const { undo_id, ...saved } = await bound.invoke(actions.saveDraft, { id: draft.id }) as { undo_id?: string };
       assert.ok(undo_id);
       assert.deepEqual(await bound.invoke(actions.saveDraft, { id: draft.id }), saved);
       assert.equal((await bound.invoke(actions.workspace, {})).items.length, 2);

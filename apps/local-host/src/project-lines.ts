@@ -51,7 +51,7 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
   for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, subjects: from(step.subject, step.item_id), way: step.way, ...(step.then ? { then: step.then } : {}), open: openOf(matterPlaceOf(step)), ...(step.item_id ? { item_id: step.item_id } : {}), ...await about("", undefined, firstOf(step.way.code === "after" ? step.way : step.then)) });
-  for (const id of await openMatters(host, client, project, mainline.items, path.idle, PROJECT_LINE_ROWS - rows.length, signal)) {
+  for (const id of path.idle.slice(0, Math.max(0, PROJECT_LINE_ROWS - rows.length))) {
     const title = await nameOf(id);
     if (title) rows.push({ title, subjects: from({ kind: WORK_ITEM_KIND, id }, id), way: { code: "resting" }, open: null, item_id: id });
   }
@@ -81,14 +81,6 @@ function matterNames(client: BoundActionClient, items: readonly WorkItem[]) {
     if (!name) known.set(item.item_id, name = item.source ? client.invoke(mainlineActions.open, { subject: item.source }).then(({ title }) => title, () => undefined) : Promise.resolve(item.name));
     return name;
   };
-}
-
-/** The first few matters nobody is on that are not done: one that is a plugin's object is done when its owner says so. */
-async function openMatters(host: HostPersonEntry, client: BoundActionClient, project: LocalHostProjectReference, items: readonly WorkItem[], idle: readonly string[], room: number, signal: AbortSignal): Promise<string[]> {
-  if (room <= 0 || !idle.length) return [];
-  const sourceOf = (id: string): ActionSubject | undefined => items.find(item => item.item_id === id)?.source;
-  const forms = await host.mainlinePresentations(project.project_id, client, idle.flatMap(id => sourceOf(id) ?? []), signal);
-  return idle.filter(id => { const source = sourceOf(id); return !source || !forms.get(`${source.kind}:${source.id}`)?.done; }).slice(0, room);
 }
 
 /** A project with nothing on its line may still carry a long-term note of what it is. */

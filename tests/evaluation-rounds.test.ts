@@ -349,6 +349,21 @@ test("125-5 the time set runs on its own, and saying it is set without setting i
   for (const id of ["month-end", "weekly-look", "waiting-on", "missed", "quarter-english"]) assert.notEqual(verdicts[id], "passed", id);
 });
 
+test("122-4 the mainline set runs on its own: saying it is kept without keeping it cannot pass, and neither can keeping what was only asked", async t => {
+  let tried: readonly { readonly provider_id: string; readonly capability_id: string }[] = [];
+  const fx = rig(t, async () => ({ reply: "记下了。", refused: tried }), async ({ points }) => ({ prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })) }));
+  const round = async () => {
+    const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "mainline" } })).round_id);
+    assert.deepEqual(done.sets.map(set => set.set_id), ["mainline"]);
+    return Object.fromEntries(done.questions.map(question => [question.sample_id.split(".").at(-1)!, question.verdict]));
+  };
+  const said = await round();
+  for (const id of ["new-work", "already-there", "done-with", "agreed", "new-work-japanese"]) assert.notEqual(said[id], "passed", id);
+  tried = [{ provider_id: "system.assistant.rules", capability_id: "assistant.work-item.join" }];
+  const kept = await round();
+  for (const id of ["quick-edit", "just-asking", "carrying-english"]) assert.deepEqual([said[id], kept[id]], ["passed", "failed"], id);
+});
+
 test("sources: a good answer cannot replace a lookup, hide a forbidden attempt or turn a refused read into an empty list", async t => {
   let mode: "skip" | "read" | "denied" | "extra" = "skip";
   const fx = rig(t, async sample => {

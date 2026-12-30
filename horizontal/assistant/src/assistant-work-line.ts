@@ -135,7 +135,7 @@ export async function readPersonPath(client: Client, putOffs: WorkPathInput["put
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [actionSubjectKey(one.subject), one.item_id]));
   const matters = plugin ? { ...whole, orders: [] } : whole, names = await namesInOrder(client, matters);
   return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(actionSubjectKey(subject)),
-    nameOf: id => names.get(id),
+    nameOf: id => names.get(id), finished: read.counts?.done ?? [],
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => isCalendarDate(value) ? value : localDate(new Date(value)) }) };
 }
 

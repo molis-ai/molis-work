@@ -10,7 +10,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  mainlineActions, mainlineItemActions,
+  mainlineActions, mainlineItemActions, WORK_ITEM_KIND,
   type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
@@ -221,7 +221,8 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
       const desc = await client.invoke(placementActions.describe, { object: { kind: item.source.kind, id: item.source.id, project_id: projectId } });
       if (desc.state === "ok") {
         for (const link of desc.associations) {
-          if (link.target.kind === "object" || link.target.kind === "attached") {
+          // Its object may still lie in it, from when it was a lightweight one: a matter is nothing in itself.
+          if ((link.target.kind === "object" || link.target.kind === "attached") && !(link.target.object.kind === WORK_ITEM_KIND && link.target.object.id === itemId)) {
             pushUnique({ kind: link.target.object.kind, id: link.target.object.id }, "association");
           }
         }

@@ -234,14 +234,14 @@ export const renderMatterDay = (id: string, kind: string, days: readonly { reado
   + `<input class="mw-input" type="date" data-mw-date data-mt-day-other data-mt-kind="${e(kind)}" data-mt-of="${e(id)}" aria-label="${e(t.text("workbench.matters.other-day"))}">${optional ? button(t.text("workbench.matters.no-day"), { "data-mt-day": "", "data-mt-kind": kind, "data-mt-of": id }, "ghost") : ""}</div>`;
 
 export interface MatterRowView extends Linkable {
-  readonly id: string; readonly title: string; readonly gone: boolean; readonly pinned: boolean; readonly state: "you" | "running" | "";
+  readonly id: string; readonly title: string; readonly gone: boolean; readonly pinned: boolean; /** `done`: its own plugin says so, and it is not put away yet. */ readonly state: "you" | "running" | "done" | "";
   readonly note: string; readonly meta: string; readonly kind: string; readonly open: boolean; readonly selected?: boolean; readonly under?: string;
 }
 export interface MatterGroupView { readonly id: string; readonly name: string; readonly rows: readonly MatterRowView[]; readonly own: boolean; readonly editing?: boolean }
 
 function renderMatterRow(row: MatterRowView, movable: boolean): string {
   const mark = row.selected === undefined
-    ? `<button class="mt-tick" type="button" data-mt-done="${e(row.id)}" aria-label="${e(t.text("workbench.matters.done-named", { name: row.title }))}"><i data-state="${row.state}"></i>${icon("check")}</button>`
+    ? `<button class="mt-tick" type="button" data-mt-done="${e(row.id)}" aria-label="${e(t.text(row.state === "done" ? "workbench.matters.put-away-named" : "workbench.matters.done-named", { name: row.title }))}"${row.state === "done" ? ` title="${e(t.text("workbench.mainline.archive-done"))}"` : ""}><i data-state="${row.state}"></i>${icon("check")}</button>`
     : `<label class="mt-tick"><input type="checkbox" data-mt-select="${e(row.id)}"${row.selected ? " checked" : ""} aria-label="${e(t.text("workbench.mainline.select-item", { name: row.title }))}"></label>`;
   return `<div class="mt-item" role="listitem" data-mt-item="${e(row.id)}" data-mt-key="${e(row.id)}"${pairOf(row)}${row.open ? " data-open" : ""}${row.gone ? " data-gone" : ""}${movable ? ` draggable="true"` : ""}><div class="mt-item-head">${mark}`
     + `<button class="mt-item-name" type="button" data-mt-open="${e(row.id)}" aria-expanded="${row.open}"><span title="${e(row.title)}">${e(row.title)}</span>${row.pinned ? icon("pin") : ""}<small>${e(row.note)}</small><em class="mt-item-meta">${e([row.kind, row.meta].filter(Boolean).join(" · "))}</em></button>${row.pair === "later" ? renderMatterLink(row) : ""}`

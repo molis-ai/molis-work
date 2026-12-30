@@ -44,10 +44,10 @@ function progressState(event: WorkLineEvent): string {
 export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLine["read"]>, now = new Date()): WorkPath {
   // A matter whose own plugin says it is done has nothing left to begin, and what waits for it has its turn.
   const path = workPathOf({ events: line.events, tasks: line.tasks, mainline: view.mainline, nameOf: id => itemName(view, id),
-    itemOf: subject => matterOf(view, subject),
+    itemOf: subject => matterOf(view, subject), finished: view.counts.done ?? [],
     completes: new Set(view.sources.filter(source => source.complete).map(source => source.kind)), putOffs: line.putOffs, now: now.toISOString(),
     dayOf: at => isCalendarDate(at) ? at : localDate(new Date(at)) });
-  return { ...path, idle: path.idle.filter(id => !view.resolved[id]?.presentation?.done && (view.resolved[id]?.state ?? "ok") === "ok") };
+  return { ...path, idle: path.idle.filter(id => (view.resolved[id]?.state ?? "ok") === "ok") };
 }
 
 export function whyOf(step: WorkPathNow, matter: string | undefined, view: MainlineViewResponse): string {
@@ -85,6 +85,7 @@ export type Arranged = "group" | "who" | "state";
 function standing(path: WorkPath, view: MainlineViewResponse): Map<string, Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }> {
   const found = new Map<string, Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }>();
   const put = (id: string | undefined, value: Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }) => { if (id && !found.has(id)) found.set(id, value); };
+  const done = { state: "done", note: "", meta: t.text("workbench.mainline.section-done"), who: "" } as const;
   for (const step of path.now) { const own = ownReason(step.reason); put(step.item_id, { state: "you", note: titleOf(step), meta: own && "at" in own ? dayWords(own.at) : "", who: own && "who" in own ? own.who : "" }); }
   for (const { way, item_id } of path.ahead) if (way.code === "after") put(item_id, { state: "", note: waitsWords(view, item_id, way.first), meta: "", who: "" });
   // A dated one stands with its day; what its owner says of it is that day once more.
@@ -92,6 +93,7 @@ function standing(path: WorkPath, view: MainlineViewResponse): Map<string, Pick<
     if (step.way.code === "running") put(step.item_id, { state: "running", note: step.title, meta: step.way.who, who: step.way.who });
     else put(step.item_id, { state: "", note: step.way.code === "dated" ? "" : step.event?.summary ?? "", meta: "at" in step.way && step.way.at ? dayWords(step.way.at) : "", who: "" });
   }
+  for (const id of view.counts.done ?? []) put(id, done);
   return found;
 }
 
@@ -105,7 +107,7 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
   const join = (groups: MatterGroupView[]): MatterGroupView[] => { const pair = pairing(ui.linked, view, [...groups.flatMap(group => group.rows.map(({ id }) => id)), ...ui.after ?? []]); return groups.map(group => ({ ...group, rows: group.rows.map(one => { const its = pair(one.id); return { ...one, ...its, ...(saysOrder(view, its) ? { note: "" } : {}) }; }) })); };
   if (by === "group") return join(view.mainline.groups.map(group => ({ id: group.group_id, name: groupDisplayName(group), own: true, editing: ui.editing === group.group_id, rows: group.items.map(entry => row(entry.item_id, entry.pinned)) })));
   const all = view.mainline.groups.flatMap(group => group.items), buckets = new Map<string, MatterRowView[]>();
-  const me = t.text("workbench.matters.me"), states = { you: t.text("workbench.mainline.section-you"), running: t.text("workbench.mainline.section-now"), "": t.text("workbench.matters.not-moving") };
+  const me = t.text("workbench.matters.me"), states = { you: t.text("workbench.mainline.section-you"), running: t.text("workbench.mainline.section-now"), "": t.text("workbench.matters.not-moving"), done: t.text("workbench.mainline.section-done") };
   if (by === "state") for (const name of Object.values(states)) buckets.set(name, []);
   for (const entry of all) {
     const name = by === "who" ? stands.get(entry.item_id)?.who || me : states[stands.get(entry.item_id)?.state ?? ""];

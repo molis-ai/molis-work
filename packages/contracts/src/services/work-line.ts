@@ -160,6 +160,8 @@ export interface WorkPathInput {
   nameOf?(item: string): string | undefined;
   /** The one open matter a subject is in. */
   itemOf(subject: ActionSubject): string | undefined;
+  /** Open matters their own plugin calls done: they are never idle. */
+  finished?: readonly string[];
   /** Kinds whose owner can mark one done from here: a day of theirs is something to do, any other day is only a time. */
   completes: ReadonlySet<string>;
   putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark" | "until">[];
@@ -197,7 +199,7 @@ export function mergeInOrder<Step>(line: readonly Step[], more: readonly Step[],
  * matter is more important. What waits for another matter stands ahead until that is done, unless they choose it. The page runs it on what it has
  * already read and the service for the Assistant, so both say the same.
  */
-export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
+export function workPathOf({ mainline, itemOf, nameOf, finished = [], completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
   const { events, tasks } = toldOnce(line);
   const today = dayOf(now);
   const asking = taskStopped, wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
@@ -269,7 +271,7 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   // What only came is in the order they gave their matters before the day it came.
   path.now.sort((a, b) => (a.reason.code === "arrived" && b.reason.code === "arrived" ? apart(place(a), place(b)) : 0) || reasonOrder(a.reason, b.reason) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
   path.ahead.sort((a, b) => wayOrder(a.way, b.way) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
-  const met = new Set([...path.now, ...path.ahead].map(step => step.item_id));
+  const met = new Set([...finished, ...[...path.now, ...path.ahead].map(step => step.item_id)]);
   path.idle = [...order.keys()].filter(id => !met.has(id));
   return path;
 }

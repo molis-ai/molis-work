@@ -184,7 +184,10 @@ test("122-3 what is said of two matters is what happened to them: which of the t
   const says = (did: string) => { const relation = order({ evidence: [{ who: "conversation", item_id: "a", did: "changed", at }, { who: "conversation", item_id: "b", did, at }] }); return inChinese(() => sceneView({ relation, a: "a", b: "b" }, "a", id => id)).caption; };
   assert.deepEqual([says("changed"), says("wants")], ["两个事项都修改过同一项内容", "两个事项都要修改同一项内容"]);
   // Done as its own plugin says it, a matter is not on the line: what the page picks to draw has both of its rows.
-  const view = (done: boolean) => ({ mainline: { groups: [{ items: [{ item_id: "a" }, { item_id: "b" }, { item_id: "c" }] }], items: [] }, resolved: { a: { state: "ok", presentation: { done } } } }) as never, open = (relation_id: string, a: string, b: string) => order({ relation_id, kind: "contention", state: "open", a: { item_id: a, title: a }, b: { item_id: b, title: b } });
+  const view = (done: boolean) => ({ mainline: { groups: [{ items: [{ item_id: "a" }, { item_id: "b" }, { item_id: "c" }] }], items: [] }, resolved: {}, counts: { items: {}, groups: {}, done: done ? ["a"] : [] } }) as never, open = (relation_id: string, a: string, b: string) => order({ relation_id, kind: "contention", state: "open", a: { item_id: a, title: a }, b: { item_id: b, title: b } });
+  // Records that are past their time were cleared; where the app stopped short, what came before that is still there.
+  const gap = (code: "expired" | "lost") => inChinese(() => matterKin({ relations: [], since: at, missing: [{ code, from: at, to: "2026-12-21T02:00:00.000Z" }] }, false, "a"));
+  assert.deepEqual([gap("expired").includes("已清除"), gap("lost").includes("已清除"), gap("lost").includes("有一段时间没有工作记录")], [true, false, true]);
   const found = { relations: [open("one", "a", "b"), open("two", "b", "c")], since: at, missing: [] };
   assert.deepEqual([false, true].map(done => linkedNow(found, view(done), "", undefined)?.relation.relation_id), ["one", "two"]);
 });

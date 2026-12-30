@@ -790,6 +790,7 @@ export function createMatters(host: MattersHost) {
   const finish = async (step: WorkPathNow, completed = true) => {
     try { await host.call("/api/mainline/objects/complete", { subject: step.subject, completed }); }
     catch (error) { host.toast(error, true); return; }
+    void host.view.refresh();
     if (completed) { state.stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
     else { state.just = undefined; clearTimeout(state.beat); const at = state.settled.findIndex(one => one.key === step.key); if (at >= 0) state.settled.splice(at, 1); state.stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
@@ -862,7 +863,7 @@ export function createMatters(host: MattersHost) {
       if (!root && state.beside) state.later = state.starting = "";
       if (root && !viewing()) { state.stood = undefined; state.later = ""; }
       state.menu = root; state.menuDrawn = ""; state.menuOrder.clear(); state.preview = undefined;
-      host.line.whole(viewing());
+      host.line.whole(viewing()); away.watch(viewing());
       if (!root) return;
       if (!("mattersBound" in root.dataset)) bind(root);
       state.passed = undefined; void relations.now(); void away.now();
@@ -873,7 +874,7 @@ export function createMatters(host: MattersHost) {
       related.mount(inView ? root : null);
       const came = inView && !state.shown, expanding = openingLine && root;
       if (root) openingLine = false;
-      state.shown = inView; host.line.whole(viewing()); away.watch(inView);
+      state.shown = inView; host.line.whole(viewing()); away.watch(viewing());
       // Coming back to it is a new look: what stands first now stands before the person.
       if (came && !state.beside && !state.menu && !expanding) state.stood = undefined;
       if (came) { state.passed = undefined; void relations.now(); void away.now(); }

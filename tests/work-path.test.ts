@@ -122,6 +122,12 @@ test("a matter nothing on the line belongs to has not started; one behind a task
   assert.deepEqual(path.idle, ["B"]);
 });
 
+test("MLN-09 a matter its own plugin calls done has nothing left to begin, for the page and for the Assistant alike", () => {
+  const mainline = { first: null, orders: [], groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] };
+  assert.deepEqual([read({ mainline }).idle, read({ mainline, finished: ["A"] }).idle], [["A", "B"], ["B"]]);
+  assert.deepEqual(read({ mainline, finished: ["A"], tasks: [asks("chat", -1)], itemOf: () => "A" }).now.map(step => step.item_id), ["A"], "what still asks in it is asked all the same");
+});
+
 test("MLN-33 what a plugin does for whoever handed it over is told once, by the one who did, and nothing it alone says is lost", () => {
   const carried = { ...subject("there", "session"), plugin_id: "coder" }, there = subject("there", "session");
   const theirs = (more: Partial<BackgroundTaskRow> = {}) => task("their-row", { subject: there, serves: [there], ...more }), ours = (more: Partial<BackgroundTaskRow> = {}) => task("handed", { carried_in: carried, ...more });

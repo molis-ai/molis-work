@@ -545,6 +545,14 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   const group = read.mainline.groups.find(entry => entry.items.some(item => item.item_id === n1.item_id))!.group_id;
   assert.deepEqual(read.counts!.groups[group], { waiting: 1, running: 1 });
   assert.equal((await me.invoke(mainlineItemActions.read, {})).counts, undefined, "no counts unless asked");
+
+  // MLN-09: what its own plugin calls done is said with the counts, until the person puts the matter away; nothing else about it changes.
+  assert.deepEqual(read.counts!.done, []);
+  notes.state.notes.get("n1")!.status = "done";
+  const finished = await me.invoke(mainlineItemActions.read, { counts: true });
+  assert.deepEqual([finished.counts!.done, finished.mainline.completed.includes(n1.item_id)], [[n1.item_id], false]);
+  await me.invoke(mainlineItemActions.complete, { item_id: n1.item_id, completed: true });
+  assert.deepEqual((await me.invoke(mainlineItemActions.read, { counts: true })).counts!.done, []);
 });
 
 test("MLC-13 after a refusal or a lost answer, restart without the note provider and rename or choose another kind", { timeout: 60_000 }, async t => {

@@ -239,6 +239,8 @@ export interface MainlineCounts {
   subject_items?: Array<{ subject: ActionSubject; item_id: string }>;
   items: Record<string, { waiting: number; running: number }>;
   groups: Record<string, { waiting: number; running: number }>;
+  /** Open items that are a plugin's object which that plugin calls done: nothing is left to begin in them. */
+  done?: string[];
 }
 
 export interface MainlineReadRequest { counts?: boolean }
@@ -467,7 +469,7 @@ export const mainlineItemActions = {
     title: "View mainline", description: "Read the person's mainline in this project with items, groups, order, current selection, recent switches and completed items. Request counts to include running and waiting totals per group and item.",
     result_items: { list: "mainline.items", id: "item_id", title: "name" },
     input_schema: inputSchemaFor<MainlineReadRequest>()({ type: "object", properties: { counts: { type: "boolean" } } } as const),
-    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: SUBJECT_ITEMS_SCHEMA, subject_items: SUBJECT_ITEMS_SCHEMA }, required: ["items", "groups"] } },
+    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: SUBJECT_ITEMS_SCHEMA, subject_items: SUBJECT_ITEMS_SCHEMA, done: { type: "array", items: { type: "string" }, description: "Open items whose own plugin says the object is done." } }, required: ["items", "groups"] } },
       required: ["mainline", "sources"] } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
   subject: defineSubjectContextAction("mainline.subject.read", WORK_ITEM_KIND, "work item", [MAINLINE_READ_PERMISSION]),
   create: { capability_id: "mainline.items.create", operation: "command", action: { ...writes,

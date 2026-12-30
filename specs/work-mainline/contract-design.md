@@ -218,6 +218,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 - 来源的发现按安装的提供方 id 对：Host 信任的安装用插件 id，别的安装用安装身份（`plugin-install-…`）；`sources` 里的 `owner` 仍给插件 id。来源各步只在调用方目录里可用时才算：`sources` 的 `create`、`next` 按调用方此刻能不能调来给，没有授权就是 `false`。种类本身仍列出，因为把已有对象设为事项不需要任何一步。
 - 按事项读线时，登记方只能报自己种类的事件，所以来源对象的事件要由来源自己登记；别家登记的事件经来源的「相关」进到这件事项。
 - 安放带 `item` 时，任务没有主体读取，核对的是它在调用方自己的任务总表里；读不到就拒（`mainline.subject_unreadable`）。
+- `mainline.read` 带 `counts` 时，`counts.done` 列出没收起的事项里它自己的插件说已经办完的（122-4）。事项页、助理的 `quiet`、检查关联的件数和个人空间的总览都用这一份，不各判各的；插件 3 秒没答的按没办完算。
 - `mainline.read` 的 `counts` 从任务总表一次读出：一件事项的数算它装进的任务和为它的来源或装进的对象办的任务，每个任务只算一次。
 
 ## 11. 事和事的关联（122-3，2026-12-27）

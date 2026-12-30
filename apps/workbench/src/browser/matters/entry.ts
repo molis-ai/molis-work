@@ -3,7 +3,7 @@ import { createDetailReader, readPosition, keepPosition } from "./details.js";
 import { answersDecision, keepNote, shareNote } from "../decision-note.js";
 import { format, icon, numberArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { WorkLineEvent, WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
   renderAwayFoot, renderAwayGroups, renderMatterCheck, renderMatterList, renderMatterEdit, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderMenuPath, renderPath, renderPathRail, renderPathStrip,
@@ -19,7 +19,7 @@ import { nextMorning, openChoices } from "../notifications/later.js";
 import { fly, type Marks, marksOf, still } from "./fly.js";
 import { arrangedWords, bindDragging, draftFor, editMatter, finishMatter, itemForm, newList, syncDraft, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, rememberDraft, tail } from "./list.js";
 import {
-  buildPathView, isMatter, itemName, listGroups, pairing, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
+  asSaid, buildPathView, isMatter, itemName, listGroups, pairing, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
   type Just, type SettledStep,
 } from "./model.js";
 import type { MattersHost } from "./ports.js";
@@ -89,6 +89,8 @@ interface MattersState {
   wanted: string;
   opens: boolean;
   passed: Passed | undefined;
+  /** What the person just said of a conversation, by its line event, until the line that is read says it too: finished or left open again, it moves at once. */
+  readonly said: Map<string, boolean>;
 }
 
 interface MattersControls {
@@ -113,7 +115,7 @@ interface MattersControls {
   chooseDay(node: HTMLElement, date: string): Promise<void>;
   finish(step: WorkPathNow, completed?: boolean): Promise<void>;
   /** One of the person's conversations stays with what they go on with, or is finished. */
-  leaveOpen(id: string, title: string, open: boolean): Promise<void>;
+  leaveOpen(event: WorkLineEvent, open: boolean): Promise<void>;
   note(name: string): Promise<string>;
   change(to: string, body: Record<string, unknown>, focus?: string): Promise<boolean>;
   /** The matters of other projects, in the personal space. */
@@ -174,11 +176,11 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   // Reading another step in the menu is local. Only the page's explicit "do first" changes priority.
   if (data.mtCarry || data.mtOver) {
     const step = read.resting.find(one => one.key === (data.mtCarry ?? data.mtOver)), place = step && placeOf(step);
-    if (step && data.mtOver) void ctrl.leaveOpen(step.subject.id, step.title, false);
+    if (step?.event && data.mtOver) void ctrl.leaveOpen(step.event, false);
     else if (place) host.openPlace(place);
     return;
   }
-  if (data.mtBackOpen) { const event = read.done.find(one => one.id === data.mtBackOpen); if (event) void ctrl.leaveOpen(event.subject.id, event.title, true); return; }
+  if (data.mtBackOpen) { const event = read.done.find(one => one.id === data.mtBackOpen); if (event) void ctrl.leaveOpen(event, true); return; }
   if (menu && (data.mtPreview || data.mtStart || data.mtAhead)) {
     if (state.just) return;
     state.menuOrder.clear();
@@ -607,7 +609,7 @@ export function createMatters(host: MattersHost) {
   const edits: ListState["edits"] = new Map();
   const state: MattersState = {
     list: newList(edits),
-    things: new Map(), begun: new Set(), settled: [],
+    things: new Map(), begun: new Set(), said: new Map(), settled: [],
     face: "line", open: "", starting: "", later: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false,
     page: null, menu: null, menuDrawn: "", menuOrder: new Map(), preview: undefined, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
     shown: false, beside: null, rail: null, strip: null, forgetting: "", wanted: "", opens: false, passed: undefined,
@@ -634,7 +636,7 @@ export function createMatters(host: MattersHost) {
    * personal space the joined projects' matters are on it, but for the line beside another page: that one leads on from step to step within its space.
    */
   const path = (key = state.stood?.key) => {
-    const own = readPath(view(), host.line.read()), read = state.beside ? own : away.into(own), at = read.now.findIndex(step => step.key === key);
+    const own = readPath(view(), asSaid(host.line.read(), state.said)), read = state.beside ? own : away.into(own), at = read.now.findIndex(step => step.key === key);
     return at > 0 ? { ...read, now: [read.now[at]!, ...read.now.filter((_, other) => other !== at)] } : read;
   };
   const viewedPath = () => path(state.preview?.key);
@@ -803,11 +805,12 @@ export function createMatters(host: MattersHost) {
     if (completed) { state.stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
     else { state.just = undefined; clearTimeout(state.beat); const at = state.settled.findIndex(one => one.key === step.key); if (at >= 0) state.settled.splice(at, 1); state.stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
-  const leaveOpen = async (id: string, name: string, open: boolean, taken = false): Promise<void> => {
-    try { await host.call("/api/mainline/conversations/finish", { work_id: id, finished: !open }); }
+  const leaveOpen = async (event: WorkLineEvent, open: boolean, taken = false): Promise<void> => {
+    try { await host.call("/api/mainline/conversations/finish", { work_id: event.subject.id, finished: !open }); }
     catch (error) { host.toast(error, true); return; }
+    state.said.set(event.id, open); draw();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-    if (!taken) host.undoable(t.text(open ? "workbench.matters.put-back-toast" : "workbench.mainline.completed-toast", { name }), () => void leaveOpen(id, name, !open, true));
+    if (!taken) host.undoable(t.text(open ? "workbench.matters.put-back-toast" : "workbench.mainline.completed-toast", { name: event.title }), () => void leaveOpen(event, !open, true));
   };
   const note = async (name: string) => {
     const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });

@@ -40,6 +40,13 @@ function progressState(event: WorkLineEvent): string {
   return t.text("workbench.mainline.section-next");
 }
 
+/** The line with what the person said a moment ago of its conversations (`said`), which goes once the line says it too. */
+export function asSaid(line: ReturnType<MattersLine["read"]>, said: Map<string, boolean>): ReturnType<MattersLine["read"]> {
+  if (!said.size) return line;
+  for (const [id, open] of said) if (!line.events.some(event => event.id === id && event.left_open === !open)) said.delete(id);
+  return said.size ? { ...line, events: line.events.map(event => said.has(event.id) ? { ...event, left_open: said.get(event.id)! } : event) } : line;
+}
+
 /** The line of matters from what this window has read: the same rule the service runs for the Assistant. */
 export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLine["read"]>, now = new Date()): WorkPath {
   // A matter whose own plugin says it is done has nothing left to begin, and what waits for it has its turn.

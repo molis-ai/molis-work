@@ -115,7 +115,7 @@ export class MemoryService {
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,
-      preferences: this.preferences, conversations: this.conversations, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
+      preferences: this.preferences, conversations: this.conversations, patternBasis: this.patternBasis, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
       timeZone: ports.timeZone, locale: ports.locale, limits: ports.managementPages, sourceSession: ports.sourceSession,
       importEntry: (caller, spaces, item, origin) => this.writes.commit(caller, { spaces, character: item.character ?? null, text: item.text, kind: item.kind, applies: item.applies,
         expires_at: item.expires_at, source: "imported", ...(item.source === "auto" ? { noted: true as const } : {}), basis: item.basis, evidence: [], approved_by: null, origin,
@@ -129,7 +129,7 @@ export class MemoryService {
       promotions: this.promotions, now, date, isForgotten, recordChange,
     });
     this.writes = createMemoryWrites({
-      ...ports, cards, conversations: this.conversations, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
+      ...ports, cards, conversations: this.conversations, patternBasis: this.patternBasis, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
@@ -158,7 +158,7 @@ export class MemoryService {
         return change.undoable ? change.change_id : undefined;
       },
     });
-    this.soon = createMemoryForgetSoon({ ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
+    this.soon = createMemoryForgetSoon({ basis: this.patternBasis, isForgotten: id => isForgotten("memory", id), ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
       bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
     this.resumeUnfinished = createMemoryResume({

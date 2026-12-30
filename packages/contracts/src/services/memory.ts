@@ -57,8 +57,8 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
 /** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
-export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "conflicts_with" | "other_work">, here: string | null) =>
-  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
+export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work, pattern }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "pattern" | "conflicts_with" | "other_work">, here: string | null) =>
+  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(pattern ? { summed_up: true as const } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
 
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
@@ -155,6 +155,11 @@ export interface MemoryItem {
   check_first?: true;
   /** 每次都参考: every round that may read it is given it from the start. Only the person chooses it. */
   always?: true;
+  /**
+   * AI 归纳: summed up at night from the memories it names, as far as they are still there. `waits`: one of them was forgotten and it is not written
+   * anew yet, so no AI is given it. An AI is told only that it is one.
+   */
+  pattern?: { rests_on: string[]; waits?: true };
   /** Those an AI may read here that say otherwise, until the person settles which holds. Only an AI's listing names them. */
   conflicts_with?: string[];
   /** Kept for another plugin's scene or applies-when outside this reader's runtime expansion; answered inline after standing verification. */

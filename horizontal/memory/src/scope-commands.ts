@@ -15,7 +15,8 @@ import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { belongsToMemorySession, checkFirst, isAlways } from "./policy.js";
+import type { PatternBasisApi } from "./patterns.js";
+import { belongsToMemorySession, checkFirst, isAlways, isPattern } from "./policy.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, readableBy, spaceOf, stillMeet, usedIn, type MemoryReaderAccess } from "./spaces.js";
 import { memoryErrors, optSignal, personOnly, refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
@@ -45,6 +46,7 @@ export interface ScopeCommandsPorts {
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
   conversations: Pick<MemoryConversationsApi, "gives" | "opened" | "skipped">;
+  patternBasis: Pick<PatternBasisApi, "of" | "waits">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -145,8 +147,8 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && (!request.sources?.length || request.sources.includes(view.source)) && (!request.states?.length || request.states.includes(view.state))
     && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
-  // What nobody looked at for long comes after the rest.
-  items.sort((a, b) => Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
+  // What sums up others comes first, and what nobody looked at for long after the rest.
+  items.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern) || Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
   // An AI is told where two of them say otherwise and the person has not settled which holds, also once they are used in different places: it reads both here, and the person is there to ask.
   const now = ports.now(), used = read.filter(({ entry, meta }) => !out.has(entry.memory_id) && meta.state === "active" && !isExpired(meta, now));
   if (!caller.person) for (const [a, b] of openConflicts(ports.ledger.pairs(caller.actor_id), used))
@@ -409,7 +411,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}),
+      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
       ...(otherWork ? { other_work: true as const } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,
@@ -417,6 +419,10 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     };
   };
 
+  const patternOf = ({ actor_id, person }: MemoryCaller, id: string): NonNullable<MemoryItem["pattern"]> => {
+    const forgetting = ports.forgetting.readPhase(), rests_on = person ? (ports.patternBasis.of(actor_id, id) ?? []).filter(one => !forgetting.hidden("memory", one)) : [];
+    return { rests_on, ...(person && ports.patternBasis.waits(actor_id, id) ? { waits: true as const } : {}) };
+  };
   const shown: MemoryScopeCommandsApi["shown"] = (caller, one) => {
     if (caller.person) return one;
     const bound = boundSpaces(caller), here = spaceOf(caller);

@@ -1,6 +1,7 @@
 import type { MemoryForgetting, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { accountsOf } from "./matters.js";
 import type { MemoryOperations } from "./operations.js";
+import { patternsLeftBare, type PatternBasisApi } from "./patterns.js";
 import { reachedFrom, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
@@ -18,6 +19,7 @@ export interface ForgetSoonPlan { memory_ids: string[]; until: string; begun?: t
  */
 export function createMemoryForgetSoon(ports: {
   ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: Pick<MemoryScopeCommandsApi, "find" | "located">;
+  basis: PatternBasisApi; isForgotten(memoryId: string): boolean;
   lastKnown(memoryId: string): { spaces: readonly string[] };
   remove(caller: MemoryCaller, memoryId: string): Promise<unknown>;
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
@@ -41,8 +43,9 @@ export function createMemoryForgetSoon(ports: {
       for (const id of ids) await ports.scopes.find(caller, id);
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       // The account of a matter that tells the same message goes with it, and comes back with it.
-      const entries = ids.some(id => ports.ledger.sources(caller.actor_id, id).length) ? (await ports.scopes.located(caller)).map(one => one.entry) : [];
+      const entries = ids.some(id => ports.ledger.sources(caller.actor_id, id).length) || ports.basis.restingOn(caller.actor_id, ids).length ? (await ports.scopes.located(caller)).map(one => one.entry) : [];
       ids.push(...accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts);
+      ids.push(...patternsLeftBare(ports.basis, caller.actor_id, ids, entries, ports.isForgotten));
       caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       const at = ports.now(), until = new Date(at.getTime() + TAKE_BACK_MS).toISOString();
       saveTask(ports.ledger, "forget-soon", caller.actor_id, forget_id, { memory_ids: ids, until }, at.toISOString());

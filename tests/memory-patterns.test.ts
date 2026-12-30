@@ -84,3 +84,50 @@ test("116-4: what is on no card goes on the one it fits, and on a new card where
   assert.equal((await service.cards(person)).find(one => one.category_id === category)!.cards.find(one => one.card_id === made)!.name, "文件起名");
   assert.equal(asked.length, 1);
 });
+
+test("116-4: forgetting one it rests on takes along a pattern with too little left, and holds back from every AI one with enough until the night has written it anew", { timeout: 60_000 }, async t => {
+  const { service, card, asked, write, pass, tell, night, list, seen } = await nights(t);
+  const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);
+  tell(data => sum(data));
+  await night();
+  const pattern = (await list()).find(one => one.pattern)!;
+  assert.equal(pattern.pattern!.rests_on.length, 3);
+  assert.equal((await list())[0]!.memory_id, pattern.memory_id, "it stands first");
+  const both = await service.forget({ ...person, operation_id: "forget-1" }, [time]);
+  assert.equal(both.memory_ids.length, 2);
+  service.takeBack(person, both.forget_id);
+  assert.ok((await seen()).includes(SUM));
+
+  const more = await write("通知发出前念一遍", card), FOUR = "写给别人的通知，先写要做的事，发之前念一遍。";
+  tell(data => ({ ...sum(data, { of: "p0", text: FOUR, rests_on: data.memories.map(one => one.id) }) }));
+  await night();
+  assert.deepEqual(asked.at(-1)!.patterns!.map(one => one.rests_on.length), [3], "told by what it rests on, not by its own words");
+  assert.ok(!JSON.stringify(asked.at(-1)).includes(SUM));
+  const one = await service.forget({ ...person, operation_id: "forget-2" }, [more]);
+  assert.deepEqual(one.memory_ids, [more], "three are left");
+  assert.ok(!(await seen()).some(text => text === FOUR), "no AI is given it now");
+  assert.equal((await list()).find(item => item.pattern)!.pattern!.waits, true);
+  service.takeBack(person, one.forget_id);
+  assert.ok((await seen()).includes(FOUR));
+  await service.forget({ ...person, operation_id: "forget-3" }, [more]);
+  pass(61_000);
+  await service.resumeUnfinished(person);
+  tell(data => sum(data, { of: "p0" }));
+  await night();
+  assert.ok((await seen()).includes(SUM));
+  assert.equal((await list()).find(item => item.pattern)!.memory_id, pattern.memory_id);
+});
+
+test("116-4: a pattern the person changed is theirs: nothing rewrites it, holds it back or takes it along", { timeout: 60_000 }, async t => {
+  const { service, card, write, tell, night, list, seen } = await nights(t);
+  const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);
+  tell(data => sum(data));
+  await night();
+  const pattern = (await list()).find(one => one.pattern)!, MINE = "通知先说要做什么";
+  await service.change({ ...person, operation_id: "mine" }, { action: "update", memory_id: pattern.memory_id, expected_version: pattern.version, text: MINE });
+  await write("通知发出前念一遍", card);
+  tell(data => sum(data, { of: "p0", text: "改写了" }));
+  await night();
+  assert.deepEqual((await service.forget({ ...person, operation_id: "forget" }, [time])).memory_ids, [time]);
+  assert.ok((await seen()).includes(MINE));
+});

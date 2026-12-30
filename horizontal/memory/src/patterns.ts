@@ -29,28 +29,49 @@ export interface PatternBasisApi {
   set(actorId: string, patternId: string, memoryIds: readonly string[]): void;
   /** The patterns that rest on one of these, with all they rest on. */
   restingOn(actorId: string, memoryIds: readonly string[]): { memory_id: string; basis: readonly string[] }[];
-  /** Something it rests on was forgotten and it is not written anew yet: until then no AI is given it. */
+  /**
+   * Something it rests on was forgotten, or had part of it erased, and it is not written anew yet: until then no AI is given it. Not one whose words
+   * the person changed: those are theirs.
+   */
   waits(actorId: string, patternId: string): boolean;
   /** The same for many, read once. */
   waiting(actorId: string): (memoryId: string) => boolean;
+  /** An erase wrote a memory anew under an id of its own: what rests on it rests on the copy, and waits to be written anew too. */
+  replaced(actorId: string, was: string, now: string): void;
+  /** The person goes on with one that waits: it rests on what is left. */
+  goOn(actorId: string, patternId: string): void;
 }
 
 /** Kept beside the switches, one row for each pattern: ids only, and they stay when the pattern is forgotten, so that the same ones do not bring it back. */
-export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote">, isForgotten: (memoryId: string) => boolean): PatternBasisApi {
+export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote" | "revisions">, isForgotten: (memoryId: string) => boolean): PatternBasisApi {
+  const theirs = (id: string) => ledger.revisions(id).some(one => one.by === "person" && one.change === "edited");
   const waiting = (actorId: string) => {
     const rows = new Map(ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => [name, (body as { memory_ids: string[] }).memory_ids]));
-    return (id: string) => rows.get(id)?.some(isForgotten) === true;
+    return (id: string) => rows.get(id)?.some(isForgotten) === true && !theirs(id);
   };
   const of = (actorId: string, id: string) => (ledger.prefsNote(actorId, BASIS, id) as { memory_ids: string[] } | null)?.memory_ids;
+  const set = (actorId: string, id: string, memory_ids: readonly string[]) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids: [...new Set(memory_ids)] });
   return {
-    of,
-    set: (actorId, id, memory_ids) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids: [...memory_ids] }),
+    of, set,
+    replaced: (actorId, was, now) => { for (const { name, body } of ledger.prefsNotes(actorId, BASIS)) { const { memory_ids } = body as { memory_ids: string[] }; if (memory_ids.includes(was)) set(actorId, name, [...memory_ids, now]); } },
+    goOn: (actorId, id) => set(actorId, id, (of(actorId, id) ?? []).filter(one => !isForgotten(one))),
     restingOn: (actorId, ids) => ledger.prefsNotes(actorId, BASIS).flatMap(({ name, body }) => {
       const basis = (body as { memory_ids: string[] }).memory_ids;
       return basis.some(id => ids.includes(id)) ? [{ memory_id: name, basis }] : [];
     }),
-    waits: (actorId, id) => of(actorId, id)?.some(isForgotten) === true, waiting,
+    waits: (actorId, id) => of(actorId, id)?.some(isForgotten) === true && !theirs(id), waiting,
   };
+}
+
+/**
+ * What goes with these when they are forgotten: a pattern left with too little to rest on. One with enough left only waits to be written anew
+ * (`waits`), and one the person changed, or has given every round, is theirs to forget.
+ */
+export function patternsLeftBare(basis: PatternBasisApi, actorId: string, ids: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[], isForgotten: (memoryId: string) => boolean): string[] {
+  return basis.restingOn(actorId, ids).flatMap(({ memory_id, basis: on }) => {
+    const meta = entries.find(one => one.memory_id === memory_id)?.meta;
+    return meta && !ids.includes(memory_id) && isPattern(meta) && meta.source === "auto" && !isAlways(meta) && on.filter(id => !ids.includes(id) && !isForgotten(id)).length < PATTERN_RESTS_ON ? [memory_id] : [];
+  });
 }
 
 /** Each piece of work a memory came from. One the person wrote by hand came from none and counts as its own. */

@@ -487,6 +487,6 @@
     "work-brief.actions.reads-save.title": "Choose what scheduled briefs read",
     "work-brief.actions.reads-save.description": "Have scheduled briefs here read one kind of your private content, or leave it alone. Turned off, one being written stops and is not kept, and later ones say it was not read.",
     "work-brief.issues.reads-records": "Work records then show only what was done, not the text, since it may hold what you turned off.",
-    "work-brief.request.without": "Leave out {names}; there is no need to mention them."
+    "work-brief.request.without": "Leave {names} out this time: don’t read them and don’t mention them. Not read is not the same as nothing there, so don’t say there is no record anywhere."
   }
 }

@@ -159,7 +159,7 @@ test("S-agent-handover a time whose round hands its result in to its keeper hand
   const b = await once(t, { assistant: [], maker: [] }), started: unknown[] = [];
   await choose(b); await letIt(b);
   const works = createScheduledWorks({ actorId: "web-user", store: b.store, takers: b.takers, reviews: async () => b.queue, partsAsk: async () => false, projectTitle: async () => "项目", pluginTitle: id => id, state: async () => "running", goesOnFromParts: async () => null, skills: async () => [], stop: async () => {},
-    letAhead: async () => { throw new Error("nobody is asked"); }, round: async () => { throw new Error("nothing is read"); }, stillReads: () => true, reportTo: () => ({ bind: async () => { throw new Error("no round runs"); }, reads_by: { permissions: [], ticks: [] }, takenBack: () => false }),
+    letAhead: async () => { throw new Error("nobody is asked"); }, round: async () => { throw new Error("nothing is read"); }, stillReads: () => true, reportTo: async () => ({ bind: async () => { throw new Error("no round runs"); }, reads_by: { permissions: [], ticks: [] }, without: [], takenBack: () => false }),
     start: async (work, _text, _materials, _context, intent, caller) => {
       await caller.beforeStart(); intent.handed?.();
       started.push([work.scheduled_to?.plugin_id, work.hands_in !== undefined, intent.report !== undefined, intent.not_handed]);

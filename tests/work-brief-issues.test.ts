@@ -370,7 +370,7 @@ test("C-09 a kind of the person's own content they turn off is not read from the
   await assert.rejects(b.handIn(), code("work_brief.conflict"));
   await b.call(issueActions.write, { rhythm_id });
   assert.deepEqual(b.last().input.without, ["feed:read"], "the platform holds the round to it");
-  assert.match(b.last().input.text, /订阅和邮件不用看，也不用提/u);
+  assert.match(b.last().input.text, /订阅和邮件这次不读，也不用提/u);
   // A sentence names something of it all the same: Work Brief, which may read it, looks up not even its title.
   b.world.reads_by = ["feed:read"];
   await b.handIn(); await b.ends();

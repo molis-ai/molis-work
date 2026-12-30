@@ -16,6 +16,17 @@ import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-respons
 import { pageText } from "./fixtures/page-text.js";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** What the page looks like, kept only when the run is told to. */
+async function shot(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, name: string) {
+  if (!shouldSaveReviewScreenshots()) return;
+  const to = process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", image = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
+  mkdirSync(to, { recursive: true });
+  writeFileSync(join(to, `subtask-${name}.png`), Buffer.from(image.data, "base64"));
+}
 
 /** What a hand-written reader of Markdown breaks: a bar inside a cell, and a link whose address has brackets of its own. */
 const ADA = "https://en.wikipedia.org/wiki/Ada_(programming_language)", DRAWN = `\n\n| Command | Use |\n| --- | --- |\n| \`ls \\| wc\` | count |\n\n[Ada](${ADA})`;
@@ -144,10 +155,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   })()`);
   assert.ok(layout.left >= 0 && layout.right <= layout.viewport + 1 && layout.top >= 0 && layout.bottom <= layout.height + 1, JSON.stringify(layout));
   assert.equal(layout.theme, theme); assert.ok(layout.locale.startsWith(locale));
+  await shot(browser, `${source === "work" ? "part" : "helper"}-${width}-${locale}-${theme}`);
   const before = childCalls;
-  const failedDraft = place === "project" && workPath ? Promise.withResolvers<{ requestId: string; session: string | undefined }>() : undefined;
-  if (failedDraft) {
-    t.after(browser.on("Fetch.requestPaused", (event, session) => failedDraft.resolve({ requestId: String(event.requestId), session })));
+  // Every save of the draft fails until the page says so: a send saves it once more by itself where the first one failed before it.
+  const failsDraft = place === "project" && Boolean(workPath), stopFailing = !failsDraft ? () => {} : browser.on("Fetch.requestPaused", (event, session) => void browser.command("Fetch.failRequest", { requestId: String(event.requestId), errorReason: "ConnectionFailed" }, session).catch(() => undefined));
+  if (failsDraft) {
+    t.after(stopFailing);
     await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*${workPath}/draft` }] }, browser.sessionId);
   }
   if (draftPath) {
@@ -160,13 +173,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   }
   await browser.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, browser.sessionId);
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, browser.sessionId);
-  if (failedDraft) {
+  if (failsDraft) {
     // B59-FIX-02: a failed Work autosave must leave the same edit retryable without retyping it.
-    const failure = await failedDraft.promise;
-    await browser.command("Fetch.failRequest", { requestId: failure.requestId, errorReason: "ConnectionFailed" }, failure.session);
-    await browser.command("Fetch.disable", {}, browser.sessionId);
     const retry = '[data-child-record] [data-composer-status-action="retry"]';
     await browser.waitFor(`document.querySelector(${JSON.stringify(retry)})`);
+    stopFailing();
+    await browser.command("Fetch.disable", {}, browser.sessionId);
     assert.equal(await browser.evaluate(`${childInput}.value`), followUpText);
     assert.equal(childCalls, before);
     // The original turn entered recovery just before dispatch. The Host refused this Send before handing it off.
@@ -247,6 +259,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     await browser.waitFor(`document.querySelector('${stop}') && document.querySelector('[data-child-record]').textContent.includes('WAIT_FOR_CHILD_STOP')`);
     const originalRounds = (await read()).rounds.map(round => round.run_id), originalCalls = parentCalls;
     const control = await sendBarrier(browser, [{ urlPattern: `*${workPath}/subtasks/part*`, requestStage: "Response" }], "POST");
+    let original = "";
     try {
       await browser.click(stop);
       const first = await control.next(), { command, part } = JSON.parse(first.request.postData!);
@@ -255,7 +268,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
       assert.deepEqual([part.work_id, part.run], [current!.delegated![0]!.work_id, command.child_run], "exactly the round and the assignment on show");
       await control.drop(first);
       const auto = await control.next();
-      const original = `${workPath}/subtasks/part/requests/${command.request_id}`;
+      original = `${workPath}/subtasks/part/requests/${command.request_id}`;
       assert.equal(new URL(auto.request.url).pathname, original);
       await control.drop(auto);
       await browser.waitFor(`document.querySelector('${check}')`);
@@ -270,10 +283,10 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
       await control.release(manual);
       await browser.waitFor(`!document.querySelector('${check}') && document.querySelector('[data-child-record] [data-subtask-action=continue]')`);
       assert.equal((await read()).delegated![0]!.state, "stopped");
-      assert.equal((await browser.evaluate<{ state: string }>(`fetch(${JSON.stringify(original)},{method:'POST',headers:molisWorkControlHeaders(),body:'{}'}).then(r=>r.json())`)).state, "applied");
       assert.equal(parentCalls, originalCalls, "checking the original stop does not invoke the parent again");
       assert.deepEqual((await read()).rounds.map(round => round.run_id), originalRounds);
     } finally { last.resolve(); await control.close(); }
+    assert.equal((await browser.evaluate<{ state: string }>(`fetch(${JSON.stringify(original)},{method:'POST',headers:molisWorkControlHeaders(),body:'{}'}).then(r=>r.json())`)).state, "applied");
   }
   if (place === "home" && source === "sdk") {
     // B59-FIX-01/02: a close before the first budget POST leaves the same action usable on the Home tab.
@@ -617,9 +630,9 @@ test("a helper's approval card is the conversation's own, is given the room to s
   const seen = async (id: string, whole = true) => {
     const card = `document.querySelector('${list}[data-review="${id}"]')`;
     try {
-      // The panel makes room for the whole of it. Where the window has none, it stands with its head at the top, never with only its foot in view.
+      // The panel makes room for the whole of it, its answers included. Where the window has none, it stands with its head at the top, never with only its foot in view, and its answers are a scroll away, as in the conversation.
       await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-assistant-decision=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect(), all=card?.getBoundingClientRect();
-        return Boolean(at) && all.top >= own.top - 1 && all.bottom <= own.bottom === ${whole} && approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2)); })()`, 15_000);
+        return Boolean(at) && all.top >= own.top - 1 && all.top < own.bottom && all.bottom <= own.bottom === ${whole} && (${!whole} || approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2))); })()`, 15_000);
     } catch (error) { t.diagnostic(JSON.stringify(await shown())); throw error; }
     assert.equal(await evaluate(`Math.max(...[...document.querySelectorAll("${list}")].map(card=>card.getBoundingClientRect().bottom)) === ${card}.getBoundingClientRect().bottom`), true, "nothing stands under the card that waits");
   };
@@ -634,6 +647,7 @@ test("a helper's approval card is the conversation's own, is given the room to s
   // It is drawn, and brought into view in the next frame.
   await still(2);
   const grown = await height();
+  await shot(page, "helper-approval");
   assert.equal(await evaluate(`${thread}.scrollTop > 0`), true, "the conversation is longer than its place");
   // The wheel's own scroll has come to rest before the place is read.
   const rest = () => evaluate<number>(`new Promise(done => { const thread=${thread}; let last=-1, still=0;

@@ -72,6 +72,8 @@ export function configurationChanged(page: Page) {
 export function chooseIntent(page: Page, value: string) {
   if (page.s.intent === value || !isCodingWay(value)) return;
   page.s.intent = value;
+  if (page.turns.hasAttribute("data-coding-welcoming")) drawWelcome(page);
+  if (!page.s.sessionOnShow) page.refs.drawHome();
   configurationChanged(page);
 }
 

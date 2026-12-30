@@ -76,6 +76,11 @@ import { pluginStudioSandboxFor } from "./plugin-studio/sandbox.js";
 import { appearanceForHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { conversationsProvider } from "./conversations.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { memoryHostFor } from "./memory/memory-host.js";
+import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 import { refreshRunningProjectPlugins } from "./project-plugins.js";
 import { projectApprovalsProvider } from "./project-review-entry.js";
 import { projectPluginMembershipActionProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
@@ -165,6 +170,7 @@ export function buildHostPlatformProviders(parts: {
     & Parameters<typeof acceptanceProvider>[1]
     & Parameters<typeof hostBlueprints>[1]
     & Parameters<typeof hostOverviewSource>[0]
+    & Parameters<typeof memoryHostFor>[0]
     & {
       readonly observation?: HostObservation;
       readonly sessions?: HostSessions;
@@ -210,6 +216,9 @@ export function buildHostPlatformProviders(parts: {
       home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home), host: () => localHost,
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
     }) : undefined, taskReviews),
+    ...(home && assistantStore ? [conversationsProvider({ works: assistantStore, agents: () => readyAgentHost(plugins), memory: () => memoryHostFor(localHost)?.service, clientFor: callerClient,
+      permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), manifests: projectId => effectivePluginManifests(projectId, home, manifest => !!manifest.agent),
+      nameOf: manifest => pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest))).name })] : []),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
     ...(assistantStore ? [

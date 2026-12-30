@@ -1,3 +1,4 @@
+import { isPositiveSafeInteger as positiveRevision } from "@molis-ai/molis-work-contracts/platform/json";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -21,7 +22,6 @@ function hasFields(value: unknown, required: readonly string[]): value is Record
   return isRecord(value) && required.every(key => Object.hasOwn(value, key));
 }
 
-const positiveRevision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 function isRef(value: unknown): value is UiDefinitionRef {
   return hasFields(value, ["id", "revision"]) && typeof value.id === "string"

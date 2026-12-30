@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isRecord, syncSection, syncSectionsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, isRecord, syncSection, syncSectionsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginEventType } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { planningFields, validPlanningInput, type CodingPlanDraft } from "./plans.js";
 import { parseCodingPlan } from "./active-steps.js";
@@ -43,7 +43,6 @@ const privateColumns=['state','runtime_id','runtime_session_id','steps_json','ba
 const invalid=():never=>{throw errors.sync_invalid("Invalid session sync content or owner", { key: "common.error.invalid" });};
 const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
 const text=(value:unknown,max=200):value is string=>nonblank(value)&&value.length<=max;
-const stamp=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 function portablePlan(input:string):CodingPlanDraft{
   const value:unknown=JSON.parse(input);if(!isRecord(value))invalid();
   const draft=value as CodingPlanDraft;
@@ -73,7 +72,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
       for(const row of rows.coding_sessions!){
         if(!text(row.session_id)||typeof row.title!=='string'||(row.untitled===1?row.title!=='':!nonblank(row.title))||row.state!=='idle'||!text(row.runtime_id)
           ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.untitled!==0&&row.untitled!==1
-          ||row.goal_id!==null&&!text(row.goal_id)||!stamp(row.created_at)||!stamp(row.updated_at))invalid();ids.add(String(row.session_id));
+          ||row.goal_id!==null&&!text(row.goal_id)||!isIsoTimestamp(row.created_at)||!isIsoTimestamp(row.updated_at))invalid();ids.add(String(row.session_id));
       }
       for(const row of rows.coding_saved_history!){if(!ids.has(String(row.session_id))||typeof row.archive_json!=='string'||!text(row.source_id,500)||!validateHistory)invalid();if(validateHistory!(String(row.archive_json)).sessionId!==row.source_id)invalid();}
       for(const row of rows.coding_plan_drafts!){

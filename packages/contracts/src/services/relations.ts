@@ -174,7 +174,7 @@ export const relationActions = {
   withdraw: { capability_id: "relations.withdraw", operation: "command", action: { ...settles,
     title: "Take back a suggested relation", description: "Take back what was suggested with relations.suggest. An order the person made from it stays.",
     input_schema: byId, output_schema: justId } } as ActionDefinition<RelationWithdrawRequest, RelationWithdrawRequest>,
-  check: { capability_id: "relations.check", operation: "command", action: { ...settles, audiences: ["user" as const], execution: { cost: "metered" as const }, permissions: [MAINLINE_ARRANGE_PERMISSION, "model:invoke"],
+  check: { capability_id: "relations.check", operation: "command", action: { ...settles, ...theirs, audiences: ["user" as const], execution: { cost: "metered" as const }, permissions: [MAINLINE_ARRANGE_PERMISSION, "model:invoke"],
     title: "Check how work items are related", description: "Have the assistant read what is in the open work items and suggest how they bear on each other. In the personal space, also in those of the joined projects that are open, to read only. Uses the text model once. Runs only when the person asks for it.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} } as const),
     output_schema: { type: "object", properties: { checked: { type: "integer" }, compared: { type: "boolean" }, found: { type: "integer" }, unread: { type: "array", items: { ...matter, required: ["item_id"] } }, projects, asleep: projects, refused: projects, withheld: projects }, required: ["checked", "compared", "found", "unread"] } } } as ActionDefinition<Record<string, never>, RelationsCheckResult>,

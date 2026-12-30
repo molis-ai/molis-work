@@ -277,7 +277,7 @@ ${WL_W} ${WL_BUTTON_GROUNDS} .mw-btn--secondary:not(:disabled){border-color:var(
 .side-parked-card .work-card-now>*{grid-column:1/-1}
 .side-parked-card .work-card-now>.work-card-part-head{grid-area:1/2;align-self:start;gap:2px;margin:0}
 .side-parked-card .work-card-part-head>h4{display:none}
-.side-parked-card .work-card-now>.work-card-name{grid-area:1/1;align-items:baseline;font-size:16px;line-height:1.6}
+.side-parked-card .work-card-now>.work-card-name{grid-area:1/1;align-items:baseline;font-size:15px;line-height:1.6}
 .side-parked-card .work-card-name>strong,.side-parked-card .work-card-facts,.side-parked-card .work-card-own-facts>dd{white-space:normal;overflow-wrap:anywhere}
 .side-parked-card .work-card-facts{flex-wrap:wrap;gap:4px 8px;margin:0}
 .side-parked-card .work-card-tasks{margin:10px 0 2px}
@@ -326,7 +326,7 @@ button.work-place-n:focus-visible{outline:var(--focus-stroke);outline-offset:-1p
 .work-reqs-sum>[data-tone=open]{color:var(--amber)}
 /* In the column the three readings take a second line where a language needs it: none is cut. */
 .work-reqs>.work-reqs-sum{flex-wrap:wrap;gap:8px 14px;overflow:visible;white-space:normal;overflow-wrap:anywhere;padding-top:6px}
-.work-reqs>.work-reqs-sum>span:first-child{flex-basis:100%;font-size:16px;color:var(--ink);font-weight:var(--weight-title)}
+.work-reqs>.work-reqs-sum>span:first-child{flex-basis:100%;font-size:15px;color:var(--ink);font-weight:var(--weight-title)}
 .work-reqs>.work-reqs-sum>[data-tone]{font-size:13px;color:var(--ink-soft)}
 .work-reqs>.work-reqs-sum>[data-tone=ok]{color:var(--ink)}
 .work-reqs .work-req:first-child{border-top:0}
@@ -539,7 +539,7 @@ body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:hover:not(:disabled)
 /* The block already supplies the right column's horizontal insets. */
 .side-item-contents{display:flex;flex-direction:column;height:100%}
 .side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:8px 12px;border-bottom:1px solid var(--line)}
-.side-ic-head strong{min-width:0;font-size:16px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.side-ic-head strong{min-width:0;font-size:15px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding-block:10px;display:flex;flex-direction:column;gap:12px}
 .side-ic-group{display:flex;flex-direction:column;gap:4px}
 .side-ic-group-title{margin:0 0 2px;font-size:12px;font-weight:500;color:var(--muted)}

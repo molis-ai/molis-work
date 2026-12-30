@@ -581,11 +581,22 @@ test("IM-03 a long absence opens at the first unread message, and earlier histor
   await wheel(page, side, -20_000);
   await page.wait(`!!globalThis.held && document.querySelector('${side}').scrollTop === 0`);
   const { first } = await view(page, side);
-  const height = () => page.evaluate<number>(`[...document.querySelectorAll('${side} > [data-message]')].find(node => node.querySelector('.mw-disc-msg-body').textContent === '${first}').getBoundingClientRect().top - document.querySelector('${side}').getBoundingClientRect().top`);
-  const before = await height();
-  await page.evaluate("held.resolve()");
+  const row = `[...document.querySelectorAll('${side} > [data-message]')].find(node => node.querySelector('.mw-disc-msg-body').textContent === '${first}')`;
+  const height = (part = "") => page.evaluate<number>(`${row}${part}.getBoundingClientRect().top - document.querySelector('${side}').getBoundingClientRect().top`);
+  const body = ".querySelector('.mw-disc-msg-body')";
+  const before = await height(), words = await height(body);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; held.resolve()");
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length > ${count}`);
   near(await height(), before, "earlier messages join above the line in view");
+  near(await height(body), words, "the text stays put as well as the row");
+  assert.ok(await page.evaluate(`${row}.querySelector('.mw-disc-msg-author').checkVisibility()`));
+  // Away from that page edge, the next refresh groups Kim's consecutive messages again.
+  await wheel(page, side, 20_000);
+  await page.wait(`${row}.getBoundingClientRect().bottom < document.querySelector('${side}').getBoundingClientRect().top`);
+  kim.say(["after the join"]);
+  await page.evaluate("openDiscussion()");
+  await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('after the join')`);
+  assert.equal(await page.evaluate(`${row}.querySelector('.mw-disc-msg-author').checkVisibility()`), false, "no extra author at a former page edge");
 });
 
 test("IM-03 IM-12 answers that arrive late or for another project neither bring back unread messages nor show in the project now open", { timeout: 120_000 }, async t => {

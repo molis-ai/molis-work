@@ -62,7 +62,7 @@ import { pluginDisplayName } from "../ui-text-provider.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
-import { assertMemories, memoryHostFor, openedMemories } from "../memory/memory-host.js";
+import { assertMemories, memoryHostFor, onPluginLearned, openedMemories } from "../memory/memory-host.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
@@ -240,7 +240,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
-      memory: task => service.memory.memoryForRound(work, task),
+      memory: () => service.memory.memoryForRound(work),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
       ...await roleResolvers(ports, workReference(work)) });
     },
@@ -320,6 +320,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // Each object a work relates to hears that the work changed, through its owner's declared refresh trigger (`host.assistant.work.changed`),
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges(); existing?.terminals.close();
+  const stopLearned = onPluginLearned(ports.localHost, sessionId => { const work = store.carriedIn(WEB_ACTOR, sessionId); if (work) store.workChanged(work.work_id); });
   const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "removed" && reason !== "draft" && reason !== "subtasks") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
@@ -333,7 +334,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   let letGoPlace = () => {};
-  const workChanges = () => { progressClosed = true; letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
+  const workChanges = () => { progressClosed = true; letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); stopLearned(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
@@ -639,17 +640,19 @@ export const assistantPanelActions = {
   arrangeWorkCard: panel("works.work-cards.arrange", "local_write", "Change what a card holds", ofItem, (entry, input) => of(entry).service.offers.arrangeWorkCard(input.work_id, input.item, { revision: Number(input.body.revision), items: input.body.items })),
   /** Onto the home of the space the work is in, as the person: the same references, and each action by what it would do. */
   keepWorkCard: panel("works.work-cards.keep", "local_write", "Keep a card on the home page", ofItem, async (entry, input, caller) => {
-    const control = assistantPermissionCaller(caller, entry.page), card = of(entry).service.offers.homeCard(input.work_id, input.item);
+    const control = assistantPermissionCaller(caller, entry.page), { service, store } = of(entry), card = service.offers.homeCard(input.work_id, input.item);
+    const target = workReference(store.get(WEB_ACTOR, input.work_id));
     await control.beforeEffect();
     let kept: string | undefined;
-    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "keep", block_id: input.item, name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
+    await entry.ports.localHost.surfaceHome(target, { kind: "keep", block_id: input.item, name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
     if (!kept) throw assistantErrors.state("Project not open", { key: "workbench.local.error.open-project" });
     return card.kept(kept);
   }),
   findWorkCard: panel("works.work-cards.find", "local_write", "Check whether a kept card is still on the home page", ofItem, async (entry, input, caller) => {
-    let blocks: readonly { id: string }[] = [];
-    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
-    return of(entry).service.offers.findWorkCard(input.work_id, input.item, block => blocks.some(one => one.id === block));
+    const { service, store } = of(entry), target = workReference(store.get(WEB_ACTOR, input.work_id));
+    let blocks: readonly { id: string }[] = [], open = false;
+    await entry.ports.localHost.surfaceHome(target, { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { open = true; blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
+    return service.offers.findWorkCard(input.work_id, input.item, block => !open || blocks.some(one => one.id === block));
   }),
   redoCard: panel("works.cards.redo", "local_write", "Prepare an action card again", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.

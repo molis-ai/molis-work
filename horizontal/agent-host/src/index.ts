@@ -101,7 +101,7 @@ export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import type { SpacePlugins } from "./rounds/catalogue.js";
 import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/going-on.js";
-export { goOn, mayGoOnAlone, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/going-on.js";
+export { goOn, HOST_MATERIALS, mayGoOnAlone, roundMemory, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/going-on.js";
 export type { SuppliedWords } from "./agent-actions.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
@@ -142,7 +142,7 @@ export interface AgentRoundCalls {
    */
   skillRound?: ActionSkillRound;
   /** The round's memory recipe: its scene and bound spaces travel with its tool calls, so a memory action inside it is held to the same scene. */
-  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces"> | null;
+  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces" | "skipped"> | null;
   /** Whose work the round is, and what set that off (`ActionCallContext.pieces_of_work`): all of it, none when empty, whatever call happens to have the round made. */
   pieces_of_work?: AgentStartAuthority["pieces_of_work"];
   /** For a child: the conversation of the round that sent it off, which the runtime may not keep yet. */
@@ -322,10 +322,10 @@ export interface AgentStartAuthority {
    */
   reply_language?: { locale: UiLanguageTag; name: string };
   /**
-   * The platform memory for this run, recalled by the Host for this consumer (the switches and scopes are the Host's).
+   * What this run may read of the platform memory, as the Host settles it for this consumer (the switches and scopes are the Host's).
    * Absent or null: the run is given no memory.
    */
-  memory?(task: string, context: { session_id: string; character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
+  memory?(context: { session_id: string; character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
 }
 
 /** The Home's prompt register, as a round reads it: the text each prompt runs with now, the person's version when they edited it. */

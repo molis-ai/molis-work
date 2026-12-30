@@ -1631,4 +1631,41 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     detail: { itemId: null },
   }));
   await waitUntil(() => bodyHtml.includes("Home brief body") && home.brief.brief_id.length > 0, "return to home brief");
+
+  // P2-9: molis-work:select-item guards active claim editing: cancels switch when confirm returns false, switches when confirmed.
+  let confirmAnswer = false;
+  const confirmCalls: Array<{ title: string; body: string }> = [];
+  (wbHost as Record<string, unknown>).confirm = async (opts: { title: string; body: string }) => {
+    confirmCalls.push(opts);
+    return confirmAnswer;
+  };
+  const claimId = home.version!.claims[0]!.claim_id;
+  const editTrigger = {
+    dataset: { wbAct: "edit-claim", wbValue: claimId },
+    matches: () => false,
+    getAttribute: () => null,
+    closest: (sel: string) => sel === "[data-wb-act]" ? editTrigger : null,
+  };
+  const clickEv = new Event("click");
+  Object.defineProperty(clickEv, "target", { value: editTrigger });
+  bodyNode.dispatchEvent(clickEv);
+  await waitUntil(() => bodyHtml.includes('data-wb-form="claim"'), "claim editor opened");
+
+  // Quiet select-item while editing does not prompt or switch away.
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id, quiet: true } }));
+  await new Promise<void>(resolve => setTimeout(resolve, 30));
+  assert.equal(confirmCalls.length, 0, "quiet select-item does not interrupt active editing");
+  assert.equal(bodyHtml.includes('data-wb-form="claim"'), true);
+
+  // Explicit select-item while editing prompts via host.confirm; cancelling keeps editor open on home brief.
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
+  await waitUntil(() => confirmCalls.length === 1, "confirm dialog shown for unsaved claim edit");
+  await new Promise<void>(resolve => setTimeout(resolve, 30));
+  assert.equal(bodyHtml.includes('data-wb-form="claim"'), true, "cancelling confirm keeps claim editor intact");
+  assert.equal(bodyHtml.includes("Topic Alpha body"), false);
+
+  // Confirming switches to topic brief and clears editor.
+  confirmAnswer = true;
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: topic.brief.brief_id } }));
+  await waitUntil(() => confirmCalls.length === 2 && bodyHtml.includes("Topic Alpha body"), "confirming switches to topic brief");
 });

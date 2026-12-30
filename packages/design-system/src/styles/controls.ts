@@ -5,6 +5,9 @@ export const FIELD_FOCUS = "outline: none; border-color: var(--control-ring); bo
 export const FIELD_FOCUS_FORCED_COLORS = "outline: 2px solid Highlight; outline-offset: 1px";
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = /* @__PURE__ */ (() => `
+  /* Keep compact actions the same size across panes. Touch needs a larger target. */
+  :root { --compact-h: 28px; }
+  @media (pointer: coarse) { :root { --compact-h: 44px; } }
   .mw-failure-actions {
     display: flex;
     align-items: center;
@@ -14,12 +17,13 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     white-space: normal;
     > .mw-btn {
       max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-      @media (max-width: 600px), (pointer: coarse) { min-height: 44px; }
+      @media (pointer: coarse) { min-height: 44px; }
     }
     /* A diagnostic's inline hit area must not reach into a wrapped action. */
     > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
   }
   .mw-btn {
+    --control-h: var(--compact-h);
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -41,9 +45,8 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     text-decoration: none;
     white-space: nowrap;
     appearance: none;
+    transition: var(--dur-hover) var(--ease-quint);
     transition-property: background-color, color, border-color, box-shadow, opacity, transform;
-    transition-duration: var(--dur-hover);
-    transition-timing-function: var(--ease-quint);
     &:active:not(:disabled) { transform: scale(.985); }
     svg { width: 14px; height: 14px; flex: none; }
     /* Disabled reads as switched off, not as a faded live button: muted words, and the filled kinds give up their fill for a flat wash.
@@ -69,14 +72,16 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     color: color-mix(in srgb, var(--muted) 88%, var(--ink));
   }
   body .mw-btn:active { filter: none; }
-  .mw-btn--sm { min-height: 28px; }
-  .mw-btn--md { min-height: 32px; }
-  .mw-btn--lg { min-height: 36px; padding-inline: 16px; svg { width: 16px; height: 16px; } }
+  .mw-btn--sm { --control-pad-x: 9px; gap: 5px; }
+  .mw-input-group > .mw-btn { --control-h: inherit; }
+  .mw-btn--lg { min-height: max(36px, var(--compact-h)); padding-inline: 16px; svg { width: 16px; height: 16px; } }
   .mw-btn--icon, .mw-btn--icon-only {
     width: var(--control-h);
     min-width: var(--control-h);
     padding: 0;
-    &.mw-btn--sm { width: 28px; min-width: 28px; }
+  }
+  @media (max-width: 760px) {
+    .mw-btn { --control-pad-x: 9px; gap: 5px; }
   }
   .mw-btn--primary {
     border-color: var(--action);
@@ -147,6 +152,14 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
+  /* Transparent borders leave the whole key hittable and keep native hover, pressed and disabled fills. */
+  @media (pointer: coarse) and (forced-colors: none) {
+    .mw-btn:is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger):not(.mw-btn--icon-only, .mw-btn--icon, .mw-btn--lg) {
+      min-height: 44px; padding-block: 0; border: solid transparent; border-width: 8px 0;
+      background-clip: padding-box; border-radius: 8px / 16px; box-shadow: none;
+      &.mw-btn--secondary::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--control-border); border-radius: 8px; }
+    }
+  }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
 
 `)();
@@ -158,12 +171,11 @@ export const PLUGIN_COSS_CONTROL_STYLES = `
   body { caret-color: var(--ink); }
   ::selection { background: var(--blue-soft); color: var(--ink); }
   :where(button, a, summary, input, select, textarea) { -webkit-tap-highlight-color: transparent; }
-  :where(button, a, summary) { transition-property: background-color, color, border-color, box-shadow; transition-duration: var(--dur-hover); transition-timing-function: var(--ease-quint); }
-  :where(input, select, textarea) { accent-color: var(--action); }
+  :where(button, a, summary) { transition: var(--dur-hover) var(--ease-quint); transition-property: background-color, color, border-color, box-shadow; }
+  :where(input, select, textarea) { accent-color: var(--action); transition: 130ms var(--ease-quint); transition-property: border-color, box-shadow; }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
   :where(button:not(:disabled), summary):active { filter: brightness(.94); }
-  :where(input, textarea, select) { transition: border-color 130ms var(--ease-quint), box-shadow 130ms var(--ease-quint); }
   :where(dialog) {
     transition-property: opacity, transform, overlay, display; transform: translateY(8px) scale(.98);
     &, &::backdrop { transition-duration: var(--dur-hover); transition-timing-function: var(--ease-quint); transition-behavior: allow-discrete; opacity: 0; }
@@ -172,14 +184,13 @@ export const PLUGIN_COSS_CONTROL_STYLES = `
   }
   @starting-style { :where(dialog[open]) { opacity: 0; transform: translateY(8px) scale(.98); &::backdrop { opacity: 0; } } }
   [popover]:popover-open { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
-  .form-actions { --control-h: 36px; > button { min-height: 36px; } }
+  .form-actions {
+    --control-h: var(--compact-h);
+    > button { min-height: var(--control-h); }
+  }
   body.immersive-workbench :focus-visible:not([class^="mw-"]) {
     outline: var(--focus-stroke);
     outline-offset: var(--focus-stroke-inset);
-  }
-  @media (max-width: 760px) {
-    :is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger, .form-actions > button) { min-height: 44px; }
-    .form-actions { --control-h: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
@@ -289,14 +300,8 @@ export const COSS_CONTROL_STYLES = `
     outline-offset: var(--focus-stroke-inset);
   }
 
-  @media (max-width: 760px) {
-    .mw-btn--primary,
-    .mw-btn--secondary,
-    .mw-btn--danger,
-    .create-dialog footer button,
-    .runtime-plan-shell > footer button {
-      min-height: 44px;
-    }
+  @media (max-width: 760px), (pointer: coarse) {
+    .create-dialog footer button, .runtime-plan-shell > footer button { min-height: var(--compact-h); }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
@@ -337,11 +342,8 @@ export const COSS_CONTROL_STYLES = `
   }
 
   .project-preferences-page .settings-save-footer.form-actions { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: 8px; }
-  .form-actions > button { min-height: 36px; }
-  @media (max-width: 760px) { .form-actions > button { min-height: 44px; } }
-
-  :is(.form-actions, .event-form-actions) { --control-h: 36px; }
-  @media (max-width: 760px) { :is(.form-actions, .event-form-actions) { --control-h: 44px; } }
+  :is(.form-actions, .event-form-actions) { --control-h: var(--compact-h); }
+  .form-actions > button { min-height: var(--control-h); }
 `;
 
 // The composed patterns product pages serve: item rows (the workbench sheet, for the platform's reads area), the glyph mark, and the

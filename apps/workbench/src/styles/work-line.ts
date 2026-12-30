@@ -335,7 +335,7 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
 .work-req-history li{white-space:normal;overflow-wrap:anywhere;line-height:1.6}
 @media (max-width:600px){
   .work-req-history>summary{min-height:44px}
-  .work-reqs .mw-btn{min-width:44px;min-height:44px}
+  .work-reqs .mw-btn{min-width:var(--compact-h);min-height:var(--compact-h)}
   .work-accept{flex-wrap:wrap}
   .work-accept>.work-reqs-sum{flex:1 0 100%}
 }
@@ -397,8 +397,8 @@ html[data-craft-still] ${WL_ANIMATED}{animation:none}
 @media (max-width:760px),(pointer:coarse){
   /* The side path's own switch row (「每步先问我」) is a target like any row of the island. */
   label.assistant-item{min-height:44px}
-  :is(.work-task-panel-head,.work-card-head,.work-card-part-head,.work-lists-head) .mw-btn.mw-btn--icon-only{width:44px;height:44px;min-width:44px}
-  ${WL_BUTTON_GROUNDS} .mw-btn{min-width:44px;min-height:44px}
+  :is(.work-task-panel-head,.work-card-head,.work-card-part-head,.work-lists-head) .mw-btn.mw-btn--icon-only{width:var(--compact-h);height:var(--compact-h);min-width:var(--compact-h)}
+  ${WL_BUTTON_GROUNDS} .mw-btn{min-width:var(--compact-h);min-height:var(--compact-h)}
   .work-card-process>summary{min-height:44px;align-content:center}
 }
 @media (pointer:coarse){
@@ -477,7 +477,7 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
   .ml-item-pick{flex-basis:160px}
   .ml-item-acts{opacity:1;margin-left:auto}
 }
-.ml-icon-btn{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
+.ml-icon-btn{display:inline-grid;place-items:center;width:var(--compact-h);height:var(--compact-h);padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
 .ml-icon-btn:hover{background:var(--control-fill);color:var(--ink)}
 .ml-icon-btn>svg{width:13px;height:13px}
 /* The entry becomes a single writing surface. Name and close above, type and submit below. */
@@ -493,7 +493,7 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-create-form:has([data-ml-create-types][hidden]) .mw-btn{grid-column:3}
 @media (max-width:760px),(pointer:coarse){
   .ml-create-form .mw-input{min-height:44px;font-size:16px}
-  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:44px;min-height:44px}
+  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:var(--compact-h);min-height:var(--compact-h)}
   .ml-create-form .mw-btn__key{display:none}
 }
 .ml-create-input{flex:1 1 auto;min-width:0;height:32px;min-height:32px;padding:0 10px;font-size:12px;box-sizing:border-box}
@@ -543,10 +543,9 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 
 /* Bottom helm 13th edition additions: list header scope toggle, neutral task item tag, composer 「在：事项名 ×」 pill */
 .work-lists-head-right{display:inline-flex;align-items:center;gap:6px}
-.work-lists-scope{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--line)}
+.work-lists-scope{display:inline-flex;gap:2px}
 .work-lists-scope[hidden]{display:none}
-.work-lists-scope>button{height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:11px;font-weight:500;cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
-.work-lists-scope>button[aria-pressed="true"]{background:var(--paper);color:var(--ink);box-shadow:var(--lift-1)}
+.work-lists-scope>button{min-height:26px;padding:0 8px;font:inherit;font-size:11px;cursor:pointer;transition:color ${ML_HOVER}}
 .work-task-row-item{flex:none;max-width:110px;${ML_ELLIPSIS};padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--control-fill);color:var(--muted);font-size:11px;font-weight:400}
 .work-item-pill{display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;min-width:0;max-width:min(280px,60%);height:var(--context-h);padding:0 4px 0 12px;outline:1px dashed var(--line-strong);outline-offset:-1px;border-radius:99px;background:var(--paper);color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap;flex:0 1 auto}
 .work-item-pill[hidden]{display:none}
@@ -558,7 +557,7 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 
 /* Mobile 390px bottom sheet & >=44px touch targets (MLN-19, touch-targets) */
 @media (max-width:760px),(pointer:coarse){
-  .ml-icon-btn{width:44px;height:44px}
+  .ml-icon-btn{width:var(--compact-h);height:var(--compact-h)}
   .ml-item-acts{opacity:1}
 }
 @media (max-width:760px){

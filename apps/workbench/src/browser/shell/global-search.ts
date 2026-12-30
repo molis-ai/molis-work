@@ -60,27 +60,33 @@ function buildSpaceGroup(query: string): PaletteGroup[] {
   return items.length ? [{ label: globalThis.t.text("workbench.bar.project"), items }] : [];
 }
 
-function buildLocalGroups(query: string): PaletteGroup[] {
+function buildLocalGroups(query: string, omitProject = false): PaletteGroup[] {
   const q = query.toLowerCase();
   const groups: PaletteGroup[] = [];
-  const items = [...document.querySelectorAll<HTMLElement>("[data-plugin-strip] [data-plugin-id]")]
-    .filter((el) => !["home", "market", "settings"].includes(el.dataset.workSurfaceOpen!))
-    .map((el) => ({
-      kind: "plugin" as const,
-      id: el.dataset.workSurfaceOpen!,
-      title: el.querySelector("span")?.textContent?.trim() || el.title,
-      plugin: globalThis.t.text("workbench.global-search.plugin"),
-      search: (el.textContent + " " + el.dataset.workSurfaceOpen).toLowerCase(),
-    }));
-  const tools = takeSearchHits(items, q, q ? 12 : 8);
-  if (tools.length) groups.push({ label: globalThis.t.text("workbench.global-search.plugin"), items: tools });
+  if (!omitProject) {
+    const items = [...document.querySelectorAll<HTMLElement>("[data-plugin-strip] [data-plugin-id]")]
+      .filter((el) => !["home", "market", "settings"].includes(el.dataset.workSurfaceOpen!))
+      .map((el) => ({
+        kind: "plugin" as const,
+        id: el.dataset.workSurfaceOpen!,
+        title: el.querySelector("span")?.textContent?.trim() || el.title,
+        plugin: globalThis.t.text("workbench.global-search.plugin"),
+        search: (el.textContent + " " + el.dataset.workSurfaceOpen).toLowerCase(),
+      }));
+    const tools = takeSearchHits(items, q, q ? 12 : 8);
+    if (tools.length) groups.push({ label: globalThis.t.text("workbench.global-search.plugin"), items: tools });
+  }
   const actions = [
-    [
-      "home",
-      globalThis.t.text("workbench.global-search.project-home"),
-      "home",
-      "[data-tab-home] .tab-item-trigger",
-    ],
+    ...(omitProject
+      ? []
+      : [
+          [
+            "home",
+            globalThis.t.text("workbench.global-search.project-home"),
+            "home",
+            "[data-tab-home] .tab-item-trigger",
+          ],
+        ]),
     [
       "settings",
       globalThis.t.text("workbench.global-search.settings"),
@@ -93,12 +99,16 @@ function buildLocalGroups(query: string): PaletteGroup[] {
       "market",
       '[data-plugin-id="market"]',
     ],
-    [
-      "artifacts",
-      globalThis.t.text("workbench.artifacts.navigation-name"),
-      "artifacts " + globalThis.t.text("workbench.artifacts.navigation-hint"),
-      "[data-project-panel] [data-work-surface-open=artifacts]",
-    ],
+    ...(omitProject
+      ? []
+      : [
+          [
+            "artifacts",
+            globalThis.t.text("workbench.artifacts.navigation-name"),
+            "artifacts " + globalThis.t.text("workbench.artifacts.navigation-hint"),
+            "[data-project-panel] [data-work-surface-open=artifacts]",
+          ],
+        ]),
     [
       EXTERNAL_SESSION_SURFACE,
       globalThis.t.text("workbench.sessions.navigation-name"),
@@ -283,7 +293,8 @@ function renderPalette(s: SearchState) {
   const previous = s.exact && s.hits[s.sel];
   const query = s.res.query,
     q = query.toLowerCase();
-  const matchedItems = s.home || (s.scope === "personal" && s.host.projectId !== PERSONAL_SPACE_PROJECT_ID)
+  const personalElsewhere = s.scope === "personal" && s.host.projectId !== PERSONAL_SPACE_PROJECT_ID;
+  const matchedItems = s.home || personalElsewhere
     ? []
     : takeSearchHits(
         s.items
@@ -305,7 +316,7 @@ function renderPalette(s: SearchState) {
       ? [{ label: globalThis.t.text("workbench.global-search.work-items"), items: matchedItems }]
       : []),
     ...content,
-    ...(s.home ? [] : buildLocalGroups(query)),
+    ...(s.home ? [] : buildLocalGroups(query, personalElsewhere)),
   ];
   const incomplete =
     s.res.status === "error" ||

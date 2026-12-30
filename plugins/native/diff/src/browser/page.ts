@@ -92,7 +92,7 @@ function drawComparison(view: DiffView, mode: DiffMode = "unified", sources: rea
 function renderDiffStage(root: HTMLElement, pluginId: string): void {
   root.dataset.companion = pluginId;
   mountPluginStage(root, { dataset: "coding-companion", label: uiText.text("diff.directory.name"),
-    body: `<div class="plugin-stage-list" data-companion-list data-stage-measure="wide">${renderPageHead({ directory: true, title: uiText.text("diff.directory.name"), more: { id: "diff-page-more", help: true }, actions: `<div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
+    body: `<div class="plugin-stage-list" data-companion-list data-stage-measure="wide">${renderPageHead({ directory: true, title: uiText.text("diff.directory.name"), more: { id: "diff-page-more", help: true }, actions: `<div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
       ${renderButton({ label: uiText.text("diff.stage.open-materials"), icon: "file", variant: "primary", size: "md", attrs: { "data-companion-open": "materials" } })}
       ${renderButton({ label: uiText.text("diff.stage.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", size: "md", attrs: { "data-companion-refresh": true, title: uiText.text("diff.stage.refresh") } })}` })}<p data-companion-status role="status"></p><div data-companion-content></div></div>` });
 }
@@ -102,7 +102,7 @@ const renderSources = (ready: readonly DiffInputGroup[], current: DiffInputGroup
   `<button class="mw-toggle" type="button" aria-pressed="${group === current}" data-diff-source="${group}">${uiText(SOURCE_KEY[group])}</button>`).join("");
 
 /** The page's own controls at the end of the comparison's bar: how it is laid out, and taking it along. */
-const renderTools = (): string => `<div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("diff.layout.label")}" data-diff-layouts>
+const renderTools = (): string => `<div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("diff.layout.label")}" data-diff-layouts>
   <button class="mw-toggle" type="button" data-diff-layout="unified">${uiText("diff.layout.unified")}</button><button class="mw-toggle" type="button" data-diff-layout="split">${uiText("diff.layout.split")}</button></div>
   ${renderButton({ label: uiText.text("diff.copy.action"), icon: "copy", variant: "ghost", size: "md", attrs: { "data-diff-copy": true, title: uiText.text("diff.copy.hint") } })}`;
 

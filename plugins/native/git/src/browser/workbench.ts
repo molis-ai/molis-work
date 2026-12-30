@@ -79,7 +79,7 @@ function detail(): string {
     <header class="plugin-stage-detail-bar"><button type="button" class="plugin-stage-back" data-stage-back data-git-close aria-label="${uiText("git.list.back")}" title="${uiText("git.list.back")}">${icon("chevron-right")}</button>
       <div class="git-path"><h1 data-git-title></h1><span class="mw-diff mw-diff-counts" data-git-counts data-git-for="diff"></span><span class="git-left" data-git-conflict-left data-git-for="conflict"></span>
         <span class="git-pager" data-git-pager data-git-for="diff conflict" role="group" aria-label="${uiText("git.pager.label")}" hidden>${iconButton('data-git-step="-1"', uiText("git.pager.previous"), "chevron-left")}<button type="button" data-git-position aria-haspopup="dialog" aria-expanded="false" title="${uiText("git.pager.files")}"></button>${iconButton('data-git-step="1"', uiText("git.pager.next"), "chevron-right")}</span></div>
-      <span class="git-tools" data-git-for="diff"><span class="mw-toggle-group git-mode" role="group" aria-label="${uiText("git.diff.layout")}" data-git-layouts hidden>${layout("unified", uiText("git.diff.unified"))}${layout("split", uiText("git.diff.split"))}</span>${
+      <span class="git-tools" data-git-for="diff"><span class="mw-toggle-group git-mode" data-view-switch role="group" aria-label="${uiText("git.diff.layout")}" data-git-layouts hidden>${layout("unified", uiText("git.diff.unified"))}${layout("split", uiText("git.diff.split"))}</span>${
         iconButton("data-git-copy", uiText("git.diff.copy"), "copy", true)}${button("data-git-index-action", "", { kind: "secondary", hidden: true })}</span>
       <span class="git-tools" data-git-for="conflict">${iconButton('data-git-conflict-step="-1"', uiText("git.conflict.previous"), "chevron-up")}${iconButton('data-git-conflict-step="1"', uiText("git.conflict.next"), "chevron-down")}${
         button("data-git-conflict-raw", uiText("git.conflict.whole-file"))}${button("data-git-conflict-resolve", uiText("git.conflict.resolve"), { kind: "secondary", extra: "disabled" })}</span>
@@ -95,7 +95,7 @@ function detail(): string {
         <div class="git-note" data-git-conflict-changed hidden>${icon("alert")}<span>${uiText("git.conflict.changed")}</span>${button("data-git-conflict-keep-edit", uiText("git.conflict.keep-edit"), { small: true })}${button("data-git-conflict-use-disk", uiText("git.conflict.use-disk"), { kind: "secondary", small: true })}</div>
         <p class="git-say" data-git-conflict-state role="status"></p>
         <ol class="git-code" data-git-conflict-places translate="no"></ol>
-        <textarea class="mw-textarea git-raw" data-git-conflict-text data-fit rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
+        <textarea class="mw-textarea git-raw" name="conflictText" data-git-conflict-text data-fit rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
       </div>
       <div class="git-measure git-pr" data-git-for="pr">
         <div class="git-note" data-git-pr-note hidden>${icon("alert")}<span data-git-pr-said role="status"></span>${button("data-git-pr-next", "", { kind: "secondary", small: true, hidden: true })}</div>

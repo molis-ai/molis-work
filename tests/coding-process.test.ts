@@ -4,7 +4,7 @@ import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fo
 import { replyInHand, roundEntries } from "../plugins/native/coding/src/browser/main/run-entries.js";
 import { turnHtml } from "../plugins/native/coding/src/browser/rich-text.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
-import { shownActivity, shownChildStep } from "../plugins/native/coding/src/shown-round.js";
+import { shownActivity, shownChildStep, spokenSince } from "../plugins/native/coding/src/shown-round.js";
 import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { command, ended, line, readRound, round, rows, step, type Step } from "./fixtures/coding-round.js";
@@ -217,4 +217,14 @@ test("a long thought keeps its end and says how much came before it; a tool's ou
   assert.match(thought!.output!, /第 600 句$/); assert.equal(thought!.output_hidden_lines, 480);
   assert.match(output!.output!, /^第 1 句/); assert.deepEqual([output!.output_hidden_lines, output!.output_truncated], [6, undefined]);
   assert.equal(wide!.output_truncated, true, "few long lines are cut too, and that is said");
+});
+
+test("what was kept is counted from the round the person last spoke in, not from one that went on by itself", () => {
+  const at = (minute: number) => `2026-12-29T08:0${minute}:00.000Z`, said = { original_input: { written_by: "person" } };
+  const one = (minute: number, more: object = said) => ({ started_at: at(minute), ...more }), wentOn = { ...said, frozen: { continued_from: { run_id: "before" } } };
+  assert.equal(spokenSince([one(1), one(2)]), at(2));
+  assert.equal(spokenSince([one(1), one(2), one(3, wentOn), one(4, wentOn)]), at(2), "it carries the words of the round it goes on from");
+  assert.equal(spokenSince([one(1), one(2, { original_input: { written_by: "host" } })]), at(1));
+  assert.equal(spokenSince([one(1, { light: true }), one(2, { light: true }), one(3, wentOn), one(4, wentOn)]), at(3), "a summary does not say who spoke: from the first round the page has in full");
+  assert.equal(spokenSince([]), undefined);
 });

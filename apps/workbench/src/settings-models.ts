@@ -145,7 +145,9 @@ function renderSavedKeys(model: ModelSettingsModel): string {
   const rows = keys.map(key => {
     const id = key.connection_id;
     const providers = model.providers.filter(p => model.selected_connection_ids?.[p.provider_id] === id).map(p => p.display_name);
+    const usedByPlugin = Boolean(model.plugin_key_ids?.includes(id));
     const users = providers.length ? uiText.text("workbench.settings-models.key-providers", { providers: listArg(providers) })
+      : usedByPlugin ? uiText.text("workbench.settings-models.key-used-by-plugins")
       : uiText.text("workbench.settings-models.key-unused");
     const control = (action: "disable" | "enable" | "remove", label: string) => renderButton({
       label, variant: action === "remove" ? "ghost" : "secondary",
@@ -154,7 +156,7 @@ function renderSavedKeys(model: ModelSettingsModel): string {
     // A disabled connection also reports "disconnected". It still has a key to re-enable.
     const toggle = !key.enabled ? control("enable", uiText.text("workbench.connection-lines.turn-on"))
       : key.state === "disconnected" ? "" : control("disable", uiText.text("workbench.connection-lines.turn-off"));
-    const remove = !providers.length && !model.plugin_key_ids?.includes(id)
+    const remove = !providers.length && !usedByPlugin
       ? control("remove", uiText.text("workbench.connection-lines.remove")) : "";
     return renderSettingRow({
       name: key.display_name, hint: key.enabled && key.state === "connected" ? users

@@ -488,8 +488,27 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 - **`suggested_scope: "everywhere"`** suggests that what is filed there apply in every project. It is shown as your suggestion; until the person chooses it, a memory applies only where it was noted.
 - **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, and opened again it gives your AI what it gave before, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.
 - **What the person agrees to when they install you**: the categories you bring and each `reads` with its reason are on the install sheet. Accepting it opens those categories to your AI in full, and nothing else does: enabling your plugin in one more project opens nothing new. Where a card is not open to it in full, your AI gets what any plugin's AI gets, preferences, conventions and this project's facts; where the person closed a card, nothing on it.
-- **Your AI finds its way by the directory.** `list-memories` first answers with the cards that hold something it may read here (name, `open_when`, how many), and gives the memories of the one it opens. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
+- **Your AI finds its way by the directory.** Each turn opens with the cards that hold something it may read here (name and `open_when`), and `list-memories` gives the memories of the one it opens. No memory is chosen for it: it goes by `open_when`, so say there when the card matters. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
 - **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
+
+Your own conversation page keeps an empty place right under its latest answer, and the platform says there, in one folded line, what it kept from that conversation (`UiPageMemory`). Ask each time you draw that answer, once it is over:
+
+```ts
+host.memory.show(place, { session_id, scene: "coding", since }); // `scene`: your Manifest's `memory_scene`; `since`: when the round began that the person last spoke in
+```
+
+- The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and when the person has just opened it, and nothing else: not what was kept, nor what they did with it. It takes no height while nothing was kept.
+- Give the place back with `null` when a round goes on or another conversation is shown.
+- `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
+
+Your page knows how many memories an answer was given, and their ids (`AgentRunView.memory_recalled`), not what they say. Behind the line that counts them, keep an empty place, and give it while that line is open:
+
+```ts
+host.memory.show(place, { session_id, scene: "coding", memory_ids }); // `null` once the line is closed
+```
+
+The platform names them there. The person rewords or forgets one, has it given every time, or keeps it out of this conversation, all without your page being told. A page may have up to 8 such places at once.
+- Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
 
 ### What runs next
 
@@ -767,7 +786,7 @@ To add a judgment use:
 4. Ask in your own concurrent action. `askForRecord` from the SDK turns a failed answer into `needs_review` with its code, and throws when the rule was never asked (no model, deleted, cancelled). `ruleStillServes` says whether an earlier answer may still be shown to this caller.
 5. A missing model is not a failure of the object. Keep what is still to be asked in your own database, written with the object itself, and ask again on your next run; Feed does this in `feed_judgments_waiting`.
 
-Which model answers is the person's choice (Settings › External connections), never the plugin's or the rule's. A text model says yes or no, or picks an option; only a service that really computes probabilities returns one. Never derive a percentage from text. Examples: Inbox (`plugins/native/inbox/src/judgments.ts`, one place) and Feed (`plugins/native/feed/src/judgments.ts`, one place per capture rule); [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson).
+Which model answers is the person's choice (Settings › Models), never the plugin's or the rule's. A text model says yes or no, or picks an option; only a service that really computes probabilities returns one. Never derive a percentage from text. Examples: Inbox (`plugins/native/inbox/src/judgments.ts`, one place) and Feed (`plugins/native/feed/src/judgments.ts`, one place per capture rule); [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson).
 
 
 The two place actions are ordinary actions, so an external client needs its own grant for each, and managing rules (`functions:manage`) is not the right to change a page: the owner's own permission is asked. Turning a rule off needs no right to run it.
@@ -1037,7 +1056,7 @@ Re-asking can only start a new turn while the work is idle. If another turn is s
 
 A plugin that wants its own AI conversation declares roles (`agent.roles`) and their prompts and the permission `agent:run`, and starts turns with `agent.run.start`. It writes no loop: goals, asking before each step, continuing in a new session, branching a new conversation from a turn and side questions are the platform's (`agentConversationActions`), and so is what happens as the window fills. How it works, and the limits: [AI handbook](PROLOGUE-AI.md#conversation-goal).
 
-Each turn also has what the space has, as Coding's and the Assistant's do, and you write nothing for it: it is told which plugins, Skills, connected services and roles are on, finds what they can do, reads with it, and changes things too when its role's `execution` is `operate`, under the person's permissions. To hold a turn to certain actions, name them in `action_tools` (`[]` is none of them); `action_gateway: false` leaves all of it out.
+Each turn also has what the space has, as Coding's and the Assistant's do, and you write nothing for it: it is told which plugins, Skills, connected services and roles are on, finds what they can do, reads with it, and changes things too when its role's `execution` is `operate`, under the person's permissions. To hold a turn to certain actions, name them in `action_tools` (`[]` is none of them); `action_gateway: false` leaves all of it out. Looking up the person's memories (`list-memories`) stays in both, where there is something your AI may read.
 
 A plugin that writes nothing more has the whole conversation: a full window goes on in the same turn, and compacting on request works; the person may choose a role of their own for it; a session goes on by itself when what it waited for is over; and a role that leaves `host_tools` out holds the conversation tools (`CONVERSATION_HOST_TOOLS`: asking the person, the task board, looking up tools, the room left). `host_tools: []` still means none. The names to write are [`AGENT_HOST_TOOLS`](../../packages/contracts/src/platform/plugin-agent.ts), each with the least `execution` a role needs for it. A name that is not there, and one the role's `execution` does not allow, are refused by `pack`, by the install and by a Plugin Studio build.
 
@@ -1860,7 +1879,7 @@ The platform binds sync collections from the plugin’s Manifest. Home content h
 
 The rules and refusal tests for `services.connections` are in `docs/system/SECURITY-INVARIANTS.md` S-57; installed code packages go through the same checks (S-60). The rules and refusal tests for `services.directory` are in S-83.
 
-How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
+How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](../../specs/agent-approval/delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
 
 ### Implementation references
 

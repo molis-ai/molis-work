@@ -9004,7 +9004,13 @@
     "workbench.kit.tools-available": "Tools available",
     "workbench.kit.tools-cannot-be-switched": "To use this tool, a role needs it in its tool list and permission to run the action.",
     "workbench.kit.tools-informational": "This list is for reference. A role’s tool list and action permissions determine which tools it can use.",
-    "workbench.kit.tools-open": "{open} of {total} tools available",
+    "workbench.kit.tools-open": {
+      "plural_arg": "total",
+      "forms": {
+        "one": "{open} of {total} tool available",
+        "other": "{open} of {total} tools available"
+      }
+    },
     "workbench.kit.tools-registered-description": "Number of registered, callable tools",
     "workbench.kit.unassigned": "No dedicated role; defaults to the personal assistant",
     "workbench.kit.unused": "Nothing uses it yet",

@@ -55,7 +55,7 @@ export function repeatPreview(draft: Draft, proposed: RecurrenceRule) {
  * A note open for writing, in the day rail or on the notes tab. Saved a moment after typing stops.
  * `base` holds the prior read when typing continued during a merging save (roadmap item 75).
  */
-export interface NoteEditor { note: JellyNote | null; day: string | null; body: string; dirty: boolean; saving: boolean; conflict: boolean; timer: number; /** The last save did not go through: the words are only on screen. */ failed?: boolean; open?: boolean; base?: { revision: number; body: string } }
+export interface NoteEditor { note: JellyNote | null; day: string | null; title?: string; body: string; dirty: boolean; saving: boolean; conflict: boolean; timer: number; /** The last save did not go through: the words are only on screen. */ failed?: boolean; open?: boolean; base?: { revision: number; body: string; title: string } }
 
 export interface JellyState {
   tab: "calendar" | "notes"; mode: "month" | "week" | "list";
@@ -65,12 +65,18 @@ export interface JellyState {
   filter: Set<string>; query: string;
   load: "loading" | "ready" | "failed"; error: unknown;
   draft: Draft | null;
+  /** Opening the day as a page returns to that day. The list keeps its order while a note saves. */
+  fromDay?: { body: number; main: number; rail: number };
+  selection?: { title: boolean; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"] };
+  noteOrder?: string[];
   /** The rail's note for the selected day and the notes tab's open note. */
   dayNote: NoteEditor; note: NoteEditor;
   notes: NoteSummary[]; notesCursor: string | null; noteQuery: string; noteRead: boolean; /** The list has been read once, so an empty one is empty. */ notesRead: boolean;
   categoriesOpen: boolean;
   /** The list's selected entries, by occurrence id. */
   picked: Set<string>;
+  /** Unsubmitted tasks stay with the day on which they were typed. */
+  quickDrafts: Map<string, string>;
   /** Keep the refused read until the next click so a repaint keeps its diagnostic controls. */
   notice: { error: unknown } | null;
 }

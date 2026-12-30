@@ -48,7 +48,7 @@ export class AssistantNotices {
     if (assistantStateUnknown(state)) return;
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
-    if (state === "running" && before !== null) this.#learnBeforeWait(work);
+    if ((state === "running" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
@@ -141,8 +141,9 @@ export class AssistantNotices {
 
   /** A round that ended to wait is over, and learned as any other, though the work goes on: what comes after the wait is a round of its own. */
   #learnBeforeWait(work: StoredWork): void {
+    if (work.delegated_by || this.link.phases.get(work.work_id) !== "completed") return;
     const run_id = this.store.rounds(work.work_id, 1)[0]?.run_id;
-    if (work.delegated_by || !run_id || this.link.phases.get(work.work_id) !== "completed" || this.#learnedBeforeWait.get(work.work_id) === run_id) return;
+    if (!run_id || this.#learnedBeforeWait.get(work.work_id) === run_id) return;
     this.#learnedBeforeWait.set(work.work_id, run_id);
     // A round only just begun is seen here beside the end of the one before it: it is asked about again.
     void this.#learn(work, run_id).then(over => { if (!over && this.#learnedBeforeWait.get(work.work_id) === run_id) this.#learnedBeforeWait.delete(work.work_id); });

@@ -1,3 +1,4 @@
+import { hasExactOwnKeys } from "@molis-ai/molis-work-contracts/platform/json";
 import { Buffer } from "node:buffer";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration, PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -255,9 +256,6 @@ function syncObject(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) syncInvalid();
   return value;
 }
-function syncExact(row: Record<string, unknown>, keys: readonly string[]): void {
-  if (Object.keys(row).length !== keys.length || keys.some(key => !Object.hasOwn(row, key))) syncInvalid();
-}
 function syncParse(value: unknown): unknown {
   if (typeof value !== "string") syncInvalid();
   try { return JSON.parse(value); } catch { return syncInvalid(); }
@@ -265,25 +263,25 @@ function syncParse(value: unknown): unknown {
 
 function validateSyncRow(value: unknown, issueId: string, owner: string, spaceId: string): SyncRow {
   const envelope = syncObject(value);
-  syncExact(envelope, ["format", "spaceId", "record"]);
+  if (!hasExactOwnKeys(envelope, ["format", "spaceId", "record"])) syncInvalid();
   if (envelope.format !== 1 || envelope.spaceId !== spaceId) syncInvalid("issues.error.sync_scope", "scope");
   const row = syncObject(envelope.record) as SyncRow;
-  syncExact(row, SYNC_COLUMNS);
+  if (!hasExactOwnKeys(row, SYNC_COLUMNS)) syncInvalid();
   if (row.id !== issueId || row.submitter_id !== owner || typeof row.title !== "string"
     || !row.title.trim() || typeof row.description !== "string" || !(ISSUE_TYPES as readonly string[]).includes(String(row.type))
     || !(ENTERED_VIA as readonly string[]).includes(String(row.entered_via))
     || !Number.isSafeInteger(row.version) || Number(row.version) < 1
     || !isIsoTimestamp(row.created_at) || !isIsoTimestamp(row.updated_at)) syncInvalid();
   const context = syncObject(syncParse(row.context_json));
-  syncExact(context, ["recorded_at", "page", "caller"]);
+  if (!hasExactOwnKeys(context, ["recorded_at", "page", "caller"])) syncInvalid();
   if (!isIsoTimestamp(context.recorded_at)) syncInvalid();
   const actor = syncObject(context.caller);
-  syncExact(actor, ["actor_id", "audience"]);
+  if (!hasExactOwnKeys(actor, ["actor_id", "audience"])) syncInvalid();
   if (typeof actor.actor_id !== "string" || !actor.actor_id || actor.actor_id.length > 200
     || typeof actor.audience !== "string" || actor.audience.length > 40) syncInvalid();
   if (context.page !== null) {
     const reported = syncObject(context.page);
-    syncExact(reported, ["url", "title", "provenance"]);
+    if (!hasExactOwnKeys(reported, ["url", "title", "provenance"])) syncInvalid();
     if ((reported.url !== null && (typeof reported.url !== "string" || exceedsCharacters(reported.url, 2048)))
       || (reported.title !== null && (typeof reported.title !== "string" || exceedsCharacters(reported.title, 500)))
       || !["host_snapshot", "client_reported"].includes(String(reported.provenance))) syncInvalid();

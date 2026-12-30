@@ -4,7 +4,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeForProject, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -406,7 +406,7 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
         capability: capability.service(permission),
         effect: "read",
       });
-      const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+      const decision = ask(permissionScopeForProject(space));
       if (space === null) return decision.verdict === "allow";
       if (decision.verdict === "allow") return !isExplicitDeny(ask({ kind: "home" }));
       return !isExplicitDeny(decision) && ask({ kind: "home" }).verdict === "allow";
@@ -434,7 +434,7 @@ function refusedTo(permissions: ActionPermissionService, pluginUuid: string, spa
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const ask = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) =>
     permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect) });
-  const here = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+  const here = ask(permissionScopeForProject(space));
   if (isExplicitDeny(here) || (here.verdict === "deny" && here.floorId === "C-09")) return true;
   return space !== null && isExplicitDeny(ask({ kind: "home" }));
 }
@@ -459,7 +459,7 @@ function explicitlyDenied(permissions: ActionPermissionService, pluginUuid: stri
     capability: denied,
     effect,
   });
-  return isExplicitDeny(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" }))
+  return isExplicitDeny(ask(permissionScopeForProject(space)))
     || (space !== null && isExplicitDeny(ask({ kind: "home" })));
 }
 
@@ -575,7 +575,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
       return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
         () => passes(caller, permissions.check({
-          scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
+          scope: permissionScopeForProject(target),
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),

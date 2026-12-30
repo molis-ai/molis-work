@@ -297,12 +297,12 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       (sheet.already_installed && sheet.runtime_scope === "project" ? button("change", t("workbench.install-review.change")) : "")
         + button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
-  // Where it came from is the platform's word (from a package; a page never hands over what ships with Molis Work). The author
+  // Where it came from is the platform's word (from a package, or a trial, which the Host only starts for a draft of the person's own; a page never hands over what ships with Molis Work). The author
   // the package names is only what the package says: plain text after the chips (on a line of its own on a narrow sheet), never a badge.
   const named = packageAuthor(sheet), authorText = named ? escape(t("workbench.package-install-card.package-author", { author: named })) : "";
   const author = named ? `<span class="${PART}author" title="${authorText}">${authorText}</span>` : "";
   const head = `<div class="${PART}head"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong></div>`
-    + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", t("workbench.package-install-card.installed-from-package"))}`
+    + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", sheet.trial ? t("workbench.package-install-card.made-by-you") : t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects"))
       : sheet.project_id === PERSONAL_SPACE_PROJECT_ID ? chip("home", t("workbench.package-install-card.into-your-own-space")) : chip("folder", t("workbench.package-install-card.into-this-project")))
     + `</div>${author}</div>${sheet.runtime_scope === "project" && !handoff && !sheet.trial ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`

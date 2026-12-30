@@ -57,11 +57,11 @@ test("what an answer has no word for is named before the person meets it, and wh
   const word = { title_text: { key: "units.word" } }, action = (audiences: string[], output: object, more: object = {}) => ({ audiences, output_schema: { type: "object", properties: output }, ...more });
   const list = { type: "array", items: { type: "object", properties: { id: { type: "string" }, symbol: { type: "string" }, name: { type: "string", ...word } } } };
   const found = answersUnnamed({ actions: [
-    { capability_id: "units.convert", action: action(["user", "agent"], { said: { type: "string" }, value: { type: "number", ...word }, category: { type: "string" } }, { result_view: { summary: "Converted", title_pointer: "/said" } }) },
+    { capability_id: "units.convert", action: action(["user", "agent"], { said: { type: "string" }, value: { type: "number", ...word }, category: { type: "string" }, kind: { type: "string", enum: ["length"], ...word }, scale: { type: "string", oneOf: [{ const: "si", ...word }], ...word } }, { result_view: { summary: "Converted", title_pointer: "/said" } }) },
     { capability_id: "units.list", action: action(["user"], { units: list, next_cursor: { type: "string" } }) },
     { capability_id: "units.check", action: action(["plugin"], { ok: { type: "boolean" } }) },
   ] } as never);
-  assert.deepEqual(found, [{ capability_id: "units.convert", unnamed: ["category"] }, { capability_id: "units.list", unnamed: ["units.symbol"] }]);
+  assert.deepEqual(found, [{ capability_id: "units.convert", unnamed: ["category", "kind (its choices)"] }, { capability_id: "units.list", unnamed: ["units.symbol"] }]);
 });
 
 test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {

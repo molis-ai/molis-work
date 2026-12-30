@@ -5,7 +5,7 @@ import { resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-
 import { BASELINE_SKIN, BASELINE_SPEC, renderCollapsible, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import {
   createTextReader, escapeHtml, format, icon, parseSkinFile, renderButton, renderChoice, renderHelpButton, renderHelpContent,
-  renderHelpDataScript, renderHelpFirstVisitTip, renderListToolbar, renderObjectRow, renderPreActionFacts, renderQuestionList,
+  renderHelpDataScript, renderHelpFirstVisitTip, renderKanban, renderListToolbar, renderObjectRow, renderPreActionFacts, renderQuestionList,
   renderResumePrompt, renderReturnBar, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch,
   resolveUiEnvironment, t, type MwHelpTopicData, type ReturnBarState,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -331,6 +331,9 @@ export function renderSettingsRowsSection(): string {
       ${settingsRowFigure("workbench.settings-row-specimens.setting-open", openRow())}
       ${settingsRowFigure("workbench.settings-row-specimens.object-row", objectRows())}
       ${settingsRowFigure("workbench.settings-row-specimens.list-row", listRows())}
+      ${settingsRowFigure("workbench.settings-row-specimens.kanban", renderKanban({ label: text("workbench.settings-row-specimens.kanban"), columns: [
+        { id: "open", label: text("common.board.not-done"), cards: [{ id: "a", title: text("workbench.settings-assistant.memory"), hint: text("workbench.mcp-access.authorized") }, { id: "b", title: text("workbench.notification.settings") }] },
+        { id: "done", label: text("common.board.done"), cards: [] }] }))}
     </div>
   </section>`;
 }

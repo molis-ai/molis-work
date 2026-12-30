@@ -61,10 +61,11 @@ export function cutOff(facts: Pick<StudioFacts, "session">, live?: AgentRunView 
 
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {
   if (facts.installed) return facts.installed.trial ? "trial" : "kept";
-  const busy = working(facts, live);
+  const busy = working(facts, live), tried = facts.builds.length > 0 && facts.qa.requirements.some(({ result }) => result !== null);
+  // Ways to choose from come first, whatever was built to try something out: only what was made and checked without a choice has got past them.
+  if (toPick(facts.plan) && (busy || !tried)) return "pick";
   // A build runs long before the work is done: "made" is said only of what was gone through to its end.
   if (!busy && facts.builds.length) return cutOff(facts, live) && (unseen(facts.qa).length || notDone(facts.qa).length || facts.qa.drawn.length) ? "halted" : "ready";
-  if (toPick(facts.plan)) return "pick";
   const begun = facts.plan.chosen.option !== undefined || facts.qa.requirements.length > 0 || facts.builds.length > 0;
   return !begun ? "talk" : busy ? "make" : "halted";
 }
@@ -110,6 +111,8 @@ export const toLookAt = ({ requirements, version }: StudioQaState): StudioRequir
   requirements.filter(one => one.result === "unverifiable" && one.person?.version !== version);
 export const notDone = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(one => one.result === "failed");
 
+/** The latest build has something in it to try: an empty start is nothing to stand beside the ways to choose from, or to be offered. */
+export const doesSomething = ({ uses }: Pick<StudioFacts, "uses">): boolean => (uses?.made?.does.length ?? 0) > 0;
 /**
  * Where the build is not what was agreed: what it uses that the plan did not name, what the plan named and it does not use, and the pages the
  * person put off. By the records of both, never by comparing words. Without a plan nothing was named, so nothing is more or less.

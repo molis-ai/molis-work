@@ -218,7 +218,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
       plugin_uuid: draft.plugin_uuid, name: "Preview Probe", publisher: { publisher_id: "studio" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [{ permission: "ui:register", reason: "preview" }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [declaredAction("probe.echo")],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [], style_features: ["charts"] }, actions: [declaredAction("probe.echo")],
     }));
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { views: [], actions: [
       { capability_id: "probe.echo", version: 1, handle(_caller: any, input: any) { return { echoed: input.text ?? "ok" }; } },
@@ -266,6 +266,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     const shown = (await (await fetch(origin + preview.preview_url)).text()).replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
     const styleUrl = new RegExp(`href="${origin}(/studio-sandbox/[^"]+/client\\.css[^"]+)"`, "u").exec(shown)?.[1];
     assert.ok(styleUrl, "the frame links the draft's stylesheet");
+    assert.ok(shown.includes(`href="${origin}/assets/molis-work-plugins/feature-charts.css"`), "and the platform's styles its Manifest asks for, as after installing");
     const opened = await fetch(origin + preview.preview_url), exact = origin + styleUrl.split("?")[0];
     const framed = /http-equiv="Content-Security-Policy" content="([^"]+)"/u.exec(shown.replaceAll(/&#0?39;/gu, "'"))?.[1];
     for (const policy of [opened.headers.get("content-security-policy") ?? "", framed ?? ""]) {

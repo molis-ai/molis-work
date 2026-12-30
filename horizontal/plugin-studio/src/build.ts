@@ -395,7 +395,11 @@ async function checkSources(root: string, out: string, authored: unknown, result
   }
   // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
   if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
-    text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out. Give one to each that the person should read, and point result_view.title_pointer at the answer itself.` });
+    text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out or shows them as they are. Give one to each that the person should read, write choices as oneOf with const and title_text, and point result_view.title_pointer at the answer itself.` });
+  // The interface asks for `zh`: a file for `zh-CN` alone answers nobody but the reader who falls back to it, and no error is read in a fallback.
+  const languages = manifest.ui?.locales?.available ?? [];
+  for (const tag of languages) if (tag.includes("-") && !languages.includes(tag.split("-")[0]!)) result.warnings.push({ code: "interface_text", file: `locales/${tag}.json`,
+    text: `An interface in ${tag.split("-")[0]} does not find ${tag}: what the plugin says when something fails would not be read. Name the file, its locale and the entry in ui.locales ${tag.split("-")[0]}.` });
   for (const path of pluginLocaleFilePaths(manifest)) if (result.outputs.includes(path)) texts.set(path, await readFile(join(out, path), "utf8"));
   for (const { file, line, key, reason, fix, blocking } of checkPluginTranslations({ files: [...texts.keys()], read: path => texts.get(path) ?? null }, manifest)) {
     const at = { code: "interface_text" as const, file, ...(line === undefined ? {} : { line }) }, detail = [key && `${key}:`, reason, fix].filter(Boolean).join(" ");
@@ -404,10 +408,10 @@ async function checkSources(root: string, out: string, authored: unknown, result
   }
 }
 
-/** What the actions a person may call answer with and have no word for: single values, at any depth. */
+/** What the actions a person may call answer with and have no word for: single values, at any depth, and the choices of one that has a word itself. */
 export function answersUnnamed(manifest: Pick<PluginManifest, "actions">): { capability_id: string; unnamed: string[] }[] {
-  type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly items?: Schema; readonly title_text?: unknown };
-  const within = (schema: Schema | undefined, at = ""): string[] => Object.entries(schema?.properties ?? {}).flatMap(([key, one]) => one.properties || one.items ? within(one.items ?? one, `${at}${key}.`) : one.title_text ? [] : [`${at}${key}`]);
+  type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly items?: Schema; readonly enum?: unknown; readonly title_text?: unknown };
+  const within = (schema: Schema | undefined, at = ""): string[] => Object.entries(schema?.properties ?? {}).flatMap(([key, one]) => one.properties || one.items ? within(one.items ?? one, `${at}${key}.`) : !one.title_text ? [`${at}${key}`] : Array.isArray(one.enum) ? [`${at}${key} (its choices)`] : []);
   return (manifest.actions ?? []).flatMap(({ capability_id, action }) => {
     const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer].map(one => one?.slice(1).replaceAll("/", "."));
     const unnamed = action?.audiences?.includes("user") && action.input_type === undefined ? within(action.output_schema as Schema | undefined).filter(name => !pointed.includes(name) && !/(?:^|\.)(?:id|next_cursor)$/u.test(name)) : [];

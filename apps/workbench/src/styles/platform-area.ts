@@ -56,12 +56,12 @@ export const MARK_LAYER_STYLES = `
 .mw-pointing{position:absolute;inset:0;z-index:2;outline:none;cursor:crosshair;box-shadow:inset 0 0 0 2px var(--accent);animation:craft-fade-in var(--dur-hover) var(--ease-quint) both}
 .mw-pointing>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}.mw-pointing[data-way=part]>svg{display:none}
 .mw-pointing path{fill:none;stroke:#e5484d;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-.mw-pointing__part{position:absolute;box-sizing:border-box;border-radius:6px;box-shadow:0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);pointer-events:none;transition:left var(--dur-hover) var(--ease-quint),top var(--dur-hover) var(--ease-quint),width var(--dur-hover) var(--ease-quint),height var(--dur-hover) var(--ease-quint)}
+.mw-pointing__part{position:absolute;box-sizing:border-box;border-radius:6px;box-shadow:0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);pointer-events:none}
 .mw-pointing__part[hidden]{display:none}
 .mw-pointing__part>b{position:absolute;left:0;bottom:calc(100% + 4px);max-width:240px;overflow:hidden;padding:2px 8px;border-radius:6px;background:var(--accent);color:var(--paper);font-size:12px;font-weight:500;line-height:18px;text-overflow:ellipsis;white-space:nowrap}.mw-pointing__part[data-top]>b{bottom:auto;top:4px;left:4px}
 .mw-pointing__bar{position:absolute;inset-inline:12px;bottom:16px;display:flex;align-items:center;gap:4px;box-sizing:border-box;width:fit-content;max-width:calc(100% - 24px);margin-inline:auto;padding:6px 6px 6px 14px;border-radius:12px;background:var(--popover,var(--paper));color:var(--ink);box-shadow:var(--lift-2);font-size:13px;line-height:18px;cursor:default}
 .mw-pointing__bar>svg{flex:none;width:15px;height:15px;color:var(--muted)}.mw-pointing__bar>span{min-width:0;margin:0 8px 0 4px}.mw-pointing__bar .mw-btn{flex:none}
-@media (prefers-reduced-motion:reduce){.mw-pointing{animation:none}.mw-pointing__part{transition:none}}
+@media (prefers-reduced-motion:reduce){.mw-pointing{animation:none}}
 `;
 
 /** The send card (src/browser/plugin-frame/send-card.ts, S-plugin-send-card): what goes out, field by field, then the account it leaves from and what can be pressed. */

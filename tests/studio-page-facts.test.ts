@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import "./fixtures/studio-page-words.js";
 import { against, asked, connected, doingNow, ruleParts, stageOf, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
@@ -26,6 +27,10 @@ test("the screen follows from the records, whatever led to them", () => {
     ["pick", facts({ session: over, plan: ways })],
     // The assistant is still ending the turn it proposed them in.
     ["pick", facts({ session: on, plan: ways })],
+    // Built only to try something out, or not looked at yet: the ways come first. Made and checked without a choice, it is made.
+    ["pick", facts({ session: over, plan: ways, builds: [build("1")] })],
+    ["pick", facts({ session: over, plan: ways, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } })],
+    ["ready", facts({ session: over, plan: ways, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement({ result: "passed" })] } })],
     ["make", facts({ session: on, plan: picked })],
     ["make", facts({ session: on, qa: { version: null, look: null, drawn: [], requirements: [requirement()] } })],
     ["make", facts({ session: on, plan: picked, builds: [build("1")] })],
@@ -113,7 +118,7 @@ test("the conversation is read a turn at a time: what the person said and handed
   ];
   const words = (html: string) => html.replace(/<[^>]+>/g, "|").split("|").map(one => one.trim()).filter(Boolean);
   const turns = threadTurns(rounds as never);
-  assert.deepEqual(turns.map(words), [["November.xlsx", "taxi.png", "Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
+  assert.deepEqual(turns.map(words), [["November.xlsx", "taxi.png", "Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "[plugin-builder.page.thread.earlier]", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
   assert.equal(turns[1]!.match(/data-receipt=/gu)?.length, 1, "only what was said while a round was on has a receipt");
   assert.deepEqual(threadTurns([]), []);
 });

@@ -177,6 +177,8 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
         if (scope.alive && mine === asked) { answered = { input, output, rows: ROWS }; tell(one); }
       } catch (error) {
         if (!scope.alive || mine !== asked || isAbort(error)) return;
+        // What was asked before does not stand under what failed now, as if it answered it.
+        if (answered && JSON.stringify(answered.input) !== JSON.stringify(input)) { answered = null; find("[data-answer]")!.replaceChildren(); }
         problem.hidden = false;
         molisWorkRequest.show(problem, error);
       } finally { if (button && mine === asked) button.disabled = false; }

@@ -21,12 +21,13 @@ function doesOf(list: readonly Offered[]): Offered[] {
 function offersOf(list: readonly Offered[], manifest: PluginManifest | null | undefined): StudioOffer[] {
   const tells = manifest?.permissions.some(({ permission }) => permission === "notifications:write") || list.some(({ action }) => action.output_type === DUE_REMINDERS_OUTPUT_TYPE);
   const takes = (material: "file" | "text") => list.some(({ action: { intake } }) => !!intake && !isDeliveredIntake(intake) && (material === "file" ? intakeMaterial(intake, "file") !== undefined : takesSelectedText(intake)));
-  const by = (at: "assistant" | "workflow", audience: "agent" | "workflow"): StudioOffer[] => {
-    const names = doesOf(list).filter(({ action }) => actionReachesAudience(action, audience)).map(({ title }) => title);
+  // Another plugin can call most of what the assistant can; only what was made for that is named.
+  const by = (at: "assistant" | "workflow" | "plugin", audience: "agent" | "workflow" | "plugin"): StudioOffer[] => {
+    const names = doesOf(list).filter(({ action }) => action.audiences.includes(audience) && actionReachesAudience(action, audience)).map(({ title }) => title);
     return names.length ? [{ at, names: [...new Set(names)] }] : [];
   };
-  const there = (at: Exclude<StudioOffer["at"], "assistant" | "workflow">, is: boolean): StudioOffer[] => is ? [{ at, names: [] }] : [];
-  return [...by("assistant", "agent"), ...there("file", takes("file")), ...there("words", takes("text")), ...there("reminder", tells), ...there("search", list.some(({ action }) => !!action.search_source?.kinds.length)), ...by("workflow", "workflow")];
+  const there = (at: Exclude<StudioOffer["at"], "assistant" | "workflow" | "plugin">, is: boolean): StudioOffer[] => is ? [{ at, names: [] }] : [];
+  return [...by("assistant", "agent"), ...there("file", takes("file")), ...there("words", takes("text")), ...there("reminder", tells), ...there("search", list.some(({ action }) => !!action.search_source?.kinds.length)), ...by("workflow", "workflow"), ...by("plugin", "plugin")];
 }
 
 /** What the Studio may look up of the rest of Molis Work (S-studio-sandbox-contained): the names and shapes of what is offered. Nothing here runs an action. */
@@ -67,6 +68,7 @@ export function pluginStudioCatalog(ports: {
       const words = packageWords(manifest, pluginLocaleReader(manifest, read), locale);
       const list = (manifest.actions ?? []).flatMap(({ capability_id, action }): Offered[] => action ? [{ capability_id, action, title: words(action.title, action.title_text) }] : []);
       return { pages: (manifest.ui?.views ?? []).filter(({ slot }) => slot === "stage").map(view => words(view.title, view.title_text)),
+        reasons: Object.fromEntries(manifest.permissions.map(({ permission, reason, reason_text }) => [permission, words(reason, reason_text)])),
         does: [...new Set(doesOf(list).filter(({ action }) => actionReachesAudience(action, "user") || actionReachesAudience(action, "agent")).map(({ title }) => title))], offers: offersOf(list, manifest) };
     },
     permission: name => hostServiceEffect(name) === undefined && !DECLARED_SERVICES.has(name) ? undefined : { asked: HELD_SERVICES.includes(name) || DECLARED_SERVICES.has(name) },

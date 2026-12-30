@@ -432,6 +432,17 @@ export const LIST_PART_STYLES = `
   .mw-object-row--plain .mw-object-row__body { margin-left: 0; }
   .mw-object-row--alert .mw-object-row__tile { color: var(--red); }
 
+  .mw-kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto; padding: 2px 2px 12px; }
+  .mw-kanban__column { min-width: 0; padding: 8px; border-radius: 12px; background: var(--surface-soft); transition: background-color var(--dur-hover) var(--ease-quint); }
+  .mw-kanban__column[data-over] { background: var(--nav-active); }
+  .mw-kanban__column > header { display: flex; align-items: baseline; gap: 8px; padding: 2px 6px 8px; font-size: 13px; }
+  .mw-kanban__column > header > :is(span, small) { color: var(--muted); font-size: 12px; }
+  .mw-kanban__column > header > small { margin-left: auto; }
+  .mw-kanban__column > ul { display: grid; align-content: start; gap: 8px; min-height: 64px; margin: 0; padding: 0; list-style: none; }
+  .mw-kanban__card { position: relative; display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--paper); box-shadow: var(--lift-1); font-size: 13px; overflow-wrap: anywhere; cursor: grab; }
+  .mw-kanban__card > span { color: var(--muted); font-size: 12px; }
+  .mw-kanban__card[data-held] { z-index: 2; box-shadow: var(--lift-2); cursor: grabbing; pointer-events: none; user-select: none; }
+
   .mw-list-toolbar { min-width: 0; margin: 0 0 8px; }
   .mw-list-toolbar__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mw-list-toolbar__search { flex: 1 1 200px; min-width: 0; display: flex; }

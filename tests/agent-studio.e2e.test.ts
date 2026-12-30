@@ -464,7 +464,7 @@ test("Studio tells drafts with the same title apart, and deletes the one that is
   const rows = "[...document.querySelectorAll('.as-drafts [data-act=open]')]";
   await frame.waitFor(`${rows}.length === 2`, WAIT_MS);
   const labels = await frame.evaluate<string[]>(`${rows}.map(row => row.innerText.trim())`);
-  assert.ok(labels.every(label => label.startsWith(title) && label.length > title.length), "each says when it was made");
+  assert.ok(labels.every(label => label.includes(title) && label.length > title.length), "each says when it was made");
 
   const [gone, kept] = made as [StudioDraft, StudioDraft];
   await frame.click(`[data-act=open][data-value="${gone.build_uuid}"]`);
@@ -741,7 +741,7 @@ test("A new draft has a page from its first action on: what each takes to fill i
   await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest));
   const source = await readFile(join(folder, "src/index.ts"), "utf8");
   await writeFile(join(folder, "src/index.ts"), source.replace("actions: [],", `actions: [
-    { capability_id: "units.convert", version: 1, handle: (_caller: unknown, input: any) => ({ said: input.value + " km = " + input.value * 0.62 + " " + input.to, note: "note" in input ? "given" : "two places" }) },
+    { capability_id: "units.convert", version: 1, handle: (_caller: unknown, input: any) => { if (input.value < 0) throw new Error("nothing is that short"); return { said: input.value + " km = " + input.value * 0.62 + " " + input.to, note: "note" in input ? "given" : "two places" }; } },
     { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [{ name: "mile" }], next_cursor: null } : { units: [{ name: "kilometre" }], next_cursor: "2" } },
     { capability_id: "units.keep", version: 1, handle: () => ({ id: "5f0c0a52-kept" }) },
     { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
@@ -761,6 +761,9 @@ test("A new draft has a page from its first action on: what each takes to fill i
   await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.value.value = "5"; form.elements.to.value = "mi"; form.requestSubmit(); })()`);
   await frame.waitFor(`${lead} === "5 km = 3.1 mi"`);
   assert.match(String(await frame.evaluate(answer)), /Rounded\s+two places/u, "what was left empty is not sent, and the rest of the answer stands under it by its name");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.value.value = "-5"; form.requestSubmit(); })()`);
+  await frame.waitFor("!document.querySelector('[role=alert]').hidden");
+  assert.equal(await frame.evaluate(answer), "", "the answer before does not stand under what failed now");
 
   await choose("All units");
   await frame.waitFor(`${answer}.includes("kilometre")`);
@@ -782,6 +785,52 @@ test("A new draft has a page from its first action on: what each takes to fill i
 
   await choose("Read a file");
   assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "what nobody can fill in by hand is left to the assistant, and says so");
+});
+
+test("A board of the component board is dragged from column to column, moved with the keys, and goes back when saving fails", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor } = browser;
+  assert.ok(localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft } = await actions.invoke(studio.create, { title: "Board" }), input = { build_uuid: draft.build_uuid };
+  await writeFile(join(new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft, "src/client.ts"), `import { renderButton, renderKanban } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindKanban } from "@molis-ai/molis-work-plugin-sdk/browser";
+export default function mount(host) {
+  const columns = [{ id: "quoted", label: "Quoted", cards: [{ id: "c1", title: "Bowl Noodles", body: renderButton({ label: "Call" }) }, { id: "c2", title: "South Wind" }] }, { id: "signed", label: "Signed", cards: [] }, { id: "lost", label: "Lost", cards: [] }];
+  host.root.innerHTML = renderKanban({ label: "Clients", columns });
+  globalThis.told = [];
+  host.root.addEventListener("click", event => { if (event.target.closest("[data-kanban-card]")) told.push("pressed"); });
+  bindKanban(host.root, { signal: host.scope.signal, moved: async (card, column) => { told.push(card + ">" + column); if (column === "lost") throw new Error("no"); }, failed: () => told.push("failed") });
+}
+`);
+  const build = await actions.invoke(studio.build, input);
+  assert.deepEqual([build.ok, build.warnings.filter(({ code }) => code === "drawn_by_hand")], [true, []]);
+  const preview = await actions.invoke(studio.sandboxPreview, input);
+  await navigate(() => command("Page.navigate", { url: origin + preview.preview_url }, sessionId));
+  await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError");
+  const frame = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+  await frame.waitFor("!!document.querySelector('[data-kanban-card=c1]')");
+  const at = () => frame.evaluate<string>(`[...document.querySelectorAll("[data-kanban-column]")].map(column => column.dataset.kanbanColumn + ":" + [...column.querySelectorAll("[data-kanban-card]")].map(card => card.dataset.kanbanCard).join("+") + "/" + column.querySelector("[data-kanban-count]").textContent).join(" ")`);
+  // The preview's frame fills its page, so a place in the one is a place in the other.
+  const middle = (selector: string) => frame.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + 14 }; })()`);
+  const mouse = (type: string, point: { x: number; y: number }, buttons: number) => command("Input.dispatchMouseEvent", { type, ...point, button: type === "mouseMoved" ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, sessionId);
+  async function drag(card: string, column: string) {
+    const from = await middle(`[data-kanban-card=${card}]`), to = await middle(`[data-kanban-column=${column}]`);
+    await mouse("mousePressed", from, 1);
+    for (const part of [0.1, 0.5, 1]) await mouse("mouseMoved", { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part }, 1);
+    await mouse("mouseReleased", to, 0);
+  }
+
+  await drag("c1", "signed");
+  await frame.waitFor("told.length > 0");
+  assert.deepEqual([await at(), await frame.evaluate("told")], ["quoted:c2/1 signed:c1/1 lost:/0", ["c1>signed"]], "it is there at once, and the drag was no press on the card");
+  await drag("c2", "lost");
+  await frame.waitFor("told.includes('failed')");
+  assert.equal(await at(), "quoted:c2/1 signed:c1/1 lost:/0", "what was not saved is where it was");
+  await frame.evaluate(`(() => { const card = document.querySelector("[data-kanban-card=c1]"); card.focus(); card.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true })); })()`);
+  await frame.waitFor("told.includes('c1>quoted')");
+  assert.deepEqual([await at(), await frame.evaluate("document.activeElement.dataset.kanbanCard")], ["quoted:c2+c1/2 signed:/0 lost:/0", "c1"], "the keys do the same, and stay with the card");
 });
 
 /** A page as Studio's own instructions ask for it: words from `locales/`, first draw from `host.view.initial`, a reread on refresh. */

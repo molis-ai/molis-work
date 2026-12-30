@@ -20,14 +20,16 @@ export interface StudioCapability {
   readonly input_schema: unknown;
 }
 
-/** Somewhere in the workbench that has a use for an installed plugin; for the assistant and workflows, what they can have it do, by the names the person sees. */
+/** Somewhere in the workbench that has a use for an installed plugin; for the assistant, workflows and other plugins, what they can have it do, by the names the person sees. */
 export interface StudioOffer {
-  readonly at: "assistant" | "file" | "words" | "workflow" | "reminder" | "search";
+  readonly at: "assistant" | "file" | "words" | "workflow" | "reminder" | "search" | "plugin";
   readonly names: readonly string[];
 }
 
 /** What a build is, read from its package: its pages and what it does, by the names the person sees, and where it could be used. */
-export interface StudioMade { readonly pages: readonly string[]; readonly does: readonly string[]; readonly offers: readonly StudioOffer[] }
+export interface StudioMade { readonly pages: readonly string[]; readonly does: readonly string[]; readonly offers: readonly StudioOffer[];
+  /** Why it asks for each permission. Why it calls another plugin is written for developers: there the action's own name says it. */
+  readonly reasons: Readonly<Record<string, string>> }
 
 /** What the Studio asks of the Host about the rest of Molis Work: it reads, and nothing here calls anything. */
 export interface StudioCatalogPort {
@@ -82,17 +84,17 @@ function declaredBy(manifest: PluginManifest): Declared[] {
   return [
     ...manifest.permissions.map(({ permission, reason }) => ({ kind: "permission" as const, id: permission, reason })),
     ...(["files", "network"] as const).flatMap(one => local?.[one] ? [{ kind: "permission" as const, id: `local:${one}` }] : []),
-    ...(manifest.requires ?? []).map(({ capability_id, reason }) => ({ kind: "action" as const, id: capability_id, reason })),
+    ...(manifest.requires ?? []).map(({ capability_id }) => ({ kind: "action" as const, id: capability_id })),
   ];
 }
 
 /** `declaredBy` without the plugin's own permissions: what its own actions ask of a caller is nothing it uses of the workbench. */
 export function studioUses(plan: StudioPlan | null, built: PluginManifest | null, installed: ReturnType<StudioCatalogPort["installed"]>,
-  catalog: Pick<StudioCatalogPort, "permission"> & { readonly actions: readonly StudioCapability[] }): StudioUses {
+  catalog: Pick<StudioCatalogPort, "permission"> & { readonly actions: readonly StudioCapability[]; readonly reasons?: StudioMade["reasons"] }): StudioUses {
   const wanted = new Map((plan?.uses ?? []).map(use => [keyOf(planned(use)), planned(use)]));
   const about = (one: Declared, state: StudioUse["state"]): StudioUse => {
     const said = wanted.get(keyOf(one)), action = one.kind === "action" ? catalog.actions.find(({ capability_id }) => capability_id === one.id) : undefined;
-    const service = one.kind === "permission" ? catalog.permission(one.id) : undefined, reason = said?.reason ?? one.reason;
+    const service = one.kind === "permission" ? catalog.permission(one.id) : undefined, reason = said?.reason ?? catalog.reasons?.[one.id] ?? one.reason;
     return { kind: one.kind, id: one.id, ...(action ? { title: action.title, provider: action.provider } : {}), ...(reason === undefined ? {} : { reason }),
       ...(said?.without === undefined ? {} : { without: said.without }), asked: one.kind === "permission" && (one.id.startsWith("local:") || service?.asked === true), state,
       available: one.kind === "action" ? action?.available === true : service !== undefined || one.id.startsWith("local:"), ...(action?.settings === undefined ? {} : { settings: action.settings }) };

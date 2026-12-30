@@ -109,6 +109,7 @@
     "plugin-builder.page.offers.reminder": "It lets you know when something needs you",
     "plugin-builder.page.offers.search": "Search finds what is in it",
     "plugin-builder.page.offers.workflow": "Workflows: {names}",
+    "plugin-builder.page.offers.plugin": "Other plugins, once they say they use it: {names}",
     "plugin-builder.page.step.given": "Looking at what you gave it",
     "plugin-builder.page.step.look": "Finding what the workbench already has",
     "plugin-builder.page.step.handbook": "Reading how plugins are made",
@@ -136,6 +137,13 @@
     "plugin-builder.page.made.later": "Left for later: {names}",
     "plugin-builder.page.made.agreed": "{seen} of {all} agreed points were checked and hold",
     "plugin-builder.page.side.resize": "Adjust the width of the two sides",
+    "plugin-builder.page.thread.earlier": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} earlier reply",
+        "other": "{count} earlier replies"
+      }
+    },
     "plugin-builder.page.stopped.cut-off": "It was closed before this was finished.",
     "plugin-builder.page.stopped.failed": "This turn didn’t finish.",
     "plugin-builder.page.stopped.model": "The model did not answer. Check it in Settings › Models, then carry on.",
@@ -204,6 +212,7 @@
     "plugin-builder.page.tool.no-page-note": "It has no page of its own. The assistant and workflows use it. It can:",
     "plugin-builder.page.tool.growing": "The first version will be here.",
     "plugin-builder.page.tool.opening": "Opening it.",
+    "plugin-builder.page.tool.changing": "The new version is going in. Back in a moment.",
     "plugin-builder.page.tool.cannot-start": "This version did not start. The next one takes its place here once it works.",
     "plugin-builder.page.tool.cannot-show": "It couldn’t be shown here.",
     "plugin-builder.page.tool.again": "Try again",

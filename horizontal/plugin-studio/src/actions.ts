@@ -310,7 +310,7 @@ export const pluginStudioActions = {
       kind: { enum: ["permission", "action"] }, id: { type: "string" }, title: { type: "string" }, provider: { type: "string" }, reason: { type: "string" }, without: { type: "string" },
       asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" }, settings: { type: "string" } } } },
       made: { type: "object", required: ["pages", "does"], properties: { pages: { type: "array", items: { type: "string" } }, does: { type: "array", items: { type: "string" } } } },
-      offers: { type: "array", items: { type: "object", required: ["at", "names"], properties: { at: { enum: ["assistant", "file", "words", "workflow", "reminder", "search"] }, names: { type: "array", items: { type: "string" } } } } } } }),
+      offers: { type: "array", items: { type: "object", required: ["at", "names"], properties: { at: { enum: ["assistant", "file", "words", "workflow", "reminder", "search", "plugin"] }, names: { type: "array", items: { type: "string" } } } } } } }),
   buildsList: define<{ builds: StudioKeptBuild[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.builds.list", "query", "List a draft's builds",
     "List the draft's builds that worked, the latest first: when each was made, what the person had said and which views and actions it has.", buildUuid,
     { type: "object", properties: { builds: { type: "array", items: keptBuild } }, required: ["builds"] }),
@@ -679,10 +679,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.usesRead, async (caller, input) => {
       const item = drafts.get(input.build_uuid), port = catalog(), installed = port.installed(item.plugin_uuid), call = { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) };
-      const built = drafts.manifest(item.build_uuid), uses = studioUses(plans.state(item.build_uuid).plan, built, installed, { permission: name => port.permission(name), actions: await port.actions(call) });
-      if (!built) return installed ? { ...uses, offers: await port.offers(item.plugin_uuid, call) } : uses;
-      const { offers, ...made } = port.made(built, path => drafts.builtText(item.build_uuid, path), call);
-      return { ...uses, made, offers: installed ? await port.offers(item.plugin_uuid, call) : offers };
+      const built = drafts.manifest(item.build_uuid), made = built && port.made(built, path => drafts.builtText(item.build_uuid, path), call);
+      const uses = studioUses(plans.state(item.build_uuid).plan, built, installed, { permission: name => port.permission(name), actions: await port.actions(call), ...(made ? { reasons: made.reasons } : {}) });
+      const offers = installed ? await port.offers(item.plugin_uuid, call) : made?.offers;
+      return { ...uses, ...(made ? { made: { pages: made.pages, does: made.does } } : {}), ...(offers ? { offers } : {}) };
     }),
     defineAction(pluginStudioActions.buildsList, (_caller, input) => ({ builds: drafts.builds(input.build_uuid) })),
     // In line with what is sent to the draft, and with its team stopped: nobody writes into the folder while it is swapped.

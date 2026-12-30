@@ -1,13 +1,11 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { pluginTextOwner, resolveManifestText, say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { isWebLocale } from "../web-locale.js";
+import { createTextReader, type PluginLocaleReader, pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** What a package's Manifest says, in the words of its own language files and in the person's language, whether or not the plugin is installed or runs. */
-export function packageWords(manifest: PluginManifest, reader: PluginTextReader | null, locale: string | null): (original: string, ref?: TextRef) => string {
-  const owner = pluginTextOwner(manifest);
-  const read = (original: string, ref?: TextRef) => resolveManifestText(owner, original, ref, (word, fallback) => reader ? runWithRegisteredText(reader, () => say.text({ ...word, fallback })) : fallback);
-  return (original, ref) => isWebLocale(locale) ? runWithLocale(locale, () => read(original, ref)) : read(original, ref);
+export function packageWords(manifest: PluginManifest, reader: PluginLocaleReader | null, locale: string | null): (original: string, ref?: TextRef) => string {
+  // The first pack is the one read where the person's language has none.
+  const owner = pluginTextOwner(manifest), tags = reader ? [...new Set([reader.default, ...reader.available])] : [];
+  const words = reader && createTextReader({ locale, packs: tags.flatMap(tag => reader.pack(tag) ?? []) });
+  return (original, ref) => resolveManifestText(owner, original, ref, (word, fallback) => words?.text({ ...word, fallback }) ?? fallback);
 }

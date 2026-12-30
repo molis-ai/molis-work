@@ -1,11 +1,11 @@
 import { agentRoundMessages, agentRoundOver, type AgentConversationBoardView, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderCollapsible, renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { agentConversationWords, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AskedQuestion } from "./facts.js";
-import { esc, glyph, key, type StudioCalls, type StudioHost } from "./page.js";
+import { esc, glyph, key, type StudioCalls, type StudioHost, t } from "./page.js";
 
 /** A draft's conversation as the page follows it: rounds that ended never change, the one that is on comes from the stream. */
 export interface Following {
@@ -57,7 +57,19 @@ const answersOf = ({ activity }: AgentRunView) => activity.flatMap(({ call_id, s
   return text.trim() ? [{ call_id, sequence, text }] : [];
 });
 /** One thing the person said that began a turn, with all that came of it until they said the next. */
-interface Turn { html: string }
+interface Turn { readonly parts: { readonly html: string; readonly reply: boolean }[] }
+/** Of several replies in a row the last says how it stands: the ones before it are folded, so that they do not push away what was made. */
+function folded(parts: Turn["parts"]): string {
+  let html = "";
+  for (let at = 0; at < parts.length;) {
+    let end = at;
+    while (parts[end]?.reply) end += 1;
+    if (end - at > 1) html += renderCollapsible({ summary: t("plugin-builder.page.thread.earlier", { count: end - at - 1 }), body: parts.slice(at, end - 1).map(part => part.html).join(""), className: "as-fold", attrs: { "data-reading-key": `earlier:${at}` } }) + parts[end - 1]!.html;
+    else { end = Math.max(end, at + 1); html += parts[at]!.html; }
+    at = end;
+  }
+  return html;
+}
 /**
  * What was said, as it reads, turn by turn: the person's words, their answers among them, and of the assistant's what each round came to. What
  * it wrote to itself on the way is not said. A round the team began by itself, and words said while one was on, belong to the turn they are in.
@@ -69,19 +81,19 @@ export function threadTurns(rounds: readonly AgentRunView[]): string[] {
     const messages = everything.filter(({ run }) => run.run_id === round.ref.run_id), last = messages.filter(({ kind }) => kind === "assistant").at(-1)?.turn_id;
     let files = filesOf(round);
     const said = messages.flatMap(({ kind, turn_id, sequence = 0, text, steer }) => {
-      if (kind !== "user") return turn_id === last ? [{ sequence, begins: false, html: `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>` }] : [];
+      if (kind !== "user") return turn_id === last ? [{ sequence, begins: false, reply: true, html: `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>` }] : [];
       const html = saidView(text, turn_id, files);
       // The files came with what opened the turn.
       files = [];
-      return [{ sequence, begins: !steer, html: steer ? `${html}<div class="as-receipt" data-receipt="${esc(turn_id)}" ${key(`${turn_id}:receipt`)}></div>` : html }];
+      return [{ sequence, begins: !steer, reply: false, html: steer ? `${html}<div class="as-receipt" data-receipt="${esc(turn_id)}" ${key(`${turn_id}:receipt`)}></div>` : html }];
     });
     for (const { call_id, sequence, text } of answersOf(round)) {
       const at = said.findIndex(one => one.sequence > sequence);
-      said.splice(at < 0 ? said.length : at, 0, { sequence, begins: false, html: saidView(text, `answer:${call_id}`) });
+      said.splice(at < 0 ? said.length : at, 0, { sequence, begins: false, reply: false, html: saidView(text, `answer:${call_id}`) });
     }
-    for (const { begins, html } of said) { if (begins || !turns.length) turns.push({ html }); else turns.at(-1)!.html += html; }
+    for (const { begins, html, reply } of said) { if (begins || !turns.length) turns.push({ parts: [] }); turns.at(-1)!.parts.push({ html, reply }); }
   }
-  return turns.map(({ html }) => html);
+  return turns.map(({ parts }) => folded(parts));
 }
 /** The workbench's one receipt for words said while a turn is on (`host.receipts`, 120-3), as the Assistant and Coding draw it: whether they were read, by the runtime's own record. */
 interface Receipts {

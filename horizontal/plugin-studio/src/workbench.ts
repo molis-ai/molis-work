@@ -147,8 +147,8 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-work[data-beside]:not([data-side=tool])>.as-tool,.as-work[data-beside][data-side=tool]>.as-talk{display:none}
 .as-code{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.as-code nav{flex-flow:row wrap}
 /* The platform's sheet is agreed to only while all of it is in sight: on a phone it has the whole page to itself. */
-.as-shell:has(.as-sheet) :is(.as-bar,.as-more,.as-thread,.as-questions,.as-panel,.as-head>:not([data-sheet])){display:none!important}
-.as-shell:has(.as-sheet) .as-work{grid-template-rows:minmax(0,1fr)}.as-shell:has(.as-sheet) .as-talk{padding-block:0;scrollbar-gutter:auto}
+.as-shell[data-agreeing] :is(.as-bar,.as-more,.as-thread,.as-questions,.as-panel,.as-head>:not([data-sheet])){display:none!important}
+.as-shell[data-agreeing] .as-work{grid-template-rows:minmax(0,1fr)}.as-shell[data-agreeing] .as-talk{padding-block:0;scrollbar-gutter:auto}
 }
 @media (prefers-reduced-motion:reduce){.as-shell *{animation:none!important;transition:none!important}}
 `;

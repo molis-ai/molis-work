@@ -421,6 +421,12 @@ test("114-1 a build carries its version by content, says what the compiler said,
 
     const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"));
     assert.equal(manifest.name, "Reading {list}");
+    // A language called by its region alone is found by no interface, so its author is told while it still builds.
+    const words = JSON.parse(readFileSync(join(folder, "locales/en.json"), "utf8"));
+    writeFileSync(join(folder, "locales/zh-CN.json"), JSON.stringify({ ...words, locale: "zh-CN" }));
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...manifest, ui: { ...manifest.ui, locales: { ...manifest.ui.locales, available: ["en", "zh-CN"] } } }));
+    const named = await build();
+    assert.deepEqual([named.errors, named.warnings.filter(({ code }) => code === "interface_text").map(({ file }) => file)], [[], ["locales/zh-CN.json"]]);
     writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...manifest, summary: "x", summary_text: { key: `${plugin_uuid}.summary` } }));
     const missing = await build();
     assert.equal(missing.ok, false);

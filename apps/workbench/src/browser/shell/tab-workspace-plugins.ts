@@ -1,3 +1,4 @@
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { accountTransition } from "../account-transition.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
@@ -492,7 +493,7 @@ function selectPluginView(ws: OpeningsWorkspace, pane: Pane, plugin: string, sel
  */
 export function opensInPersonalSpace(plugin: string, from: "press" | "address" = "press"): boolean {
   if (document.body.dataset.projectId === PERSONAL_SPACE_PROJECT_ID || !findTopLevelSurface(plugin)?.hasAttribute("data-personal-page")) return false;
-  const there = `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${encodeURIComponent(plugin)}`;
+  const there = objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: plugin });
   if (from === "address") location.replace(there);
   else location.assign(there);
   return true;

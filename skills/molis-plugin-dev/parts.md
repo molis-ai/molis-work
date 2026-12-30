@@ -6,7 +6,7 @@ Every control, list, table, notice and chart on a plugin's pages is a part of th
 - **Text or HTML.** A name, label, hint, title, value or cell is text, and the part escapes it. `body`, `control`, `actions`, `action`, `filters`, `items`, `header`, `footer`, `start` and `end` take HTML: give them other parts, and pass your own text through `escapeHtml`.
 - **Your own styles only place the parts**: grid, flex, gap, widths, margins, padding, overflow. Colours, borders, type, corners and shadows come with the parts. Small print is `<small>`. A figure that changes or lines up with others is `class="mw-num"`.
 - **Listen by attribute.** Give a part `attrs: { "data-act": "add" }` and read it in one click listener on `host.root`. An event attribute such as `onclick` is dropped.
-- **Nothing here fits?** Look at the row above and below it first. If the board really has no part for it, say so and leave it out; do not draw one.
+- **Nothing here fits?** Look at the row above and below it first. If the board really has no part for what the person asked, do not draw one: tell them what it cannot do and what it does instead, before you build and again at the end.
 
 ## The page a tool has by itself
 
@@ -21,7 +21,6 @@ export default toolPage(manifest);
 
 It draws each action a person may call (`audiences` has `user`) from the Manifest: its title and description, a field for each input, a button and the answer. Write no code for it, declare well:
 
-- Language files go by the workbench's names, `zh`, `en` and `ja`: one called `zh-CN` is not found when the interface is in `zh`.
 - `title_text` on the action, on each input and on each property of `output_schema`, and choices as `oneOf` with `const` and `title_text`. These are the only words on the page.
 - `result_view` with `title_pointer` at the answer itself, such as `/sentence`, "5 km = 3.1 mi", in a property that says it whole in the reader's language, and `text_pointer` at a second line. The rest of the answer stands under it as rows, a list as a table. An action card in a conversation shows the same.
 - A query without required input is read when the page opens, and again when it changed.
@@ -57,6 +56,7 @@ export function page(rows: readonly Row[], failed: string | null): string {
 | Pages within the page | `renderTabs` |
 | The same facts compared across things | `renderTable` |
 | Search and filters over a list | `renderListToolbar` |
+| Things that go from one stage to the next, dragged between columns | `renderKanban`, with `bindKanban` from `/browser` |
 | A heading over a set of rows | `renderGroup` |
 | One thing that stands by itself | `renderCard` |
 | A form | `renderForm`, and in it `renderField` around each control |
@@ -71,12 +71,14 @@ export function page(rows: readonly Row[], failed: string | null): string {
 | A question before something that cannot be undone | `await host.confirm({ title, body, confirmLabel, tone: "danger" })` |
 | It is done, and can be taken back | `host.showToast` |
 
+A board is dragged with `bindKanban(host.root, { signal: scope.signal, moved: (card, column) => host.invokeAction({ capability_id: "clients.move" }, { id: card, stage: column }), failed: tell })`, bound once: it finds the board however often you draw it. The card is in its new column at once and goes back if saving fails. Say in `moved` what else follows from the move, and offer the stage in what opens from a card too, which is how it is changed on a phone. Alt with the left or right arrow moves the card that has the focus the same way, and is how the move is checked where nothing can be dragged.
+
 A page with `renderFigure` or a chart declares `"style_features": ["charts"]` under `ui` in the Manifest. Every other part here has its styles on every page.
 
 ## How each is called
 
 ```ts
-import { renderBadge, renderButton, renderCard, renderCheckbox, renderCollapsible, renderColumnChart, renderEmpty, renderField, renderFigure, renderGroup, renderInput, renderListToolbar, renderNote, renderNumberField, renderObjectRow, renderProgress, renderRadioGroup, renderSelect, renderShareBar, renderSkeleton, renderStatusMark, renderSwitch, renderTable, renderTabs, renderTextarea, renderToggleGroup, renderTrendChart } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderBadge, renderButton, renderCard, renderCheckbox, renderCollapsible, renderColumnChart, renderEmpty, renderField, renderFigure, renderGroup, renderInput, renderKanban, renderListToolbar, renderNote, renderNumberField, renderObjectRow, renderProgress, renderRadioGroup, renderSelect, renderShareBar, renderSkeleton, renderStatusMark, renderSwitch, renderTable, renderTabs, renderTextarea, renderToggleGroup, renderTrendChart } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const samples: Record<string, string> = {
   button: renderButton({ label: "Add", icon: "plus", variant: "secondary", size: "sm", attrs: { "data-act": "add" } }),
@@ -85,6 +87,10 @@ export const samples: Record<string, string> = {
   tabs: renderTabs({ label: "Clients", tabs: [{ id: "open", label: "Open", selected: true }, { id: "won", label: "Won" }] }),
   row: renderObjectRow({ name: "Train to Shanghai", hint: "10 November", icon: "file", state: { label: "No invoice", tone: "warning" }, action: renderButton({ label: "Add invoice", variant: "ghost", size: "sm" }) }),
   table: renderTable({ head: ["Day", "What", "Amount"], rows: [["11-10", "Train", "553"], ["11-11", "Taxi", "38"]] }),
+  kanban: renderKanban({ label: "Clients by stage", columns: [
+    { id: "quoted", label: "Quoted", note: "18,000", cards: [{ id: "c1", title: "Bowl Noodles", hint: "Li Min", body: renderBadge({ label: "Call today", tone: "warning" }) }] },
+    { id: "signed", label: "Signed", cards: [] },
+  ] }),
   toolbar: renderListToolbar({ label: "Clients", search: renderInput({ type: "search", placeholder: "Search clients", attrs: { "data-search": "" } }), filters: renderToggleGroup({ label: "State", items: [{ value: "all", label: "All", current: true }, { value: "late", label: "Late" }] }) }),
   group: renderGroup({ label: "Shanghai, 3 days", body: "<div>the rows</div>" }),
   card: renderCard({ title: "This month", description: "9 entries", body: "<p>…</p>", footer: renderButton({ label: "Open", size: "sm" }) }),

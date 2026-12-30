@@ -1,6 +1,6 @@
 import type { UiEmbedMarkWay } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { StudioSandboxPreview } from "../actions.js";
-import type { StudioFacts, StudioStage } from "./facts.js";
+import { doesSomething, type StudioFacts, type StudioStage } from "./facts.js";
 import { type PluginIconName, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { esc, press, type StudioCalls, type StudioHost, t } from "./page.js";
 import { cardView } from "./views.js";
@@ -24,10 +24,17 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
   /** Nothing to use stands there now: the tool's name on the page's own ground, and how it is with it. */
   const tell = (facts: StudioFacts, note: string, more = "") => { fresh().innerHTML = cardView(facts.draft.title, note, more); stage.dataset.card = ""; };
 
-  async function embed(target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
+  /** The workbench writes in the place why a view went, as when a newer version goes in. That is said here in its own words, and the next look at the draft puts the tool back. */
+  let gone: MutationObserver | null = null;
+  function mind(facts: StudioFacts, place: HTMLElement): void {
+    gone?.disconnect();
+    gone = new MutationObserver(() => { gone?.disconnect(); if (closed || slot() !== place) return; shown = null; turn += 1; tell(facts, t("plugin-builder.page.tool.changing")); });
+    gone.observe(place, { childList: true, characterData: true, subtree: true });
+  }
+  async function embed(facts: StudioFacts, target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
     const place = fresh(), one = host.view.embed(place, target);
     held = one;
-    try { await one.ready; if (held === one && shown?.kind !== "qa") settled(true); return true; } catch { if (mine === turn && !closed) shown = null; return false; }
+    try { await one.ready; if (held === one) { mind(facts, place); if (shown?.kind !== "qa") settled(true); } return true; } catch { if (mine === turn && !closed) shown = null; return false; }
   }
   async function preview(facts: StudioFacts, version: string, mine: number) {
     tell(facts, t("plugin-builder.page.tool.opening"));
@@ -40,13 +47,13 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       return;
     }
     say(t("plugin-builder.page.tool.preview"));
-    if (!await embed({ sandbox: found.preview_url, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.cannot-show"), press("tool-again", t("plugin-builder.page.tool.again"), { variant: "secondary" }));
+    if (!await embed(facts, { sandbox: found.preview_url, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.cannot-show"), press("tool-again", t("plugin-builder.page.tool.again"), { variant: "secondary" }));
     if (version !== found.version && mine === turn) shown = null;
   }
 
   return {
     /** Whether this stage has a tool to stand beside the conversation at all. */
-    has: (at: StudioStage, facts: StudioFacts) => at === "make" || at === "trial" || at === "kept" || facts.builds.length > 0,
+    has: (at: StudioStage, facts: StudioFacts) => at === "make" || at === "trial" || at === "kept" || facts.builds.length > 0 && (at !== "pick" || doesSomething(facts)),
     async show(facts: StudioFacts, at: StudioStage, qa: string | null) {
       const next: Shown = at === "trial" || at === "kept" ? { kind: "plugin", surface: facts.draft.plugin_uuid, content: facts.installed!.content, trial: at === "trial" } : qa ? { kind: "qa", address: qa } : facts.builds[0] ? { kind: "preview", version: facts.builds[0].version } : { kind: "growing" };
       if (closed) return;
@@ -56,9 +63,9 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       shown = next;
       stage.dataset.shown = next.kind;
       if (next.kind === "growing") { say(""); tell(facts, t("plugin-builder.page.tool.growing")); return; }
-      if (next.kind === "qa") { say(t("plugin-builder.page.tool.trying"), true); await embed({ sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return; }
+      if (next.kind === "qa") { say(t("plugin-builder.page.tool.trying"), true); await embed(facts, { sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return; }
       if (next.kind === "preview") { await preview(facts, next.version, mine); return; }
-      if (!await embed({ surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
+      if (!await embed(facts, { surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
     },
     again() { shown = null; },
     /** What the person shows on the tool: the part they press, or the tool with what they draw on it, as a file for the box. Null when they leave it. */
@@ -78,6 +85,6 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       cap.innerHTML = `${way}<span>${esc(words)}</span>`;
       return place;
     },
-    close() { closed = true; turn += 1; held?.dispose(); held = null; root.replaceChildren(); head.replaceChildren(); },
+    close() { closed = true; gone?.disconnect(); turn += 1; held?.dispose(); held = null; root.replaceChildren(); head.replaceChildren(); },
   };
 }

@@ -1,10 +1,10 @@
-import { listArg, renderCollapsible, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, renderCollapsible, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioDraft } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
-import { against, connected, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen } from "./facts.js";
+import { against, connected, doesSomething, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen } from "./facts.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -56,11 +56,11 @@ const stepsView = (plan: StudioPlan, fold = false): string => !plan.steps.length
 export const wayInView = (plan: StudioPlan, { option }: Picking) => plan.options.find(({ id }) => id === option) ?? plan.options[0]!;
 
 /** The ways to have it done: their names, and of the one in view what it looks like and why. */
-function waysView(plan: StudioPlan, { picking, busy }: PanelState): string {
+function waysView(plan: StudioPlan, { picking, busy }: PanelState, built: boolean): string {
   const shown = wayInView(plan, picking).id;
   return `<div class="as-ways" ${key("ways")}><div class="as-names">${plan.options.map(({ id, title }, index) =>
     `<button type="button" class="as-credit" ${key(`option:${id}`)} data-act="pick" data-value="${esc(id)}" aria-pressed="${id === shown}" aria-label="${esc(title)}" style="--d:${index}"><span class="as-credit__small">${index ? "" : esc(t("plugin-builder.page.pick.first"))}</span><span class="as-name">${named(title)}</span></button>`).join("")}`
-    + `<div class="as-buttons">${press("begin", t("plugin-builder.page.pick.begin"), { variant: "primary", size: "md", loading: busy === "begin" })}</div></div>`
+    + `<div class="as-buttons">${press("begin", t("plugin-builder.page.pick.begin"), { variant: "primary", size: "md", loading: busy === "begin" })}${built ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""}</div></div>`
     + `<div class="as-shows">${plan.options.map(({ id, why, sketch }) => `<figure class="as-shown" ${key(`shown:${id}`)} data-on="${id === shown}" aria-hidden="${id !== shown}">${sketch ? `<span class="as-sketch" data-sketch="${esc(id)}"></span>` : ""}<figcaption>${esc(why)}</figcaption></figure>`).join("")}</div></div>`;
 }
 
@@ -93,6 +93,7 @@ const USE_ICONS: Readonly<Record<string, PluginIconName>> = { "storage:private":
 const OFFERS: Readonly<Record<StudioOffer["at"], readonly [icon: PluginIconName, words: string]>> = {
   assistant: ["sparkles", "plugin-builder.page.offers.assistant"], file: ["paperclip", "plugin-builder.page.offers.file"], words: ["edit", "plugin-builder.page.offers.words"],
   workflow: ["workflow", "plugin-builder.page.offers.workflow"], reminder: ["bell", "plugin-builder.page.offers.reminder"], search: ["search", "plugin-builder.page.offers.search"],
+  plugin: ["grid", "plugin-builder.page.offers.plugin"],
 };
 /** Where else in the workbench the person meets it from now on: what its own package offers there. */
 const offersView = (list: StudioUses | null): string => !list?.offers?.length ? "" : row("offers", t("plugin-builder.page.offers"), `<ul class="as-lines">${list.offers.map(({ at, names }) =>
@@ -103,7 +104,7 @@ export function usesView(list: StudioUses | null, { counting = false, asking = f
   if (!list) return "";
   const { uses, from } = list;
   if (!uses.length) return `<p class="as-note" ${key("uses")}>${esc(t("plugin-builder.page.uses.none"))}</p>`;
-  const label = t(from === "plan" ? "plugin-builder.page.uses.will" : "plugin-builder.page.uses.does", { count: uses.length }), lines = `<ul class="as-lines">${uses.map(use => useLine(use, from, asking)).join("")}</ul>`;
+  const label = t(uses.every(({ state }) => state === "planned") ? "plugin-builder.page.uses.will" : "plugin-builder.page.uses.does", { count: uses.length }), lines = `<ul class="as-lines">${uses.map(use => useLine(use, from, asking)).join("")}</ul>`;
   return link ? `<div class="as-uses" ${key("uses")}>${heading(label, "", link)}${lines}</div>`
     : row("uses", label, `<div class="as-uses"${counting ? " data-counting" : ""}>${lines}</div>`, counting ? t("plugin-builder.page.uses.connected", { done: connected(list), all: uses.length }) : "");
 }
@@ -183,11 +184,18 @@ const buttons = (...all: string[]): string => `<div class="as-buttons">${all.joi
  * assistant is finding out what is wanted that is what the person said, so there is nothing to put before it.
  */
 export function headView(facts: StudioFacts, state: PanelState): string {
+  const { stage } = state;
+  if (state.busy === "sheet") return standing(facts, state);
+  // What it is going to be, and then what it is, stands with how it is with it, before anything that was said of it.
+  return standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts) : "") + madeView(facts) + agreedView(facts) : "");
+}
+const wrongView = ({ qa }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, qa.version)).join("")}</ul>`; };
+function standing(facts: StudioFacts, state: PanelState): string {
   const { stage, busy } = state, { plan } = facts.plan, now = state.working ? nowView(state.now) : "", place = `<div data-sheet ${key("sheet")}></div>`;
   const halted = state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>`;
   switch (stage) {
     case "talk": return "";
-    case "pick": return (plan && !state.drawing ? waysView(plan, state) : "") + `<div data-pad ${key("pad")}></div>` + now;
+    case "pick": return (plan && !state.drawing ? waysView(plan, state, doesSomething(facts)) : "") + `<div data-pad ${key("pad")}></div>` + now;
     case "make": return state.working ? nowView(state.now, t("plugin-builder.page.now.meanwhile")) : "";
     case "halted": return lead(t("plugin-builder.page.halted.title"), t("plugin-builder.page.halted.note")) + halted + place + (busy === "sheet" ? "" : buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "primary", size: "md", loading: busy === "go-on" }),
       facts.builds.length ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""));
@@ -199,18 +207,18 @@ export function headView(facts: StudioFacts, state: PanelState): string {
 
 /** Below the conversation: what else is known of the draft now. */
 export function panelView(facts: StudioFacts, state: PanelState): string {
-  const { stage, busy } = state, { plan } = facts.plan, bad = notDone(facts.qa), details = detailsView(facts, stage);
-  const wrong = bad.length ? `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, facts.qa.version)).join("")}</ul>` : "";
+  const { stage, busy } = state, { plan } = facts.plan, details = detailsView(facts, stage);
   switch (stage) {
     case "talk": return (plan ? stepsView(plan) : "") + (state.working ? nowView(state.now) : "")
       + (state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>${buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" }))}`) + details;
     case "pick": return !plan ? "" : stepsView(plan, true) + pagesView(plan, state.picking.later) + rulesView(plan, state.picking) + usesView(facts.uses, { asking: true })
       + (state.drawing ? "" : row("own", t("plugin-builder.page.own.title"), `<p class="as-own">${esc(t("plugin-builder.page.own.note"))}</p>${buttons(press("picture", t("plugin-builder.page.own.picture"), { variant: "secondary", icon: "image" }), press("draw", t("plugin-builder.page.own.draw"), { variant: "secondary", icon: "edit" }))}`)) + details;
-    case "make": return willView(facts) + usesView(facts.uses, { counting: true }) + details;
-    case "halted": return (facts.builds.length ? madeView(facts) + agreedView(facts) : willView(facts)) + details;
-    case "ready": return wrong + madeView(facts) + offersView(facts.uses) + agreedView(facts) + details;
-    case "trial": return wrong + lookAtView(facts) + madeView(facts) + agreedView(facts) + details;
-    case "kept": return madeView(facts) + offersView(facts.uses) + agreedView(facts) + details;
+    // Before there is a build, only a plan says what it will use: without one nothing is known yet, and nothing is said.
+    case "make": return (plan || facts.builds.length ? usesView(facts.uses, { counting: true }) : "") + details;
+    case "halted": return details;
+    case "ready": return offersView(facts.uses) + details;
+    case "trial": return details;
+    case "kept": return offersView(facts.uses) + details;
   }
 }
 

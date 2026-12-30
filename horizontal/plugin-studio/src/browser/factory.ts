@@ -106,18 +106,17 @@ function studioPage(host: StudioHost): void {
     }
     one.qa = working(one.facts, one.following.live) && builds.length ? (await call<{ view_url: string | null }>("qa.watch", { build_uuid })).view_url : null;
   }
-  let reading: Promise<void> | null = null, again = false;
-  /** Reads the draft again and draws it; asked while a read is on, it is done once more after it. */
+  let reading: Promise<void> | null = null, next: Promise<void> | null = null;
+  /** Reads the draft again and draws it; asked while a read is on, it is done once more after it, and that one is waited for. */
   function refresh(): Promise<void> {
-    if (reading) { again = true; return reading; }
+    if (reading) return next ??= reading.then(() => { next = null; return refresh(); });
     const one = open;
     if (!one) return Promise.resolve();
     clearTimeout(timer);
     reading = read(one).then(() => { if (isOpen(one)) paint(one); }, error => { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.read"), { retry: () => void refresh() }); })
       .finally(() => {
         reading = null;
-        if (again) { again = false; void refresh(); return; }
-        if (!open?.facts || !host.scope.visible) return;
+        if (next || !open?.facts || !host.scope.visible) return;
         const { facts, following: { live } } = open;
         if (asked(facts, live).some(unread)) timer = setTimeout(() => void refresh(), 500);
         else if (working(facts, live) || facts.installed?.renewal?.state === "renewing") timer = setTimeout(() => void refresh(), WHILE_WORKING);
@@ -128,6 +127,8 @@ function studioPage(host: StudioHost): void {
   // ── drawing ──
   const roundsOf = ({ following, facts }: Open): AgentRunView[] => { const latest = latestRound(facts!, following.live); return [...following.ended, ...(latest ? [latest] : [])]; };
   function wordsNow(one: Open, stage: StudioStage): string {
+    // While it is tried as the person would use it, that is what is being done, whoever does it.
+    if (one.qa) return t(STEP_WORDS.try);
     const facts = one.facts!, step = stepNow(latestRound(facts, one.following.live)), doing = doingNow(one.following.board);
     // Before anything is made, what it reads of the draft's own files is the empty start of one.
     if (step && !(stage === "talk" && step === "read")) return t(STEP_WORDS[step]);
@@ -317,19 +318,22 @@ function studioPage(host: StudioHost): void {
     paint(one);
     try { await work(); }
     catch (error) { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.act")); }
-    finally { one.busy = null; if (isOpen(one)) { paint(one); await refresh(); } }
+    // What it did is read before the button comes back, or it would offer the same thing once more.
+    finally { if (isOpen(one)) await refresh(); one.busy = null; if (isOpen(one)) paint(one); }
   }
   async function sheet(one: Open, target: Parameters<StudioHost["packageInstall"]>[1]): Promise<boolean> {
+    const { busy } = one;
     one.busy = "sheet";
     paint(one);
     const place = document.createElement("div");
     place.className = "as-sheet";
     parts.head.querySelector("[data-sheet]")!.append(place);
+    root!.dataset.agreeing = "";
     // The sheet can only be agreed to while all of it is in sight, and its height is known once it is drawn.
     const seen = new ResizeObserver(() => { place.scrollIntoView({ block: "nearest" }); });
     seen.observe(place);
     try { return (await host.packageInstall(place, target, { signal: one.life.signal })).status === "installed"; }
-    finally { seen.disconnect(); place.remove(); }
+    finally { seen.disconnect(); place.remove(); delete root!.dataset.agreeing; one.busy = busy; if (isOpen(one)) paint(one); }
   }
   const begin = (one: Open, { id: option, title }: StudioPlan["options"][number]) => doing(one, "begin", async () => {
     const { later, rules } = one.picking;

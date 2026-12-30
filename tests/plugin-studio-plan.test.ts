@@ -67,7 +67,7 @@ test("a build that worked is kept with its source, a failed one is not, and goin
   const { drafts, id, folders, write } = await studio(t), source = () => readFileSync(join(folders.draft, "src/index.ts"), "utf8");
   const first = await drafts.build(id, { words: "Make it" }), one = source();
   assert.equal(first.ok, true, JSON.stringify(first.errors));
-  write(one.replace("return {};", "return { views: [] };"));
+  write(one.replace("label: manifest.name", "label: `${manifest.name}, second`"));
   const second = await drafts.build(id, { words: "Add a page" });
   write("this does not compile (");
   assert.equal((await drafts.build(id, { words: "Break it" })).ok, false);

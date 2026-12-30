@@ -108,12 +108,17 @@ export class AssistantWorkReads {
     return readExecutorPart(this.store, this.ports, this.actorId, this.link, work, carried);
   }
 
+  /** What one session that works for that conversation waits for the person's yes to. */
+  async sessionReviews(work: StoredWork, session_id: string): Promise<AssistantPendingReview[]> {
+    return readPendingReviews(this.store, this.actorId, await this.ports.host(), { ...work, session_id });
+  }
+
   /**
    * What a sub-task waits for the person's yes on, for the conversation that handed it out. It is decided in the sub-task, and so is a rule for
    * the rest of that work, which is not offered here.
    */
   async partReviews(part: StoredWork, session_id: string): Promise<AssistantPendingReview[]> {
-    const reviews = await readPendingReviews(this.store, this.actorId, await this.ports.host(), { ...part, session_id });
+    const reviews = await this.sessionReviews(part, session_id);
     for (const review of reviews) { delete review.permission_available; review.delegated_from = { work_id: part.work_id }; }
     return reviews;
   }

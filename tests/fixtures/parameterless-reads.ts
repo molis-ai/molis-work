@@ -36,6 +36,7 @@ export const unavailableInFixture: Record<string, string> = {
   "memory.operations.list": "memory.invalid",
   // The other projects' matters are read in the personal space alone (S-mainline-own-line); these are ordinary projects.
   "mainline.elsewhere.read": "actions.forbidden",
+  "mainline.elsewhere.joined": "actions.forbidden",
 };
 
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.

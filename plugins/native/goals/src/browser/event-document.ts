@@ -29,7 +29,7 @@ export interface EventDocumentHost {
   readonly changedInPlace: () => void;
 }
 
-const READERS = new Set(["planning", "description", "requirements"]);
+const READERS = new Set(["planning", "description", "requirements", "relations"]);
 const OPPOSITE_EFFECT: Readonly<Record<string, string>> = { accept_concerns: "reject_concerns", reject_concerns: "accept_concerns", authorize_action: "deny_action", deny_action: "authorize_action" };
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 
@@ -38,6 +38,7 @@ function countGoalInputs(article: HTMLElement | null, changedInPlace: () => void
   const list = article?.querySelector("[data-goal-inputs]"), said = article?.querySelector("[data-goal-materials-entry] > span:nth-of-type(2)");
   if (!list || !said) return;
   const count = list.querySelectorAll("article").length, waiting = list.querySelectorAll("[data-placement-input-accept]").length;
+  said.parentElement?.toggleAttribute("data-empty", !count);
   const words = waiting ? globalThis.t.text("goals.event-document-ui.count-inputs-waiting", { count, waiting })
     : count ? globalThis.t.text("goals.event-document-ui.count", { count }) : globalThis.t.text("goals.event-document-ui.create-link");
   if (said.textContent === words) return;
@@ -61,6 +62,11 @@ function countGoalDeliverables(article: HTMLElement | null, changedInPlace: () =
   changedInPlace();
   const form = article?.querySelector<HTMLElement>('[data-event-form="closure"]');
   if (form) proposalsAnswered(form, new Set(rows.map((row) => row.dataset.versionUuid!)));
+}
+
+function syncChoice(article: HTMLElement, form: HTMLFormElement) {
+  const selected = form.querySelector<HTMLInputElement>("[name=selected_option_id]:checked");
+  article.querySelectorAll<HTMLInputElement>("[data-goal-option]").forEach(option => { option.checked = selected?.value === option.value; });
 }
 
 /** Panel visibility, narrow-screen inertness, reader/form opening, and focus return. */
@@ -87,6 +93,8 @@ function createDocumentPanels(
     const sheet = article.querySelector<HTMLElement>("[data-event-sheet]");
     if (sheet) sheet.hidden = !reading.item;
     article.classList.remove("is-editing-goal", "is-editing-record");
+    delete article.dataset.section;
+    article.querySelectorAll<HTMLElement>("[data-goal-tab]").forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.goalTab === "timeline")));
     syncPanelPresence();
     if (restoreFocus) requestAnimationFrame(() => requestAnimationFrame(() => {
       if (root() !== article || article.classList.contains("is-editing-goal")) return;
@@ -108,7 +116,9 @@ function createDocumentPanels(
     article.querySelector("[data-event-reader-root]")?.removeAttribute("hidden");
     article.querySelectorAll<HTMLElement>("[data-event-panel]").forEach((panel) => { panel.hidden = panel.dataset.eventPanel !== name; });
     const title = article.querySelector<HTMLElement>("[data-reader-title]");
-    if (title) {
+    if (article.dataset.section) {
+      article.querySelectorAll<HTMLElement>("[data-goal-tab]").forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.goalTab === name)));
+    } else if (title) {
       title.textContent = name === "planning" ? globalThis.t.text("goals.event-document-client.record-templates") : name === "description" ? globalThis.t.text("goals.event-document-client.goal-requirements") : globalThis.t.text("goals.event-document-client.completion-requirement");
       title.tabIndex = -1;
       requestAnimationFrame(() => { if (title.isConnected && reading.reader === name) title.focus({ preventScroll: true }); });
@@ -122,15 +132,26 @@ function createDocumentPanels(
     if (trigger || !article.classList.contains("is-editing-goal")) returnFocusTarget = menu?.querySelector<HTMLElement>("summary") || origin;
     if (menu) menu.open = false;
     const isReader = READERS.has(name);
+    const inline = isReader && name !== "planning" && Boolean(trigger?.matches("[data-goal-tab], [data-goal-requirement-progress], [data-goal-actions] > button"));
     reading.reader = isReader ? name : "";
     reading.form = isReader ? "" : name;
     reading.typeId = isReader ? "" : typeId ?? "";
     hidePanels();
-    article.classList.add("is-editing-goal", "is-editing-record");
+    if (inline) article.dataset.section = name;
+    else article.classList.add("is-editing-goal", "is-editing-record");
     syncPanelPresence();
     const sheet = article.querySelector<HTMLElement>("[data-event-sheet]");
     if (sheet) sheet.hidden = true;
-    if (isReader) { showReader(article, name); showDetail(true); return; }
+    if (isReader) {
+      showReader(article, name);
+      if (inline && !trigger?.hasAttribute("data-goal-tab")) {
+        const tab = article.querySelector<HTMLElement>('[data-goal-tab][aria-pressed="true"]');
+        tab?.focus({ preventScroll: true });
+        tab?.scrollIntoView({ block: "nearest" });
+      }
+      showDetail(true);
+      return;
+    }
     const form = typeId && (name === "type-edit" || name === "report")
       ? article.querySelector<HTMLFormElement>('[data-event-form="' + name + '"][data-type-id="' + CSS.escape(typeId) + '"]')
       : article.querySelector<HTMLFormElement>('[data-event-form="' + CSS.escape(name) + '"]');
@@ -140,7 +161,20 @@ function createDocumentPanels(
         const note = form.querySelector<HTMLElement>("[data-form-status]");
         if (note) { note.hidden = false; note.innerHTML = reading.hold; }
       }
+      const choice = name === "decision" ? article.querySelector<HTMLInputElement>("[data-goal-option]:checked") : null;
       void drafts.restore(form, (to, cited) => references?.cite(to, cited)).then(() => {
+        if (!form.isConnected || form.hidden || reading.form !== name) return;
+        if (name === "decision") {
+          const scope = form.querySelector<HTMLDetailsElement>(".goal-decision-scope");
+          if (scope && (scope.querySelector("input:checked") || scope.querySelector<HTMLInputElement>("[name=action]")?.value)) scope.open = true;
+          const options = [...form.querySelectorAll<HTMLInputElement>("[name=selected_option_id]")];
+          const selected = options.find(field => field.value === choice?.value);
+          if (selected && !form.hasAttribute("data-user-choice")) {
+            selected.checked = true;
+            selected.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          syncChoice(article, form);
+        }
         if (name === "closure") void loadDeliverables(form);
         return new Promise(requestAnimationFrame);
       }).then(() => {
@@ -309,6 +343,11 @@ function createDocumentHandlers(
       reconcile.disabled = true;
       void loadDeliverables(form, true).finally(() => { reconcile.disabled = false; });
     }],
+    ["[data-goal-tab]", (tab) => {
+      const section = tab.dataset.goalTab!;
+      if (section === "timeline") { reading.reader = ""; reading.form = ""; hidePanels(); }
+      else showForm(section, undefined, tab);
+    }],
     ["[data-event-reader]", (reader) => showForm(reader.dataset.eventReader || "", undefined, reader)],
     ["[data-event-form-open]", (open) => showForm(open.dataset.eventFormOpen || "", open.dataset.typeId, open)],
     ["[data-event-report]", (report) => showForm("report", report.dataset.eventReport, report)],
@@ -317,7 +356,8 @@ function createDocumentHandlers(
   ];
 
   const onClick = (event: MouseEvent) => {
-    const target = elementOf(event), article = target?.closest<HTMLElement>("[data-goal-event-document]");
+    const target = elementOf(event);
+    const article = target?.closest("[data-goal-actions]") ? root() : target?.closest<HTMLElement>("[data-goal-event-document]");
     if (!target || !article || article !== root()) return;
     if (article.querySelector('[data-event-form][aria-busy="true"]')) { event.preventDefault(); return; }
     for (const [selector, act] of clicks) {
@@ -351,6 +391,10 @@ function createDocumentHandlers(
     const input = elementOf(event), form = input?.closest<HTMLFormElement>("[data-event-form]");
     if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement) || !form || form.closest("[data-goal-event-document]") !== root()) return;
     clearHold(form);
+    if (input.name === "selected_option_id") {
+      form.setAttribute("data-user-choice", "");
+      syncChoice(root()!, form);
+    }
     if (input instanceof HTMLInputElement && input.name === "effect" && input.checked) {
       const opposite = Object.hasOwn(OPPOSITE_EFFECT, input.value) ? OPPOSITE_EFFECT[input.value] : undefined;
       const other = opposite ? form.querySelector<HTMLInputElement>('[name="effect"][value="' + opposite + '"]') : null;
@@ -385,7 +429,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const conversations = host.references ? goalConversations(root, host.references, lifecycle.signal) : null;
   const [syncPanelPresence, hidePanels, showDetail, renderEventHtml, showForm, clearFocusTarget] = createDocumentPanels(root, reading, drafts, references, loadDeliverables);
   const captureRestore = (): EventRestore => ({
-    goal: reading.goal || goalId(), item: reading.item, reader: reading.reader, filter: reading.filter || "all",
+    goal: reading.goal || goalId(), item: reading.item, reader: reading.reader, inline: Boolean(root()?.dataset.section), filter: reading.filter || "all",
     form: reading.form, typeId: reading.typeId, infoOpen: root()?.querySelector<HTMLDetailsElement>("[data-goal-info]")?.open,
   });
   const submission = createEventSubmission(host, root, goalId, goalPath, reading, saveDeliverables, captureRestore, hidePanels);
@@ -393,16 +437,24 @@ export function eventDocumentClient(host: EventDocumentHost) {
   const [onClick, onSubmit, onKeydown, onChange] = createDocumentHandlers(root, reading, showDetail, hidePanels, showForm, timeline, submission, conversations, loadDeliverables);
   const [timelineItems, , locateHistory, , , , resetRequests] = timeline;
 
+  const workspace = documentPane.closest<HTMLElement>("[data-goal-node-workspace]") ?? documentPane;
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;
     const target = elementOf(event);
-    root()?.querySelectorAll<HTMLDetailsElement>("[data-record-menu][open], .goal-more[open]").forEach((menu) => { if (!target || !menu.contains(target)) menu.open = false; });
+    workspace.querySelectorAll<HTMLDetailsElement>("[data-record-menu][open], .goal-more[open]").forEach((menu) => { if (!target || !menu.contains(target)) menu.open = false; });
   }, { signal: lifecycle.signal });
-  documentPane.addEventListener("click", onClick, { signal: lifecycle.signal });
-  documentPane.addEventListener("change", onChange, { signal: lifecycle.signal });
+  workspace.addEventListener("click", onClick, { signal: lifecycle.signal });
+  documentPane.addEventListener("change", event => {
+    const target = elementOf(event);
+    if (target?.matches("[data-goal-option]")) {
+      root()?.querySelector("[data-event-form=decision]")?.removeAttribute("data-user-choice");
+      return;
+    }
+    onChange(event);
+  }, { signal: lifecycle.signal });
   documentPane.addEventListener("input", (event) => submission[0](elementOf(event)?.closest<HTMLElement>("[data-event-form]")), { signal: lifecycle.signal });
   documentPane.addEventListener("submit", onSubmit, { signal: lifecycle.signal });
-  documentPane.addEventListener("keydown", onKeydown, { signal: lifecycle.signal });
+  workspace.addEventListener("keydown", onKeydown, { signal: lifecycle.signal });
   documentPane.addEventListener("toggle", (event) => {
     const target = elementOf(event);
     if (target instanceof HTMLDetailsElement && target.matches("[data-goal-info]") && target.closest("[data-goal-event-document]") === root()) reading.infoOpen = target.open;
@@ -435,7 +487,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
         clearFocusTarget();
       }
       const info = article?.querySelector<HTMLDetailsElement>("[data-goal-info]");
-      if (info && !info.dataset.initialized) { info.open = restoreForGoal?.infoOpen ?? reading.infoOpen ?? !narrow(); info.dataset.initialized = "true"; }
+      if (info && !info.dataset.initialized) { info.open = true; info.dataset.initialized = "true"; }
       if (restoreForGoal?.item) reading.item = restoreForGoal.item;
       if (restoreForGoal?.filter) reading.filter = restoreForGoal.filter;
       if (restoreForGoal?.reader) reading.reader = restoreForGoal.reader;
@@ -444,7 +496,10 @@ export function eventDocumentClient(host: EventDocumentHost) {
       timelineItems().forEach((node) => applyLaneFilter(node, reading.filter || "all"));
       if (reading.item) timelineItems().forEach((node) => node.setAttribute("aria-current", String(node.dataset.timelineItem === reading.item)));
       if (reading.form) showForm(reading.form, reading.typeId);
-      else if (reading.reader) showForm(reading.reader);
+      else if (reading.reader) {
+        const tab = restoreForGoal?.inline ? article?.querySelector<HTMLElement>('[data-goal-tab="' + CSS.escape(reading.reader) + '"]') : null;
+        showForm(reading.reader, undefined, tab ?? undefined);
+      }
       else if (reading.item) void locateHistory(reading.item);
     },
   };

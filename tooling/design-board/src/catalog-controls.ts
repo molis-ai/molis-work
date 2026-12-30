@@ -26,13 +26,17 @@ export function buttonSection(say: CatalogSay = resolveCatalogSay()): string {
     </div>`);
 }
 
-export function fieldSection(say: CatalogSay = resolveCatalogSay()): string {
-  const input = renderField({
+function goalNameField(say: CatalogSay): string {
+  return renderField({
     label: say("workbench.catalog-board.ds.ctrl-goal-name"),
     required: true,
     hint: say("workbench.catalog-board.ds.ctrl-goal-hint"),
     control: renderInput({ name: "catalog-title", placeholder: say("workbench.catalog-board.ds.ctrl-goal-placeholder"), required: true }),
   });
+}
+
+export function fieldSection(say: CatalogSay = resolveCatalogSay()): string {
+  const input = goalNameField(say);
   const invalid = renderField({
     label: say("workbench.catalog-board.ds.ctrl-invalid-label"),
     error: say("workbench.catalog-board.ds.ctrl-invalid-error"),
@@ -105,12 +109,7 @@ export function advancedFieldSection(say: CatalogSay = resolveCatalogSay()): str
 export function formSection(say: CatalogSay = resolveCatalogSay()): string {
   const primary = renderButton({ label: say("common.control.save"), variant: "primary" });
   const secondary = renderButton({ label: say("common.control.cancel"), variant: "secondary" });
-  const input = renderField({
-    label: say("workbench.catalog-board.ds.ctrl-goal-name"),
-    required: true,
-    hint: say("workbench.catalog-board.ds.ctrl-goal-hint"),
-    control: renderInput({ name: "catalog-title", placeholder: say("workbench.catalog-board.ds.ctrl-goal-placeholder"), required: true }),
-  });
+  const input = goalNameField(say);
   const form = renderForm({
     header: `<div><h2>${escapeHtml(say("workbench.catalog-board.ds.ctrl-form-title"))}</h2><p>${escapeHtml(say("workbench.catalog-board.ds.ctrl-form-subtitle"))}</p></div>`,
     body: input,
@@ -225,12 +224,7 @@ export function overlaySection(say: CatalogSay = resolveCatalogSay()): string {
   const secondary = renderButton({ label: say("common.control.cancel"), variant: "secondary" });
   const danger = renderButton({ label: say("workbench.catalog-board.ds.ctrl-delete"), variant: "danger" });
   const closeLabel = say("common.control.close");
-  const input = renderField({
-    label: say("workbench.catalog-board.ds.ctrl-goal-name"),
-    required: true,
-    hint: say("workbench.catalog-board.ds.ctrl-goal-hint"),
-    control: renderInput({ name: "catalog-title", placeholder: say("workbench.catalog-board.ds.ctrl-goal-placeholder"), required: true }),
-  });
+  const input = goalNameField(say);
   const sheet = renderSheet({
     labelledBy: "catalog-sheet-title",
     title: say("workbench.catalog-board.ds.ctrl-sheet-title"),

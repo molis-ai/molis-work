@@ -37,7 +37,7 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
   const { risk } = await action.invoke(riskActions.create, { title: "北门临时封路", statement: "周五下午北门无法通车。", impact: "high", likelihood: "medium" });
   const subject = { kind: "risk", id: risk.risk_id };
   await action.invoke(workBriefActions.save, { request_id: "first", draft: { claims: [{ text: "原计划从北门进场。" }] } });
-  const { version } = await action.invoke(workBriefActions.save, { request_id: "second", draft: {
+  const { version, brief } = await action.invoke(workBriefActions.save, { request_id: "second", draft: {
     claims: [
       { text: "北门周五下午封路，餐车进场要改走东门。", cites: [subject] },
       { text: "已经有 26 家摊主确认参加，另有 3 家在等用电安排。" },
@@ -55,7 +55,7 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     const client = { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const frame = await pluginFrameBrowser(t, client, WORK_BRIEF_PLUGIN_ID);
-    const projectPath = `/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`;
+    const projectPath = `/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}&openItem=${encodeURIComponent(brief.brief_id)}`;
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(projectPath) });
     const toggle = ".mw-reading-index__toggle", list = ".mw-reading-index__list";
     const sections = () => frame.evaluate(`[...document.querySelectorAll('${list} button')].map(node => node.textContent)`);
@@ -179,6 +179,9 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
     await page.click("[data-bar-menu=plugins]");
     await page.click(`[data-plugin-strip] [data-plugin-id="${WORK_BRIEF_PLUGIN_ID}"]`);
+    // It opens on the scheduled issues; the main brief is one press from there.
+    await frame.waitFor("document.querySelector('.wi-first')?.checkVisibility()");
+    await frame.click("[data-wb-act=main]");
     await frame.waitFor("document.querySelector('[data-wb-slot=changed]')");
     assert.equal(await page.evaluate("!!document.querySelector('[data-work-brief-body]')"), false);
     assert.equal(await frame.evaluate("document.querySelector('.wb-claim__text').firstChild.textContent"), text);
@@ -271,6 +274,9 @@ test("a refresh that lands during a press or under open Help keeps the Work Brie
     await page.command("Page.navigate", { url: `${home.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`)}` });
     const help = "header button[aria-controls]", dialog = "document.querySelector('[role=dialog]')";
     const escape = async () => { for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); };
+    await frame.waitFor("document.querySelector('[data-wb-act=main]')?.checkVisibility()");
+    await frame.click("[data-wb-act=main]");
+    await frame.waitFor("document.querySelector('.wb-frame')");
     // Saving the very first version replaces the empty state while Help owns focus.
     await frame.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
     await frame.click(help);

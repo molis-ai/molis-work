@@ -556,13 +556,13 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   assert.deepEqual(shown, ["latest"]);
 });
 
-test("the subtask record submits Work and SDK decisions against the original child and binding", async () => {
+test("the subtask record submits decisions on a part and on a helper one way, each against exactly the round the person had in front of them", async () => {
   class Trigger {}
   const focus = new Trigger(), document = new EventTarget();
-  const decisions: unknown[] = [], steps: unknown[] = [];
+  const decisions: unknown[] = [];
   let opened: { reviews: unknown; focus: unknown; signal: AbortSignal; work_id: string; parent_run_id?: string; child_id?: string };
   let click: (event: unknown) => void;
-  const actions = { addEventListener(_type: string, fn: typeof click) { click = fn; }, querySelectorAll: () => [] };
+  const actions = { ariaBusy: "", addEventListener(_type: string, fn: typeof click) { click = fn; }, querySelectorAll: () => [] };
   Object.assign(document, {
     documentElement: {}, activeElement: focus, querySelector: () => ({ dataset: { loaded: "true" } }),
     createElement: () => ({ dataset: {}, isConnected: true, addEventListener: noop, querySelectorAll: () => [], querySelector: () => actions,
@@ -570,7 +570,7 @@ test("the subtask record submits Work and SDK decisions against the original chi
   });
   document.addEventListener("molis:assistant-subtask-open", event => { opened = (event as CustomEvent).detail; });
   const globals = { document, HTMLElement: Trigger, t, AbortController, CustomEvent, molisWorkAccountTransition: { page: () => noop },
-    window: { molisFollow: () => ({ pin: () => steps.push("latest") }) } };
+    window: {} };
   runInNewContext(pageTextScript("en"), globals);
   const reviews = assistantModule("review", globals).createReview({ kit: {}, bindReviewCode: noop });
   const entry = assistantModule("subtask-entry", globals).createSubtaskEntry({
@@ -582,39 +582,28 @@ test("the subtask record submits Work and SDK decisions against the original chi
   assert.equal(opened!.work_id, "child-work");
   const lifetime = { visible: true, alive: true, signal: opened!.signal, own: noop };
   let refreshes = 0;
-  const { assistantSubtaskReviews } = assistantModule("../assistant-subtasks", globals);
-  const panel = assistantSubtaskReviews({
-    mountPluginClient: () => lifetime, work: opened!.reviews, refresh: () => ++refreshes,
-    api: async (path: string, body: unknown) => { decisions.push(structuredClone([path, body])); },
-    sdkPath: (target: string) => "/sdk/" + target,
-    reviews: (host: { route(path: string): string; decide(input: unknown, signal: AbortSignal): Promise<void> }) => {
-      assert.equal(host.route("/read"), "/projects/p/read");
-      return async () => { await host.decide({ review_id: "sdk-review", decision: "reject", version: "v2" }, lifetime.signal); steps.push("read"); };
-    },
-  });
-  const root = { replaceChildren: noop }, binding = { run: { run_id: "work-run" } };
-  const view = { target: opened!.work_id, binding: JSON.stringify(binding) };
-  const [detail] = panel.rememberWork(view.target, view.binding, {
-    work: { work_id: view.target },
-    reviews: [{ review_id: "work-review", run_id: "work-run", version: "v1", decisions: ["approve"], html: "<div></div>" }],
-  });
-  assert.equal(panel.mount(root, { ...view, binding: "changed" }, detail), undefined);
-  panel.mount(root, view, detail);
-  const press = { isTrusted: true, target: { closest: (selector: string) => selector === "[data-assistant-decision]" ? { dataset: { assistantDecision: "approve" } } : null } };
-  click!(press);
-  click!(press);
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.equal(refreshes, 1);
+  const { assistantSubtaskReviews, subtaskTarget } = assistantModule("../assistant-subtasks", globals);
+  const panel = assistantSubtaskReviews({ mountPluginClient: () => lifetime, work: opened!.reviews, refresh: () => ++refreshes,
+    api: async (path: string, body: unknown) => { decisions.push(structuredClone([path, body])); } });
+  const root = { replaceChildren: noop }, press = { isTrusted: true, target: { closest: (selector: string) => selector === "[data-assistant-decision]" ? { dataset: { assistantDecision: "approve" } } : null } };
+  const card = (review_id: string, run_id: string) => ({ review_id, run_id, version: "v1", decisions: ["approve"], html: "<div></div>" });
   await entry.openSubtask("parent", "parent-run", "agent");
   assert.deepEqual([opened!.work_id, opened!.parent_run_id, opened!.child_id], ["parent", "parent-run", "agent"]);
-  const childRun = { run_id: "agent-run", session_id: "original" };
-  const [sdkDetail] = panel.rememberSdk(opened!.child_id, { project_id: "p" }, { child: { child_run: childRun } }, true);
-  panel.mount(root, { target: "agent", binding: JSON.stringify(childRun) }, sdkDetail).update();
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(steps, ["read", "latest"], "the conversation follows its card once the card has been read");
+  // A part and a helper: the same card, decided the same way.
+  const part = { work_id: "child-work", run: { session_id: "s", run_id: "work-run" } }, helper = { session_id: "original", run_id: "agent-run" };
+  for (const [target, child_run, more] of [[subtaskTarget("child-work"), part.run, { part: { binding: part, work: { work_id: "child-work" } } }], [subtaskTarget("parent", "parent-run", "agent"), helper, {}]] as const) {
+    const view = { target, binding: JSON.stringify(child_run) }, [detail] = panel.remember(target, view.binding, { project_id: "p", reviews: [card("review-" + child_run.run_id, child_run.run_id)], ...more });
+    assert.equal(panel.mount(root, { ...view, binding: "changed" }, detail), undefined);
+    actions.ariaBusy = "";
+    panel.mount(root, view, detail).update();
+    click!(press);
+    click!(press);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  assert.equal(refreshes, 2);
   assert.deepEqual(decisions, [
-    ["/works/child-work/reviews/work-review", { decision: "approve", version: "v1", subtask: binding }],
-    ["/sdk/agent/reviews/sdk-review", { review_id: "sdk-review", decision: "reject", version: "v2", child_run: childRun }],
+    ["/works/child-work/subtasks/part/reviews/review-work-run", { decision: "approve", version: "v1", child_run: part.run, part }],
+    [`/works/parent/subtasks/${encodeURIComponent('["parent-run","agent"]')}/reviews/review-agent-run`, { decision: "approve", version: "v1", child_run: helper }],
   ]);
   entry.closeSubtask();
   assert.equal(opened!.signal.aborted, true);

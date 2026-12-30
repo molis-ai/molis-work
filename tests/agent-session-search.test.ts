@@ -44,7 +44,7 @@ test("what the person wrote and what the AI answered are found, apart; what the 
   const { passages, unread, stopped } = await c.find("幕布", [first, second]);
   assert.deepEqual(passages, [
     { conversation: first.session_id, session_id: first.session_id, run_id: run.run_id, who: "person", input: { kind: "original", input_id: "in-1" }, at: AT, text: "幕布怎么选" },
-    { conversation: first.session_id, session_id: first.session_id, run_id: run.run_id, who: "ai", at: passages[1]!.at, text: "幕布用白色的。" }]);
+    { conversation: first.session_id, session_id: first.session_id, run_id: run.run_id, who: "ai", input: { kind: "original", input_id: "in-1" }, at: passages[1]!.at, text: "幕布用白色的。" }]);
   assert.deepEqual([unread, stopped], [[], false]);
   assert.deepEqual((await c.find("平台说明", [first, second])).passages, []);
   assert.deepEqual((await c.find("PROJECTOR", [first, second])).said, [["person", "第二段：projector 放哪"], ["ai", "Projector 放在南墙。"], ["ai", "Projector 放在南墙。"]], "letter case apart; nobody said what a page wrote");

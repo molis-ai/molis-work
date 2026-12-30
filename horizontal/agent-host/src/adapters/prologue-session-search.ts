@@ -43,7 +43,10 @@ export function sessionSearchPort({ runtime, index }: { readonly runtime: Runtim
       if (!from || from.branched.has(hit.run.id)) continue;
       const attempt = from.index.attempts.find(one => one.run_id === hit.run.id);
       if (hit.role === "prompt") prompted.set(hit.run.id, { session: hit.session.id, run: hit.run });
-      else if (attempt) found.push({ conversation: from.conversation, session_id: hit.session.id, run_id: hit.run.id, who: "ai", at: attempt.started_at, text: hit.excerpt });
+      else if (attempt) {
+        const asked = originalInputOf(from.index, attempt.original_input?.ref ?? attempt.original_input_ref);
+        found.push({ conversation: from.conversation, session_id: hit.session.id, run_id: hit.run.id, who: "ai", ...(asked?.written_by === "person" ? { input: { kind: "original" as const, input_id: asked.ref.input_id } } : {}), at: attempt.started_at, text: hit.excerpt });
+      }
     }
     const taken = new Set<string>();
     for (const { session, run } of prompted.values()) {

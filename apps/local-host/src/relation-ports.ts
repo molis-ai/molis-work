@@ -9,6 +9,20 @@ import type { HostObservation } from "./observation-host.js";
 
 const RUNTIME = "prologue";
 
+/**
+ * Which object a plugin's conversation is, by the plugin. One that carries work on says so by its own declaration. Where the platform answers for one
+ * that only takes work, the conversation goes by its session.
+ */
+export function conversationKinds(manifests: readonly PluginManifest[]): ReadonlyMap<string, { readonly kind: string; readonly by_session: boolean }> {
+  const kindOf = new Map<string, { readonly kind: string; readonly by_session: boolean }>();
+  for (const { plugin_uuid, actions = [], agent } of manifests) {
+    const kind = actions.find(({ action }) => workExecutorRoleOf(action) === "session.open")?.action.subject_kinds[0];
+    if (kind !== undefined) kindOf.set(plugin_uuid, { kind, by_session: false });
+    else if (agent?.conversation?.takes_work) kindOf.set(plugin_uuid, { kind: takenWorkKind(plugin_uuid), by_session: true });
+  }
+  return kindOf;
+}
+
 /** What finding relations between matters asks of the Host (122-3): the work records, whose conversation a session is, and which waits for which. */
 export function relationPorts(host: {
   readonly observation?: Pick<HostObservation, "layer">;
@@ -21,14 +35,7 @@ export function relationPorts(host: {
   return {
     touches: async (caller, since, about) => await host.observation?.layer.objectTouches(caller, since, about) ?? { touches: [], missing: [{ code: "lost" }] },
     async conversations(caller, sessions) {
-      // A plugin that carries work on says by its own declaration which of its objects is a conversation. Where the platform answers for one that only
-      // takes work, the conversation goes by its session.
-      const kindOf = new Map<string, { readonly kind: string; readonly by_session: boolean }>();
-      for (const { plugin_uuid, actions = [], agent } of await host.manifests(caller)) {
-        const kind = actions.find(({ action }) => workExecutorRoleOf(action) === "session.open")?.action.subject_kinds[0];
-        if (kind !== undefined) kindOf.set(plugin_uuid, { kind, by_session: false });
-        else if (agent?.conversation?.takes_work) kindOf.set(plugin_uuid, { kind: takenWorkKind(plugin_uuid), by_session: true });
-      }
+      const kindOf = conversationKinds(await host.manifests(caller));
       const { agents, adapter } = await runtime() ?? {};
       const placeOf = async (session_id: string): Promise<Omit<RelationPlaces, "session">> => {
         const works = host.works?.(), own = works?.ofSession(caller.actor_id, session_id), work = own ?? works?.carriedIn(caller.actor_id, session_id);

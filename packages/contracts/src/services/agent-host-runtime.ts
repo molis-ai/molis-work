@@ -407,7 +407,7 @@ export interface AgentFoundPassage {
   session_id: string;
   run_id: string;
   who: "person" | "ai";
-  /** Which input of the person's it is, for an owner that keeps some of those back. */
+  /** Which input of the person's it is, or answers, for an owner that keeps some of those back. None where the round was not begun by words of theirs. */
   input?: { kind: "original" | "supplement"; input_id: string };
   /** When the person sent it; for the AI's, when its round began. */
   at: string;

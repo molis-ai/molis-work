@@ -10,7 +10,6 @@ import type {
   MemoryActor, MemoryApproval, MemoryChangeRecord, MemoryConsumer, MemoryLedgerPort, MemorySessionBinding,
   MemorySessionPurgePage, MemorySessionPurgeTarget,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { RankTextCandidates } from "@molis-ai/molis-work-contracts/services/search";
 import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const memoryErrors = defineErrorCodes("memory", {
@@ -91,6 +90,8 @@ export interface MemoryCaller {
   current_scene?: string;
   /** The spaces this call reads: bound by the service for its own reads, or by the Host for a Run's. The person's own calls have none. */
   spaces?: readonly string[];
+  /** What the person kept out of the conversation as this Run began (`AgentRecalledMemory.skipped`). Absent: as they have it now. */
+  skipped?: readonly string[];
   /** What the work it reads for is about: a memory limited to a plugin or an object is read only where that holds. */
   facts?: AgentMemoryCaller["facts"];
   /** Set only here, for a read of the service's own; see `AgentMemoryCaller.screened`. */
@@ -127,7 +128,6 @@ type Candidate = { candidate_id: string } & AgentMemoryMutation;
 export type MemoryFormationInput = Omit<AgentMemoryFormationInput, "slots"> & { slots?: readonly Placed<NonNullable<AgentMemoryFormationInput["slots"]>[number]>[] };
 
 export interface MemoryBackendPort {
-  rank: RankTextCandidates;
   previewSessionPurge?(input: Parameters<NonNullable<AgentMemoryCapability["previewSessionPurge"]>>[0]): Promise<MemorySessionPurgePage>;
   purgeSessionTarget?(input: MemorySessionPurgeTarget & { signal?: AbortSignal }): Promise<void>;
   withCaller(caller: MemoryCaller): MemoryBackendPort;

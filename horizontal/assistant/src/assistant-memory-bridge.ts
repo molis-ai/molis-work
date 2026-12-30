@@ -2,7 +2,7 @@ import { memoryStorePlace, type AgentMemoryTools, type AgentMemoryExecutionContr
 import { findSubjectReader, ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantMemoryChange, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { setTimeout } from "node:timers/promises";
-import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn } from "./assistant-store.js";
+import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn, onAssistantWorkHoldChange } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
@@ -123,7 +123,7 @@ export class AssistantMemoryBridge {
     if (!recipe) return undefined;
     const tools = assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
-      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
+      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {
         // A work deleted meanwhile has spoken nothing more; a store that cannot be read is thrown, not taken for that.
@@ -182,7 +182,10 @@ export class AssistantMemoryBridge {
     facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: AssistantMemoryChange[] }> {
     const memory = this.ports.memory?.();
     if (!memory) return { changes: [] };
-    const caller = this.memoryCaller(null, null, true), changes = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
+    const caller = this.memoryCaller(null, null, true), own = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
+    // What a plugin that carries the work draws from the person's words there names its conversation, not this work.
+    const carried = work.executor.kind === "plugin" ? this.conversationOf(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, since: work.created_at, limit: 20 }) : [];
+    const changes = [...new Map([...own, ...there].map(one => [one.change_id, one])).values()].sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0).slice(0, 20);
     if (!facts.size && !changes.length) return { changes: [] };
     const listed = await memory.list(caller).catch(() => null), items = new Map((listed?.items ?? []).map(item => [item.memory_id, item]));
     for (const round of rounds) {
@@ -466,11 +469,43 @@ export async function assistantWordsFor(home: string, actorId: string, conversat
  * Never waited for inside a memory write: the store takes one at a time, the person's own among them.
  */
 async function messageTaken(home: string, actorId: string, sessionId: string, over: () => boolean): Promise<void> {
-  const held = () => {
-    const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
-    try { const work = assistantWorkForSession(db, actorId, sessionId); return work?.continuation_hold === "input" && !work.archived; } finally { db.close(); }
-  };
-  for (let tries = 0; tries < 200 && !over() && held(); tries++) await setTimeout(50, undefined, { ref: false });
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const held = () => {
+      const work = assistantWorkForSession(db, actorId, sessionId);
+      return work?.continuation_hold === "input" && !work.archived;
+    };
+    if (over() || !held()) return;
+    const file = (db as { location?: () => string | null }).location?.() ?? undefined;
+    await new Promise<void>(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        unwatch?.();
+        clearTimeout(deadline);
+        clearInterval(checkOver);
+        resolve();
+      };
+      const check = () => {
+        if (over() || !held()) done();
+      };
+      const unwatch = file ? onAssistantWorkHoldChange(file, check) : undefined;
+      const deadline = globalThis.setTimeout(done, 10_000);
+      deadline.unref?.();
+      // Poll only `over()` in memory (and re-check SQLite on the single handle at a coarse 500ms cadence for any out-of-process writer).
+      let ticks = 0;
+      const checkOver = globalThis.setInterval(() => {
+        ticks += 1;
+        if (over() || (ticks % 5 === 0 && !held())) done();
+      }, 100);
+      checkOver.unref?.();
+      // Re-check once after subscribing so a change right before subscribing is never missed.
+      check();
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */

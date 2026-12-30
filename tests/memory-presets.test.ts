@@ -122,12 +122,12 @@ test("manual allows personal saving and acceptance while task reads and learning
   assert.equal(learning.formation.extraction.calls, 0);
   assert.equal((await service.learningContext(own)).existing.length, 0);
   // Only the Host-bound person can explicitly bypass task_recall; a worker cannot claim that intent.
-  assert.equal((await service.recall(own, { query: "周报" }, { readMode: "explicit" })).items.length, 0);
-  assert.equal((await service.recall(me, { query: "周报" }, { readMode: "explicit" })).items.length, 2);
+  assert.equal((await service.recall(own, { card_id: "unfiled" }, { readMode: "explicit" })).items.length, 0);
+  assert.equal((await service.recall(me, { card_id: "unfiled" }, { readMode: "explicit" })).items.length, 2);
   service = (await env.reopen()).service;
   assert.equal((await service.history(person, accepted.memory!.memory_id)).revisions.length, 1);
   savePrefs(service, person, "personal", "reviewed"); savePrefs(service, person, "personal", { form: false });
-  assert.equal((await service.recall(own, { query: "周报" })).items.length, 2);
+  assert.equal((await service.recall(own, { card_id: "unfiled" })).items.length, 2);
   assert.equal(prefsOf(service, person, "personal").prefs.enabled, true);
 });
 
@@ -138,19 +138,19 @@ test("manual recall is explicit only at the protected memory HTTP entry and not 
   const actions = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await actions.invoke(memoryActions.write, { spaces: ["*"], text: "周报先写风险" });
   await changeMemoryPrefs(actions, { scope: "personal", preset: "manual" });
-  const task = await actions.invoke(memoryActions.recall, { query: "周报" });
+  const task = await actions.invoke(memoryActions.recall, { card_id: "unfiled" });
   assert.equal(task.state, "off"); assert.equal(task.items.length, 0);
   // A read mode is the preset's, never the caller's: one named in the input is dropped (W1-b), and the recall stays off.
   for (const extra of [{ readMode: "explicit" }, { memory_read_mode: "explicit" }]) {
-    const recalled = await actions.invoke(memoryActions.recall, { query: "周报", ...extra } as never);
+    const recalled = await actions.invoke(memoryActions.recall, { card_id: "unfiled", ...extra } as never);
     assert.deepEqual([recalled.state, recalled.items.length], ["off", 0], JSON.stringify(extra));
   }
   await actions.invoke(memoryActions.saveReader, { scope: "personal", reader: "mcp_clients", allowed: true });
   const mcp = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: "runtime:codex", project_id: null, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:codex" }, permissions: [...MEMORY_PERMISSIONS] }));
-  assert.equal((await mcp.invoke(memoryActions.recall, { query: "周报" })).state, "off");
-  const response = await web.request("/api/memory/recall", { method: "POST", body: { query: "周报" } });
+  assert.equal((await mcp.invoke(memoryActions.recall, { card_id: "unfiled" })).state, "off");
+  const response = await web.request("/api/memory/recall", { method: "POST", body: { card_id: "unfiled" } });
   assert.equal(response.status, 200); assert.equal((await response.json()).items[0].text, "周报先写风险");
-  const untrusted = await web.request("/api/memory/recall", { method: "POST", authorized: false, body: { query: "周报" } });
+  const untrusted = await web.request("/api/memory/recall", { method: "POST", authorized: false, body: { card_id: "unfiled" } });
   assert.equal(untrusted.ok, false);
 });
 
@@ -167,7 +167,7 @@ test("disabled task reads do no backend scan and a closing switch rejects an in-
   let release!: () => void, entered!: () => void;
   const ready = new Promise<void>(done => { entered = done; }), blocked = new Promise<void>(done => { release = done; });
   const waiting = new MemoryService({ access: openAccess, ledger, backend: observeMemoryBackend(backend, bound => ({ ...bound, list: async (...args) => { const rows = await bound.list(...args); entered(); await blocked; return rows; } })) });
-  const pending = waiting.recall(own, { query: "周报" });
+  const pending = waiting.recall(own, { card_id: "unfiled" });
   await ready; savePrefs(service, person, "personal", "off"); release();
   await assert.rejects(pending, { code: "memory.forbidden", text_key: "workbench.memory.error.access-changed" });
 });
@@ -178,13 +178,13 @@ test("a Character's memory is under its project's switches, which survive restar
   const character = { ...person, character: { id: "writer", title: "写作顾问" } }, carrying = { ...character, person: false };
   const held = (await service.write(character, { for_character: true, text: "周报先写决定" })).memory!;
   assert.deepEqual([held.character_id, held.spaces], ["writer", [projectId]]);
-  assert.equal((await service.recall(carrying, { query: "周报" })).items.length, 1);
+  assert.equal((await service.recall(carrying, { card_id: "unfiled" })).items.length, 1);
   const saved = savePrefs(service, character, "project", "manual");
   assert.equal(saved.project_id, person.project_id); assert.equal(saved.prefs.task_recall, false);
   assert.equal(prefsOf(service, person, "project").prefs.task_recall, false);
   ({ service } = await env.reopen());
   assert.equal(prefsOf(service, character, "project").prefs.task_recall, false);
-  assert.equal((await service.recall(carrying, { query: "周报" })).items.length, 0);
+  assert.equal((await service.recall(carrying, { card_id: "unfiled" })).items.length, 0);
   savePrefs(service, character, "project", "off");
   const memories = await service.list(person, { spaces: [projectId] });
   assert.deepEqual(memories.items.map(item => item.memory_id), [held.memory_id]);
@@ -209,7 +209,7 @@ test("off preserves removal undo and prevents upkeep from changing disabled scop
   savePrefs(service, person, "personal", "off"); savePrefs(service, person, "project", "off");
   const before = await backend.list();
   const report = await service.upkeep(person, { objectState: async () => { throw new Error("closed scope must not be inspected"); } });
-  assert.deepEqual([report.expired, report.unused, report.merged, report.basis_gone, report.resumed], [0, 0, 0, 0, 0]);
+  assert.deepEqual([report.expired, report.merged, report.basis_gone, report.resumed], [0, 0, 0, 0]);
   assert.deepEqual(await backend.list(), before);
   await service.undo(person, auto.change_id);
   assert.equal((await backend.list()).length, 0);

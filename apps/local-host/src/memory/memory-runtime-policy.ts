@@ -10,7 +10,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
+import { formationAllowed, MEMORY_ALWAYS, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
@@ -35,6 +35,8 @@ export interface MemoryRuntimePolicyOwner {
   cards(caller: Reader): { access(memoryId: string): MemoryCardAccess; inFull: boolean };
   /** Where a memory is used and of what kind, as the log last recorded it; nothing for one it does not know. The store's question names a memory and says nothing of it. */
   lastKnown(memoryId: string): { spaces: readonly string[]; kind?: string };
+  /** 本次对话不用: what the person keeps out of this conversation, asked for each decision. */
+  skipped(actorId: string, sessionId: string): readonly string[];
   /** Whether a started Session clear planned these exact entries; see `MemorySessionClear.authorizePurge`. */
   authorizeSessionPurge?(caller: AgentMemoryCaller, request: MemorySessionPurgeRequest): boolean;
   projectExists(projectId: string): Promise<boolean | null>;
@@ -56,8 +58,7 @@ const KINDS = ["preference", "convention", "fact", "experience", "habit", "proje
 const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 /**
- * A card is given whole, however many a round opens (MR-26): what one round carries is bounded by its model's window alone (a tenth of it, the directory of cards included: `memoryTokens`), and
- * what a recall by words brings by its own rule (`mostRecalled`).
+ * A card is given whole, however many a round opens (MR-26): what one round carries is bounded by its model's window alone (a tenth of it, the directory of cards included: `memoryTokens`).
  */
 const UNBOUNDED = { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER, maxItems: Number.MAX_SAFE_INTEGER, maxChars: Number.MAX_SAFE_INTEGER, budgetTokens: Number.MAX_SAFE_INTEGER };
 
@@ -70,7 +71,7 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
       lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
-      extra: [MEMORY_MAY_CHANGE],
+      extra: [MEMORY_MAY_CHANGE, MEMORY_ALWAYS],
     },
     // The runtime takes the narrower of the two, and gives a whole round no more than this one.
     budgets: UNBOUNDED,
@@ -162,8 +163,11 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   if (operation === "read") {
     const cards = state.owner.cards(readerOf(caller)), named = request.refs ?? [];
     if (!boundStill(caller, state)) return named.length ? withheld : deny;
-    // One on no card open to this reader is not handed over by name either.
+    // One on no card open to this reader is not handed over by name either, nor one the person keeps out of its conversation: the runtime
+    // goes on carrying what an earlier round of it was given, and asks here before each request. A round goes by what was kept out as it began:
+    // refused one of those it carries it would drop all of them, in the middle of its work.
     if (named.some(ref => cards.access(ref.id) === "none")) return withheld;
+    if (named.length && caller.session_id) { const out = caller.skipped ?? state.owner.skipped(caller.actor_id, caller.session_id); if (named.some(ref => out.includes(ref.id))) return withheld; }
     if (!reachesPlugin(caller)) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
     // where what depends on the memory's spaces is checked for each one (the service's own reads); of the ones it names, by the
@@ -225,6 +229,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     if (!state || caller.project_id && !state.deletion && await state.owner.projectExists(caller.project_id) !== true) return undefined;
     return state.owner.alive() ? state : undefined;
   };
+  const withSkips = async (caller: AgentMemoryCaller): Promise<AgentMemoryCaller | undefined> => { const state = await current(caller); return state && { ...caller, skipped: [...state.owner.skipped(caller.actor_id, caller.session_id!)] }; };
   // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
   const initialScenes = scenes();
   const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
@@ -262,11 +267,11 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
         if (owner.install_id !== ASSISTANT_INSTALL_ID) return undefined;
         const caller: AgentMemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id,
           consumer: "assistant", current_scene: "assistant", purpose: "task", session_id: sessionId };
-        return await current(caller) ? caller : undefined;
+        return withSkips(caller);
       }
       const caller: AgentMemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
         consumer: "agent", current_scene: pluginMemoryScene(owner.plugin_id, undefined, owner.project_id, home), purpose: "task", session_id: sessionId };
-      return await current(caller) ? caller : undefined;
+      return withSkips(caller);
     },
   };
 }

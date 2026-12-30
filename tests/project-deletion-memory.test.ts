@@ -23,7 +23,7 @@ async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, be
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   const projects = new Set(["project-gone", "project-kept"]);
   let service!: MemoryService, alive = true;
-  const owner: MemoryRuntimePolicyOwner = { alive: () => alive,
+  const owner: MemoryRuntimePolicyOwner = { skipped: () => [], alive: () => alive,
     authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
     forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },

@@ -142,7 +142,7 @@ export interface PptPage {
   refresh(event: RefreshEvent): Promise<void>;
   listFailed(error: unknown): void;
   // Installed by the editor part.
-  fillEditor(record: Ppt): void;
+  fillEditor(record: Ppt, createdVersion?: number): void;
   closeEditor(): void;
   unsaved(): boolean;
   save(): Promise<Ppt | null>;

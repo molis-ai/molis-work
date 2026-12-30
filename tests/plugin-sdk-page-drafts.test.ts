@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DraftStore, formDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftStore, formDraft, isDraftChanged, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { installTextForTest, t as sdkText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
@@ -338,13 +338,42 @@ test("DraftStore: typing while the kept draft is still being read builds on what
   await store.write("k", "typed on");
   assert.equal(JSON.parse(storage.saved.get("k")!), "typed on");
 
-  // A read that failed leaves the key unknown: the next write reads it again before writing, rather than taking it to hold nothing.
+  // P1-15: a failed read never showed remote content to this window, so writing over a non-empty remote draft throws DraftChanged
+  // instead of silently overwriting it; explicit retry overwrites, empty remote writes succeed, and clear({ force: true }) removes stale drafts.
   const again = new DraftStore(storage);
   storage.read = async () => { throw new Error("Draft unreadable"); };
   await assert.rejects(again.read("k"), /Draft unreadable/);
   storage.read = read;
-  await again.write("k", "after a failed read");
-  assert.equal(JSON.parse(storage.saved.get("k")!), "after a failed read");
+  await assert.rejects(again.write("k", "after a failed read"), (error: unknown) => {
+    assert.equal(isDraftChanged(error), true);
+    assert.equal((error as { code?: unknown }).code, "draft.changed");
+    return true;
+  });
+  assert.equal(JSON.parse(storage.saved.get("k")!), "typed on", "non-empty remote draft is preserved after a failed read");
+  assert.equal(again.state, "failed");
+  assert.equal(again.unsaved, true);
+  // A non-forced clear also leaves another window's draft intact.
+  await again.clear("k");
+  assert.equal(JSON.parse(storage.saved.get("k")!), "typed on");
+  // An explicit post-submit force clear removes the stale draft even when bases is STALE or unread.
+  await again.clear("k", { force: true });
+  assert.equal(storage.saved.has("k"), false);
+  assert.equal(again.state, "ready");
+  // Writing after a failed read onto an empty remote key succeeds cleanly, and retry overwrites when chosen.
+  const freshStore = new DraftStore(storage);
+  storage.read = async () => { throw new Error("Draft unreadable"); };
+  await assert.rejects(freshStore.read("empty"), /Draft unreadable/);
+  await assert.rejects(freshStore.read("occupied"), /Draft unreadable/);
+  storage.read = read;
+  storage.saved.set("occupied", JSON.stringify("other window"));
+  await freshStore.write("empty", "written after failed read");
+  assert.equal(JSON.parse(storage.saved.get("empty")!), "written after failed read");
+  await assert.rejects(freshStore.write("occupied", "mine after failed read"), (error: unknown) => isDraftChanged(error));
+  assert.equal(JSON.parse(storage.saved.get("occupied")!), "other window");
+  await freshStore.retry();
+  assert.equal(JSON.parse(storage.saved.get("occupied")!), "mine after failed read");
+  assert.equal(freshStore.state, "ready");
+  assert.equal(isDraftChanged(new Error("other")), false);
 });
 
 test("DraftStore: two stores on one key, each changing it twice in a row, keep all four changes", async (t) => {
@@ -598,4 +627,52 @@ test("formDraft keeps same-name text controls separately and follows stable ids 
   assert.equal(await back.restore(), true);
   assert.deepEqual(again.fields.map(field => field.value), ["B", "赵一", "A", "周二"]);
   back.stop();
+});
+
+test("P1-15 DraftStore: two rapid edits after failed read preserve cross-window draft and allow post-submit clear({ force: true })", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts();
+  await storage.write("k", JSON.stringify("from-B"));
+
+  let failFirstRead = true;
+  let releaseBring!: () => void;
+  const bringHold = new Promise<void>(resolve => { releaseBring = resolve; });
+  const baseRead = storage.read.bind(storage);
+  let reads = 0;
+  storage.read = async key => {
+    reads += 1;
+    if (failFirstRead) {
+      failFirstRead = false;
+      throw new Error("initial read offline");
+    }
+    if (reads === 2) await bringHold;
+    return baseRead(key);
+  };
+
+  const store = new DraftStore(storage);
+  await assert.rejects(store.read("k"), /initial read offline/);
+
+  // Two rapid edits while #bring is still in flight: both must refuse to overwrite "from-B".
+  store.edit("k", "a");
+  const first = store.entry<string>("k").saved!;
+  store.edit("k", "ab");
+  const second = store.entry<string>("k").saved!;
+  releaseBring();
+  await assert.rejects(first, (err: unknown) => isDraftChanged(err));
+  await assert.rejects(second, (err: unknown) => isDraftChanged(err));
+  assert.equal(storage.saved.get("k"), JSON.stringify("from-B"), "remote draft preserved across rapid edits");
+
+  // Post-submit clear({ force: true }) must still read the current remote value and clear it.
+  await store.clear("k", { force: true });
+  assert.equal(storage.saved.has("k"), false, "force clear removed remote draft after rapid edits");
+
+  // Also verify clear({ force: true }) clears after an ordinary DraftChanged conflict.
+  const winA = new DraftStore(storage), winB = new DraftStore(storage);
+  await winA.write("k2", "v1");
+  await winB.read("k2");
+  await winB.write("k2", "v2-from-B");
+  await assert.rejects(winA.write("k2", "v2-from-A"), (err: unknown) => isDraftChanged(err));
+  assert.equal(storage.saved.get("k2"), JSON.stringify("v2-from-B"));
+  await winA.clear("k2", { force: true });
+  assert.equal(storage.saved.has("k2"), false, "force clear removed remote draft after ordinary DraftChanged");
 });

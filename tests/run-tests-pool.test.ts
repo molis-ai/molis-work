@@ -585,3 +585,26 @@ test("D15 readTestRetryPolicy gives zero retries to S-*.md prose references, pac
   // Ordinary non-security test keeps configured retry budget
   assert.equal(retriesFor("tests/ordinary-non-security-example.test.ts"), 2);
 });
+
+test("P2-14: own-home fixture forwards TMPDIR, MOLIS_WORK_TEST_OUTPUT and MOLIS_WORK_SLOT_DIR when MOLIS_WORK_HOME is unset", () => {
+  const sharedTmp = directory(), output = path.join(directory(), "out");
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: sharedTmp, MOLIS_WORK_TEST_OUTPUT: output };
+  delete env.MOLIS_WORK_HOME;
+  delete env.MOLIS_WORK_SLOT_DIR;
+  const fixturePath = fileURLToPath(new URL("./fixtures/own-home.ts", import.meta.url));
+  const script = `await import(${JSON.stringify(fixturePath)});
+console.log(JSON.stringify({
+  tmpdir: process.env.TMPDIR,
+  home: process.env.MOLIS_WORK_HOME,
+  output: process.env.MOLIS_WORK_TEST_OUTPUT,
+  slotDir: process.env.MOLIS_WORK_SLOT_DIR,
+}));`;
+  const run = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { encoding: "utf8", env, timeout: 30_000 });
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  const parsed = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as { tmpdir: string; home: string; output: string; slotDir: string };
+  assert.ok(parsed.tmpdir && parsed.tmpdir !== sharedTmp, "own-home forwards isolated per-run TMPDIR");
+  assert.equal(path.dirname(parsed.home), parsed.tmpdir, "MOLIS_WORK_HOME lives inside isolated TMPDIR");
+  assert.equal(parsed.output, output, "own-home forwards MOLIS_WORK_TEST_OUTPUT");
+  assert.equal(parsed.slotDir, path.join(realpathSync(sharedTmp), "molis-work-slots"), "own-home forwards shared MOLIS_WORK_SLOT_DIR");
+  assert.equal(existsSync(parsed.tmpdir), false, "isolated TMPDIR is cleaned up on process exit");
+});

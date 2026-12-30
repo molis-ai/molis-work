@@ -310,8 +310,16 @@ test("a presentation opens between its neighbours, remembers the slide, and reli
   const activeInk = `getComputedStyle(${el("[data-shelf-tab][aria-pressed=true]")}).color`;
   const lightInk = await evaluate(activeInk);
   await evaluate('document.documentElement.dataset.resolvedTheme = "dark"');
-  // The buttons animate their color. Check the selected tab after it reaches the new theme's text color.
-  await waitFor(`${activeInk} !== ${JSON.stringify(lightInk)} && ${activeInk} === getComputedStyle(${el(row(deck.item_id))}).color`);
+  // After a theme change the selected view uses the strong accent and file rows keep the reading ink.
+  await waitFor(`(() => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "color:var(--accent-strong);background:var(--ink)";
+    ${el("[data-shelf-tab]")}.parentElement.append(probe);
+    const { color, backgroundColor } = getComputedStyle(probe);
+    probe.remove();
+    return ${activeInk} !== ${JSON.stringify(lightInk)} && ${activeInk} === color
+      && getComputedStyle(${el(row(deck.item_id))}).color === backgroundColor;
+  })()`);
   assert.equal(await evaluate(isInline), true);
   await captureIndex(page, "shelf-inline-touch-dark");
   await press(row(deck.item_id));

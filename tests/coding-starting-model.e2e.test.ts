@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { saveManagedPreferences } from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, saveManagedPreferences } from "@molis-ai/molis-work-service-models";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { CODING_COMPOSER, CODING_MODEL, CODING_SEND } from "./fixtures/coding-composer.js";
@@ -40,8 +40,12 @@ test("while platform credits are on and cannot be used, a new Coding session tak
       });
       catalog.models.upsert({ credential_ref: connection.credential_ref!, provider_id: "own", display_name: "我的", base_url: origin, api_format: "anthropic-messages", models: [{ model_id: "own-model", enabled: true }] });
     }));
-    // Nobody is signed in, so the platform's models cannot be used.
+    // The person turned on platform credits earlier and their session is now gone, so the platform's models cannot be used.
+    const controller = new AbortController();
+    const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: controller.signal, assertCurrent() { controller.signal.throwIfAborted(); }, async accessToken() { controller.signal.throwIfAborted(); return "token"; } };
+    t.after(bindManagedAccount(homeDirectory, { lease, assertCurrent: lease.assertCurrent }));
     saveManagedPreferences(homeDirectory, { active_track: "managed" });
+    controller.abort();
   });
   if (!opened) return;
   const { owner, evaluate, waitFor } = opened, words = "看一下 note.txt";

@@ -1031,7 +1031,7 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
   const calls: { capability_id: string; input: Record<string, any> }[] = [];
   const actions = { discover: async () => views, invoke: async (reference: ActionReference, input: unknown) => {
     calls.push({ capability_id: reference.capability_id, input: input as Record<string, any> });
-    if (reference.capability_id === "memory.recall") return { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }, { kind: "fact", text: "" }], omitted: [], method: "full-text", receipt_id: "r" };
+    if (reference.capability_id === "memory.recall") return { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }, { kind: "fact", text: "" }], omitted: [], receipt_id: "r" };
     if (reference.capability_id === "memory.signals.report") return { state: "counted", count: 1, distinct: 1, candidate_id: null, threshold: { count: 3, distinct: 2 } };
     return { offers: preparePagesFragmentOffers(input as FragmentOffersInput, "pages_document", pages.provider_id) };
   } };
@@ -1042,7 +1042,7 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
   const asked = calls.find(call => call.capability_id === "memory.recall")!.input;
   assert.deepEqual(asked.situation, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object_kind: "pages_document",
     objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1" }] });
-  assert.ok(asked.query.startsWith("风险 我们认为") && asked.limit <= 8 && asked.budget_chars <= 1000);
+  assert.ok(asked.limit <= 8 && asked.budget_chars <= 1000);
   assert.deepEqual(await recallForJudgment(f, views.slice(0, 2), actions.invoke), { state: "ok", items: [] }, "no memory here, nothing recalled");
 
   const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: "memory-c", actor_id: "user", actions: () => actions }); });
@@ -1068,24 +1068,17 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
   } finally { server.close(); }
 });
 
-// User text is passed to memory whole. Bounded signal labels end on a whole character.
+// Bounded signal labels end on a whole character.
 const PAIR = "\u{1F600}"; // U+1F600: two UTF-16 units (a high and a low half), one character
 const fill = (count: number) => "a".repeat(count);
 
-test("RAC-2165 decision 91: memory.recall receives the heading and complete selection, including text past the former limit", async () => {
-  const memory = provider("system.memory", "记忆");
-  const asked: string[] = [];
-  const actions = { discover: async () => [view(memory, "memory.recall")], invoke: async (_reference: ActionReference, input: unknown) => {
-    asked.push((input as { query: string }).query);
-    return { state: "ok", items: [] };
-  } };
-  const queryFor = async (text: string) => {
-    await recallForJudgment(focus({ surroundings: { heading_path: ["标题"] }, targets: [{ kind: "text_range", role: "paragraph", text }] }), await actions.discover(), actions.invoke);
-    return asked.at(-1)!;
-  };
-  for (const selection of [fill(296) + PAIR + "z".repeat(3100), fill(295) + PAIR, fill(10) + "\uD83D"]) {
-    assert.equal(await queryFor(selection), "标题 " + selection);
-  }
+test("what the person selected and where it stands chooses no memory: the same place asks the same, whatever the words", async () => {
+  const memory = provider("system.memory", "记忆"), asked: unknown[] = [];
+  const invoke = async (_reference: ActionReference, input: unknown) => { asked.push(input); return { state: "ok", items: [] }; };
+  for (const [heading, text] of [["标题", "风险写在前面"], ["另一处", fill(296) + PAIR + "z".repeat(3100)]] as const)
+    await recallForJudgment(focus({ surroundings: { heading_path: [heading] }, targets: [{ kind: "text_range", role: "paragraph", text }] }), [view(memory, "memory.recall")], invoke);
+  assert.deepEqual(asked[0], asked[1]);
+  assert.deepEqual(Object.keys(asked[0] as object).sort(), ["budget_chars", "limit", "situation"]);
 });
 
 test("RAC-2166 decision 91: a recalled memory reaches the judgment whole, its kind untouched", async () => {

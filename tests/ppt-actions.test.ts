@@ -1414,3 +1414,91 @@ test("PPT sends the space kept at the end of a deck or slide title once, not aga
   const { title, edited, slides, description } = posts.at(-1)!;
   assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
 });
+
+test("P1-21 PPT: createDeck checks fresh version before data-stage-new, 409 discard-changed clears it, and deleteDeck closes editor even when data-stage-new clears in flight", async t => {
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const deckOf = (id: string, title: string, version: number) => ({
+    id, project_id: "p", title, description: "", color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+    slides: [{ id: `s-${id}`, title: "封面", bullets: [], notes: "", order: 1 }], version,
+    updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
+  });
+  let listDecks = [deckOf("d0", "现有", 1)];
+  let createdDeck = deckOf("d1", "", 1);
+  let freshDeck = deckOf("d1", "", 1);
+  let deleteMode: "409" | "clear-in-flight" = "409";
+  let confirmError: unknown = null;
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const molisWorkRequest = async (url: string, init?: { method?: string }) => {
+    const method = init?.method ?? "GET";
+    const pathname = new URL(url, "http://local").pathname;
+    if (pathname === "/ppt" && method === "POST") {
+      listDecks = [freshDeck, ...listDecks.filter(row => row.id !== freshDeck.id)];
+      return { presentation: createdDeck };
+    }
+    if (pathname === "/ppt" && method === "GET") return { items: listDecks, next_cursor: null, ai_available: true };
+    if (pathname.endsWith("/delete")) {
+      if (deleteMode === "409") throw Object.assign(new Error("discard changed"), { status: 409, code: "ppt.conflict" });
+      root.removeAttribute("data-stage-new");
+      return { deleted: true };
+    }
+    return { presentation: listDecks[0] };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v },
+    setTimeout, clearTimeout,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
+    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path, onRefresh: () => () => {},
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+    actionAvailability: async () => ({ available: true }),
+    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => {
+      confirmError = null;
+      if (run) {
+        try { await run(); }
+        catch (error) { confirmError = error; return false; }
+      }
+      return true;
+    },
+  });
+  await settle();
+
+  const clickNew = async () => {
+    docRoot.querySelector("[data-ppt-new]")!.dispatchEvent(new Event("click", { bubbles: true }));
+    await settle();
+  };
+  const clickDiscard = async () => {
+    docRoot.querySelector("[data-ppt-delete][data-stage-discard-new]")!.dispatchEvent(new Event("click", { bubbles: true }));
+    await settle();
+  };
+
+  // 1. Version advanced during loadList -> data-stage-new stays off.
+  createdDeck = deckOf("d-stale", "", 1);
+  freshDeck = deckOf("d-stale", "别处已改", 2);
+  await clickNew();
+  assert.equal(root.hasAttribute("data-stage-new"), false, "stale version after loadList does not set data-stage-new");
+
+  // 2. Fresh create sets data-stage-new; 409 discard-changed removes data-stage-new.
+  createdDeck = deckOf("d-409", "", 1);
+  freshDeck = deckOf("d-409", "", 1);
+  await clickNew();
+  assert.equal(root.hasAttribute("data-stage-new"), true);
+  deleteMode = "409";
+  await clickDiscard();
+  assert.ok(confirmError);
+  assert.equal(root.hasAttribute("data-stage-new"), false, "409 discard-changed clears data-stage-new");
+
+  // 3. Delete success closes editor even if data-stage-new was cleared in flight.
+  createdDeck = deckOf("d-del", "", 1);
+  freshDeck = deckOf("d-del", "", 1);
+  await clickNew();
+  assert.equal(root.hasAttribute("data-stage-new"), true);
+  deleteMode = "clear-in-flight";
+  await clickDiscard();
+  assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, true, "editor closes on delete success without requiring data-stage-new");
+});

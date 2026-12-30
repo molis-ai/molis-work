@@ -89,11 +89,11 @@ interface ChromeElements {
 function paintBrowserCover(
   els: ChromeElements,
   state: BrowserPageState,
-  say: (text: string, urgent?: boolean) => void,
-): void {
+): string {
   const fault = state.problem;
   const faultText = problemText(fault);
   const blank = !state.url && !state.loading;
+  let spoken = "";
   if (fault && (state.status === "unavailable" || state.status === "stopped" || state.status === "crashed")) {
     els.cover.hidden = false;
     const action =
@@ -110,7 +110,7 @@ function paintBrowserCover(
           : globalThis.t.text("workbench.side-panel-browser.browser-not-running");
     els.coverCopy.innerHTML =
       '<p class="side-browser-cover-title">' + esc(title) + "</p><p>" + esc(faultText) + "</p>" + action;
-    say(faultText, true);
+    spoken = faultText;
   } else if (state.status === "starting") {
     els.cover.hidden = false;
     els.coverCopy.innerHTML =
@@ -140,7 +140,7 @@ function paintBrowserCover(
       (fault.code === "browser.load_failed"
         ? browserButton("reload", globalThis.t.text("workbench.side-panel-browser.refresh"))
         : "");
-    say(faultText, true);
+    spoken = faultText;
   } else if (state.popup_depth > 0) {
     els.strip.hidden = false;
     els.strip.dataset.tone = "popup";
@@ -153,6 +153,7 @@ function paintBrowserCover(
     els.strip.hidden = true;
     els.strip.innerHTML = "";
   }
+  return spoken;
 }
 
 function paintBrowserSheet(
@@ -258,8 +259,7 @@ function paintBrowserSheet(
 function paintBrowserControl(
   els: ChromeElements,
   state: BrowserPageState,
-  say: (text: string, urgent?: boolean) => void,
-): void {
+): string {
   const mode = state.control?.mode || "person",
     activity = state.control?.activity;
   if (mode === "assistant") {
@@ -280,7 +280,7 @@ function paintBrowserControl(
       els.marker.style.top = activity.point.y * scaleY + "px";
       els.marker.hidden = false;
     } else els.marker.hidden = true;
-    say(activity?.summary || working);
+    return activity?.summary || working;
   } else if (mode === "taken-over") {
     els.control.hidden = false;
     els.control.dataset.mode = mode;
@@ -295,6 +295,7 @@ function paintBrowserControl(
     els.control.innerHTML = "";
     els.marker.hidden = true;
   }
+  return "";
 }
 
 /** Address bar, status announcements and controls rendered from the page's current state. */
@@ -319,18 +320,10 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
   };
   const live = root.querySelector<HTMLElement>("[data-browser-live]");
   const seenDownloads = new Set<string>();
-  let announced = "",
-    announcedUrgent = false,
-    alertHeld = false;
+  let lastFault = "",
+    lastControl = "",
+    lastOpened = "";
 
-  const say = (text: string, urgent = false) => {
-    urgent = !!urgent;
-    if (!text || (alertHeld && !urgent) || (text === announced && urgent === announcedUrgent)) return;
-    announced = text;
-    announcedUrgent = urgent;
-    alertHeld = urgent;
-    window.molisAnnounce?.(text, { urgent });
-  };
   const clearError = () => {
     if (!live) return;
     live.innerHTML = "";
@@ -347,7 +340,8 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
       }
       else live.innerHTML = "";
     }
-    say(saved ? `${saved} ${text}` : text, true);
+    const line = saved ? `${saved} ${text}` : text;
+    if (line) window.molisAnnounce?.(line, { urgent: true });
   };
   const inLive = (target: EventTarget | null) =>
     Boolean(
@@ -357,7 +351,6 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     "pointerdown",
     (event) => {
       if (inLive(event.target)) return;
-      alertHeld = false;
       clearError();
     },
     true,
@@ -366,14 +359,17 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     "keydown",
     (event) => {
       if (["Shift", "Control", "Alt", "Meta"].includes(event.key) || inLive(event.target)) return;
-      alertHeld = false;
       clearError();
     },
     true,
   );
 
   const renderSheet = (state: BrowserPageState) => paintBrowserSheet(els, projectId, seenDownloads, state);
-  const renderControl = (state: BrowserPageState) => paintBrowserControl(els, state, say);
+  const renderControl = (state: BrowserPageState) => {
+    const controlLine = paintBrowserControl(els, state);
+    if (controlLine && controlLine !== lastControl) window.molisAnnounce?.(controlLine);
+    lastControl = controlLine;
+  };
   const render = (state: BrowserPageState) => {
     tool("back").disabled = !state.can_go_back;
     tool("forward").disabled = !state.can_go_forward;
@@ -394,11 +390,17 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
         ? globalThis.t.text("workbench.side-panel-browser.named-page", { title: state.title || state.origin })
         : globalThis.t.text("workbench.side-panel-browser.web-page"),
     );
-    paintBrowserCover(els, state, say);
+    const faultLine = paintBrowserCover(els, state);
+    if (faultLine && faultLine !== lastFault) window.molisAnnounce?.(faultLine, { urgent: true });
+    lastFault = faultLine;
     renderSheet(state);
     renderControl(state);
-    if (state.status === "ready" && !state.loading && state.title && !state.problem)
-      say(globalThis.t.text("workbench.side-panel-browser.opened-title", { title: state.title }));
+    const opened =
+      state.status === "ready" && !state.loading && state.title && !state.problem
+        ? globalThis.t.text("workbench.side-panel-browser.opened-title", { title: state.title })
+        : "";
+    if (opened && opened !== lastOpened) window.molisAnnounce?.(opened);
+    if (opened || state.loading || state.problem) lastOpened = opened;
   };
 
   return {
@@ -409,7 +411,6 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     sheet: els.sheet,
     fileInput: els.fileInput,
     tool,
-    say,
     showError,
     render,
     renderSheet,
@@ -506,7 +507,6 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
 export function bindSites(
   sitesBox: HTMLElement,
   current: () => BrowserPageState | null,
-  say: (text: string, urgent?: boolean) => void,
   fail: (error: unknown, fallback?: string) => void,
 ) {
   let sitesRender = 0;
@@ -542,7 +542,7 @@ export function bindSites(
       fail(error, globalThis.t.text("workbench.side-panel-browser.not-saved"));
       return;
     }
-    say(
+    window.molisAnnounce?.(
       enabled
         ? globalThis.t.text("workbench.side-panel-browser.assistant-may-use-side-panel-browser-still-asks")
         : globalThis.t.text("workbench.side-panel-browser.assistant-no-longer-uses-side-panel-browser"),
@@ -565,14 +565,13 @@ interface BrowserReviews {
   approval: HTMLElement;
   visible(): boolean;
   current(): BrowserPageState | null;
-  say(text: string, urgent?: boolean): void;
   fail(error: unknown, fallback?: string, saved?: string): void;
 }
 
 const fieldOf = (row: SurfaceReview, key: string) => (row.request.document.fields || []).find((field) => field.key === key);
 
 /** The browser's approval card: the page's site can be allowed for good, unless this step carries a warning of its own. */
-export function bindBrowserReviews({ routePrefix, approval, visible, current, say, fail }: BrowserReviews) {
+export function bindBrowserReviews({ routePrefix, approval, visible, current, fail }: BrowserReviews) {
   let lastMode: BrowserControlMode = "person",
     lastWork: string | null = null;
   const siteOf = (row: SurfaceReview) => fieldOf(row, "site")?.value || current()?.origin || "";
@@ -595,12 +594,12 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, sa
     watches: true,
     drawn: (row, summary) => {
       approval.dataset.site = siteOf(row);
-      say(
+      window.molisAnnounce?.(
         globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm-what", {
           who: aiName(row.request.plugin_id),
           what: summary,
         }),
-        true,
+        { urgent: true },
       );
     },
     fail,

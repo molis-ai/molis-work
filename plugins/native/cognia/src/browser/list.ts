@@ -7,7 +7,7 @@ import { paintRechecks, readRechecks } from "./recheck.js";
 const uiText = globalThis.t;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const searchQuery = (page: CogniaPage): string => filterValue(page, "search").trim();
-const filtering = (page: CogniaPage): boolean => Boolean(searchQuery(page) || filterValue(page, "domain") || filterValue(page, "source"));
+export const filtering = (page: CogniaPage): boolean => Boolean(searchQuery(page) || filterValue(page, "domain") || filterValue(page, "source"));
 
 /** Text with the first searched word set apart. */
 function marked(text: string, query: string): string {
@@ -46,13 +46,17 @@ export function renderDrafts(page: CogniaPage): void {
 /** What the search box offers for the words in it: an answer out of the chosen domain, or where to get the model it needs. */
 export function renderAskLine(page: CogniaPage): void {
   const slot = q(page, "[data-cognia-ask-slot]"), { state } = page;
-  if (!page.loaded || !searchQuery(page) || !state.materials.length && !filtering(page)) { slot.replaceChildren(); return; }
+  const note = q(page, "[data-cognia-scope]");
+  const visible = page.loaded && Boolean(searchQuery(page));
+  note.hidden = !visible || state.ai_available && !filterValue(page, "source") && !page.modelReady;
+  if (!visible) { slot.replaceChildren(); return; }
   const domain = filterValue(page, "domain");
   const title = !state.ai_available ? uiText.text("cognia.ask.unavailable") : !domain ? uiText.text("cognia.ask.all")
     : domain === UNFILED ? uiText.text("cognia.ask.unfiled") : uiText.text("cognia.ask.domain", { name: domainName(page, domain) });
-  const note = state.ai_available ? uiText.text(page.modelReady ? "cognia.ask.model-ready" : "cognia.ask.hint") : state.ai_unavailable_reason || uiText.text("cognia.model.none");
-  const markup = `<button type="button" class="cognia-ask" data-cognia-action="${state.ai_available ? "query" : "model-settings"}">${icon("sparkles")}<span><strong>${esc(title)}</strong><small>${esc(note)}</small></span>${
-    state.ai_available ? '<kbd class="mw-kbd" aria-hidden="true">' + (MAC ? "⌘↵" : "Ctrl+↵") + "</kbd>" : `<em>${uiText("cognia.model.settings")}</em>`}</button>`;
+  note.textContent = !state.ai_available ? state.ai_unavailable_reason || uiText.text("cognia.model.none")
+    : uiText.text(page.modelReady ? "cognia.ask.model-ready" : "cognia.ask.scope");
+  const markup = renderButton({ icon: "sparkles", label: uiText.text(state.ai_available ? "cognia.ask.short" : "cognia.model.settings"), variant: "secondary",
+    attrs: { "data-cognia-action": state.ai_available ? "query" : "model-settings", title: state.ai_available ? `${title} · ${uiText.text("cognia.ask.hint")} (${MAC ? "⌘" : "Ctrl+"}↵)` : title } });
   // Typing on keeps the same button, so it neither blinks nor loses the press.
   if (slot.dataset.drawn === markup && slot.firstElementChild) return;
   slot.dataset.drawn = markup;
@@ -62,7 +66,7 @@ export function renderAskLine(page: CogniaPage): void {
 function emptyList(page: CogniaPage): string {
   if (!filtering(page)) {
     return `<div class="mw-empty"><span class="mw-empty__mark">${icon("book")}</span><strong>${uiText("cognia.list.empty-title")}</strong><p>${uiText("cognia.list.empty-hint")}</p>
-      ${renderButton({ label: uiText.text("cognia.action.add"), icon: "plus", variant: "secondary", attrs: { "data-cognia-action": "add" } })}</div>`;
+      ${renderButton({ label: uiText.text("cognia.action.import"), icon: "upload", variant: "secondary", attrs: { "data-cognia-action": "import" } })}</div>`;
   }
   const searched = Boolean(searchQuery(page));
   return `<div class="cognia-nothing"><strong>${uiText(searched ? "cognia.list.no-match" : "cognia.list.nothing-here")}</strong>${searched ? `<p>${uiText(page.state.ai_available ? "cognia.list.no-match-hint" : "cognia.list.no-match-words")}</p>` : ""}${
@@ -73,6 +77,7 @@ function drawList(page: CogniaPage): void {
   paintFilters(page);
   const list = q(page, "[data-cognia=directory]"), rows = q(page, "[data-cognia-rows]"), { materials } = page.state, query = filterValue(page, "search"), top = list.scrollTop;
   const focused = rows.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>("[data-cognia-id]")?.dataset.cogniaId : undefined;
+  q(page, "[data-cognia-count]").textContent = materials.length && !page.nextCursor ? uiText.text("cognia.list.count", { count: materials.length }) : "";
   rows.hidden = !materials.length;
   rows.innerHTML = materials.map(material => materialRow(page, material, query)).join("");
   q(page, "[data-cognia-action=more]").hidden = page.nextCursor === null;

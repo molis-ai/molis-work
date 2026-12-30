@@ -52,8 +52,24 @@ function circular(scope: LinkScope, relationId: string, relation: Pick<BareRelat
 }
 
 /** Keeps the person's answer. An order that would make a matter wait for itself in the end is refused. */
-export function writeLink(scope: LinkScope, relation_id: string, relation: BareRelation, first: string | null, now: string, changed: () => void): void {
+export function writeLink(scope: LinkScope, relation_id: string, relation: BareRelation, first: string | null, now: string, changed: () => void, across = false): void {
   homeTransaction(scope.db, () => {
+    if (!across) {
+      const present = new Set((scope.db.prepare("SELECT item_id FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id IN (?, ?)")
+        .all(scope.actorId, scope.projectId, relation.a, relation.b) as Array<{ item_id: string }>).map(row => row.item_id));
+      if (!present.has(relation.a) || !present.has(relation.b)) {
+        throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+      }
+      if (first !== null) {
+        const arranged = scope.db.prepare("SELECT arrangement FROM mainline_arrangements WHERE owner_actor_id = ? AND project_id = ?")
+          .get(scope.actorId, scope.projectId) as { arrangement: string } | undefined;
+        const groups = arranged ? (JSON.parse(arranged.arrangement) as { groups?: Array<{ items: Array<{ item_id: string }> }> }).groups ?? [] : [];
+        const open = new Set(groups.flatMap(group => group.items.map(entry => entry.item_id)));
+        if (!open.has(relation.a) || !open.has(relation.b)) {
+          throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+        }
+      }
+    }
     if (first !== null && circular(scope, relation_id, relation, first)) {
       throw mainlineErrors.relation_circular("The order would make a matter wait for itself", { key: "workbench.mainline.error.relation-circular" });
     }

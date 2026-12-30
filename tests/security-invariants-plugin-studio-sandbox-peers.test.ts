@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { placeOneMore, placeSheet, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { placeOneMore, placeSheet, type StudioImport, StudioImports, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
@@ -13,6 +13,7 @@ import { pluginStudioRoundsFor } from "../apps/local-host/dist/plugin-studio/rou
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person } from "./fixtures/home-sandbox.js";
+import { workbook } from "./fixtures/office-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 
@@ -297,6 +298,50 @@ test("S-studio-sandbox-contained: a table the person corrected and handed over a
   assert.deepEqual([await used(), await outside()], [["120.50", "36.4", "7", "88"], [0, []]], "the earlier one is out, once, and nothing else with it");
 });
 
+test("S-studio-sandbox-contained: a workbook handed over again takes the place of the whole workbook, and one that is changed while another goes in stays out until it is asked for", { timeout: 180_000 }, async t => {
+  const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid, head = ["What", "Amount"];
+  h.speaksFor(build_uuid);
+  const hand = (sheets: Record<string, string[][]>, file_name = "book.xlsx") => h.studio("files.attach", { build_uuid, file_name, data_base64: workbook(sheets).toString("base64") });
+  const place = (sheet: string, more: object = {}, file = "book.xlsx") => h.studio<{ kept: number; also?: { sheet: string; kept: number }[] }>("tables.place", { build_uuid, file, sheet, ...TAKES, ...more }, true);
+  const used = async () => (await h.installed(draft.plugin_uuid, "expenses.list") as { amounts: string[] }).amounts.toSorted(), move = (more: object = {}) => h.studio("tables.move", { build_uuid, ...more });
+  const outside = async () => { const { installed } = await h.studio<{ installed: { tables_waiting: number; tables_replacing: string[] } }>("drafts.get", { build_uuid }); return [installed.tables_waiting, installed.tables_replacing]; };
+  // The wrong sheet, put in by mistake, is taken back by naming it.
+  await hand({ Sum: [head, ["All", "219"]], October: [head, ["Train", "11"]], November: [head, ["Taxi", "120"], ["Dinner", "88"]] });
+  await place("Sum");
+  await place("October", { instead_of: "Sum" });
+  await place("November");
+  await h.install((await h.drafts.package(build_uuid)).bundle);
+  await move();
+  assert.deepEqual(await used(), ["11", "120", "88"]);
+  // One sheet of the new one is put in: the other comes along, and the person is asked once for the file.
+  await hand({ October: [head, ["Train", "12"]], November: [head, ["Taxi", "120"], ["Dinner", "98"]] });
+  assert.deepEqual((await place("November")).also, [{ sheet: "October", given: 2, kept: 1 }]);
+  assert.deepEqual([await used(), await outside()], [["11", "120", "88"], [0, ["book.xlsx"]]]);
+  await move();
+  assert.deepEqual(await used(), ["11", "120", "88"], "none of its sheets goes in beside the earlier ones");
+  await move({ replace: true });
+  assert.deepEqual([await used(), await outside()], [["12", "120", "98"], [0, []]]);
+  // Its sheet goes by another name now, and the other is gone from it.
+  await hand({ Final: [head, ["Taxi", "120"], ["Dinner", "99"]] });
+  await place("Final");
+  assert.deepEqual(await outside(), [0, ["book.xlsx"]]);
+  await move({ replace: true });
+  assert.deepEqual([await used(), await outside()], [["120", "99"], [0, []]]);
+
+  // The team puts a corrected one to use while the person's tables are on their way in: what it took the place of does not go in after all.
+  const csv = async (amount: string) => (await h.studio<{ attachment: { ref: StudioImport["ref"] } }>("files.attach", { build_uuid, file_name: "tips.csv", data_base64: Buffer.from(`What,Amount\nTip,${amount}\n`).toString("base64") })).attachment.ref;
+  await csv("5");
+  await place("tips", {}, "tips.csv");
+  const corrected = await csv("6"), begin = StudioImports.prototype.begin;
+  let once = true;
+  t.mock.method(StudioImports.prototype, "begin", function (this: StudioImports, ...given: Parameters<typeof begin>) {
+    if (once && given[1].file === "tips.csv") { once = false; this.keep(build_uuid, [{ ...TAKES, file: "tips.csv", sheet: "tips", ref: corrected }], () => {}); }
+    return begin.apply(this, given);
+  });
+  await move();
+  assert.deepEqual([once, await used(), await outside()], [false, ["120", "6", "99"], [0, []]]);
+});
+
 test("S-studio-sandbox-contained: before a new version takes the installed one's place, it is tried on data the installed one made, and the installed one's own data stays out of it", { timeout: 180_000 }, async t => {
   const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
   const { attachment } = await h.studio<{ attachment: { ref: object } }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
@@ -325,7 +370,7 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   // Every row is still there and every read answers, but not one of them is seen any more: forgotten in the table it was in, which the handbook has them move.
   const forgotten = await details({ table: "entries" });
   assert.match(forgotten, /read-empty: expenses\.list/);
-  assert.match(forgotten, /write-failed: expenses\.progress answers that 0 entries are kept/);
+  assert.match(forgotten, /write-failed: expenses\.progress answers that nothing is kept/);
   assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
   // Kept in a table of its own, as the handbook says, what is new goes in beside what was there; whoever makes the version is told of either.
   const beside = expenses({ columns: "amount TEXT NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS payers (import_id TEXT NOT NULL, row REAL NOT NULL, paid_by TEXT NOT NULL", read: "amount || COALESCE((SELECT paid_by FROM payers WHERE payers.row = rows.row), '')" });

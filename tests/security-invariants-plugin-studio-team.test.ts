@@ -182,12 +182,17 @@ test("S-studio-sandbox-contained: what the person stops between the assistant's 
   await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
   const waits = async () => openWaits((await world.call<{ waits: AgentCollaborationSessionView | null }>("session.get", { build_uuid })).waits ?? undefined).length;
   assert.equal(await waits(), 1, "its own turn is over, and the page still has something to stop");
-  const calls = world.calls.length, [part] = await world.parts(build_uuid);
+  const calls = world.calls.length, [part] = await world.parts(build_uuid), stopped = async () => (await world.call<{ stopped: boolean }>("session.get", { build_uuid })).stopped;
+  assert.equal(await stopped(), false);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "stop-waiting" } });
   await world.until(async () => (await world.phases(part!.part_id)).every(phase => ["stopped", "cancelled"].includes(phase)));
   await world.until(async () => !await waits());
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual([world.calls.length, done], [calls, 0], "no turn of anybody's follows, and what they stopped is not done");
+  assert.equal(await stopped(), true, "and the page can say so: the assistant's own turn ended well");
+  await world.send(build_uuid, "Go on");
+  await world.until(async () => world.calls.length > calls);
+  assert.equal(await stopped(), false);
 });
 
 test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 60_000 }, async t => {

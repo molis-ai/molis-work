@@ -10,11 +10,13 @@ import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 
 /** A sheet of a file the person gave, by the name they know it by, and the plugin's three actions for it: one takes rows, one says how far it got, one takes all of it out again. */
 export interface StudioTable { readonly file: string; readonly ref: MaterialRef; readonly sheet: string; readonly take: string; readonly progress: string; readonly remove: string }
+/** An import another took the place of, and the actions that know of it. */
+export interface StudioEarlier { readonly import_id: string; readonly progress: string; readonly remove: string }
 /**
- * One that is put to use. `begun`: rows of it were handed to the plugin the person installed; `moved`: all of them were. `replaces`: the imports of
- * the same sheet of an earlier file by this name that are in there, to be taken out before this one goes in.
+ * One that is put to use. `begun`: rows of it were handed to the plugin the person installed; `moved`: all of them were. `before`: what it took the
+ * place of, which a sandbox may still hold; `replaces`: those of them that went into the installed plugin and are taken out as this one goes in.
  */
-export interface StudioImport extends StudioTable { readonly begun?: true; readonly moved?: true; readonly replaces?: readonly string[] }
+export interface StudioImport extends StudioTable { readonly begun?: true; readonly moved?: true; readonly before?: readonly StudioEarlier[]; readonly replaces?: readonly StudioEarlier[] }
 /** `given`: the rows of the sheet that hold anything. `kept`: what the plugin says it made of them. */
 export interface StudioImported { readonly sheet: string; readonly given: number; readonly kept: number }
 
@@ -31,7 +33,7 @@ export class ImportProblem extends Error {
   constructor(readonly reason: "answer" | "incomplete" | "repeats" | "removes" | "fewer", message: string) { super(message); }
 }
 
-async function progressOf(call: Call, { progress }: StudioTable, import_id: string): Promise<Progress> {
+async function progressOf(call: Call, { progress }: Pick<StudioTable, "progress">, import_id: string): Promise<Progress> {
   const answer = await call(progress, { import_id }) as Partial<Progress> | null;
   if (!Number.isInteger(answer?.next_row) || !Number.isInteger(answer?.kept)) {
     throw new ImportProblem("answer", `${progress} must answer { next_row, kept }: the first row not taken yet, counted as in the sheet, and how many entries it keeps of this import`);
@@ -42,15 +44,15 @@ async function progressOf(call: Call, { progress }: StudioTable, import_id: stri
 /** An import no plugin was ever handed: what the plugin answers for it is what it answers for one that is not in it. */
 const NEVER = "0".repeat(32);
 /** Whether the plugin has anything of this import, a cut-off one included. */
-export async function isIn(item: StudioTable, import_id: string, call: Call): Promise<boolean> {
-  const { next_row, kept } = await progressOf(call, item, import_id);
-  return kept > 0 || next_row > (await progressOf(call, item, NEVER)).next_row;
+export async function isIn(earlier: StudioEarlier, call: Call): Promise<boolean> {
+  const { next_row, kept } = await progressOf(call, earlier, earlier.import_id);
+  return kept > 0 || next_row > (await progressOf(call, earlier, NEVER)).next_row;
 }
 /** Takes an import out of the plugin again. One that is not in it is left alone. */
-export async function takeOut(item: StudioTable, import_id: string, call: Call): Promise<void> {
-  if (!await isIn(item, import_id, call)) return;
-  await call(item.remove, { import_id });
-  if (await isIn(item, import_id, call)) throw new ImportProblem("removes", `${item.remove} was to take the import out, and ${item.progress} still answers for it: remove its entries and what is remembered of its rows`);
+export async function takeOut(earlier: StudioEarlier, call: Call): Promise<void> {
+  if (!await isIn(earlier, call)) return;
+  await call(earlier.remove, { import_id: earlier.import_id });
+  if (await isIn(earlier, call)) throw new ImportProblem("removes", `${earlier.remove} was to take the import out, and ${earlier.progress} still answers for it: remove its entries and what is remembered of its rows`);
 }
 
 /**
@@ -78,32 +80,46 @@ export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, cal
     await call(item.take, { import_id, rows: batchFrom(sheet.rows[0]!.row) });
     const again = await progressOf(call, item, import_id);
     if (again.kept !== at.kept || again.next_row !== at.next_row) throw new ImportProblem("repeats", `Handed the same rows twice, the plugin kept ${again.kept} entries where it had ${at.kept}: tell a row it already has by import_id and row`);
-    await takeOut(item, import_id, call);
+    await takeOut({ ...item, import_id }, call);
     at = await hand();
   }
   return { sheet: item.sheet, given: sheet.rows.length, kept: at.kept };
 }
 
-/** One row more, a copy of the sheet's last: whether a plugin that changed still has the `kept` entries it had of the sheet, and can write beside them. */
+/** One row more, a copy of the sheet's last: whether a plugin that changed still has any of the `kept` entries it had of the sheet, and can write beside them. */
 export async function placeOneMore(sheet: StudioTableSheet, item: StudioTable, call: Call, kept = 0): Promise<void> {
   const last = sheet.rows.at(-1);
   if (!last) return;
   const import_id = importIdOf(item), row = last.row + 1, has = await progressOf(call, item, import_id);
-  if (has.kept < kept) throw new ImportProblem("fewer", `${item.progress} answers that ${has.kept} entries are kept of ${item.sheet}, where the installed version kept ${kept}`);
+  if (kept && !has.kept) throw new ImportProblem("fewer", `${item.progress} answers that nothing is kept of ${item.sheet}, where the installed version kept ${kept} entries`);
   await call(item.take, { import_id, rows: [{ ...last, row }] });
   const { next_row } = await progressOf(call, item, import_id);
   if (next_row <= row) throw new ImportProblem("incomplete", `${item.take} was handed row ${row}, and ${item.progress} still answers next_row ${next_row}`);
 }
 
 const sameImport = (a: StudioTable, b: StudioTable): boolean => importIdOf(a) === importIdOf(b) && a.take === b.take && a.progress === b.progress && a.remove === b.remove;
-/** The same table to the person: they hand it over again under its name once they have changed it. */
-const sameTable = (a: StudioTable, b: StudioTable): boolean => a.file === b.file && a.sheet === b.sheet;
+const sameFile = (a: Pick<StudioTable, "ref">, b: Pick<StudioTable, "ref">): boolean => JSON.stringify([a.ref.subject, a.ref.pin]) === JSON.stringify([b.ref.subject, b.ref.pin]);
+/** The sheets put to use of an earlier file by this one's name: handed over again, the file takes the place of the file. */
+export const earlierSheets = (all: readonly StudioImport[], table: Pick<StudioTable, "file" | "ref">): readonly StudioImport[] => all.filter(one => one.file === table.file && !sameFile(one, table));
 
-/** What `item` takes the place of, among all that are put to use: an earlier file by its name, or itself as other actions took it. */
-export const earlierOf = (all: readonly StudioImport[], item: StudioTable): readonly StudioImport[] => all.filter(one => sameTable(one, item) || importIdOf(one) === importIdOf(item));
-function inPlaceOf(all: readonly StudioImport[], item: StudioTable): StudioImport[] {
-  const id = importIdOf(item), earlier = earlierOf(all, item), inside = new Set(earlier.flatMap(one => [...one.replaces ?? [], ...one.begun ? [importIdOf(one)] : []])), begun = inside.delete(id);
-  return [...all.filter(one => !earlier.includes(one)), { ...item, ...(begun ? { begun: true as const } : {}), ...(inside.size ? { replaces: [...inside] } : {}) }];
+/**
+ * All that is put to use once these sheets of one file are, each in the place of the sheet by its name. The first also takes the place of those
+ * the file no longer has, and of `instead`: another of its sheets, which was put in by mistake.
+ */
+export function inPlaceOf(all: readonly StudioImport[], tables: readonly StudioTable[], instead?: string): StudioImport[] {
+  const [first] = tables;
+  if (!first) return [...all];
+  const named = (one: StudioImport) => tables.find(table => table.file === one.file && table.sheet === one.sheet || importIdOf(table) === importIdOf(one));
+  const gone = all.filter(one => !named(one) && one.file === first.file && (!sameFile(one, first) || one.sheet === instead)), here = all.filter(named);
+  return [...all.filter(one => !gone.includes(one) && !here.includes(one)), ...tables.map((table, index): StudioImport => {
+    const own = importIdOf(table), from = [...here.filter(one => named(one) === table), ...index ? [] : gone];
+    if (from.length === 1 && sameImport(from[0]!, table)) return from[0]!;
+    // The sheet by its name is known to the actions that take it now; one that is gone, to those that took it.
+    const gather = (which: (one: StudioImport) => readonly StudioEarlier[]) => [...new Map(from.flatMap(one => which(one).map(earlier => [earlier.import_id, gone.includes(one) ? earlier : { ...earlier, progress: table.progress, remove: table.remove }] as const))).values()];
+    const itself = (one: StudioImport): StudioEarlier => ({ import_id: importIdOf(one), progress: one.progress, remove: one.remove });
+    const before = gather(one => [itself(one), ...one.before ?? []]), inside = gather(one => [...one.begun ? [itself(one)] : [], ...one.replaces ?? []]), others = (list: readonly StudioEarlier[]) => list.filter(({ import_id }) => import_id !== own);
+    return { ...table, ...(others(inside).length < inside.length ? { begun: true as const } : {}), ...(others(before).length ? { before: others(before) } : {}), ...(others(inside).length ? { replaces: others(inside) } : {}) };
+  })];
 }
 
 /** Which tables go into each of the person's drafts, one row per draft, deleted with it. Written once the sandbox saw the import work. */
@@ -115,9 +131,11 @@ export class StudioImports {
     return row ? JSON.parse(row.imports) as StudioImport[] : [];
   }
 
-  /** Written before the first row is handed to the installed plugin: cut off from there on, something of it may be in. */
-  begin(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
-    this.#write(buildUuid, assertCurrent, all => all.map(one => sameImport(one, item) ? { ...one, begun: true } : one));
+  /** Written before the first row is handed to the installed plugin: cut off from there on, something of it may be in. False when it is no longer what is put to use. */
+  begin(buildUuid: string, item: StudioImport, assertCurrent: () => void): boolean {
+    let stands = false;
+    this.#write(buildUuid, assertCurrent, all => all.map(one => { if (!sameImport(one, item)) return one; stands = true; return { ...one, begun: true }; }));
+    return stands;
   }
 
   /** Names what is in the installed plugin now, and nothing before it. One that changed meanwhile is another import, and is not. */
@@ -125,9 +143,9 @@ export class StudioImports {
     this.#write(buildUuid, assertCurrent, all => all.map(({ replaces, ...one }) => sameImport(one, item) ? { ...one, moved: true } : { ...one, ...(replaces ? { replaces } : {}) }));
   }
 
-  /** The same sheet named again is the same import: what takes it now is the latest word. Another file by the same name takes the place of the one before. */
-  keep(buildUuid: string, item: StudioTable, assertCurrent: () => void): void {
-    this.#write(buildUuid, assertCurrent, all => all.some(one => sameImport(one, item)) ? all : inPlaceOf(all, item));
+  /** What takes a sheet now is the latest word, and another file by the same name takes the place of the one before (`inPlaceOf`). */
+  keep(buildUuid: string, tables: readonly StudioTable[], assertCurrent: () => void, instead?: string): void {
+    this.#write(buildUuid, assertCurrent, all => inPlaceOf(all, tables, instead));
   }
 
   #write(buildUuid: string, assertCurrent: () => void, change: (all: StudioImport[]) => StudioImport[]): void {

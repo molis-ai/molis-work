@@ -198,10 +198,10 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     trials: trialConsent(permissions),
     ownWork: ({ plugin_id, ref }, pluginId) => plugin_id === BUILDER_PLUGIN_ID && studioDraftPlugin(home, ref) === pluginId,
     underWay: pluginId => pluginCallUnderWay(home, pluginId),
-    read: async (projectId, provider_id, capability_id) => {
+    read: async (projectId, provider_id, capability_id, signal) => {
       const reference = await resolveProjectInstallReference(source, projectId), { localHost } = source;
       if (!reference || !localHost) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
-      return localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference), { capability_id, provider_id }, {});
+      return localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference, signal), { capability_id, provider_id }, {});
     },
     endTrial: (projectId, record, check) => endTrialInProject(source, projectId, record, check),
     reloadInstalled: async (projectId, pluginId, everywhere) => {

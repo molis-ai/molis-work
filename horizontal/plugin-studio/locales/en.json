@@ -183,7 +183,7 @@
     "plugin-builder.page.update.waits": "The new version is ready but not in use yet.",
     "plugin-builder.page.update.asks-more": "The new version needs a few more things. Have a look before you swap.",
     "plugin-builder.page.update.kept": "The new version didn’t go in: {reason} The current one keeps working.",
-    "plugin-builder.page.update.lost": "The new version didn’t go in, and the one before it couldn’t be put back: {reason}",
+    "plugin-builder.page.update.lost": "The new version didn’t go in. {reason}",
     "plugin-builder.page.update.mend": "Have it fixed",
     "plugin-builder.page.update.mend.said": "The new version didn’t go in: {reason} Change it so that it does, and so that it keeps using what I already put in.",
     "plugin-builder.page.update.swap": "Swap it in",

@@ -99,7 +99,7 @@ export interface PluginInstallPorts {
   /** Whether something of the plugin's is being waited for now: a version nobody pressed for takes its place once nothing is. */
   underWay?(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
   /** One read of an installed plugin as the person makes it in this space (`plugin-trial.ts`). */
-  read?(projectId: string, pluginId: string, capabilityId: string): Promise<unknown>;
+  read?(projectId: string, pluginId: string, capabilityId: string, signal: AbortSignal): Promise<unknown>;
   /** The installation goes on as it is, no longer a trial. */
   endTrial?(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
   /** Starts it again in this project, or with `everywhere` in every open one, so it runs with what it now holds. */
@@ -712,9 +712,9 @@ export class PluginInstallService {
       installedHere: async pluginId => (await ports.installed(who.project_id)).find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled")?.record,
       preview: (bundle, trial) => buildInstallPreview(ports, { bundle: bundle as Record<string, unknown>, trial }, who),
       install: (held, assertOpen, settled) => confirmHeld({ ...ports, installInProject: async (...given) => { await ports.installInProject(...given); await settled(); } }, held, undefined, assertOpen),
-      read: (pluginId, capabilityId) => {
+      read: async (pluginId, capabilityId, signal) => {
         if (!ports.read) throw pluginErrors.state_invalid("Plugin reads are not configured", { key: "common.error.invalid" });
-        return ports.read(who.project_id, pluginId, capabilityId);
+        return ports.read(who.project_id, pluginId, capabilityId, signal);
       },
       installRelease: release => ports.installInProject(who.project_id, release),
       underWay: async pluginId => ports.underWay?.(pluginId),

@@ -231,6 +231,13 @@ export class PluginStudioRounds implements StudioAgentPort {
 
   carries(build_uuid: string): boolean { return this.#bound.has(build_uuid); }
 
+  async stoppedBetween(session_id: string) {
+    await this.ports.ready();
+    const handouts = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards?.handouts;
+    await handouts?.load(session_id);
+    return handouts?.session(session_id)?.rounds.at(-1)?.given_up !== undefined;
+  }
+
   async waits(build_uuid: string, session_id: string) {
     await this.ports.ready();
     const { agentHost } = this.ports, bound = this.#bound.get(build_uuid);

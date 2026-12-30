@@ -18,6 +18,8 @@ export interface StudioFacts {
   readonly waits: AgentCollaborationSessionView | null;
   /** What it waits for goes on only once the person does: Molis Work was closed meanwhile. */
   readonly resting: boolean;
+  /** The person stopped it between two of its turns: the last of them ended well, and what was to follow it did not come. */
+  readonly stopped: boolean;
   readonly plan: StudioPlanState;
   readonly qa: StudioQaState;
   readonly builds: readonly StudioKeptBuild[];
@@ -62,9 +64,9 @@ export const standingPicks = (plan: StudioPlan, { later, rules }: { readonly lat
 /** What was asked of it and QA has not seen hold on the latest build. */
 export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);
 /** The last round ended before its end: with Molis Work, by a failure or by the person. */
-export function cutOff(facts: Pick<StudioFacts, "session" | "resting">, live?: AgentRunView | null): boolean {
+export function cutOff(facts: Pick<StudioFacts, "session" | "resting" | "stopped">, live?: AgentRunView | null): boolean {
   const latest = latestRound(facts, live);
-  return !!facts.session?.recovery || facts.resting || latest !== null && agentRoundOver(latest) && latest.phase !== "completed";
+  return !!facts.session?.recovery || facts.resting || facts.stopped || latest !== null && agentRoundOver(latest) && latest.phase !== "completed";
 }
 
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {

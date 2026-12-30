@@ -159,7 +159,7 @@
     "plugin-builder.page.update.waits": "改好了，还没换上。",
     "plugin-builder.page.update.asks-more": "改好了，这次多要了几样，你看过再换。",
     "plugin-builder.page.update.kept": "新的没换成：{reason} 现在这份照常能用。",
-    "plugin-builder.page.update.lost": "新的没换成，原来那份也没装回来：{reason}",
+    "plugin-builder.page.update.lost": "新的没换成。{reason}",
     "plugin-builder.page.update.mend": "让它改好",
     "plugin-builder.page.update.mend.said": "新的没换成：{reason} 改到能换上，我已经放进去的数据要接着能用。",
     "plugin-builder.page.update.swap": "换上",

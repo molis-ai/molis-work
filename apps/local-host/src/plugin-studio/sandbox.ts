@@ -21,7 +21,7 @@ import { codePackageDefinition, installedLocalePacks } from "../installed-code-d
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
 import { type InstalledRelease, isAvailableInstallState } from "../installed-release.js";
-import { type Holding, holdingOf, openReads, outOfSight } from "../plugin-holdings.js";
+import { openReads, outOfSight, type Shown, shownIn } from "../plugin-holdings.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
@@ -440,8 +440,8 @@ class StudioSandbox implements StudioSandboxPort {
     const running = this.#running.get(sandboxKey(draft)), manifest = running?.definition.manifest;
     if (!running?.plugin || !manifest) return { ok: false, problems: [resetProblem(draft.locale)] };
     const ask = (capability_id: string, input: unknown = {}) => invokeRunningSandbox(running, draft.locale, { capability_id, input }, "tester", signal);
-    const answered = new Map<string, Holding>();
-    for (const id of openReads(installed.packaged.manifest)) { const { ok, output } = await ask(id); if (ok) answered.set(id, holdingOf(output)); }
+    const answered = new Map<string, Shown>(), answers = new Map<string, Shown>();
+    for (const id of openReads(installed.packaged.manifest)) { const { ok, output } = await ask(id); if (ok) answered.set(id, shownIn(output)); }
     const before = running.plugin;
     try { running.plugin = await running.space.replace(before, running.definition); } catch (error) { return problem("start-failed", "workbench.plugin-studio.error.data-left-behind", error); }
     const problems: StudioSandboxProblem[] = [];
@@ -450,13 +450,12 @@ class StudioSandbox implements StudioSandboxPort {
     const theirs = pluginLibraryFile(partitionRoot(this.#home, PERSONAL_SPACE_PROJECT_ID), draft.plugin_uuid);
     for (const detail of new Set([studioSandboxLibraryScope(running.data, draft.plugin_uuid, "").libraryPath(), theirs].flatMap(library => schemaLeftUndone(library, manifest)))) lost("schema-undone", detail);
     // What it no longer offers was taken away on purpose; what it still offers has to answer, and to show what was there.
-    for (const id of openReads(manifest)) {
-      const had = answered.get(id);
-      if (!had) continue;
+    for (const id of openReads(manifest).filter(one => answered.has(one))) {
       const { ok, error, output } = await ask(id);
-      if (!ok) lost("read-failed", `${id}: ${error?.text ?? ""} (${error?.code ?? ""})`);
-      else if (outOfSight(had, holdingOf(output))) lost("read-empty", `${id} answered entries with the installed version and answers none of them now: read them from where they are, or move them in start`);
+      if (ok) answers.set(id, shownIn(output));
+      else lost("read-failed", `${id}: ${error?.text ?? ""} (${error?.code ?? ""})`);
     }
+    for (const id of outOfSight(answered, answers)) lost("read-empty", `${id} answered entries with the installed version and answers none of them now: read them from where they are, or move them in start`);
     const refused = await draft.tables?.oneMore(ask, report.placed ?? []);
     if (refused) lost("write-failed", refused);
     return { ok: problems.length === 0, problems };

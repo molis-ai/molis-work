@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentMemoryCaller, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import {
   reportedPromptTotal, reportedTokenTotal,
@@ -73,8 +73,11 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
   evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
+/** The model a Home learns with where it is not one of its own: an evaluation question's Home has none saved. */
+export const learningModel = homeBinding<HostTextGeneration>("memory-learning-model");
+
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */
-export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }),
+export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => learningModel.get(homeDirectory) ?? hostTextGeneration({ homeDirectory }),
   messageTaken: (caller: AgentMemoryCaller, signal: AbortSignal) => Promise<void> = async () => {}): AgentMemoryExtractor {
   return { async extract(caller, input) {
     const generate = generation();

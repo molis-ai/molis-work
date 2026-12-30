@@ -75,18 +75,6 @@ export function compileSyncTrackingSql(tracking: readonly SyncTrackedTable[], na
   })).join('\n');
 }
 
-/** Existing business rows are seeded only when a new platform journal is first initialized. */
-export function syncTrackingSeedSql(tracking: readonly SyncTrackedTable[], namespace: string): string {
-  quoteName(namespace);
-  return tracking.map(spec => {
-    const row = 'sync_row', parent = 'sync_parent', from = `${quoteName(spec.table)} AS ${row}`;
-    const select = spec.lookup
-      ? `SELECT ${sqlKey(spec.key, parent, namespace)} FROM ${from} JOIN ${quoteName(spec.lookup.table)} AS ${parent} ON ${spec.lookup.match.map(pair => `${parent}.${quoteName(pair.column)}=${row}.${quoteName(pair.rowColumn)}`).join(' AND ')} WHERE ${sqlCondition(spec, row)}`
-      : `SELECT ${sqlKey(spec.key, row, namespace)} FROM ${from} WHERE ${sqlCondition(spec, row)}`;
-    return `INSERT INTO ${quoteName(`${namespace}_replica_changes`)}(key) ${select};${sqlRevisionUpsert(spec, ` FROM ${from}`, row)}`;
-  }).join('\n');
-}
-
 function trackingDenied(): never { throw syncActionError('actions.input_invalid', 'sync.tracking_outside_plugin'); }
 function sectionsDenied(): never { throw syncActionError('actions.input_invalid', 'sync.sections_outside_plugin'); }
 function declarationDenied(): never { throw syncActionError('actions.input_invalid', 'sync.declaration_outside_plugin'); }

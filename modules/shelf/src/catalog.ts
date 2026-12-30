@@ -5,10 +5,10 @@ import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWr
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import {
-  assertJson, canonicalJsonText, isRecord, parseSyncDocumentValue, SYNC_DOCUMENT_MAX_BYTES,
+  assertJson, canonicalJsonText,
   type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction,
 } from "@molis-ai/molis-work-plugin-sdk";
-import { assertNotBusy, CATALOG_VERSION, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
+import { assertNotBusy, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfMaterialPorts, type ShelfPreferenceKey } from "./contract.js";
 import { assertShelfTextBuffer, now, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
 import { jobFailureText, openShelfCopy, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
@@ -38,24 +38,6 @@ function parseLocalShelfCatalog(value: unknown): CatalogFile {
   const { replication: _replication, ...data } = raw;
   return readCurrentCatalog(data);
 }
-
-/** The same path has either a local envelope or a personal-space replication envelope; normal opens still enforce their own space. */
-function parseUpgradeCatalog(value: unknown): CatalogFile {
-  if (!isRecord(value) || value.replication === null) return parseLocalShelfCatalog(value);
-  const { replication, ...data } = value;
-  if (!isRecord(replication) || typeof replication.spaceId !== "string" || !replication.spaceId || Object.hasOwn(replication, "data")) {
-    throw shelfErrors.invalid_file("Invalid synced Shelf catalog", { key: "common.error.invalid" });
-  }
-  return parseSyncDocumentValue({ ...replication, data }, replication.spaceId, readCurrentCatalog).data;
-}
-
-export const SHELF_CATALOG_FILE = {
-  version: CATALOG_VERSION,
-  field: "version" as const,
-  // The physical envelope adds the replication field around the SDK's size-bounded logical document.
-  maximumBytes: SYNC_DOCUMENT_MAX_BYTES + 1024,
-  parse: parseUpgradeCatalog,
-};
 
 /** File authority and the sync CAS protect the same catalog; the expected document is never refreshed for an old edit. */
 function createShelfFilesCatalog(files: PluginOwnerFilesClient, root: string, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void) {

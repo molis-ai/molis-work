@@ -28,7 +28,7 @@ import {
 } from "@molis-ai/molis-work-module-projects";
 import { createContextHistoryReplication, createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { ARTIFACT_PRODUCER, ARTIFACTS_PLUGIN_ID, importArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
-import { ACCEPTANCE_JOURNAL, ACCEPTANCE_SCHEMA_SQL, acceptanceReplica, acceptanceSyncKey } from "@molis-ai/molis-work-module-acceptance";
+import { ACCEPTANCE_JOURNAL, ACCEPTANCE_SCHEMA_SQL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import { createShelfSyncContent, shortcutOutputName } from "@molis-ai/molis-work-module-shelf";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import {
@@ -359,7 +359,7 @@ test("PR-36 P2-30: guidance decide() rolls back cleanly, artifact base64 reports
   initializeReplica(accLedger);
   const subject = { provider_id: GOALS, subject: { kind: "goal", id: "g1" } };
   const accReplica = acceptanceReplica(accDb, "p1", "space-1", () => {});
-  const accKey = acceptanceSyncKey("p1", subject);
+  const accKey = JSON.stringify(["p1", ACCEPTANCE_JOURNAL, subject.provider_id, subject.subject.kind, subject.subject.id]);
   accReplica.receive({
     key: accKey,
     operationId: "op1",

@@ -23,7 +23,8 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { MemoryPluginConsentLedger, parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { MolisWorkLocalHost, runLocalPluginDevelopment } from "@molis-ai/molis-work-app-local-host";
 import {
   createHostPermissions, ensurePreinstalled, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS,

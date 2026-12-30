@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { MAINLINE_HOME_TABLES, createMainlineService } from "@molis-ai/molis-work-service-mainline";
+import { MAINLINE_HOME_TABLES, createItem, holdsBind } from "@molis-ai/molis-work-service-mainline";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
@@ -463,10 +463,10 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
 
   // SLIM-20-L1-held: both placement forms accept the 501st distinct object.
   const seeded = Array.from({ length: 500 }, (_, i) => ({ kind: "note", id: `fixture-${String(i).padStart(3, "0")}` }));
-  const seededMainline = createMainlineService({ homeDirectory: home, declarations: async () => [], now: () => "2000-01-01T00:00:00.000Z" });
+  const seededPorts = { homeDirectory: home, declarations: async () => [], now: () => "2000-01-01T00:00:00.000Z" };
   const seededCaller = executionCaller(LOCAL_PERSON_ACTOR_ID, projectId);
   const destinationTarget = { kind: WORK_ITEM_KIND, id: destination.item_id };
-  for (const subject of seeded) await seededMainline.holdsBind(seededCaller, noteReaderClient, { subject, target: destinationTarget });
+  for (const subject of seeded) await holdsBind(seededCaller, noteReaderClient, seededPorts, { subject, target: destinationTarget });
   const item = { kind: "item", item_id: destination.item_id } as const;
   const target = { kind: WORK_ITEM_KIND, id: destination.item_id };
   const { undo: placedBack, ...placed } = await me.invoke(mainlineActions.place, { task: T1, item });
@@ -685,11 +685,11 @@ test("MLC-16 deleting a project clears every person's mainline rows in that proj
   const counts = () => withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ reader }) => Object.fromEntries(["mainline_items", "mainline_arrangements", "mainline_holds"]
     .map(table => [table, Object.fromEntries((reader.prepare(`SELECT project_id, count(*) AS n FROM ${table} GROUP BY project_id ORDER BY project_id`).all() as { project_id: string; n: number }[])
       .map(row => [row.project_id, row.n]))])));
-  const mainline = createMainlineService({ homeDirectory: home, declarations: async () => [] });
+  const mainlinePorts = { homeDirectory: home, declarations: async () => [] };
   for (const [owner, project] of [["me", "p-gone"], ["someone", "p-gone"], ["me", "p-kept"], ["me", "personal"]] as const) {
     const caller = executionCaller(owner, project);
-    const { item } = await mainline.create(caller, noteReaderClient, { name: `${owner} 在 ${project} 的事项` });
-    await mainline.holdsBind(caller, noteReaderClient, { subject: { kind: "note", id: `${owner}-${project}` }, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
+    const { item } = await createItem(caller, noteReaderClient, mainlinePorts, { name: `${owner} 在 ${project} 的事项` });
+    await holdsBind(caller, noteReaderClient, mainlinePorts, { subject: { kind: "note", id: `${owner}-${project}` }, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
   }
   const before = counts();
   assert.deepEqual(before.mainline_items, { "p-gone": 2, "p-kept": 1, personal: 1 });

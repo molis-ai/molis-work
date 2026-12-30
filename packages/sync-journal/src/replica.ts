@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { SQLInputValue, SQLOutputValue } from 'node:sqlite';
-import { ActionError, defineErrorCodes, platformErrorKind, type ActionErrorText } from '@molis-ai/molis-work-contracts/platform/actions';
-import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { ActionError, platformErrorKind } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { SYNC_ERROR_TEXT_KEYS, syncErrorTextKey, type SyncConflictState, type SyncErrorCode, type SyncEvent, type SyncLocalProtection, type SyncMutation, type SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { canonicalJsonValue, createSyncConflictIndex, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
+import { canonicalJsonValue, createSyncConflictIndex, createSyncErrorFactory, sqliteTableExists, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { rollbackPreservingError, sqliteErrorName } from '@molis-ai/molis-work-storage';
 import { rememberScopedConflictJournal, registerProtectedConflictPages, registerReplicaConflictPage } from './replica-conflict-page.js';
-import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
@@ -15,21 +13,13 @@ export type ReplicaOutputValue=SQLOutputValue;
 export type { ReplicaDatabase };
 export { syncFailureCode };
 
-const errors = defineErrorCodes('sync_journal', SYNC_ERROR_KINDS);
-const shared = {
-  invalid: 'common.error.invalid',
-  forbidden: 'common.error.forbidden',
-  conflict: 'common.error.conflict',
-  too_large: 'common.error.too-large',
-  unavailable: 'common.error.unavailable',
-} as const satisfies Record<(typeof SYNC_ERROR_KINDS)[keyof typeof SYNC_ERROR_KINDS], string>;
-
-export function syncError(kind: SyncFailureReason, reason: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText): ActionError {
-  const code = `sync_${kind}` as const;
-  const key = syncErrorTextKey(reason) ?? shared[SYNC_ERROR_KINDS[code]];
-  return errors[code]('Sync journal operation refused: ' + reason, text ?? { key },
-    { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
-}
+export const syncError = createSyncErrorFactory('sync_journal', {
+  message: reason => 'Sync journal operation refused: ' + reason,
+  text: reason => {
+    const key = syncErrorTextKey(reason);
+    return key ? { key } : undefined;
+  },
+});
 
 export function syncActionError(code: string, reason: SyncErrorCode): ActionError {
   return new ActionError(code, 'Sync validation failed: ' + reason, { details: { reason }, text_key: SYNC_ERROR_TEXT_KEYS[reason] });

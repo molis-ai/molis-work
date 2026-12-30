@@ -19,8 +19,8 @@ import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as re
 export { readAutomatic, stopAutomatic } from "./automatic.js";
 export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, suggestRelation, undoRelation, withdrawRelation } from "./relation-actions.js";
 export { assertStillJoined, matterReader, type JoinedProjects, type MatterProject, type MatterText, type RelationPlaces, type RelationPorts } from "./matter-text.js";
-export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
-  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
+export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
+  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts } from "./items.js";
 
 // The mainline service (specs/work-line §5–§6): discovers a project's event registrants and task providers in the caller's own
 // directory, asks each once and checks every row before a page draws it. Nothing is stored here; every call asks again.

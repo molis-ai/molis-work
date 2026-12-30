@@ -76,7 +76,6 @@ export const taskFields = {
 export const createTaskInput = object(taskFields, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
 export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
-export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;
 
 export const wakeInput = object({ entry_key: text, due_at: text });
 

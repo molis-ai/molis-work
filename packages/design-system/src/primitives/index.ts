@@ -1,7 +1,7 @@
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   cx, escapeHtml, fileKindExtension, icon, renderAttrs, renderBadge, renderButton, renderCheckLine,
-  renderCommandChip, renderCommandPrompt, renderComposer, renderField, renderFileKind, renderInput,
+  renderCommandChip, renderCommandPrompt, renderComposer, renderDialogShell, renderField, renderFileKind, renderInput,
   renderInteractionNextSteps, renderMenu, renderMenuItem, renderPopover, renderPreviewCard,
   renderSheet, renderSpinner, renderStateRing, t, uiTextOrFallback,
   type AttrValue, type MwComposerOptions, type PluginIconName, type StateRingState,
@@ -63,26 +63,19 @@ export function renderDialog(options: {
   attrs?: Record<string, AttrValue>;
   closeLabel?: string;
 }): string {
-  const close = renderButton({
-    variant: "ghost",
-    size: "icon",
-    icon: "x",
-    iconOnly: true,
-    label: options.closeLabel ?? defaultCloseLabel(),
-    className: "mw-dialog__close",
-    attrs: { "data-dialog-close": true },
+  return renderDialogShell({
+    slot: options.alert ? "alert-dialog" : "dialog",
+    dialogClass: cx("mw-dialog", options.alert && "mw-dialog--alert", options.className),
+    shellClass: "mw-dialog__shell",
+    labelledBy: options.labelledBy,
+    title: options.title,
+    description: options.description,
+    body: options.body,
+    footer: options.footer,
+    alwaysRenderFooter: true,
+    attrs: options.attrs,
+    closeLabel: options.closeLabel ?? defaultCloseLabel(),
   });
-  return `<dialog class="${cx("mw-dialog", options.alert && "mw-dialog--alert", options.className)}" data-slot="${
-    options.alert ? "alert-dialog" : "dialog"
-  }" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
-    <form method="dialog" class="mw-form mw-dialog__shell">
-      <header class="mw-form__header"><div><h2 id="${escapeHtml(options.labelledBy)}">${escapeHtml(options.title)}</h2>${
-        options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
-      }</div>${close}</header>
-      <div class="mw-form__body">${options.body}</div>
-      <footer class="mw-form__footer">${options.footer}</footer>
-    </form>
-  </dialog>`;
 }
 
 export function renderAlertDialog(options: Parameters<typeof renderDialog>[0]): string {
@@ -122,24 +115,19 @@ export function renderDrawer(options: {
   attrs?: Record<string, AttrValue>;
   closeLabel?: string;
 }): string {
-  const close = renderButton({
-    variant: "ghost",
-    size: "icon",
-    icon: "x",
-    iconOnly: true,
-    label: options.closeLabel ?? defaultCloseLabel(),
-    className: "mw-dialog__close",
-    attrs: { "data-dialog-close": true },
+  return renderDialogShell({
+    slot: "drawer",
+    dialogClass: cx("mw-drawer", `mw-drawer--${options.side ?? "left"}`, options.className),
+    shellClass: "mw-drawer__shell",
+    bodyClass: "mw-scroll",
+    labelledBy: options.labelledBy,
+    title: options.title,
+    description: options.description,
+    body: options.body,
+    footer: options.footer,
+    attrs: options.attrs,
+    closeLabel: options.closeLabel ?? defaultCloseLabel(),
   });
-  return `<dialog class="${cx("mw-drawer", `mw-drawer--${options.side ?? "left"}`, options.className)}" data-slot="drawer" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
-    <form method="dialog" class="mw-form mw-drawer__shell">
-      <header class="mw-form__header"><div><h2 id="${escapeHtml(options.labelledBy)}">${escapeHtml(options.title)}</h2>${
-        options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
-      }</div>${close}</header>
-      <div class="mw-form__body mw-scroll">${options.body}</div>
-      ${options.footer ? `<footer class="mw-form__footer">${options.footer}</footer>` : ""}
-    </form>
-  </dialog>`;
 }
 
 export function renderContextMenu(options: { items: string; className?: string }): string {

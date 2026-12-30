@@ -11,7 +11,7 @@ import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/art
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,openAssetBlobStore,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {openBaselineHomeSqlite} from '@molis-ai/molis-work-storage';
-import {SYNC_STORE_BASELINE} from '@molis-ai/molis-work-module-sync-replication';
+import {SYNC_STORE_BASELINE} from '@molis-ai/molis-work-module-sync-replication/testing';
 import {createPersonalArtifactRegistration,LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host/testing';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {createHash,randomUUID} from 'node:crypto';

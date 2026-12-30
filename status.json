@@ -1,11 +1,11 @@
 {
-  "revision": "30a0707b9aeccb7e2397b2d281cfbedd05994cb1",
-  "generatedAt": "2026-12-30T02:18:14Z",
+  "revision": "35b9b0dfbde1a6f0b37cedf643d2bcf89406ace5",
+  "generatedAt": "2026-12-30T02:34:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 6,
-    "ready": 2,
+    "active": 3,
+    "next": 5,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,20 +14,19 @@
     "active": [
       "114-2",
       "116-4",
-      "117-4",
-      "122-3"
+      "117-4"
     ],
     "next": [
       "114-4",
       "115-12",
       "116-5",
       "117-5",
-      "118-5",
-      "122-4"
+      "118-5"
     ],
     "ready": [
       "114-3",
-      "115-4"
+      "115-4",
+      "122-4"
     ],
     "design": [],
     "check": [],
@@ -7275,19 +7274,36 @@
       "batch": "122",
       "title": "主线建议和跨项目个人视图",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4661"
       ],
-      "openPrs": [
-        "4661"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4661 lane/122-3-goes-along",
+      "who": "",
+      "note": "①～⑦ 都已合入；⑦ 是 #4657「常一起打开」和本 PR「常一起修改」。真实模型、桌面版、触屏、读屏没走，整项验收归 122-4。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "122-4": {
+      "code": "122-4",
+      "anchor": "batch-122-item-4",
+      "batch": "122",
+      "title": "主线整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8686,27 +8702,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "122-4": {
-      "code": "122-4",
-      "anchor": "batch-122-item-4",
-      "batch": "122",
-      "title": "主线整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 122-3",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "122-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "REL-1-3": {
       "code": "REL-1-3",
       "anchor": "rel-1-item-3",
@@ -8802,7 +8797,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、122-3",
+      "condition": "等 114-4",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8810,8 +8805,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-4",
-        "122-3"
+        "114-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9101,7 +9095,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/30a0707b9aeccb7e2397b2d281cfbedd05994cb1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/35b9b0dfbde1a6f0b37cedf643d2bcf89406ace5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9379,7 +9373,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-4、116-5 等 10 项",
+      "condition": "等 116-4、116-5 等 9 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9395,7 +9389,6 @@
         "117-7",
         "117-8",
         "120-4",
-        "122-3",
         "115-13"
       ],
       "partial": [],
@@ -9501,7 +9494,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 45 项",
+      "condition": "等 57、73-B 等 44 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9550,7 +9543,6 @@
         "120-6",
         "121-4",
         "121-5",
-        "122-3",
         "122-4",
         "126-3",
         "121-4A"
@@ -9952,8 +9944,7 @@
         "SRV-2-A"
       ],
       "partial": [
-        "SRV-3-A",
-        "122-3"
+        "SRV-3-A"
       ],
       "externalPrereqs": []
     },
@@ -10224,10 +10215,6 @@
     {
       "number": 4677,
       "title": "问题记录在右栏就地输入、查找和回看"
-    },
-    {
-      "number": 4678,
-      "title": "编程任务右栏显示完整步骤和执行状态"
     },
     {
       "number": 4679,

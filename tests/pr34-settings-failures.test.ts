@@ -960,7 +960,7 @@ async function projectNames(t: TestContext) {
     section: "projects", runtimes: [],
     diagnostics: { home_directory: "", installation_state: "ready", launchers: [], project_count: 2, version: null, release_directory: null },
     projects: [a, "B"].map((display_name, i) => ({ project_id: i ? "b" : "a", display_name, database_path: "", created_at: "" })),
-  }, { readText: sdkUi.t.text, escapeHtml: sdkUi.escapeHtml, icon: sdkUi.icon });
+  }, { escapeHtml: sdkUi.escapeHtml, icon: sdkUi.icon });
   const panel = (name: string) => `<aside data-project-panel><div class="project-panel-list"><span>${name}</span></div></aside>`;
   doc.body.innerHTML = `<main>${render("A")}</main>${panel("A")}`;
   const main = doc.querySelector("main")!;

@@ -254,7 +254,7 @@ for (const retimed of [true, false]) test("Schedule checks before retrying over 
     await bench.call(scheduleActions.update, { task_id: id, instructions: "只列出尚未确认的事项" });
     return true;
   } });
-  const mine = retimed ? { date: "2027-05-04", time: "09:15" } : { instructions };
+  const mine: Record<string, string> = retimed ? { date: "2027-05-04", time: "09:15" } : { instructions };
   await panel.submit(mine);
   const current = "按项目列出负责人";
   await bench.call(scheduleActions.update, { task_id: id, at, instructions: current });

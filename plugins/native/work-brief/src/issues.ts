@@ -95,8 +95,9 @@ export class IssueWriter {
     const at = entry_key.indexOf(":"), id = entry_key.slice(at + 1);
     if (entry_key.startsWith("ended:")) { const run = this.ports.read(store => store.issues.run(id)); if (run) await this.settle(run, authority); else this.ports.due.cancel(entry_key); return; }
     const rhythm = this.ports.read(store => store.issues.rhythm(id));
-    if (rhythm?.enabled) await this.begin(rhythm, due_at, "due", authority);
+    const run = rhythm?.enabled ? await this.begin(rhythm, due_at, "due", authority) : null;
     this.#keepTimes([id]);
+    if (run) await this.#lookOnce(run, authority);
   }
 
   // ---- Rhythms ---------------------------------------------------------------------------------------------------------------
@@ -178,8 +179,6 @@ export class IssueWriter {
           await this.#letGo(work_id, authority);
           return run;
         }
-        // One that was over before it was waited for will not say so again. Where that cannot be told now, its end is still waited for.
-        await this.settle({ ...run, work_id }, authority).catch(() => undefined);
       } catch (error) {
         authority.signal.throwIfAborted();
         authority.assertCurrent();
@@ -190,13 +189,19 @@ export class IssueWriter {
     } finally { this.#opening.delete(run.run_id); }
   }
 
+  /** One whose conversation was over before that was waited for will not say so again. Where it cannot be told now, its end is still waited for. */
+  async #lookOnce(run: IssueRun, authority: IssueAuthority): Promise<IssueRun> {
+    if (run.work_id) await this.settle(run, authority).catch(() => undefined);
+    return this.ports.read(store => store.issues.run(run.run_id)) ?? run;
+  }
+
   /** Writes one for whoever presses now. Its moment is its own, also right after one that ended at the same instant. */
   async writeNow(rhythm: Rhythm, authority: IssueAuthority): Promise<IssueRun> {
     let at = this.clock();
     while (this.ports.read(store => store.issues.runAt(rhythm.rhythm_id, new Date(at).toISOString()))) at++;
     const run = await this.begin(rhythm, new Date(at).toISOString(), "now", authority);
     if (!run) throw workBriefErrors.conflict("An issue of this rhythm is being written", { key: "work-brief.error.already-writing" });
-    return run;
+    return this.#lookOnce(run, authority);
   }
 
   /** Not written, and why. The Assistant tells how a conversation ended; one that never opened is for Work Brief to tell, except to who pressed for it. */

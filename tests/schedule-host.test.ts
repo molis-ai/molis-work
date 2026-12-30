@@ -113,7 +113,7 @@ test("125-4b C-09 a plugin the project does not enable is refused, never started
 
 test("S-agent-handover C-11 the Host tells from the running call who chooses who makes a task's changes: the person or their Assistant, and nobody behind or beside them", { timeout: 60_000 }, async t => {
   const f = await scheduled(t), OTHER = builtinPluginUuid("risk"), agent = { audience: "agent", permissions: ["schedule:read", "schedule:write"] };
-  const work_id = (await f.web.post<{ work: AssistantWork }>(`/projects/${f.project.project_id}/api/assistant/send`, { text: "你好", request_id: "hello", scope: f.project.project_id })).work.work_id;
+  const work_id = (await f.web.post<{ work: AssistantWork }>(`/projects/${f.project.project_id}/api/assistant/send`, { text: "你好", request_id: "say-hello-1", scope: f.project.project_id })).work.work_id;
   // Nobody takes work in this project, so whoever may choose hears that, and whoever may not hears that first.
   const choose = async (more: object) => {
     try { await f.client.invoke({ ...f.person, ...more } as never, scheduleActions.create, { title: "每晚", instructions: "失败的测试修好", at: new Date(Date.now() + 3_600_000).toISOString(), hand_to: { plugin_id: builtinPluginUuid("coding") } }); return "chosen"; }

@@ -14,7 +14,7 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 const call = (plugin_id = KEEPER, more: object = {}) => ({ actor_id: "web-user", project_id: PROJECT.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin_id }, permissions: ["agent:run"],
   host_plugin: { plugin_id, install_id: "keeper", declaration: { manifest: { name: "Keeper" } } }, beforeEffect: async () => {}, ...more }) as unknown as ActionExecutionContext;
 type Bench = Awaited<ReturnType<typeof bench>>;
-const choose = (b: Bench, hand_to: AssistantScheduledHand | null = { plugin_id: TAKER }, { text = WORDS, line = LINE, by = "person" as "person" | undefined, plugin = KEEPER } = {}) => b.service.scheduled.arrange({ line, text, hand_to }, PROJECT.project_id, call(plugin), by);
+const choose = (b: Bench, hand_to: AssistantScheduledHand | null = { plugin_id: TAKER }, { text = WORDS, line = LINE, by = "person" as "person" | null, plugin = KEEPER } = {}) => b.service.scheduled.arrange({ line, text, hand_to }, PROJECT.project_id, call(plugin), by ?? undefined);
 const come = async (b: Bench, request_id: string, { text = WORDS, line = LINE, plugin = KEEPER } = {}) => (await b.service.scheduled.run({ request_id, title: "每晚检查", text, line }, PROJECT as never, call(plugin), () => undefined)).work_id;
 const asked = (b: Bench) => until(() => b.queue.list(PROJECT.project_id, "pending")[0], "the card");
 const answer = async (b: Bench, decision: "approve" | "reject", more: object = {}) => { const card = await asked(b); await b.queue.respond({ review_id: card.review_id, version: card.reference.version, actor_id: "web-user", decision, ...more } as never); return card; };
@@ -83,7 +83,7 @@ test("S-agent-handover what a time hands out waits for what the time before it d
 
 test("S-agent-handover C-11 only the person or their Assistant chooses who makes a schedule's changes, for the words they chose it for, and no plugin has the choice of another's", { timeout: 90_000 }, async t => {
   const b = await once(t, { assistant: [], maker: Array.from({ length: 6 }, () => () => "只看了看。") }), handed = async (request: string, more: Parameters<typeof come>[2] = {}) => b.store.get("web-user", await come(b, request, more)).scheduled_to;
-  await assert.rejects(choose(b, undefined, { by: undefined }), refusedFor("workbench.assistant.error.scheduled-hand-person"), "a plugin by itself, its Agent, an external tool, a workflow");
+  await assert.rejects(choose(b, undefined, { by: null }), refusedFor("workbench.assistant.error.scheduled-hand-person"), "a plugin by itself, its Agent, an external tool, a workflow");
   await assert.rejects(b.service.scheduled.arrange({ line: LINE, text: WORDS, hand_to: { plugin_id: TAKER } }, PROJECT.project_id, call(KEEPER, { permissions: ["schedule:write"] }), "person"), refusedFor("common.error.forbidden"));
   await assert.rejects(choose(b, { plugin_id: TAKER, folder: "gone" }), refusedFor("workbench.assistant.error.scheduled-taker"));
   await assert.rejects(choose(b, { plugin_id: OTHER }), refusedFor("workbench.assistant.error.scheduled-taker"));
@@ -95,7 +95,7 @@ test("S-agent-handover C-11 only the person or their Assistant chooses who makes
   b.taker.folders.push({ workspace_id: "docs", name: "docs" } as never);
   assert.equal(await handed("folders"), undefined, "which of several folders was never said");
   // Taking the choice back needs nobody.
-  await choose(b, null, { by: undefined });
+  await choose(b, null, { by: null });
   assert.deepEqual((await b.service.scheduled.read([], PROJECT.project_id, false, KEEPER, [LINE])).arranged, []);
 });
 

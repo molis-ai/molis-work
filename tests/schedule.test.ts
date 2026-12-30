@@ -20,7 +20,7 @@ test("125-4b a task opens one conversation at each of its times, with the person
   await bench.at("2026-12-21T01:01:30.000Z");
   const [work] = [...bench.works.values()];
   assert.equal(bench.works.size, 1, "one time is one conversation, however often the timer looks");
-  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。", tell: { done: "done", failed: "failed" } }, "the Assistant tells how it ended, under Schedule's own kinds");
+  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。", line: task.id, tell: { done: "done", failed: "failed" } }, "the Assistant tells how it ended, under Schedule's own kinds");
   assert.deepEqual((await bench.item(task.id)).runs.map(run => [run.due_at, run.state, run.work_id]), [["2026-12-21T01:00:00.000Z", "running", "work-1"]]);
   Object.assign(work!, { state: "succeeded", reply: "本周三件事都办完了。" });
   const after = await bench.item(task.id);

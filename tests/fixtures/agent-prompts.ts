@@ -1,6 +1,7 @@
-import type { PromptCall, PromptDeclaration, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, type PromptCall, type PromptDeclaration, type PromptDefinition, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
+import { COORDINATION_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
 import { promptHash, type ProjectGuidancePromptEntry, type PromptEditor } from "@molis-ai/molis-work-service-prompts";
 
 /** One role's prompt as a definition hands it to the Host: declared, with its body. */
@@ -30,9 +31,16 @@ export const bodiesOf = (prompts: readonly PromptDefinition[]): Record<string, s
 /** What a plugin hands `services.model` for one of its prompts. */
 export const promptCall = (prompt: Pick<PromptDefinition, "prompt_id">, data: string): PromptCall => ({ prompt_id: prompt.prompt_id, data });
 
-/** The register of a Host test that keeps none: each round runs what its own definition declares, and nothing else. */
+/** What the Host tells a round under way, and the words that go with it. */
+const HOST_NOTES = [...COORDINATION_PROMPTS, MATERIALS_NOTICE];
+const hostNote = (owner: string, id: string) => HOST_NOTES.find(note => note.owner_id === owner && note.prompt_id === id);
+
+/**
+ * The register of a Host test that keeps none: each round runs what its own definition declares. The Host's own notes are there as in every Home, for they
+ * are looked up by name alone, and a round told of one nobody registered is stopped.
+ */
 export const declaredPrompts = {
-  inForce(owner: string, id: string, declared?: PromptDefinition): { body: string; use: PromptUse } {
+  inForce(owner: string, id: string, declared: PromptDefinition | undefined = hostNote(owner, id)): { body: string; use: PromptUse } {
     if (!declared) throw promptErrors.not_found("Prompt not registered", { key: "workbench.prompts.error.not-found" }, { key: `${owner}/${id}` });
     return { body: declared.body, use: { key: `${owner}/${id}`, hash: promptHash(declared.body), user_revision: null } };
   },

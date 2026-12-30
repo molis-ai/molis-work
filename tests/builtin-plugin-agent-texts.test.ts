@@ -2,8 +2,7 @@ import "./fixtures/host-provisions.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
+import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
 import { packageAgentBodies } from "../apps/local-host/dist/installed-code-definition.js";
 import { installedPackage, PluginPackageStore } from "../apps/local-host/dist/plugin-package-store.js";
 import { exportablePackage } from "../apps/local-host/dist/installed-release.js";
@@ -29,7 +28,7 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
   // A platform part the runtime hosts (`system.*`, Shelf since 44B) ships a definition too, but is no catalog entry.
   const listed = BUILTIN_DEFINITIONS.map(definition => definition.manifest.plugin_uuid)
     .filter(id => !id.startsWith("system.")).sort();
-  const catalog = projectRuntimeDeclarations();
+  const catalog = PREINSTALLED_LIST;
   assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
   const code = (entry: (typeof catalog)[number]) => preinstalledRelease(entry).packaged.code;
   assert.deepEqual(catalog.filter(entry => code(entry)?.clientSha256).map(entry => entry.manifest.plugin_uuid).sort(),
@@ -40,7 +39,7 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
 });
 
 test("129-6 each preinstalled package ships the prompts, methods and skills its plugin's own definition carries", () => {
-  const listed = new Map(projectRuntimeDeclarations().map(entry => [entry.manifest.plugin_uuid, entry]));
+  const listed = new Map(PREINSTALLED_LIST.map(entry => [entry.manifest.plugin_uuid, entry]));
   let compared = 0;
   for (const { definition, manifest } of SHIPPED_PARTS) {
     const entry = listed.get(manifest.plugin_uuid);
@@ -54,7 +53,7 @@ test("129-6 each preinstalled package ships the prompts, methods and skills its 
 });
 
 test("RAC-192 every built-in Agent declaration's definition ships a body for each prompt and method it names", () => {
-  const roles = projectRuntimeDeclarations().filter(row => row.manifest.agent).map(row => row.manifest.plugin_uuid).sort();
+  const roles = PREINSTALLED_LIST.filter(row => row.manifest.agent).map(row => row.manifest.plugin_uuid).sort();
   assert.deepEqual(BUILTIN_DEFINITIONS.filter(row => row.manifest.agent && !row.manifest.plugin_uuid.startsWith("system."))
     .map(row => row.manifest.plugin_uuid).sort(), roles);
   const declaring = BUILTIN_DEFINITIONS.filter(definition => definition.manifest.prompts?.length || definition.manifest.agent);
@@ -90,7 +89,7 @@ const withoutManifestDigest = (row: { plugin_id: string; package_digest?: string
 test("129-6 an installation's package is found one way: a listed (UUID, digest) from the application folder, any other from the Home", () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-preinstalled-resolver-"));
   try {
-    for (const entry of projectRuntimeDeclarations()) {
+    for (const entry of PREINSTALLED_LIST) {
       const record = { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: "release" as const };
       const release = installedPackage(record, { home }), id = entry.plugin_uuid;
       // The list's Manifest digest is the one the Runtime computes (on a copy: the list's own object keeps the build's digest); a row naming the
@@ -109,7 +108,7 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       assert.ok(isPreinstalledRecord(record) && PREINSTALLED_PACKAGES.has(id) && PREINSTALLED_PACKAGES.matches(id, entry.package_digest, entry.manifest_digest), id);
       assert.equal(PREINSTALLED_PACKAGES.matches(id, entry.package_digest, "0".repeat(64)), false, `${id}: the listed bytes with another Manifest`);
     }
-    const [entry] = projectRuntimeDeclarations();
+    const [entry] = PREINSTALLED_LIST;
     const other = { plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64), manifest_digest: entry!.manifest_digest, package_source: "release" as const };
     assert.equal(isPreinstalledRecord(other), false);
     assert.equal(isPreinstalledRecord({ plugin_id: entry!.plugin_uuid, manifest_digest: entry!.manifest_digest }), false, "a row with no package is not the listed package");
@@ -124,7 +123,7 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       error.code === "plugin.package_missing" && error.text_key === "workbench.plugin-package.error.missing");
     // S-75: the listed bytes are that listed package only for its own UUID and Manifest. A row naming them under another Manifest digest or
     // another UUID runs nothing, whoever installed it, never the listed package and never a Home copy.
-    const [, second] = projectRuntimeDeclarations();
+    const [, second] = PREINSTALLED_LIST;
     const listedBytes = { plugin_id: entry!.plugin_uuid, package_digest: entry!.package_digest, manifest_digest: entry!.manifest_digest };
     for (const row of [{ ...listedBytes, manifest_digest: "0".repeat(64) }, { ...listedBytes, plugin_id: second!.plugin_uuid, manifest_digest: second!.manifest_digest }]) {
       for (const source of [{ package_source: "release" as const }, {}]) {

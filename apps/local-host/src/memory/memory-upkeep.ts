@@ -13,11 +13,11 @@ import {
 } from "@molis-ai/molis-work-service-agent-host";
 import {
   memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
-  queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
-  switchesOf, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
+  prepareMatterAccounts, projectMatterAccounts, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
+  switchesOf, type MatterModelAccount, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
 } from "@molis-ai/molis-work-service-memory";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { MEMORY_EXTRACT, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
+import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { localOwnerContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
@@ -73,6 +73,33 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
   evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
+/** The same for the account of a matter: each is checked on its own below, and one that is not of this shape is left out alone. */
+const MATTERS_SCHEMA = { type: "object", properties: { accounts: { type: "array", items: { type: "object", properties: {
+  of: { type: "string", description: "id from accounts or noted that it takes the place of, or omitted" },
+  paragraphs: { type: "array", items: { type: "object", properties: { text: { type: "string" }, quotes: { type: "array", items: { type: "object", properties: { message_id: { type: "string" }, quote: { type: "string" } } } } } } },
+  ended: { type: "string", description: "message_id in which the person said how it ended" },
+  card: { type: "string", description: "id from cards, or omitted" }, check_first: { type: "boolean", description: "true when it may have changed by the time it is used" },
+} } } }, required: ["accounts"] } satisfies PrologueStructuredRequest["schema"];
+const matterFormed = compileActionSchema({ type: "object", properties: {
+  of: { type: "string" }, ended: { type: "string", minLength: 1 }, card: { type: "string" }, check_first: { type: "boolean" },
+  paragraphs: { type: "array", minItems: 1, items: { type: "object", properties: { text: { type: "string", minLength: 1 },
+    quotes: { type: "array", minItems: 1, items: { type: "object", properties: { message_id: { type: "string", minLength: 1 }, quote: { type: "string", minLength: 1 } }, required: ["message_id", "quote"] } } }, required: ["text", "quotes"] } },
+}, required: ["paragraphs", "ended"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
+
+/** "None" is often written as null or a blank: the field is then not there, and the rest stands. */
+const saidOf = (one: unknown) => one && typeof one === "object" ? Object.fromEntries(Object.entries(one).filter(([, value]) => value !== null && value !== "")) : one;
+
+/** What each of the two is asked, shown and taken for: what one round brought, and what took several (`app-scheduled`). */
+function extractionOf(input: AgentMemoryExtractionRequest) {
+  if (input.trigger === "app-scheduled") return { structured: { name: "memory_matters", schema: MATTERS_SCHEMA }, payload: prepareMatterAccounts(input),
+    drafts: (structured: unknown) => projectMatterAccounts(input, ((structured as { accounts: unknown[] } | undefined)?.accounts ?? []).map(saidOf).filter((one): one is MatterModelAccount => matterFormed(one))) };
+  // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
+  // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
+  const { slots, payload } = prepareMemoryExtraction(input), wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
+  return { structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, payload,
+    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, ((structured as { drafts: unknown[] } | undefined)?.drafts ?? []).map(saidOf).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft))) };
+}
+
 /** The model a Home learns with where it is not one of its own: an evaluation question's Home has none saved. */
 export const learningModel = homeBinding<HostTextGeneration>("memory-learning-model");
 
@@ -83,26 +110,19 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     const generate = generation();
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory extraction", { text_key: "common.error.model-required" });
     input.signal.throwIfAborted();
-    // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
-    // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
-    const { slots, payload } = prepareMemoryExtraction(input);
-    const data = fencedMaterials(payload, randomBytes(8).toString("hex"));
+    const asks = extractionOf(input), data = fencedMaterials(asks.payload, randomBytes(8).toString("hex"));
     // The Host checks again once the answer has arrived (its receipt comes first): from then on the recheck is told so, and a change
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
-    const prompt = materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
+    const prompt = input.trigger === "app-scheduled" ? materialPrompt(homeDirectory, MEMORY_MATTER, data) : materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
     const result = await generate(prompt.user, promptRequest(prompt, {
-      structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
+      structured: asks.structured, signal: input.signal,
       timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: async () => { await messageTaken(caller, input.signal); await input.before_dispatch(arrived); },
       onReceipt: () => { arrived = true; }, origin: hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }),
     }));
     result.validateResult(); await messageTaken(caller, input.signal); input.signal.throwIfAborted();
-    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
-    const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
-    // "None" is often written as null or a blank: the field is then not there, and the draft stands.
-    const said = (draft: unknown) => draft && typeof draft === "object" ? Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== null && value !== "")) : draft;
-    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).map(said).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft));
-    const projected = projectMemoryExtractionDrafts(input, slots, drafts);
+    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, (input.trigger === "app-scheduled" ? MEMORY_MATTER : MEMORY_EXTRACT).prompt_id, result);
+    const projected = asks.drafts(result.structured);
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,
     // so the whole prompt follows the Host's one rule for it; without that rule the input is left unknown rather than guessed.

@@ -2890,6 +2890,8 @@
     "workbench.catalog-board.ws.state-skipped": "跳过",
     "workbench.catalog-board.ws.state-queued": "排队中",
     "workbench.catalog-board.ws.minutes": "{n} 分钟",
+    "workbench.catalog-board.ws.fresh": "新增 {n} 条",
+    "workbench.catalog-board.ws.task-followed": "复现报名表导出的乱码",
     "workbench.catalog-board.ws.finished": "已完成 {n} 项",
     "workbench.catalog-board.ws.task-notice": "核对场地通知",
     "workbench.catalog-board.ws.task-guide": "改入场指引",

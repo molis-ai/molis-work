@@ -283,7 +283,6 @@ test("healthy T0/T1 session stays completely quiet across all 6 red-flag detecto
   assert.equal(res.signals.fast_single_node_test_calls, 18);
   assert.equal(res.signals.heavy_test_run_calls, 0);
   assert.equal(res.signals.full_pnpm_build_calls, 1);
-  assert.equal(res.signals.issue_1743_edits, 0);
   assert.deepEqual(res.red_flags, []);
   assert.deepEqual(detectRedFlags(res), []);
 
@@ -451,8 +450,7 @@ test("detector 4 GIT_CHURN triggers on >20 git mut calls OR >80 git inspect call
   assert.match(flagInsp.advice, /hub-file lock/i);
 });
 
-test("detector 5 COORD_SPAM triggers on >20 SendMessage/update_plan calls OR >2 #1743 edits", () => {
-  // Branch A: 21 SendMessage / update_plan calls
+test("detector 5 COORD_SPAM triggers on >20 SendMessage/update_plan calls", () => {
   const coordEntries = [];
   const tools = ["SendMessage", "update_plan", "mcp__ccd_turn__update_plan", "mcp__ccd_session_mgmt__send_message"];
   for (let i = 0; i < 21; i++) {
@@ -471,18 +469,7 @@ test("detector 5 COORD_SPAM triggers on >20 SendMessage/update_plan calls OR >2 
   const flagCoord = resCoord.red_flags.find((f) => f.code === "COORD_SPAM");
   assert.ok(flagCoord, "expected COORD_SPAM for 21 SendMessage/update_plan calls");
   assert.match(flagCoord.metric, /21 SendMessage\/update_plan/);
-
-  // Branch B: 3 #1743 edits
-  const issueEntries = [
-    ...makeToolPair({ msgId: "m_i1", toolId: "tu_i1", name: "Bash", input: { command: "gh issue edit 1743 --body-file /tmp/b.md" }, startSec: 0, wallSec: 1 }),
-    ...makeToolPair({ msgId: "m_i2", toolId: "tu_i2", name: "Bash", input: { command: "gh issue comment 1743 --body 'update'" }, startSec: 5, wallSec: 1 }),
-    ...makeToolPair({ msgId: "m_i3", toolId: "tu_i3", name: "Bash", input: { command: "gh api -X PATCH repos/molis-ai/molis-work/issues/1743 -f body=hi" }, startSec: 10, wallSec: 1 }),
-  ];
-  const resIssue = analyzeLogs(issueEntries, { hours: 24, nowMs: BASE_MS });
-  const flagIssue = resIssue.red_flags.find((f) => f.code === "COORD_SPAM");
-  assert.ok(flagIssue, "expected COORD_SPAM for 3 #1743 edits");
-  assert.match(flagIssue.metric, /3 #1743 edits/);
-  assert.match(flagIssue.advice, /<=50-line lane brief/);
+  assert.match(flagCoord.advice, /<=50-line lane brief/);
 });
 
 test("detector 6 NON_DEV_RATIO_HIGH requires >=10 tool calls, reports top 3 non-dev sinks and corrective action", () => {

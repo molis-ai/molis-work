@@ -11,7 +11,7 @@ import type {
   ReferencedArtifactContent,
   RegisterArtifactVersionInput,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { storedVersionUuid } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
@@ -47,7 +47,7 @@ export function normalizedMetadata(value: unknown): ArtifactVersionRecord["metad
     return normalizeArtifactMetadata(value);
   } catch (cause) {
     throw artifactErrors.metadata_invalid("Artifact metadata is not a JSON object", { key: "common.error.invalid" }, {
-      cause: cause instanceof Error ? cause.message : String(cause),
+      cause: errorMessage(cause),
     });
   }
 }
@@ -147,7 +147,7 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
       payload = normalizeArtifactPayload(input.content.payload);
     } catch (failure) {
       throw artifactErrors.payload_invalid("Inline artifact payload is not JSON-serializable", { key: "common.error.invalid" }, {
-        cause: failure instanceof Error ? failure.message : String(failure),
+        cause: errorMessage(failure),
       });
     }
     const serialized = canonicalArtifactJson(payload);

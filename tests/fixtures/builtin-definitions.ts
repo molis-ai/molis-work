@@ -1,14 +1,13 @@
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
-import { projectRuntimeDeclarations } from "../../apps/local-host/dist/plugin-registry.js";
 import { SHELF_SURFACE } from "../../apps/local-host/dist/platform-sync-catalog.js";
-import { registeredPackageDirectory } from "../../apps/local-host/dist/preinstalled-packages.js";
+import { PREINSTALLED_LIST, registeredPackageDirectory } from "../../apps/local-host/dist/preinstalled-packages.js";
 import { shippedRegistration } from "./shipped-registrations.js";
 
 // The Host reads only the release's preinstalled packages. Each plugin's definition here is made by the registration its package builds it
 // from, including the single package that builds many independently installed service plugins.
 export const SHIPPED_PARTS = [
-  ...projectRuntimeDeclarations().map(({ manifest }) => {
+  ...PREINSTALLED_LIST.map(({ manifest }) => {
     const { directory, create, workbench } = shippedRegistration(manifest.plugin_uuid);
     return { directory, definition: create(), manifest, workbench };
   }),

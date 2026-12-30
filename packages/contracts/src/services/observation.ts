@@ -59,6 +59,7 @@ export const OBSERVATION_SERVICE_PREFIXES = {
   automation: "automation",
   scheduler: "scheduler",
   connections: "connections",
+  sessions: "sessions",
   grants: "grants",
   vcs: "vcs",
 } as const;

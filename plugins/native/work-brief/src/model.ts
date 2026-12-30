@@ -42,6 +42,7 @@ export interface Claim { claim_id: string; text: string; cites: Cite[]; supplied
   /** In an issue: it makes up for a source the issue before could not read. */ catch_up?: true }
 /** How one source read at the time. `turn` comes only from this brief's own content and the comparison with the version before. */
 export interface SourceRow {
+  /** The plugin, or the provider id of a service of the platform. */
   plugin_id: string;
   /** The source plugin's name as its Manifest's `name_text`, with the name it had then as the fallback: it reads in the language shown. */
   name: OwnedTextRef;

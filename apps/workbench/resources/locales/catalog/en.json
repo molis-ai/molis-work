@@ -2914,6 +2914,8 @@
     "workbench.catalog-board.ws.state-skipped": "Skipped",
     "workbench.catalog-board.ws.state-queued": "Queued",
     "workbench.catalog-board.ws.minutes": "{n} min",
+    "workbench.catalog-board.ws.fresh": "{n} new",
+    "workbench.catalog-board.ws.task-followed": "Reproduce the garbled sign-up export",
     "workbench.catalog-board.ws.finished": "{n} done",
     "workbench.catalog-board.ws.task-notice": "Check the venue notice",
     "workbench.catalog-board.ws.task-guide": "Update the entry guide",

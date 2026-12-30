@@ -29,6 +29,7 @@ import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { partitionHeldUntil } from "./partition-platform-services.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { keepProjectLines } from "./project-lines.js";
 import { createLocalWebAssets } from "./web-assets.js";
@@ -38,6 +39,9 @@ import { createLocalOnboardingHttp, createLocalProjectPagesHttp } from "./web-pr
 import { createLocalProjectSettingsHttp, projectDeletionLabels, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { installationDiagnostics, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebServerOptions } from "./web-routing.js";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
+
+/** How often the sessions of followed projects are looked at. With nothing followed a round ends at once. */
+const SESSIONS_FOLLOW_EVERY_MS = 60_000;
 
 export interface LocalWebPlatform {
   withCatalog: LocalWebCatalogRunner;
@@ -77,7 +81,6 @@ export function createLocalWebComposition(
   registerOnboardingStagingCleanup(home, periodicTasks);
   return {
     PAGE_CSP, accountRegistration, appearance, withCatalog, workbenchRenderer, desktopRenderer: platform.desktopRenderer, installationDiagnostics: diagnostics,
-    desktopRuntimeAvailability: platform.cliAvailability,
     projectSettings, servePtyClient, serveWorkbenchAsset, handleArtifactNativePluginHttp, projectPagesHttp, handleOnboarding,
     /** Ends undo receipts from local control clients when this Web server closes. */
     contextualUndoLifetime: new AbortController(),
@@ -185,6 +188,8 @@ export function createWebStorageResources(options: {
   });
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   if (!fixture) keepProjectLines(localHost, home, periodic);
+  if (!fixture) periodic.every({ id: "sessions.follow", title: { key: "workbench.periodic-tasks.sessions-follow" }, owner: "sessions", intervalMs: SESSIONS_FOLLOW_EVERY_MS,
+    run: signal => localHost.sessions?.service.follows.check(signal, project => partitionHeldUntil(home, project) !== null) });
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease

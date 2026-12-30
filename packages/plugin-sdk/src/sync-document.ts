@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
-import type { SyncEvent, SyncMutation, SyncConflictPosition, SyncConflictQuery, SyncConflictWindow, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import type { SyncEvent, SyncMutation, SyncConflictQuery, SyncConflictWindow, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { sha256Hex } from "./digest.js";
 import { compareCodeUnits } from "./json-value.js";
 import { ACTION_ERROR_CODE, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -184,7 +184,7 @@ export function documentRead<T>(access: DocumentAccess<T>, state: DocumentState<
 
 type Row = SyncConflictWindow['conflicts'][number];
 
-function compare(a: Row | SyncConflictPosition, b: Row | SyncConflictPosition) {
+export function compareSyncConflictPosition(a: { key: string; waiting?: boolean }, b: { key: string; waiting?: boolean }): number {
   return Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key);
 }
 
@@ -197,7 +197,7 @@ export function createSyncConflictIndex(revision: () => string | null) {
     let index = cached;
     if (token === null || !index || index.token !== token || index.partition !== partition) {
       cached = undefined;
-      const rows = visible().map(row => ({ ...row, key: partition === undefined ? row.key : JSON.stringify([partition, row.key]) })).sort(compare);
+      const rows = visible().map(row => ({ ...row, key: partition === undefined ? row.key : JSON.stringify([partition, row.key]) })).sort(compareSyncConflictPosition);
       const decisions = rows.reduce((n, row) => n + Number(!row.waiting), 0);
       const snapshot = createHash('sha256').update(JSON.stringify([token, partition, rows])).digest('base64url');
       index = { token, partition, rows, decisions, snapshot };
@@ -205,7 +205,7 @@ export function createSyncConflictIndex(revision: () => string | null) {
     let start = 0, end = index.rows.length;
     if (after) while (start < end) {
       const mid = Math.floor((start + end) / 2);
-      if (compare(index.rows[mid]!, after) <= 0) start = mid + 1;
+      if (compareSyncConflictPosition(index.rows[mid]!, after) <= 0) start = mid + 1;
       else end = mid;
     }
     if (revision() !== owner) {

@@ -1,11 +1,11 @@
 {
-  "revision": "f315bb64b1011388e5296327af3060503dca24b1",
-  "generatedAt": "2026-12-30T13:12:50Z",
+  "revision": "c773ef1478f686cb9732b3518c51793c05d7174d",
+  "generatedAt": "2026-12-30T13:14:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 5,
     "next": 3,
-    "ready": 5,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,6 +14,7 @@
     "active": [
       "114-2",
       "115-4",
+      "115-12",
       "118-5",
       "122-4"
     ],
@@ -25,7 +26,6 @@
     "ready": [
       "57",
       "114-3",
-      "115-12",
       "116-4",
       "117-5"
     ],
@@ -6776,15 +6776,19 @@
       "batch": "115",
       "title": "外部会话进度进简报，核对厂商差异",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4719"
+      ],
+      "openPrs": [
+        "4719"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4719 lane/115-12-external-follow",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9152,7 +9156,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f315bb64b1011388e5296327af3060503dca24b1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c773ef1478f686cb9732b3518c51793c05d7174d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

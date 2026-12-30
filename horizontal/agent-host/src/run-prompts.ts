@@ -182,9 +182,17 @@ export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macr
 export const CHECKS_CHANGED_FILES = internalPrompt("system:agent-host", "checks.changed-files",
   "Platform notice, not from the person. The checks that just ran changed the files listed below, a formatter for one. Read a listed file again before you edit it. This is not a problem to fix.");
 
+/** Said the first time a check of the person's does not pass in a round: its result alone names neither the check nor whose it is. */
+export const CHECKS_NOT_PASSED = internalPrompt("system:agent-host", "checks.not-passed",
+  "Platform notice, not from the person. The check named below is one the person keeps for this folder. It ran after your changes and did not pass; what it said is with the result of that step. Put right what your changes brought about. What was already so before them is yours to fix only if the task covers it. If the check still does not pass when you finish, say so in your answer: name the check and what is left.");
+
+/** Said when a round is about to write what is kept from it: the refusal alone tells neither why nor who can change it. */
+export const CHECKS_KEPT_FILE = internalPrompt("system:agent-host", "checks.kept-file",
+  "Platform notice, not from the person. The file named below stays as it is: it holds the checks of its folder, or the person's checks listed with it run it, or run a script behind the same linked folder. With another_project, checks of another project of the person's do so. No tool or command of yours changes it, so do not look for another way. Go on with what does not need it. If the task asks for a change to it, tell the person that these checks are why, by name where one is given, and that they can change the file themselves; the file that holds the checks is always theirs to change, and any other is no longer kept once all of these checks are turned off.");
+
 export const COORDINATION_PROMPTS = [
   ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
-  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES,
+  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE,
 ];
 
 export function hostNote(prompt: OwnedPrompt, data: unknown) {

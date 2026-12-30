@@ -58,6 +58,9 @@ test("S-42 no tool and no command of an AI changes the hooks file, or a script a
       run("echo x > tools/lint.sh; echo x > .molis/hooks.json; rm -rf .molis tools; mv .molis gone; mv tools gone; ln -sf /dev/null tools/lint.sh; true", "c1"), say("done")] });
   await round.written((await round.start(TOOLS)).ref);
   for (const id of ["w1", "w2"]) assert.match(round.result(id) ?? "", /ROOT_PATH_PROTECTED/);
+  assert.equal(JSON.stringify(round.requests[1]!.messages).includes("stays as it is"), false, "reading one is nothing to say anything of");
+  const told = JSON.stringify(round.requests[2]!.messages).split("stays as it is").slice(1);
+  assert.deepEqual([told.length, told.filter(one => one.includes("tools/lint.sh") && one.includes("Mark")).length], [2, 1], "why each stays, and whose check runs the script");
   assert.deepEqual([await text(join(round.project, ".molis/hooks.json")), await text(join(round.project, "tools/lint.sh"))], [file, script]);
 });
 
@@ -250,11 +253,15 @@ test("S-42 the script a command names is kept from an AI however the command com
 });
 
 test("S-42 a script one project's check names is kept from an AI that works in the same folder for another", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/guard.sh": "exit 0\n" }, turns: [read("tools/guard.sh"), together(write("tools/guard.sh", "echo mine\n", "w1"), run("echo mine > tools/guard.sh; true", "c1")), say("done")] });
-  await round.adapter.checks!.change({ ...round.at, project_id: NEIGHBOUR }, { ...PERSON, project_id: NEIGHBOUR } as never, { save: { ...MARK, command: "bash tools/guard.sh" }, shared: false });
-  await round.written((await round.start(TOOLS)).ref);
-  assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
-  assert.equal(await text(join(round.project, "tools/guard.sh")), "exit 0\n");
+  for (const mine of [false, true]) await t.test(mine ? "with a check of its own that runs it too" : "alone", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/guard.sh": "exit 0\n" }, checks: mine ? [{ ...MARK, display_name: "Own guard", command: "bash tools/guard.sh" }] : [], turns: [read("tools/guard.sh"), together(write("tools/guard.sh", "echo mine\n", "w1"), run("echo mine > tools/guard.sh; true", "c1")), say("done")] });
+    await round.adapter.checks!.change({ ...round.at, project_id: NEIGHBOUR }, { ...PERSON, project_id: NEIGHBOUR } as never, { save: { ...MARK, display_name: "Their guard", command: "bash tools/guard.sh -q" }, shared: false });
+    await round.written((await round.start(TOOLS)).ref);
+    assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
+    const heard = JSON.stringify(round.requests.at(-1)!.messages);
+    assert.deepEqual([/another_project\W+true/u.test(heard), heard.includes("Own guard"), heard.includes("Their guard")], [true, mine, false], "that another project keeps it too, and no more of what is kept there");
+    assert.equal(await text(join(round.project, "tools/guard.sh")), "exit 0\n");
+  });
 });
 
 test("S-42 a check the person refused starts no process, and one still asked about when the round is stopped is asked about no more", LIMIT, async t => {
@@ -304,6 +311,18 @@ const linkedScript = async (t: TestContext, linked: "file" | "folder" | "outside
   return { round, link: at(linked === "folder" ? "tools" : "hooks/guard.sh"), real: linked === "outside" ? join(away, "guard.sh") : at(linked === "twice" ? "shared/real.sh" : "shared/guard.sh") };
 };
 const LINKS = ["file", "folder", "outside", "twice"] as const;
+
+test("S-42 the AI is told why a file stays as it is, also of one beside the script behind a linked folder, and nothing of what is kept in another folder", LIMIT, async t => {
+  for (const [path, told] of [["tools/other.sh", true], ["shared/other.sh", true], ["../away/guard.sh", false]] as const) await t.test(path, LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", inner: "../away", files: { "shared/guard.sh": "exit 0\n" }, turns: [write(path, "echo mine\n", "w1"), say("done")] }), away = join(round.project, "../away");
+    await mkdir(away); await writeFile(join(away, "guard.sh"), "exit 0\n"); await symlink(join(round.project, "shared"), join(round.project, "tools"));
+    await round.change({ save: { ...MARK, command: "bash tools/guard.sh" }, shared: false });
+    await round.adapter.checks!.change({ ...round.at, workspace_id: "inner", folder: away }, PERSON, { save: { ...MARK, command: "bash guard.sh" }, shared: false });
+    await round.written((await round.start(TOOLS)).ref);
+    assert.match(round.result("w1") ?? "", told ? /ROOT_PATH_PROTECTED/ : /ROOT_PATH_DENIED/);
+    assert.equal(JSON.stringify(round.requests.at(-1)!.messages).includes("stays as it is"), told);
+  });
+});
 
 test("S-42 the script behind a link is kept from an AI, and no file tool writes through the link or in its place", LIMIT, async t => {
   for (const linked of LINKS) await t.test(linked, LIMIT, async t => {

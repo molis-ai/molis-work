@@ -143,8 +143,11 @@ function createDocumentPanels(
         const note = form.querySelector<HTMLElement>("[data-form-status]");
         if (note) { note.hidden = false; note.innerHTML = reading.hold; }
       }
-      void drafts.restore(form, (to, cited) => references?.cite(to, cited)).then(() => {
-        if (name === "closure") void loadDeliverables(form);
+      const showSelection = () => {
+        if (name === "closure" && form.isConnected && reading.form === name && !form.hidden) void loadDeliverables(form);
+      };
+      void drafts.restore(form, (to, cited) => references?.cite(to, cited), showSelection).then(() => {
+        showSelection();
         return new Promise(requestAnimationFrame);
       }).then(() => {
         if (!form.isConnected || form.hidden || reading.form !== name) return;

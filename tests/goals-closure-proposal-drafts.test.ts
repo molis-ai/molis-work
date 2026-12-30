@@ -76,7 +76,7 @@ function goalForms(t: TestContext) {
 }
 
 test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore and dataset.ticks while preserving other edited controls", async t => {
-  const { StubElement, StubFormElement, savedDrafts, draftStorage, settled } = goalForms(t);
+  const { StubElement, StubFormElement, savedDrafts, reads, draftStorage, settled } = goalForms(t);
   const versionA = { version_uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" };
   const versionValue = JSON.stringify(versionA);
 
@@ -163,10 +163,11 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
   // and keeps DraftStore & banner when another control (reason) was also edited.
   for (const withReason of [false, true]) {
     savedDrafts.clear();
-    const { root, form, status, box, draftKey } = makeClosureForm();
+    const { root, form, status, box, list, draftKey } = makeClosureForm();
     const ac = new AbortController();
     t.after(() => ac.abort());
-    const drafts = formDrafts({ root: root as never, drafts: draftStorage, signal: ac.signal, failed: () => undefined });
+    let retry!: () => void;
+    const drafts = formDrafts({ root: root as never, drafts: draftStorage, signal: ac.signal, failed: (_, again) => { retry = again; } });
     const deliverables = eventDeliverables({ route: p => p, goalId: () => "goal-1" });
 
     savedDrafts.set(draftKey, JSON.stringify({
@@ -174,11 +175,23 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
       controls: { "reason\n\n0": withReason ? "保留原因" : "" },
       ticks: [{ name: "deliverable", value: versionValue, checked: true, proposed: true }],
     }));
-    await drafts.restore(form as never);
+    const reload = () => deliverables.loadDeliverables(form as never);
+    reads.fail = withReason;
+    await drafts.restore(form as never, undefined, reload);
+    if (withReason) {
+      serverRecorded = [{ version: 1, reference: versionA, title: "Draft spec", proposed: true }];
+      await reload();
+      const checked = () => list.querySelector('input[name="deliverable"][data-proposed]')!.checked;
+      assert.equal(checked(), false);
+      reads.fail = false;
+      retry();
+      await settled();
+      assert.equal(checked(), true, "the previously checked version is visibly selected after retry");
+    }
     assert.equal(status.hidden, false);
 
     serverRecorded = [];
-    await deliverables.loadDeliverables(form as never);
+    await deliverables.loadDeliverables(form as never, true);
     await settled();
     assert.equal(box.dataset.ticks, undefined);
     if (withReason) {

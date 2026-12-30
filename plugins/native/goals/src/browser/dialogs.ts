@@ -139,6 +139,7 @@ export function dialogsClient(host: DialogsHost) {
     if (composeExample) composeExample.hidden = Boolean(titleField()?.value.trim());
   };
   const prepareCompose = () => {
+    updateRelationPreviews();
     if (composeOutcome) {
       composeOutcome.style.height = "";
       (window as Window & { molisFit?: (node: HTMLElement) => void }).molisFit?.(composeOutcome);
@@ -162,10 +163,9 @@ export function dialogsClient(host: DialogsHost) {
     // Its choices may have been drawn again since it was closed, without the ones made: the draft puts them back.
     drawnAnew(form);
     dialog.showModal();
-    void drafts.restore(form).then(() => {
-      updateRelationPreviews();
+    void drafts.restore(form, undefined, prepareCompose).then(() => {
       prepareCompose();
-      requestAnimationFrame(() => titleField()?.focus());
+      requestAnimationFrame(() => { if (dialog.open) titleField()?.focus(); });
     });
   };
   /** The create form as the page drew it, for the next Goal. */
@@ -174,7 +174,6 @@ export function dialogsClient(host: DialogsHost) {
     forgetWritten(form, drafts);
     delete form.dataset.idempotencyKey;
     form.reset();
-    updateRelationPreviews();
     prepareCompose();
   };
   const handleGoalDialogClick = (target: Element) => {

@@ -194,7 +194,7 @@ export function formDrafts(host: FormDraftsHost) {
   for (const type of ["input", "change", "click"]) root.addEventListener(type, changed, { signal });
 
   /** A retry uses the same form and the same callbacks as the first read, unless drawing, typing or leaving superseded it. */
-  const restore = async (form: HTMLFormElement, cite?: (form: HTMLFormElement, cited: Cited) => void): Promise<void> => {
+  const restore = async (form: HTMLFormElement, cite?: (form: HTMLFormElement, cited: Cited) => void, afterRetry?: () => void): Promise<void> => {
     unread.delete(form);
     if (form.dataset.liveDirty === "true") return;
     const plan = form.matches(PLAN_FORM), key = keyOf(form), token = Symbol();
@@ -206,7 +206,11 @@ export function formDrafts(host: FormDraftsHost) {
     const current = () => reading.get(form) === token && keyOf(form) === key && form.isConnected && !signal.aborted;
     try {
       const { value } = await store.read<KeptForm | string>(key).catch(() => {
-        if (current()) unread.set(form, () => { if (keyOf(form) === key) void restore(form, cite); });
+        if (current()) unread.set(form, () => {
+          if (keyOf(form) === key) void restore(form, cite, afterRetry).then(() => {
+            if (form.isConnected && keyOf(form) === key && !signal.aborted && !unread.has(form)) afterRetry?.();
+          });
+        });
         return { value: null };
       });
       if (!current() || !value || form.dataset.liveDirty) return;

@@ -38,15 +38,16 @@ import {
   type ExternalSessionHandoffReadOutput,
   type ExternalSessionHandoffRefInput,
   type ExternalSessionHandoffSettleInput,
-  type ExternalSessionHandoffView,ExternalSessionFollowReadInput,ExternalSessionFollowSetInput,ExternalSessionFollowView,
+  type ExternalSessionHandoffView,ExternalSessionBoardReadInput, ExternalSessionBoardSetInput, ExternalSessionBoardView,
+  ExternalSessionFollowReadInput, ExternalSessionFollowSeenInput, ExternalSessionFollowSetInput, ExternalSessionFollowSkipInput, ExternalSessionFollowView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, listArg, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantNameable, AssistantSendInput, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import { announceSessionWrite, formatActivityTime } from "./changes.js";
-import { sessionMark, sessionName } from "./list-view.js";
+import { announceSessionWrite, formatActivityTime, lookedAt } from "./changes.js";
+import { sessionMark, sessionName } from "./mark.js";
 
 export { formatActivityTime };
 
@@ -125,6 +126,10 @@ export const sessionsApi = {
   handoffCancel: (input: ExternalSessionHandoffRefInput) => post<Record<string, never>>("/api/sessions/handoff/cancel", input),
   follow: (input: ExternalSessionFollowReadInput, signal?: AbortSignal) => query<ExternalSessionFollowView>("/api/sessions/follow", input, signal),
   followSet: (input: ExternalSessionFollowSetInput) => post<ExternalSessionFollowView>("/api/sessions/follow/set", input),
+  followSkip: (input: ExternalSessionFollowSkipInput) => post<Record<string, never>>("/api/sessions/follow/skip", input),
+  followSeen: (input: ExternalSessionFollowSeenInput) => post<Record<string, never>>("/api/sessions/follow/seen", input),
+  board: (input: ExternalSessionBoardReadInput, signal?: AbortSignal) => query<ExternalSessionBoardView>("/api/sessions/board", input, signal),
+  boardSet: (input: ExternalSessionBoardSetInput) => post<ExternalSessionBoardView>("/api/sessions/board/set", input),
   /** The plugins the Assistant can hand a part to in this project, and its own way to start a conversation. */
   takers: async (project: string | null, signal?: AbortSignal) => (await req()(within(project, "/api/assistant/names"), { method: "GET", signal }) as AssistantNameable[]).filter(one => one.plugin),
   startWork: (input: AssistantSendInput, project: string | null) => req()(within(project, "/api/assistant/send"), { method: "POST", body: input }) as Promise<AssistantSendResult>,
@@ -237,6 +242,8 @@ export function renderSourceRow(source: ExternalSessionSource): string {
     ? source.progress.total !== null
       ? uiText.text("workbench.sessions.reading-progress-total", { read: source.progress.read, total: source.progress.total })
       : uiText.text("workbench.sessions.reading-progress", { read: source.progress.read })
+    // One that cannot be read says where it stopped, so what it had is not taken for how things stand.
+    : source.state !== "complete" && source.completed_at ? uiText.text("workbench.sessions.follow.stopped-at", { time: lookedAt(source.completed_at) })
     : uiText.text("workbench.sessions.source-count", { count: source.session_count });
   const note = source.reason ? `<p class="sessions-source-note">${uiText(REASON_NOTES[source.reason], source.reason === "file_too_large"
     ? { limit: EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024) } : undefined)}</p>` : "";
@@ -367,6 +374,8 @@ export interface DetailViewState {
   readonly history: ExternalSessionHistoryOutput | null;
   readonly error: unknown;
   readonly retry?: () => void;
+  /** The first entry the person had not seen when they opened it. */
+  readonly leftOff?: string | null;
 }
 
 function toTranscriptEntry(entry: ExternalSessionEntry): MwTranscriptEntry {
@@ -455,6 +464,10 @@ function prepareTranscript(container: HTMLElement, state: DetailViewState) {
       fold.open = !!content.querySelector("mark[aria-current]");
       node.replaceChildren(fold);
     }
+    if (entry.position === state.leftOff && (i > 0 || state.olderCursor)) {
+      (node as HTMLElement).dataset.leftOff = "";
+      node.insertAdjacentHTML("afterbegin", `<p class="sessions-left-off">${globalThis.t("workbench.sessions.follow.left-off")}</p>`);
+    }
     node.querySelector('[data-kind="ai"]')?.remove();
     if (entry.role !== "you") node.querySelector(".mw-turn__head")?.insertAdjacentHTML("afterbegin", sessionMark(state.row.tool));
   });
@@ -516,7 +529,8 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
       <div class="sessions-control" data-session-bar></div>
       ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
-        <button type="button" data-session-follow disabled>${icon("board")}<span><span data-follow-label>${uiText("workbench.sessions.follow.start")}</span><small></small></span></button>
+        <button type="button" data-session-board disabled>${icon("board")}<span><span data-board-label>${uiText("workbench.sessions.board.start")}</span><small></small></span></button>
+        ${row.news ? `<button type="button" data-session-skip>${icon(row.news.skipped ? "eye" : "eye-off")}${uiText(row.news.skipped ? "workbench.sessions.follow.unskip" : "workbench.sessions.follow.skip")}</button>` : ""}
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
         <button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
         <button type="button" data-detail-change-attr>${icon("folder")}${uiText("workbench.sessions.change-attribution")}</button>
@@ -533,13 +547,13 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     </div></div>
     <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
     <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
-      <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
-      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> <span data-session-read-only hidden title="${uiText("workbench.sessions.readonly-notice")}">· ${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
+      <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button>
+      <span>· <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time></span> <span data-session-read-only hidden title="${uiText("workbench.sessions.readonly-notice")}">· ${icon("lock")}${uiText("workbench.sessions.read-only")}</span>${row.news ? `<span>· ${row.news.skipped ? uiText("workbench.sessions.follow.skipped") : row.news.checked_at ? uiText("workbench.sessions.follow.checked", { time: lookedAt(row.news.checked_at) }) : uiText("workbench.sessions.follow.checking")}</span>` : ""}
     </div>
     <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
       ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>
     ${renderAttributionBanner(row)}</header>
-    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div><div class="sessions-asks" data-session-asks></div></div>
+    <div class="sessions-detail-scroll">${stoppedBanner}${row.news?.lost_at ? `<p class="sessions-tail-note">${uiText("workbench.sessions.follow.lost", { time: lookedAt(row.news.lost_at) })}</p>` : ""}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div><div class="sessions-asks" data-session-asks></div></div>
     <footer class="sessions-reader-footer"><button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
       ${state.error ? "" : `<button type="button" data-detail-cite>${icon("note")}${uiText("workbench.sessions.cite")}</button>`}</footer>
   </div>`;

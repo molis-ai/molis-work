@@ -8,7 +8,7 @@ import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { agentReviews } from "../agent-review/entry.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { sessionsApi } from "./detail-view.js";
-import { sessionName } from "./list-view.js";
+import { sessionName } from "./mark.js";
 
 const uiText = globalThis.t;
 

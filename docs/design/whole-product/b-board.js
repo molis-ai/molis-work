@@ -76,9 +76,9 @@ const tbDone = k => { const b = tbOf(k); return b ? [...(b.past || []), ...b.ite
 /* 记号：在办 = 谁在办 + 一圈在转；别的都尽量轻 */
 const mk = (x, quiet, plain) => { const s = x.s, lab = { ok: L("办完", "Done"), run: WHOS()[x.w][0] + L("在办", " is on it"), you: L("等你", "Waiting for you"), bad: L("没成", "Failed"), hold: L("停着", "Paused"), skip: L("跳过", "Skipped"), chk: L("在核对", "Checking") }[s] || L("没轮到", "Not started"); return `<span class="mk ${s || "no"} w${x.w} ${quiet ? "qt" : ""} ${plain ? "sg" : ""}" role="img" aria-label="${lab}">${s === "ok" ? I("check") : s === "bad" ? I("x") : s === "run" || s === "hold" ? I(WHOS()[x.w][2]) : ""}</span>`; };
 function LN(k, x, d) {
-  const kids = x.c || [], on = (x.id in (F().fo || {})) ? F().fo[x.id] : lit(x) && kids.length > 0, cur = tc(k) === x.id, inner = kids.some(lit), canGo = x.ph ? x.s !== "" : x.s !== "";
-  const r = { you: L("等你", "you"), bad: L("没成", "failed"), hold: L("停着", "paused"), skip: L("跳过", "skipped"), chk: L("在核对", "checking") }[x.s] || (x.s === "run" && !inner ? x.r : x.ph && x.s === "run" ? `${kids.filter(y => y.s === "ok").length}/${kids.length}` : "") || "";
-  const body = `${x.ph && inner ? "" : mk(x, inner)}<span class="n el">${x.n}</span>${x.by ? `<span class="by">${x.by}</span>` : ""}${r && !(x.by && x.s === "run") ? `<span class="r num">${r}</span>` : ""}`;
+  const kids = x.c || [], on = (x.id in (F().fo || {})) ? F().fo[x.id] : lit(x) && kids.length > 0, cur = tc(k) === x.id, inner = kids.some(lit), canGo = x.s !== "" || !!x.ext;
+  const r = { you: L("等你", "you"), bad: L("没成", "failed"), hold: L("停着", "paused"), skip: L("跳过", "skipped"), chk: L("在核对", "checking") }[x.s] || x.tail || (x.s === "run" && !inner ? x.r : x.ph && x.s === "run" ? `${kids.filter(y => y.s === "ok").length}/${kids.length}` : "") || "";
+  const body = `${x.ph && inner ? "" : mk(x, inner)}<span class="n el">${x.n}</span>${x.by ? `<span class="by">${x.by}</span>` : ""}${r && (x.tail || !(x.by && x.s === "run")) ? `<span class="r num">${r}</span>` : ""}`;
   const attr = `class="ln ${x.s || "no"} ${x.ph ? "ph" : ""} ${cur ? "cur" : ""}" data-id="${x.id}" style="--d:${d}"`;
   const line = canGo ? `<button ${attr} data-a="${x.ph ? "tbfold" : "tb"}" data-v="${k}|${x.id}" ${x.ph ? `aria-expanded="${on}"` : `aria-current="${cur}"`} title="${esc(x.n)}">${body}</button>` : `<div ${attr} title="${esc(x.n)}">${body}</div>`;
   if (!on || !kids.length) return line;
@@ -102,7 +102,7 @@ A.vt = v => { const [k, id] = v.split("|"); goSub(k, id); };
 A.vtx = v => { const [k, id] = v.split("|"), l = tk(k), i = l.indexOf(id); F().tbt[k] = l.filter(x => x !== id); goSub(k, tc(k) === id ? F().tbt[k][Math.max(0, i - 1)] || "" : tc(k)); };
 /* 点一件：等你的去原来那张卡；别的都在这条对话里打开 */
 A.tb = v => {
-  const [k, id] = v.split("|"), { x } = tbFind(k, id);
+  const [k, id] = v.split("|"), { x } = tbFind(k, id); if (x.ext) return open(x.ext); /* 外部工具办的：打开它那段会话（115-12） */
   if (x.s === "you") { const c = $(`[data-vt="${k}"] [data-ask="${x.id}"]`) || (showing(k) && $(`.paper[data-id="${k}"] .stp .card`)); if (c) { c.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" }); c.animate([{ boxShadow: "0 0 0 2px var(--dot)" }, { boxShadow: "0 0 0 2px transparent" }], 1300); return; } if (tc(k)) { goSub(k, ""); if (x.ask) return A.tb(v); } if (x.dec) return A.tocard(x.dec); return; }
   if (!showing(k) || !meta(k).self) { if (!showing("chat")) S.conv = true; } goSub(k, id);
 };

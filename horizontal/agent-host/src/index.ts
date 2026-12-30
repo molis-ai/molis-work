@@ -119,6 +119,7 @@ export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { describeManagedBillingTask, withManagedBillingTask, withManagedBillingPurpose } from "./adapters/prologue-billing-task.js";
+export { externalSessionChecker, type OwnedConditionChecker } from "./adapters/prologue-checkers.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { programWarden } from "./adapters/program-warden.js";
 export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./adapters/mcp-client.js";

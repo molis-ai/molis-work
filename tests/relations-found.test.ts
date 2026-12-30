@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { type ObjectTouch, relationActions } from "@molis-ai/molis-work-contracts/services/relations";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { MAINLINE_HOME_TABLES, readMainline } from "@molis-ai/molis-work-service-mainline";
+import { AssistantOutcomes } from "../horizontal/assistant/dist/assistant-outcomes.js";
+import { ASSISTANT_HOME_TABLES } from "../horizontal/assistant/dist/assistant-tables.js";
 import { writeLink } from "../horizontal/mainline/dist/links.js";
 import { relationsAmong, type RelationInput } from "../horizontal/mainline/dist/relations.js";
 import { NOTES_PLUGIN_ID } from "./fixtures/mainline-items-plugin.js";
@@ -296,4 +302,63 @@ test("writeLink verifies item_a and item_b exist (and are open when ordered) ins
   await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: one, completed: true });
   assert.throws(() => write("r3", { a: one, b: two }, one), { code: "mainline.relation_changed" }, "rejects ordered link when a matter is already completed");
   assert.doesNotThrow(() => write("r4", { a: two, b: "foreign-item" }, null, true), "cross-project dismiss allows foreign matter ids");
+});
+
+test("122-3 a plugin-done matter sharing an object does not suppress direct-change alerts for the sole remaining open matter", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), m1 = await f.matter("改活动方案"), m2 = await f.matter("做报名页"), m3 = await f.bound("旧活动方案");
+  const plan = f.note("plan", "活动方案"), pageNote = f.note("page", "报名页");
+  await f.put(plan, m1); await f.put(plan, m3.item_id);
+  const talk = f.talk("做报名页", m2);
+  f.underWay.clear();
+  f.gave(talk, plan, "1");
+  await f.edit(f.agent(talk), pageNote.id, "报名页一版");
+  await f.edit(f.person, plan.id, "活动方案改");
+  // While M3 is still open, both M1 and M3 hold `plan`, so the person's direct edit cannot be attributed to M1.
+  assert.deepEqual((await f.find()).relations.filter(({ reason }) => reason.code === "basis_changed"), []);
+  // Once M3 is called done by its plugin, M1 is the sole active holder of `plan` and basis_changed triggers for M1-M2.
+  m3.says("done");
+  const [stale] = (await f.find()).relations.filter(({ reason }) => reason.code === "basis_changed");
+  assert.deepEqual([stale?.kind, stale?.a.item_id, stale?.b.item_id], ["affected", m1, m2]);
+  // Direct change contention (both_change) also triggers between M1 and M2 while M3 is plugin-done.
+  f.underWay.add(talk);
+  await f.edit(f.agent(talk), plan.id, "活动方案三");
+  await f.edit(f.person, plan.id, "活动方案四");
+  const [clash] = (await f.find()).relations.filter(({ reason }) => reason.code === "both_change");
+  assert.deepEqual([clash?.kind, new Set([clash?.a.item_id, clash?.b.item_id])], ["contention", new Set([m1, m2])]);
+  m3.says("open");
+  assert.deepEqual((await f.find()).relations.filter(({ reason }) => reason.code === "both_change"), []);
+});
+
+test("122-3 AssistantStore.saidSince scopes pending relations to the target work, and AssistantOutcomes.decide records personSaid only after respond succeeds", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-said-scope-")), store = new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES));
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const w1 = store.create({ actor_id: "me", scope: "p", project_ref: { project_id: "p" }, origin: null, title: "事项一" } as never);
+  const w2 = store.create({ actor_id: "me", scope: "p", project_ref: { project_id: "p" }, origin: null, title: "事项二" } as never);
+  store.update("me", w1.work_id, null, { session_id: "s-1" });
+  // Pending relation buffered on w1 must not block saidSince on unrelated w2.
+  store.relateInRound(w1.work_id, "run-pending", "rel-shared");
+  assert.equal(store.saidSince(w1.work_id, "rel-shared"), false);
+  assert.equal(store.saidSince(w2.work_id, "rel-shared"), true);
+  store.addRound(w1.work_id, { run_id: "run-pending", text: "", materials: [], context: null, started_at: "" });
+  assert.equal(store.saidSince(w1.work_id, "rel-shared"), false);
+  assert.equal(store.saidSince(w2.work_id, "rel-shared"), true);
+
+  // AssistantOutcomes.decide must NOT write personSaid when host.reviews.respond rejects or fails delivery.
+  const review = { review_id: "rev-1", project_id: "p", kind: "step-continuation", run: { run_id: "run-pending", session_id: "s-1" }, document: { kind: "step-continuation", title: "continue", fields: [] } };
+  let respondImpl: () => Promise<{ delivery_error?: { code: string } }> = async () => { throw new Error("version mismatch"); };
+  const outcomes = new AssistantOutcomes(
+    store,
+    { host: async () => ({ reviews: { get: () => review, respond: () => respondImpl() } }) } as never,
+    "me",
+    () => new Date(),
+    { read: async () => ({} as never) } as never,
+  );
+  await assert.rejects(outcomes.decide(w1.work_id, { review_id: "rev-1", version: "old", decision: "approve", note: "go ahead" }), /version mismatch/u);
+  assert.equal(store.saidSince(w1.work_id, "rel-shared"), false, "rejected respond must not mark personSaid");
+  respondImpl = async () => ({ delivery_error: { code: "actions.delivery_unknown" } });
+  await assert.rejects(outcomes.decide(w1.work_id, { review_id: "rev-1", version: "v1", decision: "approve", note: "go ahead" }), { code: "assistant.state" });
+  assert.equal(store.saidSince(w1.work_id, "rel-shared"), false, "undelivered respond must not mark personSaid");
+  respondImpl = async () => ({});
+  await outcomes.decide(w1.work_id, { review_id: "rev-1", version: "v1", decision: "approve", note: "go ahead" });
+  assert.equal(store.saidSince(w1.work_id, "rel-shared"), true, "successful respond with note marks personSaid");
 });

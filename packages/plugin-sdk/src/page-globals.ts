@@ -94,8 +94,8 @@ export type StreamTextResult = {
 
 /** The words a copy button answers with; an icon-only button reads them out and shows a check or a cross. */
 export type CopyLabels = { done?: string; failed?: string };
-/** How `window.molisAnnounce` says its words: `urgent` interrupts, as a failure does; otherwise they wait their turn. */
-export type AnnounceOptions = { urgent?: boolean };
+/** How `window.molisAnnounce` says its words: `urgent` interrupts, as a failure does; `hold: false` avoids muting the workbench polite channel. */
+export type AnnounceOptions = { urgent?: boolean; hold?: boolean };
 
 /** A scroller's state: following its end, or detached because the person read back. */
 export type FollowState = "following" | "detached";

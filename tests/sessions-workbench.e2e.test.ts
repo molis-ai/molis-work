@@ -3,7 +3,8 @@ import { STEADY_MS } from "./fixtures/steady-press.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test, { after, type TestContext } from "node:test";
@@ -16,7 +17,7 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
-import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { ExternalSessionFollowView, ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 
 let sharedSessionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
 async function getSessionsChrome(executable: string): Promise<ChromeHarness> {
@@ -1358,4 +1359,70 @@ test("SRB-21: failed draft save on dismiss offers close-without-saving escape so
   // Explicit local escape closes and removes the blocking modal without needing a network round trip.
   await click("[data-organize=close-unsaved]");
   await waitFor("!document.querySelector('[data-sessions-organizer]')");
+});
+
+test("115-12: following is turned on once for the project; what is new is counted in the list and on the home, opens where they left off, and is gone once seen", { timeout: 180_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx, { service } = home.host.sessions!;
+  const say = (role: "user" | "assistant", text: string) => appendFile(path.join(userHome, ".claude", "projects", "p1", "sess-alpha.jsonl"),
+    `${JSON.stringify({ type: role, uuid: randomUUID(), sessionId: "sess-alpha", cwd: alphaDir, timestamp: new Date().toISOString(), message: { role, content: text } })}\n`);
+  const post = async (route: string, body: object) => assert.ok((await home.request(`/projects/${alpha.project_id}/api/sessions/${route}`, { method: "POST", body })).ok, route);
+  const click = async (selector: string) => {
+    const control = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${control}?.checkVisibility() && !${control}.disabled`);
+    await evaluate(`${control}.click()`);
+  };
+  const text = (selector: string) => evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);
+  await post("scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] });
+  await service.waitForDiscoveryIdle();
+  const at = `/projects/${alpha.project_id}/?openPlugin=sessions`;
+
+  // Nothing is followed until they say so, and what the project's AI may read is said, and can be refused, before that.
+  await goto(at, 1200, 860);
+  await waitFor("document.querySelector('.sessions-offer')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('.sessions-new').length"), 0);
+  await click(".sessions-offer [data-follow-switch=ai]");
+  await click("[data-follow-on]");
+  await waitFor("document.querySelector('[data-follow-open]')?.checkVisibility() && !document.querySelector('.sessions-offer')");
+  const follow = async () => await (await home.request(`/projects/${alpha.project_id}/api/sessions/follow`, { method: "POST", body: {} })).json() as ExternalSessionFollowView;
+  const { following, project_ai_read } = await follow();
+  assert.deepEqual([following, project_ai_read], [true, false], "following is on, and the AI was kept out as they had it");
+
+  // What was there when following began is not new; what comes after is, on the list and on the home alike.
+  await service.follows.check();
+  await say("assistant", "名字里带表情就会错。"); await say("user", "给一份样例。");
+  await service.follows.check();
+  await goto(at, 1200, 860);
+  await waitFor("document.querySelectorAll('.sessions-new').length === 1");
+  const counted = await text(".sessions-new");
+  assert.match(counted!, /2/u);
+  await goto(`/projects/${alpha.project_id}/`, 1200, 860);
+  await waitFor("document.querySelector('[data-home-session]')?.checkVisibility()");
+  assert.equal(await text("[data-home-session] .home-going__end b"), counted);
+
+  // From the home it opens where they left off, above what came since; having been shown, that is not new any more.
+  await click("[data-home-session] [data-home-control]");
+  await waitFor("document.querySelector('.sessions-left-off')?.checkVisibility()");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-left-off], [data-left-off] ~ *')].map(node => ['名字里带表情就会错。', '给一份样例。'].filter(said => node.textContent.includes(said)).join()).filter(Boolean)"), ["名字里带表情就会错。", "给一份样例。"]);
+  await click("[data-sessions-back]");
+  await waitFor("document.querySelector('.sessions-row')?.checkVisibility() && !document.querySelector('.sessions-new')");
+
+  // One is left out, by itself; then all of it is stopped, and says since when.
+  await evaluate("document.querySelector('.sessions-row').click()");
+  await waitFor("document.querySelector('[data-sessions-detail] .sessions-menu')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-sessions-detail] .sessions-menu').open = true");
+  await click("[data-session-skip]");
+  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('不跟')");
+  assert.equal((await follow()).skipped, 1);
+  await click("[data-sessions-back]");
+  await click("[data-follow-open]");
+  await click("[data-follow-switch=following]");
+  await waitFor("document.querySelector('[data-follow-on]')?.checkVisibility() && !document.querySelector('[data-follow-open]')");
+  assert.equal((await follow()).following, false);
+  await say("assistant", "停了以后的话。");
+  await service.follows.check();
+  await goto(at, 1200, 860);
+  await waitFor("document.querySelector('.sessions-row')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('.sessions-new').length"), 0, "nothing is read once it is stopped");
 });

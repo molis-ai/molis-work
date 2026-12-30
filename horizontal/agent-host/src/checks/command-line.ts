@@ -60,18 +60,23 @@ export function checkInput(check: Pick<AgentCheck, "command" | "pace" | "when">,
  * looked at or tested, and has to stay the AI's to put right, `only` the same among short options; `program`: its first word that is no option is the
  * code, unless an option gave it that, and what follows is only read.
  */
-interface Interpreter { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[]; readonly code?: RegExp; readonly looks?: readonly string[]; readonly only?: RegExp; readonly program?: true }
+interface Interpreter { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[]; readonly code?: RegExp; readonly glued?: RegExp; readonly looks?: readonly string[]; readonly only?: RegExp; readonly program?: true }
 const INTERPRETERS: Readonly<Record<string, Interpreter>> = (() => {
   // A shell takes its short options in one word, so `-lc` and `-ec` give it a command as `-c` does.
-  const shell = { takes: ["-o", "+o", "-O", "+O"], loads: ["--rcfile", "--init-file"], code: /^-[A-Za-z]*c[A-Za-z]*$/u, only: /^-[A-Za-z]*n[A-Za-z]*$/u };
-  const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig", "-P", "--project"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["--eval", "--print"], code: /^-(?:e|p|pe)$/u, looks: ["--test", "--check", "-c"] };
-  const python = { takes: ["-W", "-X"], inline: ["-m"], code: /^-[A-Za-z]*c$/u }, perl = { takes: ["-I", "-M"], code: /^-(?![IMmr])[A-Za-z0-9]*[eE]$/u, only: /^-[TWvw]*c[TWvw]*$/u };
-  const awk = { program: true as const, takes: ["-F", "-v", "--field-separator", "--assign"], loads: ["-f", "--file"], inline: ["-e", "--source"] }, sed = { program: true as const, takes: ["-l"], loads: ["-f", "--file"], inline: ["--expression"], code: /^-[nErsuz]*e$/u }, says = { code: /^-[eE]$/u };
-  return { awk, gawk: awk, mawk: awk, nawk: awk, sed, gsed: sed, osascript: { ...says, takes: ["-l"] }, lua: says, luajit: says, julia: says, elixir: says, groovy: says, Rscript: says, expect: { code: /^-c$/u }, pwsh: { takes: ["-ExecutionPolicy"], inline: ["-Command", "-c"], loads: ["-File"] },
-    bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { code: /^-c$/u, looks: ["-n", "--no-execute"] }, node, tsx: node, "ts-node": node, "vite-node": node, jiti: node, bun: { ...node, looks: ["test", "build", "install", "add", "pm", "outdated"] },
+  // Floor (Decision 90, S-42/C-06): shell/interpreter option shapes identify code-bearing arguments so `{file}` and script paths cannot slip past option bundling or glued values.
+  const shell = { takes: ["-o", "+o", "-O", "+O"], loads: ["--rcfile", "--init-file"], code: /^-[A-Za-z]*c[A-Za-z]*$/u, glued: /^-[A-Za-z]*c(.+)$/su, only: /^-[A-Za-z]*n[A-Za-z]*$/u };
+  const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig", "-P", "--project"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["--eval", "--print"], code: /^-(?:pe|e|p)$/u, glued: /^-(?:pe|e|p)(.+)$/su, looks: ["--test", "--check", "-c"] };
+  const python = { takes: ["-W", "-X"], inline: ["-m"], code: /^-[A-Za-z]*c$/u, glued: /^-[A-Za-z]*c(.+)$/su };
+  const perl = { takes: ["-I", "-M"], code: /^-(?![IMmr])[A-Za-z0-9]*[eE]$/u, glued: /^-(?![IMmr])[A-Za-z0-9]*[eE](.+)$/su, only: /^-[TWvw]*c[TWvw]*$/u };
+  const ruby = { ...perl, takes: ["-I"], loads: ["-r"], glued: /^-(?![IMmr])[A-Za-z0-9]*e(.+)$/su };
+  const awk = { program: true as const, takes: ["-F", "-v", "--field-separator", "--assign"], loads: ["-f", "--file"], inline: ["-e", "--source"], glued: /^-e(.+)$/su };
+  const sed = { program: true as const, takes: ["-l"], loads: ["-f", "--file"], inline: ["--expression"], code: /^-[nErsuz]*e$/u, glued: /^-[nErsuz]*e(.+)$/su };
+  const says = { code: /^-[eE]$/u, glued: /^-[eE](.+)$/su };
+  return { awk, gawk: awk, mawk: awk, nawk: awk, sed, gsed: sed, osascript: { ...says, takes: ["-l"] }, lua: says, luajit: says, julia: says, elixir: says, groovy: says, Rscript: says, expect: { code: /^-c$/u, glued: /^-c(.+)$/su }, pwsh: { takes: ["-ExecutionPolicy"], inline: ["-Command", "-c"], loads: ["-File"] },
+    bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { code: /^-c$/u, glued: /^-c(.+)$/su, looks: ["-n", "--no-execute"] }, node, tsx: node, "ts-node": node, "vite-node": node, jiti: node, bun: { ...node, looks: ["test", "build", "install", "add", "pm", "outdated"] },
     deno: { takes: ["-c", "--config"], inline: ["eval"], looks: ["check", "lint", "fmt", "test", "bench", "doc", "info", "cache", "compile", "bundle", "task"] },
     go: { takes: ["-C", "-tags", "-ldflags", "-gcflags"], looks: ["build", "test", "vet", "fmt", "install", "generate", "get", "mod", "list", "doc", "tool", "env", "version", "work", "clean"] },
-    python, ruby: { ...perl, takes: ["-I"], loads: ["-r"] }, perl, php: { takes: ["-c", "-d"], code: /^-r$/u, looks: ["-l", "--syntax-check"] }, source: {}, ".": {} };
+    python, ruby, perl, php: { takes: ["-c", "-d"], code: /^-r$/u, glued: /^-r(.+)$/su, looks: ["-l", "--syntax-check"] }, source: {}, ".": {} };
 })();
 /** A program by the name it is known by: `tsx@4` as a package runner takes it, `python3.12` as it is installed. */
 const programName = (word: string) => basename(word).replace(/(?<=.)@.*$/u, "").replace(/^(python|ruby|perl|php|node|bash)[\d.]+$/u, "$1");
@@ -102,6 +107,8 @@ interface Word { readonly text: string; readonly live: string }
 interface Simple { readonly words: readonly Word[]; readonly piped: boolean }
 /** Marks among the words of how a command reads its input: from a file, from the lines below, those kept as they are written, or from the next word. No word a person writes. */
 const FROM = "\0<", HERE = "\0<<", HERE_KEPT = "\0<<'", HERE_WORD = "\0<<<";
+/** Marks a Bash arithmetic evaluation `(( ... ))` or `$(( ... ))` whose body the shell evaluates as code (S-42/C-06). */
+const ARITH = "\0((";
 const HERES: ReadonlySet<string> = new Set([HERE, HERE_KEPT, HERE_WORD]);
 
 /** Where a group that has begun ends, past what is quoted or stands in a group of its own. */
@@ -129,6 +136,16 @@ function shellCommands(command: string): Simple[] {
   for (let at = 0; at < source.length; at += 1) {
     const char = source[at]!;
     if (quote !== "'") {
+      if (char === "$" && source[at + 1] === "(" && source[at + 2] === "(") {
+        const inner = groupEnd(source, at + 3);
+        if (source[inner + 1] === ")") {
+          const body = source.slice(at + 3, inner);
+          lines.push({ words: [{ text: ARITH, live: "" }, { text: body, live: body }], piped: false });
+          add("", source.slice(at, inner + 2));
+          at = inner + 1;
+          continue;
+        }
+      }
       const from = char === "$" && source[at + 1] === "(" || (char === "<" || char === ">") && source[at + 1] === "(" && quote === undefined ? at + 2 : char === "`" ? at + 1 : undefined;
       if (from !== undefined) {
         const end = char === "`" ? (/(?<!\\)`/u.exec(source.slice(from))?.index ?? source.length - from) + from : groupEnd(source, from);
@@ -141,6 +158,16 @@ function shellCommands(command: string): Simple[] {
       if (char === "\\") { if (source[at + 1] !== "\n") add(source[at + 1] ?? "", ""); at += 1; continue; }
     }
     if (quote) { if (char === quote) quote = undefined; else add(char, quote === "'" ? "" : char); continue; }
+    if (char === "(" && source[at + 1] === "(" && word === undefined) {
+      const inner = groupEnd(source, at + 2);
+      if (source[inner + 1] === ")") {
+        next();
+        const body = source.slice(at + 2, inner);
+        lines.push({ words: [{ text: ARITH, live: "" }, { text: body, live: body }], piped: false });
+        at = inner + 1;
+        continue;
+      }
+    }
     if (char === "'" || char === "\"") { quote = char; add(""); }
     else if (char === "#" && word === undefined) { const end = source.indexOf("\n", at); next(); if (end < 0) break; at = end; }
     else if (/\s/u.test(char)) { if (char === "\n") next(); else push(); }
@@ -156,6 +183,32 @@ function shellCommands(command: string): Simple[] {
   return lines;
 }
 
+/** Splits an `env -S` / `--split-string` argument into words following GNU/BSD env quoting and escape rules. */
+function splitEnvString(word: Word): Word[] {
+  const source = word.text, keepLive = word.live.length > 0, out: Word[] = [];
+  let token: string | undefined, quote: string | undefined;
+  const add = (text: string) => { token = (token ?? "") + text; };
+  const flush = () => { if (token !== undefined) { out.push({ text: token, live: keepLive ? token : "" }); token = undefined; } };
+  for (let at = 0; at < source.length; at += 1) {
+    const char = source[at]!;
+    if (quote === "'") { if (char === "'") quote = undefined; else add(char); continue; }
+    if (char === "\\") {
+      const next = source[at + 1];
+      if (next === undefined) break;
+      add(next === "_" ? " " : next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "\r" : next);
+      at += 1;
+      continue;
+    }
+    if (quote === "\"") { if (char === "\"") quote = undefined; else add(char); continue; }
+    if (char === "'" || char === "\"") { quote = char; add(""); }
+    else if (char === "#" && token === undefined) break;
+    else if (/\s/u.test(char)) flush();
+    else add(char);
+  }
+  flush();
+  return out;
+}
+
 /** The words from the first that is no option, nor the value of one, nor a number or a time. `at` is told the folder an option says, or none where it leaves that untold. */
 function past(words: readonly Word[], { takes, into = [], elsewhere = [] }: Before, folder: (path: string | undefined) => void = () => undefined): readonly Word[] {
   for (let at = 0; at < words.length; at += 1) {
@@ -167,12 +220,35 @@ function past(words: readonly Word[], { takes, into = [], elsewhere = [] }: Befo
   return [];
 }
 
-/** What a simple command really starts, past the words that only stand before it. `into`: the folders these say it runs in; `untold`: it runs in one they do not name. */
-interface Started { readonly words: readonly Word[]; readonly into: readonly string[]; readonly untold: boolean }
+/** Extracts an option value whether unglued (`-f file`), `--long=file`, or glued short (`-ffile`). */
+function optionValue(args: readonly Word[], at: number, options: readonly string[]): { readonly value: Word | undefined; readonly next: number } | undefined {
+  const word = args[at]!, { text } = word, cut = text.indexOf("=");
+  if (options.includes(text)) return { value: args[at + 1], next: at + 1 };
+  if (text.startsWith("--") && cut > 0 && options.includes(text.slice(0, cut))) return { value: { text: text.slice(cut + 1), live: word.live }, next: at };
+  if (!text.startsWith("--")) {
+    for (const opt of options) {
+      if (/^-[A-Za-z]$/u.test(opt) && text.startsWith(opt) && text.length > opt.length) {
+        return { value: { text: text.slice(opt.length), live: word.live }, next: at };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Extracts an inline code argument glued to a short option (e.g. `sh -c'echo {}'`, `bash -c"./scripts/check.sh"`, `node -e'...'`). */
+function gluedCode(known: Interpreter, word: Word): Word | undefined {
+  const { text } = word;
+  if (!known.glued || text.startsWith("--") || known.code?.test(text)) return undefined;
+  const match = known.glued.exec(text);
+  return match ? { text: match[1]!, live: word.live } : undefined;
+}
+
+/** What a simple command really starts, past the words that only stand before it. `into`: the folders these say it runs in; `untold`: it runs in one they do not name; `shellRunner`: a package runner invoked with `-c`/`--call`/`--shell-mode`. */
+interface Started { readonly words: readonly Word[]; readonly into: readonly string[]; readonly untold: boolean; readonly shellRunner: boolean }
 function started(words: readonly Word[]): Started {
   const into: string[] = [];
-  let rest = words, untold = false;
-  const folder = (path: string | undefined) => { if (path === undefined) untold = true; else into.push(path); }, found = (at: readonly Word[]): Started => ({ words: at, into, untold });
+  let rest = words, untold = false, shellRunner = false, envSplits = 0;
+  const folder = (path: string | undefined) => { if (path === undefined) untold = true; else into.push(path); }, found = (at: readonly Word[]): Started => ({ words: at, into, untold, shellRunner });
   for (;;) {
     const at = rest.findIndex(({ text }) => !ASSIGNS.test(text));
     if (at < 0) return found([]);
@@ -181,11 +257,51 @@ function started(words: readonly Word[]): Started {
     if (KEYWORDS.has(first)) { rest = rest.slice(1); continue; }
     // `command -v node` only asks where it is.
     if (program === "command" && /^-[vV]+$/u.test(rest[1]?.text ?? "")) return found([]);
+    if (program === "env") {
+      const args = rest.slice(1);
+      let nextRest: readonly Word[] = [];
+      for (let i = 0; i < args.length; i += 1) {
+        const word = args[i]!, { text } = word;
+        if (text === "--" || text === "-") { nextRest = args.slice(i + 1); break; }
+        const chdir = optionValue(args, i, ["-C", "--chdir"]);
+        if (chdir) { folder(chdir.value?.text); i = chdir.next; continue; }
+        const split = text === "-S" || text === "--split-string" ? { value: args[i + 1], next: i + 1 }
+          : text.startsWith("--split-string=") ? { value: { text: text.slice("--split-string=".length), live: word.live }, next: i }
+          : !text.startsWith("--") && /^-[A-Za-z]*S(.*)$/su.test(text)
+            ? (() => { const tail = /^-[A-Za-z]*S(.*)$/su.exec(text)![1]!; return tail ? { value: { text: tail, live: word.live }, next: i } : { value: args[i + 1], next: i + 1 }; })()
+          : undefined;
+        if (split) {
+          if (split.value && envSplits < 8) {
+            envSplits += 1;
+            nextRest = [...splitEnvString(split.value), ...args.slice(split.next + 1)];
+            break;
+          }
+          i = split.next;
+          continue;
+        }
+        const unset = optionValue(args, i, ["-u", "--unset", "-P", "-a", "--argv0"]);
+        if (unset) { i = unset.next; continue; }
+        if (text.startsWith("-") || ASSIGNS.test(text)) continue;
+        nextRest = args.slice(i);
+        break;
+      }
+      rest = nextRest;
+      if (!rest.length) return found([]);
+      continue;
+    }
     if (Object.hasOwn(WRAPPERS, program)) { rest = past(rest.slice(1), WRAPPERS[program]!, folder); continue; }
     if (!Object.hasOwn(RUNNERS, program)) return found(rest);
-    const before = RUNNERS[program]!, own = past(rest.slice(1), before, folder);
+    const before = RUNNERS[program]!, rawArgs = rest.slice(1), own = past(rawArgs, before, folder);
+    if (PACKAGE_RUNNERS.has(program)) {
+      const skipped = rawArgs.slice(0, rawArgs.length - own.length);
+      if (skipped.some(({ text }) => /^(?:-c|--call(?:=.*)?|--shell-mode)$/u.test(text))) shellRunner = true;
+    }
     if (!before.words || before.words.includes(own[0]?.text ?? "")) {
       const after = before.words ? past(own.slice(1), before, folder) : own;
+      if (PACKAGE_RUNNERS.has(program) && before.words) {
+        const subSkipped = own.slice(1, own.length - after.length);
+        if (subSkipped.some(({ text }) => /^(?:-c|--call(?:=.*)?|--shell-mode)$/u.test(text))) shellRunner = true;
+      }
       // A file of its own is run by the language the runner is for; `hatch` may name the environment before the program.
       rest = program === "uv" && after[0]?.text.endsWith(".py") ? [{ text: "python", live: "" }, ...after] : program === "hatch" && after[0] ? [{ ...after[0], text: after[0].text.replace(/^[^/:]*:/u, "") }, ...after.slice(1)] : after;
       if (!rest.length) return found([]);
@@ -214,17 +330,34 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
     if (name === "cd" || name === "pushd") { const to = args.find(({ text }) => !text.startsWith("-"))?.text; if (to) place = under(to, place); continue; }
     if (name === "eval") { found.push(...scriptWords(args.map(({ text }) => text).join(" "), there, from)); continue; }
     if (!runs) { if (program.text.includes("/")) see(program.text); continue; }
-    const { takes = [], loads = [], inline = [], code, looks = [], only, program: coded } = runs;
-    let looked = false;
+    const { takes = [], loads = [], inline = [], code, looks = [], only, program: coded } = runs, shell = isShell(name);
+    let looked = false, takesCommand = false, endOptions = false;
     for (let at = 0; at < args.length; at += 1) {
-      const word = args[at]!.text, cut = word.indexOf("="), option = word.startsWith("--") && cut > 0 ? word.slice(0, cut) : word;
-      if (code?.test(word)) { if (isShell(name) && args[at + 1] !== undefined) found.push(...scriptWords(args[at + 1]!.text, there, from)); break; }
-      if (inline.includes(option)) break;
-      if (looks.includes(word) || only?.test(word)) { looked = true; continue; }
-      if (loads.includes(option)) { const loaded = option === word ? args[at += 1]?.text : word.slice(cut + 1); if (loaded !== undefined && isPlace(loaded)) see(loaded); continue; }
-      if (takes.includes(option)) { if (option === word) at += 1; continue; }
-      if (HERES.has(word)) break;
-      if (word === FROM || word.startsWith("-") || word.startsWith("+")) continue;
+      const arg = args[at]!, word = arg.text, cut = word.indexOf("="), option = word.startsWith("--") && cut > 0 ? word.slice(0, cut) : word;
+      if (!endOptions) {
+        if (word === "--") { endOptions = true; continue; }
+        if (shell) {
+          if (code?.test(word)) {
+            takesCommand = true;
+            if (/^[-+][A-Za-z]*[oO]$/u.test(word)) at += 1;
+            continue;
+          }
+          const glued = gluedCode(runs, arg);
+          if (glued) { found.push(...scriptWords(glued.text, there, from)); break; }
+        } else {
+          if (code?.test(word) || gluedCode(runs, arg)) break;
+        }
+        if (inline.includes(option)) break;
+        if (looks.includes(word) || only?.test(word)) { looked = true; continue; }
+        const loaded = optionValue(args, at, loads);
+        if (loaded) { at = loaded.next; if (loaded.value !== undefined && isPlace(loaded.value.text)) see(loaded.value.text); continue; }
+        const taken = optionValue(args, at, takes);
+        if (taken) { at = taken.next; continue; }
+        if (shell && /^[-+][A-Za-z]*[oO]$/u.test(word)) { at += 1; continue; }
+        if (HERES.has(word)) break;
+        if (word === FROM || word.startsWith("-") || word.startsWith("+")) continue;
+      }
+      if (takesCommand) { found.push(...scriptWords(word, there, from)); break; }
       if (coded) break;
       // An option nobody here knows may take the word after it: only one that is a file, or reads as one, is the script.
       if (!there(word, from) && !isPlace(word)) continue;
@@ -242,6 +375,12 @@ const isShell = (name: string) => name.endsWith("sh") && Object.hasOwn(INTERPRET
 const NAMED = "\0file";
 /** Programs that hand their words to a shell. */
 const EVALUATES: ReadonlySet<string> = new Set(["eval", "trap", "watch", "parallel", "ssh", "su"]);
+/** Floor (Decision 90, S-42/C-06): Bash `[[` binary operators whose operands undergo arithmetic/subscript evaluation. */
+const ARITH_TEST_BINARY: ReadonlySet<string> = new Set(["-eq", "-ne", "-lt", "-le", "-gt", "-ge"]);
+/** Floor (Decision 90, S-42/C-06): Bash `[[`/`[`/`test` unary operators whose variable operand evaluates array subscripts as arithmetic. */
+const ARITH_TEST_UNARY: ReadonlySet<string> = new Set(["-v", "-R"]);
+/** Floor (Decision 90, S-42/C-06): shell builtins that evaluate operands as arithmetic expressions when given `-i`. */
+const DECLARE_BUILTINS: ReadonlySet<string> = new Set(["declare", "typeset", "local"]);
 /** Variables a shell fills by itself with what it last read or was given. */
 const FILLED: ReadonlySet<string> = new Set(["_", "REPLY", "OPTARG", "MAPFILE", "MOLIS_FILE", "CLAUDE_FILE_PATHS"]);
 /** What fills the variables its words name. */
@@ -272,6 +411,11 @@ function xargsMark(words: readonly Word[]): string | undefined {
   if (option === undefined) return undefined;
   return /^-[IJ]$/u.test(option) ? words[at + 1]?.text : option.replace(/^-[IJi]|^--replace=?/u, "") || "{}";
 }
+/** Whether a word is an inline code option for the given interpreter (separate, `--opt=val`, or glued short). */
+function hasInlineCode(known: Interpreter, word: Word): boolean {
+  const { text } = word, cut = text.indexOf("="), option = text.startsWith("--") && cut > 0 ? text.slice(0, cut) : text;
+  return Boolean(known.code?.test(text) || known.inline?.includes(option) && option !== "-m" || gluedCode(known, word));
+}
 /**
  * Whether the file's name would end up in code: in what `sh -c`, `eval` or `node -e` is given to run, by itself or through a variable or a command that
  * was given it, or in what a shell reads to run. The name is chosen by whoever makes the file, an AI among them, so such a check is refused rather than
@@ -285,37 +429,97 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
     const named = ({ text, live }: Word) => text.includes(NAMED) || holds(live);
     /** Of one command. `stands`: a word that stands for a name in it. */
     const runs = (words: readonly Word[], piped: boolean, stands: string | undefined): boolean => {
-      const { words: [program, ...args] } = started(words);
-      const before = words.slice(0, words.length - args.length - 1), runner = before.findIndex(({ text }) => PACKAGE_RUNNERS.has(programName(text)));
+      const { words: [program, ...args], shellRunner } = started(words);
       // `npx -c` has a shell run the word that then reads as its program.
-      if (runner >= 0 && before.slice(runner).some(({ text }) => /^(?:-c|--call|--shell-mode)$/u.test(text))) return program === undefined || [program, ...args].some(named) || within(program.text);
+      if (shellRunner) return program === undefined || [program, ...args].some(one => named(one) || stands !== undefined && one.text.includes(stands)) || within(program.text);
       if (program === undefined) return false;
+      const carries = (word: Word) => named(word) || stands !== undefined && word.text.includes(stands);
+      const holdsArith = (word: Word) => carries(word) || [...word.text.matchAll(/[A-Za-z_]\w*/gu)].some(match => names.has(match[0]));
+      // A file name (or substitution holding it) executed directly as the command name runs arbitrary code (e.g. `echo $({file})`).
+      if (carries(program)) return true;
+      if (program.text === ARITH) return args.some(holdsArith);
       const name = programName(program.text), known = interpreter(program.text);
-      if (EVALUATES.has(name)) return args.some(named) || within(args.map(({ text }) => text).join(" "));
-      if (name === "find") { const at = args.findIndex(({ text }) => /^-(?:exec|ok)(?:dir)?$/u.test(text)); return at >= 0 && runs(args.slice(at + 1), false, "{}"); }
-      // Its words may be another program with code of its own (`docker run node node -e …`).
-      if (!known) return STARTS_INSIDE.has(name) && args.some(({ text }, index) => (interpreter(text)?.code ?? undefined) !== undefined && args.slice(index + 1).some(one => interpreter(text)!.code!.test(one.text)) && runs(args.slice(index), false, stands));
-      const { inline = [], code, takes = [], loads = [], looks = [], only } = known, shell = isShell(known.name);
-      const valued = (index: number) => { const option = args[index - 1]?.text ?? ""; return takes.includes(option) || loads.includes(option) || option === FROM || HERES.has(option); };
-      const file = args.findIndex(({ text }, index) => !/^(?:[-+]|\0<)/u.test(text) && !valued(index)), reads = args.findIndex(({ text }) => text === "-" || shell && /^-[A-Za-z]*s$/u.test(text));
-      const script = reads >= 0 && reads < file ? -1 : file;
-      // All the code its options give it, up to the first word that is none of these; a shell takes one.
-      const told: (Word | undefined)[] = [];
-      for (let at = 0; at < args.length; at += 1) {
-        const { text } = args[at]!;
-        if (code?.test(text) || inline.includes(text) && text !== "-m") { told.push(args[at += 1]); if (shell) break; }
-        else if (text.startsWith("-") && named(args[at]!)) return true;
-        else if (!/^(?:[-+]|\0<)/u.test(text) && !valued(at)) break;
+      if (name === "let") return args.some(holdsArith);
+      if (DECLARE_BUILTINS.has(name) && args.some(({ text }) => !text.startsWith("--") && /^-[A-Za-z]*i[A-Za-z]*$/u.test(text))) return args.some(holdsArith);
+      if (name === "[[") {
+        for (let at = 0; at < args.length; at += 1) {
+          const text = args[at]!.text;
+          if (ARITH_TEST_BINARY.has(text) && (at > 0 && holdsArith(args[at - 1]!) || at + 1 < args.length && holdsArith(args[at + 1]!))) return true;
+          if (ARITH_TEST_UNARY.has(text) && at + 1 < args.length && holdsArith(args[at + 1]!)) return true;
+        }
+        return false;
       }
-      if (told.length) return told.some(one => one === undefined || named(one) || stands !== undefined && one.text.includes(stands) || shell && within(one.text));
-      if (known.program) return file >= 0 && !args.slice(0, file).some(({ text }) => loads.includes(text)) && (named(args[file]!) || stands !== undefined && args[file]!.text.includes(stands));
+      if (name === "[" || name === "test") {
+        for (let at = 0; at < args.length; at += 1) {
+          if (ARITH_TEST_UNARY.has(args[at]!.text) && at + 1 < args.length && holdsArith(args[at + 1]!)) return true;
+        }
+        return false;
+      }
+      if (EVALUATES.has(name)) return args.some(carries) || within(args.map(({ text }) => text).join(" "));
+      if (name === "find") {
+        for (let at = 0; at < args.length; at += 1) {
+          if (!/^-(?:exec|ok)(?:dir)?$/u.test(args[at]!.text)) continue;
+          let end = args.findIndex(({ text }, index) => index > at && (text === ";" || text === "+"));
+          if (end < 0) end = args.length;
+          if (runs(args.slice(at + 1, end), false, "{}")) return true;
+          at = end;
+        }
+        return false;
+      }
+      // Its words may be another program with code of its own (`docker run node node -e …`).
+      if (!known) return STARTS_INSIDE.has(name) && args.some((word, index) => {
+        const inner = interpreter(word.text);
+        return inner !== undefined && args.slice(index + 1).some(one => hasInlineCode(inner, one)) && runs(args.slice(index), false, stands);
+      });
+      const { inline = [], code, takes = [], loads = [], looks = [], only } = known, shell = isShell(known.name);
+      // All the code its options give it, up to the first word that is none of these; a shell takes one operand after `-c` (past any further options or `--`).
+      const told: (Word | undefined)[] = [];
+      let takesCommand = false, endOptions = false, hasLoad = false, file = -1;
+      for (let at = 0; at < args.length; at += 1) {
+        const arg = args[at]!, { text } = arg, cut = text.indexOf("="), option = text.startsWith("--") && cut > 0 ? text.slice(0, cut) : text;
+        if (!endOptions) {
+          if (text === "--") { endOptions = true; continue; }
+          if (shell) {
+            if (code?.test(text)) {
+              takesCommand = true;
+              if (/^[-+][A-Za-z]*[oO]$/u.test(text)) at += 1;
+              continue;
+            }
+            const glued = gluedCode(known, arg);
+            if (glued) { told.push(glued); break; }
+          } else {
+            if (code?.test(text)) { told.push(args[at += 1]); continue; }
+            if (inline.includes(option) && option !== "-m") {
+              told.push(option === text ? args[at += 1] : { text: text.slice(cut + 1), live: arg.live });
+              continue;
+            }
+            const glued = gluedCode(known, arg);
+            if (glued) { told.push(glued); continue; }
+          }
+          const loaded = optionValue(args, at, loads);
+          if (loaded) { hasLoad = true; at = loaded.next; if (loaded.value && carries(loaded.value)) return true; continue; }
+          const taken = optionValue(args, at, takes);
+          if (taken) { at = taken.next; continue; }
+          if (shell && /^[-+][A-Za-z]*[oO]$/u.test(text)) { at += 1; continue; }
+          if (text === FROM || HERES.has(text)) { at += 1; continue; }
+          if (text.startsWith("-") || text.startsWith("+")) { if (carries(arg)) return true; continue; }
+        }
+        if (takesCommand) { told.push(arg); break; }
+        file = at;
+        break;
+      }
+      if (takesCommand && !told.length) told.push(undefined);
+      if (told.length) return told.some(one => one === undefined || carries(one) || shell && within(one.text));
+      if (known.program) return file >= 0 && !hasLoad && carries(args[file]!);
       // One that only reads for syntax runs nothing.
       if (args.some(({ text }) => looks.includes(text) || only?.test(text))) return false;
+      const reads = args.findIndex(({ text }) => text === "-" || shell && /^-[A-Za-z]*s$/u.test(text));
+      const script = reads >= 0 && (file < 0 || reads < file) ? -1 : file;
       const options = script < 0 ? args : args.slice(0, script);
       if (script >= 0 || options.some(({ text }) => text === "-m")) return false;
       // Given no script it runs what it reads: lines kept as they are written hold no name, any other may.
       const here = args.findIndex(({ text }) => HERES.has(text));
-      if (here >= 0) return args[here]!.text === HERE_WORD ? args[here + 1] === undefined || named(args[here + 1]!) : args[here]!.text === HERE && holds(command);
+      if (here >= 0) return args[here]!.text === HERE_WORD ? args[here + 1] === undefined || carries(args[here + 1]!) : args[here]!.text === HERE && holds(command);
       return !args.some(({ text }) => text === FROM) && (piped ? holds(command) : shell ? !options.some(({ text }) => /^--(?:version|help)$/u.test(text)) : options.every(({ text }) => text === "-"));
     };
     return shellCommands(command).some(({ words, piped }) => runs(words, piped, xargsMark(words)));

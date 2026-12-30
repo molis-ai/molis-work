@@ -5,8 +5,10 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { type ConversationSearchRequest, wordsAt } from "@molis-ai/molis-work-contracts/services/conversations";
+import { type ConversationReadRequest, type ConversationSearchRequest, wordsAt } from "@molis-ai/molis-work-contracts/services/conversations";
 import type { DiscussionSearchResult } from "@molis-ai/molis-work-contracts/services/im";
+import { createImDomain } from "@molis-ai/molis-work-module-local-collab";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { type ConversationPorts, readConversation, searchConversations } from "../apps/local-host/dist/conversations.js";
 
@@ -59,7 +61,7 @@ function ports(count: number, { says = () => ["幕布用白色"], outside, talks
     clientFor: () => ({ discoverOne: () => talks && {}, invoke: async (_caller: unknown, { capability_id }: { capability_id: string }, input: { cursor?: string | null }) => capability_id === "discussion.talks.search" ? talks : outside ? outside(capability_id, input) : { hits: [], sessions: [], sources: [], next_cursor: null, unread: 0 } }),
   } as unknown as ConversationPorts;
   const find = (request: ConversationSearchRequest) => searchConversations(given, caller, request);
-  return { looked, find, read: (conversation: string) => readConversation(given, caller, { conversation }),
+  return { looked, find, read: (conversation: string) => readConversation(given, caller, { conversation }), readRequest: (request: ConversationReadRequest) => readConversation(given, caller, request),
     /** Every page of it, one after the other. */
     async pages(request: ConversationSearchRequest) {
       const pages: string[][] = [];
@@ -213,4 +215,88 @@ test("of a cloud discussion, what is kept here is found by topic, read in order 
       assert.deepEqual([cache.near("r", "me", "t2", "m3", 2), cache.near("r", "me", "", "m4", 2)], [undefined, undefined], "taken back, or of another topic");
     });
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("P1-15 compound cursor paginates outside hits past page 1 when Molis has 0 hits and when both sides have more hits", async () => {
+  const hit = (n: number) => ({ session_key: "k" + n, title: null, tool: { entry_id: "claude-code", display_name: "Claude Code" }, last_activity_at: day(n), position: String(n), role: "tool", at: null, excerpt: "幕布" });
+  const source = { state: "complete", session_count: 5, entry_id: "claude-code", display_name: "Claude Code", unread: 0, unreadable: 0 };
+  const asked: Array<string | null> = [];
+  const outside = (_capability: string, { cursor }: { cursor?: string | null }) => {
+    asked.push(cursor ?? null);
+    const at = Number(cursor ?? 0);
+    const slice = [0, 1, 2, 3, 4].slice(at, at + 2).map(hit);
+    return { hits: slice, unread: 0, next_cursor: at + 2 < 5 ? String(at + 2) : null, sources: [source] };
+  };
+
+  // 1) Molis has 0 hits, outside has 5 hits (> limit = 2).
+  const onlyOutside = ports(2, { says: () => ["别的"], outside });
+  const first = await onlyOutside.find({ query: "幕布", limit: 2 });
+  assert.deepEqual(first.conversations.map(one => one.conversation), ["k0", "k1"]);
+  assert.ok(first.next_cursor, "page 1 returns a compound next_cursor when outside has more");
+  const second = await onlyOutside.find({ query: "幕布", limit: 2, cursor: first.next_cursor });
+  assert.deepEqual(second.conversations.map(one => one.conversation), ["k2", "k3"]);
+  assert.ok(second.next_cursor, "page 2 continues outside pagination");
+  const third = await onlyOutside.find({ query: "幕布", limit: 2, cursor: second.next_cursor });
+  assert.deepEqual(third.conversations.map(one => one.conversation), ["k4"]);
+  assert.equal(third.next_cursor, null);
+  assert.deepEqual(asked, [null, "2", "4"]);
+
+  // 2) Both Molis (3 hits) and outside (5 hits) exceed limit = 2.
+  asked.length = 0;
+  const both = ports(3, { says: () => ["幕布"], outside });
+  const allFound: string[] = [];
+  for (let cursor: string | undefined; ;) {
+    const page = await both.find({ query: "幕布", limit: 2, ...(cursor ? { cursor } : {}) });
+    allFound.push(...page.conversations.map(one => one.conversation));
+    if (!page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
+  assert.deepEqual(allFound.sort(), ["k0", "k1", "k2", "k3", "k4", "s000", "s001", "s002"]);
+  assert.deepEqual(asked, [null, "2", "4"]);
+});
+
+test("P2-3(1) readConversation refuses all:true for non-person callers before routing outside:true", async () => {
+  let outsideCalled = false;
+  const { readRequest } = ports(0, { outside: () => { outsideCalled = true; return {}; } }, assistant);
+  await assert.rejects(
+    readRequest({ conversation: "k1", outside: true, all: true }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(outsideCalled, false, "outside session read must never be invoked when all:true is forbidden");
+});
+
+test("P2-3(3) cloud and local discussion search match non-ASCII European letters case-insensitively", () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-im-unicode-"));
+  try {
+    withImCache(home, cache => {
+      cache.bind("p1", { id: "r", projectId: "remote", tenantId: "team", title: "Europe", lastSequence: 3 });
+      const said = (sequence: number, body: string) => ({ id: "m" + sequence, roomId: "r", sequence, body, clientId: "c" + sequence, threadId: null, authorUserId: "me", authorDisplayName: "Me", createdAt: Date.UTC(2026, 10, sequence) / 1000, quoteId: null, sharedMessageId: null });
+      cache.save("r", [said(1, "Über den Wolken"), said(2, "CAFÉ ouverte"), said(3, "МОСКВА встреча")], [], 3);
+      assert.deepEqual(cache.find("r", "me", "über", 3).talks[0]?.lines.map(one => one.message_id), ["m1"]);
+      assert.deepEqual(cache.find("r", "me", "café", 3).talks[0]?.lines.map(one => one.message_id), ["m2"]);
+      assert.deepEqual(cache.find("r", "me", "москва", 3).talks[0]?.lines.map(one => one.message_id), ["m3"]);
+    });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+
+  const db = openTestSqlite(":memory:");
+  try {
+    db.exec(`CREATE TABLE mw_members(id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
+      CREATE TABLE mw_projects(id TEXT PRIMARY KEY, title TEXT, owner_id TEXT, scope_json TEXT);
+      CREATE TABLE mw_access(project_id TEXT, member_id TEXT, role TEXT, PRIMARY KEY(project_id, member_id));
+      CREATE TABLE mw_sessions(id TEXT PRIMARY KEY, member_id TEXT, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE mw_events(cursor INTEGER PRIMARY KEY AUTOINCREMENT, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, kind TEXT NOT NULL, entity_id TEXT NOT NULL, thread_id TEXT);`);
+    const domain = createImDomain({
+      db,
+      identity: { member: () => null, name: () => { throw new Error("unused"); }, requireMember: () => { throw new Error("unused"); } },
+      events: { append: () => 0, notify: () => {} },
+    });
+    const now = "2026-11-01T00:00:00.000Z";
+    db.prepare("INSERT INTO mw_members(id, display_name) VALUES ('u1', 'Ada')").run();
+    db.prepare("INSERT INTO mw_projects(id, title, owner_id, scope_json) VALUES ('p1', 'Europe', 'u1', '{}')").run();
+    db.prepare("INSERT INTO im_rooms(id, title, owner_id, created_at, updated_at, project_id) VALUES ('r1', 'Europe', 'u1', ?, ?, 'p1')").run(now, now);
+    db.prepare("INSERT INTO im_messages(id, room_id, thread_id, author_id, body, created_at, subjects_json) VALUES ('m1', 'r1', NULL, 'u1', 'Über CAFÉ МОСКВА', ?, '[]')").run(now);
+    for (const q of ["über", "café", "москва"]) {
+      assert.deepEqual(domain.find("p1", q, 3)?.talks[0]?.lines.map(one => one.message_id), ["m1"], `local discussion find matches ${q}`);
+    }
+  } finally { db.close(); }
 });

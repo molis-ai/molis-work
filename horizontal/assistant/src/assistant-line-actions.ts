@@ -117,7 +117,8 @@ export interface AssistantLineSource {
   /** What was settled or noted in that project's conversations in the window. */
   settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
   /** The project's task table and the person's line, read as the person (every provider the person can read there). `plugin`: one stands behind whoever asks. */
-  line(projectId: string, plugin: boolean): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
+  /** Read as the person; `without`: what the call goes without (`reads_without`), and so does this. */
+  line(projectId: string, plugin: boolean, without?: readonly string[]): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
   /** The person made that conversation incognito, now or before: its name may come from what was said then. So it is where that cannot be told. */
   incognito(workId: string): boolean;
   /** What the Assistant may be told these conversations are called, asked as `caller`. One that may not be told is not in it. */
@@ -279,7 +280,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     // Only the Assistant's own round (the Host writes `skill_round`; no input can), in its project. What it gets is a copy to read.
     bindActionHandler(ASSISTANT_TASK_TABLE_ACTION, async (_input, caller): Promise<AssistantTaskTable> => {
       if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
-      const plugin = pluginBehind(caller), read = await source().line(project(caller), plugin);
+      const plugin = pluginBehind(caller), read = await source().line(project(caller), plugin, caller.reads_without);
       // A plugin behind whoever asks gets none of the names. To the Assistant each is told as a search for earlier conversations tells it, or not at all.
       const names = plugin ? new Map<string, string>() : await source().titles(project(caller), read.path.resting.map(({ subject }) => subject.id), caller);
       return assistantTaskTable(read, read.path.resting.flatMap(step => { const title = names.get(step.subject.id); return title ? [{ ...step, title }] : []; }));

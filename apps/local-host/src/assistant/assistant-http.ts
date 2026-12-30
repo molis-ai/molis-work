@@ -3,7 +3,7 @@ import { workAccounts } from "../agent-definitions/skill-catalog.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
+import { newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -190,8 +190,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const terminals = new AssistantTerminals(loginTerminals(ports.homeDirectory), store, WEB_ACTOR), accounts = workAccounts(ports.homeDirectory);
   const holdNamed = (project: string, id: string) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
   const chosenFolder = (project: string, id: string) => ports.localHost.assistantFolders(project, id)[0]?.access ? holdNamed(project, id) : undefined;
-  const defaultFolder: HoldFolder = (project, givenTo) => {
-    if (givenTo !== undefined && !onAndDeclares(ports.homeDirectory, () => ports.localHost.permissions?.service, { plugin_id: givenTo, project_id: project }, WORKSPACE_READ_PERMISSION)) return undefined;
+  const defaultFolder: HoldFolder = (project, given) => {
+    if (given?.reads_without?.includes(WORKSPACE_READ_PERMISSION)) return undefined;
+    if (given?.answers_plugins?.some(plugin_id => !onAndDeclares(ports.homeDirectory, () => ports.localHost.permissions?.service, { plugin_id, project_id: project }, WORKSPACE_READ_PERMISSION))) return undefined;
     const id = ports.localHost.assistantDefaultFolder(project);
     if (id === undefined) return undefined;
     const held = holdNamed(project, id);
@@ -224,7 +225,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
     defaultFolder, chosenFolder,
-    scheduledReport: { reportTo: (asking, project, report) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
+    scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
@@ -339,16 +340,17 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
   const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
-  let letGoPlace = () => {};
-  const workChanges = () => { progressClosed = true; letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); stopLearned(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
+  let letGoPlace = () => {}, letGoScheduled = () => {};
+  const workChanges = () => { progressClosed = true; letGoPlace(); letGoScheduled(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); stopLearned(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder, whoSetIt);
+  letGoScheduled = scheduledWorksOf.bind(ports.homeDirectory, service.scheduled);
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
   const putOffs = (projectId: string) => store.notices.all.putOffs().filter(one => one.partition_id === projectId);
-  const lineActions = assistantLineRegistration(() => assistantLineSource(store, async (projectId, plugin) => readPersonPath(freshPersonClient(await ports.projectReference(projectId)), putOffs(projectId), new Date(), plugin), service, WEB_ACTOR,
+  const lineActions = assistantLineRegistration(() => assistantLineSource(store, async (projectId, plugin, reads_without) => readPersonPath(freshPersonClient(await ports.projectReference(projectId), reads_without?.length ? { reads_without } : {}), putOffs(projectId), new Date(), plugin), service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; },
     // Asked as the round that asks, so what it may not be shown, or whether it may be shown anything from before, is decided where a search decides it. The latest of them where there are more than one answer holds.
     async (projectId, sessions, caller) => {

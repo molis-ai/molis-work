@@ -5,12 +5,15 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool, type ExternalToolEntry, type ExternalToolGap, type ExternalToolRegion, type ExternalToolSurface } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
-  SESSIONS_PROVIDER_ID, sessionsActions,
+  EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID, sessionsActions,
   type ExternalSessionHistoryInput, type ExternalSessionListInput, type ExternalSessionListOutput,
   type ExternalSessionScopeSource, type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
-import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { liveObservation } from "./observation-live.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";
@@ -63,6 +66,8 @@ export function createHostSessions(
     sessionsActions.toolSearch as ActionDefinition<unknown, unknown>,
     sessionsActions.searchEntries as ActionDefinition<unknown, unknown>,
     sessionsActions.subject as ActionDefinition<unknown, unknown>,
+    sessionsActions.projectSubject as ActionDefinition<unknown, unknown>,
+    sessionsActions.overview as ActionDefinition<unknown, unknown>,
     sessionsActions.connectorUsages as ActionDefinition<unknown, unknown>,
     sessionsActions.directory as ActionDefinition<unknown, unknown>,
     sessionsActions.controlRead as ActionDefinition<unknown, unknown>,
@@ -78,6 +83,12 @@ export function createHostSessions(
     sessionsActions.handoffCancel as ActionDefinition<unknown, unknown>,
     sessionsActions.followRead as ActionDefinition<unknown, unknown>,
     sessionsActions.followSet as ActionDefinition<unknown, unknown>,
+    sessionsActions.followRunning as ActionDefinition<unknown, unknown>,
+    sessionsActions.followStop as ActionDefinition<unknown, unknown>,
+    sessionsActions.followSkip as ActionDefinition<unknown, unknown>,
+    sessionsActions.followSeen as ActionDefinition<unknown, unknown>,
+    sessionsActions.boardRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.boardSet as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
@@ -94,6 +105,12 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.toolSearch, (input, caller) => service.toolSearch(input, caller)),
     bindActionHandler(sessionsActions.searchEntries, (input, caller) => service.searchEntries(input, caller)),
     bindActionHandler(sessionsActions.subject, (input, caller) => service.subjectRead(input, caller)),
+    bindActionHandler(sessionsActions.projectSubject, (input, caller) => service.texts.projectSubject(input, caller)),
+    bindPresentationOverviewHandler(sessionsActions.overview, 50, async (_input, caller) => {
+      const { sessions, fresh, messages } = await service.follows.overview(caller);
+      return { summary: fresh ? { key: "workbench.sessions.follow.summary", args: textArgs({ count: fresh, messages }) } : { key: "workbench.sessions.follow.summary-none" },
+        subjects: sessions.map(session => ({ kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key })), start: [] };
+    }),
     bindActionHandler(sessionsActions.connectorUsages, (input, caller) => service.connectorUsages(input, caller)),
     bindActionHandler(sessionsActions.directory, (input, caller) => service.directory(input, caller)),
     bindActionHandler(sessionsActions.controlRead, (input, caller) => service.control.read(input, caller)),
@@ -109,7 +126,23 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.handoffCancel, (input, caller) => service.handoffs.cancel(input, caller)),
     bindActionHandler(sessionsActions.followRead, (input, caller) => service.follows.read(input, caller)),
     bindActionHandler(sessionsActions.followSet, (input, caller) => service.follows.set(input, caller)),
+    bindActionHandler(sessionsActions.followRunning, (_input, caller) => ({ items: service.follows.running(caller.project_id, {
+      title: readWorkbenchText("workbench.sessions.follow.runs"), label: readWorkbenchText("workbench.sessions.navigation-name") }) })),
+    bindActionHandler(sessionsActions.followStop, (_input, caller) => service.follows.stop(caller)),
+    bindActionHandler(sessionsActions.followSkip, (input, caller) => service.follows.skip(input, caller)),
+    bindActionHandler(sessionsActions.followSeen, (input, caller) => service.follows.seen(input, caller)),
+    bindActionHandler(sessionsActions.boardRead, (input, caller) => service.pins.read(input, caller)),
+    bindActionHandler(sessionsActions.boardSet, (input, caller) => service.pins.set(input, caller)),
   ];
+
+  service.follows.onNews(({ session, project_id, news, added }) => {
+    if (!added) return;
+    try {
+      liveObservation(homeDirectory)?.sink("sessions").bind({ kind: "background", entry: "background", actor_id: `tool:${session.entry_id}`, project_id }).record({
+        fact: "sessions.news", outcome: "succeeded", occurred_at: news.changed_at ?? news.read_at!, subjects: [{ kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key }],
+        detail: { entry_id: session.entry_id, messages: added, total: news.total, ...(news.last_position ? { up_to: news.last_position } : {}) } });
+    } catch (error) { hostLog.warn("observation", "session_news_record_failed", error); }
+  });
 
   let closed = false;
   let stepDown = () => {};
@@ -265,6 +298,10 @@ const CONTROL_ROUTES = {
   "/api/sessions/handoff/cancel": sessionsActions.handoffCancel,
   "/api/sessions/follow": sessionsActions.followRead,
   "/api/sessions/follow/set": sessionsActions.followSet,
+  "/api/sessions/follow/skip": sessionsActions.followSkip,
+  "/api/sessions/follow/seen": sessionsActions.followSeen,
+  "/api/sessions/board": sessionsActions.boardRead,
+  "/api/sessions/board/set": sessionsActions.boardSet,
 } as const;
 
 export async function handleSessionsHttp(
@@ -356,7 +393,11 @@ export async function handleSessionsHttp(
       case "/api/sessions/handoff/retry":
       case "/api/sessions/handoff/cancel":
       case "/api/sessions/follow":
-      case "/api/sessions/follow/set": {
+      case "/api/sessions/follow/set":
+      case "/api/sessions/follow/skip":
+      case "/api/sessions/follow/seen":
+      case "/api/sessions/board":
+      case "/api/sessions/board/set": {
         if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname] as ActionDefinition<unknown, unknown>, await readBody(request)));
         return true;

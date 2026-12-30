@@ -1,6 +1,6 @@
 import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { ExactRef, Runtime } from "@prologue/sdk";
-import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFollowedNews, AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -18,8 +18,10 @@ function towards(from: State, to: State): State {
 
 const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 
-/** The tasks that stand for sessions of other tools (115-6). The cell is the only record that a session is followed. */
-export function followedSessionsPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore): AgentFollowedSessionsCapability {
+export type ToldSessions = ReadonlyMap<string, AgentFollowedSession & AgentFollowedNews>;
+
+/** The tasks that stand for sessions of other tools (115-6). The cell is the only record that a session is on a board. */
+export function followedSessionsPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore, told: Map<string, AgentFollowedSession & AgentFollowedNews>, changed: () => void): AgentFollowedSessionsCapability {
   const queue = createKeyedQueue();
   /** A session's changes land in the order they were told. */
   const inTurn = <T>({ session_key }: AgentFollowedSession, work: () => Promise<T>): Promise<T> => queue.run(session_key, work);
@@ -74,6 +76,12 @@ export function followedSessionsPort(runtime: Runtime, boards: ConversationBoard
     report: (session, state) => inTurn(session, async () => {
       for (const { ref, id } of cells(session)) await move(ref, id, CELL[state], `Session of another tool, followed by the person: ${state}`);
     }),
+    tell({ entry_id, session_key }, { tool, new_count }) {
+      const before = told.get(session_key);
+      if (before?.tool === tool && before.new_count === new_count) return;
+      told.set(session_key, { entry_id, session_key, tool, new_count });
+      changed();
+    },
     unfollow: session => inTurn(session, async () => {
       for (const { ref, id } of cells(session)) await move(ref, id, "cancelled", "No longer followed");
     }),

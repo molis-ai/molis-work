@@ -637,8 +637,8 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
 
       for (const caller of nonPersonCallers) {
         await assert.rejects(() => svc.scopeRead({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.follows.read({ session_key: reportedKey }, caller), { code: "actions.forbidden" });
-        await assert.rejects(() => svc.follows.set({ session_key: reportedKey, follow: true }, caller), { code: "actions.forbidden" });
+        await assert.rejects(() => svc.pins.read({ session_key: reportedKey }, caller), { code: "actions.forbidden" });
+        await assert.rejects(() => svc.pins.set({ session_key: reportedKey, shown: true }, caller), { code: "actions.forbidden" });
         await assert.rejects(() => svc.scopeSet({ sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.projectAiReadSet({ allowed: true }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" } }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
@@ -1252,7 +1252,6 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
-        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async r => {
           listRoots.push(r);
           return {
@@ -1263,7 +1262,7 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
         codexThreadRead: async r => {
           readRoots.push(r);
           return {
-            activity: "idle",
+            activity: "idle", reached: "start",
             entries: [{ position: "turn:0", role: "you", at: "2026-11-10T08:00:00Z", text: "Root A Codex body", truncated: false }],
           };
         },
@@ -1317,14 +1316,13 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
-        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async r => {
           listRoots.push(r);
           return { threads: [], next_cursor: null };
         },
         codexThreadRead: async r => {
           readRoots.push(r);
-          return { activity: "idle", entries: [] };
+          return { activity: "idle", reached: "start", entries: [] };
         },
       },
     });
@@ -1660,11 +1658,11 @@ test("S-sessions-untrusted-text 5: the Codex app-server path keeps the person's 
 
     const said = Array.from({ length: 12_000 }, (_, index) => `第${index}句🙂 line ${index}\n`).join("");
     const longReply = "r".repeat(EXTERNAL_SESSION_ENTRY_MAX_BYTES * 2);
-    // A stand-in `codex app-server`: answers `initialize`, then `thread/read` with one long message from the person and a long reply.
-    await writeFile(path.join(binDir, "thread.json"), JSON.stringify({ thread: { status: "idle", turns: [{ items: [
-      { type: "userMessage", content: [{ type: "text", text: said }] },
-      { type: "agentMessage", text: longReply },
-    ] }] } }));
+    // A stand-in `codex app-server`: answers `initialize`, then `thread/turns/list` with one long message from the person and a long reply.
+    await writeFile(path.join(binDir, "thread.json"), JSON.stringify({ data: [{ id: "t1", completedAt: 1797000000, items: [
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: said }] },
+      { id: "a1", type: "agentMessage", text: longReply },
+    ] }], nextCursor: null }));
     const fakeCodex = path.join(binDir, "codex");
     await writeFile(fakeCodex, `#!${process.execPath}
 const reply = require("node:fs").readFileSync(require("node:path").join(__dirname, "thread.json"), "utf8");
@@ -1676,8 +1674,8 @@ process.stdin.on("data", chunk => {
     buffer = buffer.slice(at + 1);
     if (!line.trim()) continue;
     const message = JSON.parse(line);
-    if (message.id === 1) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }) + "\\n");
-    if (message.id === 2) process.stdout.write('{"jsonrpc":"2.0","id":2,"result":' + reply + "}\\n");
+    if (message.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {} }) + "\\n");
+    if (message.method === "thread/turns/list") process.stdout.write('{"jsonrpc":"2.0","id":' + message.id + ',"result":' + reply + "}\\n");
   }
 });
 `);
@@ -1691,7 +1689,6 @@ process.stdin.on("data", chunk => {
       projects: { read: async op => op(filedProjectSnapshot(wsDir)) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       protocols: {
-        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [{ id: "codex-long-1", title: "Long", cwd: wsDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null }],
           next_cursor: null,

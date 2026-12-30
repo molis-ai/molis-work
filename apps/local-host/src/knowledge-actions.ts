@@ -326,7 +326,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     const asked: KnowledgeAccess = { client: ports.clientFor(caller), caller, workspace: caller, beforeEffect: caller.beforeEffect };
     if (caller.audience !== "plugin" || !caller.project_id || !caller.permissions.includes(KNOWLEDGE_READ_PERMISSION) || !ports.ownerContext) return asked;
     const owner = await ports.ownerContext(caller.project_id), origin = { ...action, provider_id: KNOWLEDGE_PROVIDER_ID };
-    return { ...asked, client: pluginKnowledgeClient(asked.client), reader: { ...owner, ...(caller.signal ? { signal: caller.signal } : {}),
+    return { ...asked, client: pluginKnowledgeClient(asked.client), reader: { ...owner, ...(caller.reads_without?.length ? { reads_without: caller.reads_without } : {}), ...(caller.signal ? { signal: caller.signal } : {}),
       validate_authority: async reference => { await caller.validate_authority?.(origin); await owner.validate_authority?.(reference); },
       assert_authority_current: (reference, permissions) => { caller.assert_authority_current?.(origin); owner.assert_authority_current?.(reference, permissions); } } };
   };

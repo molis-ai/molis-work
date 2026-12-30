@@ -301,7 +301,7 @@ PF-03/05/07/13 是采用或职责收口候选，即使目前只有一个实际�
 
 平台基础和主要插件已有正常入口、持久写入与回归证据。本轮改造达到 spec 的内部完整目标。整套 Molis Work 达到内部完整及可发布还需要各需求的原验收，逐项依据如下。
 
-最终候选索引的 57 份活跃 spec 均指向现行文件，包括第 36 批合后修复与对话和执行的流式体验。收尾拉取的 `517a4d78fa` 增加项目删除、待办与生图一致性 spec，合并预检索引共 58 份。原产品验收以各自编号和证据判断。逐屏打磨的十项 P0 缺陷已随 #2110 合入，第 36A 批沿原排期。 [第 36 批合后修复](../batch-36-audit-fixes/spec.md) · [对话与执行流式体验](../../conversation-execution-ui/spec.md) · [主干新增 spec](https://github.com/molis-ai/molis-work/blob/517a4d78fa0f9abb4f673ac606932c003c4f2147/specs/architecture-review-fixes/spec.md) · [逐屏打磨](../../screen-polish/spec.md)
+最终候选索引的 57 份活跃 spec 均指向现行文件，包括第 36 批合后修复与对话和执行的流式体验。收尾拉取的 `517a4d78fa` 增加项目删除、待办与生图一致性 spec，合并预检索引共 58 份。原产品验收以各自编号和证据判断。逐屏打磨的十项 P0 缺陷已随 #2110 合入，第 36A 批沿原排期。 [第 36 批合后修复](../batch-36-audit-fixes/spec.md) · [对话与执行流式体验](../../conversation-execution-ui/spec.md) · [主干新增 spec](https://github.com/molis-ai/molis-work/blob/517a4d78fa0f9abb4f673ac606932c003c4f2147/specs/architecture-review-fixes/spec.md) · [逐屏打磨](../screen-polish/spec.md)
 
 | 需求族 | 当前实现与证据层级 | 剩余实际结果 |
 | --- | --- | --- |
@@ -1372,7 +1372,7 @@ Workbench 先交付完整原文，给初次布局一帧，从下一帧按现有�
 
 ### 第 107 批主干文案、规格书和存档交集
 
-同步 main `43a3c3fa2f`，其中逐屏打磨新增设计文档和原型，路线书重排 36A、63A 及 72/77，产品文案更新沿原事实与权限返回。中文补充回执的词汇由公开 `RECEIPT_WORDS.FACT` 提供，工作台即时反馈和 Coding 由账本及同一组文字解释。资料排除动作仍由 Knowledge 掌管结果，入口更新名称。核对了 55 个活跃 spec 的有效路径及 547 条 BL 的原分类，未把方案或点击样稿算为实现。WebQuery 是主干有而本轮已批准移除的唯一包，现行 YouTube 频道和来源拉取不受此合并调整。[回执合同](../../../packages/contracts/src/platform/ui.ts#L705) · [资料动作](../../../packages/contracts/src/services/knowledge.ts#L469) · [逐屏打磨](../../screen-polish/spec.md) · [第 36A 批](../../post-anticorruption-roadmap/reference/batches/36a.md)
+同步 main `43a3c3fa2f`，其中逐屏打磨新增设计文档和原型，路线书重排 36A、63A 及 72/77，产品文案更新沿原事实与权限返回。中文补充回执的词汇由公开 `RECEIPT_WORDS.FACT` 提供，工作台即时反馈和 Coding 由账本及同一组文字解释。资料排除动作仍由 Knowledge 掌管结果，入口更新名称。核对了 55 个活跃 spec 的有效路径及 547 条 BL 的原分类，未把方案或点击样稿算为实现。WebQuery 是主干有而本轮已批准移除的唯一包，现行 YouTube 频道和来源拉取不受此合并调整。[回执合同](../../../packages/contracts/src/platform/ui.ts#L705) · [资料动作](../../../packages/contracts/src/services/knowledge.ts#L469) · [逐屏打磨](../screen-polish/spec.md) · [第 36A 批](../../post-anticorruption-roadmap/reference/batches/36a.md)
 
 独立主干构建重现 52 个 Goals 存档原字节。以其输出推导四项已验变化，中英文 16 个整页分别净增 1 和 32 字符，8 个完整刷新片段各少 22 字符，其余 28 项保持原期待。候选按相同规范化口径比较，原词表、完整段落及数据断言保留。首次独立重放遗漏专用浏览器配置，词表用例另按固定浏览器补跑。原样本及推导日志 `quality-audit-b107-main-golden.log` 和 `quality-audit-b107-golden-derived.json`。[存档验收入口](../../../tests/goals-page-golden.test.ts#L248)
 

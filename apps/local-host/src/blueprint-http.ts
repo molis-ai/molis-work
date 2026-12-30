@@ -234,7 +234,7 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
     ensureProject: async (caller, id, displayName) => {
       const run = catalog();
       if (!run) throw blueprintsErrors.dependency_unmet("Project directory unavailable", { key: "common.error.unavailable" });
-      await run({ homeDirectory: home }, db => db.createProject({ project_id: id, display_name: displayName, actor_id: caller.actor_id }, () => validateCaller(caller)));
+      await run({ homeDirectory: home }, db => db.createProject({ project_id: id, display_name: displayName, actor_id: caller.actor_id }, () => validateCaller(caller), caller));
     },
   });
 }

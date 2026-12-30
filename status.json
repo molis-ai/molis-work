@@ -1,26 +1,27 @@
 {
   "revision": "287429f8df831ae4d928f558fa92df163b1c9d7e",
-  "generatedAt": "2026-12-30T12:40:36Z",
+  "generatedAt": "2026-12-30T12:45:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
-    "next": 1,
-    "ready": 8,
+    "active": 2,
+    "next": 2,
+    "ready": 7,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "114-2"
+      "114-2",
+      "115-4"
     ],
     "next": [
-      "114-4"
+      "114-4",
+      "115-5"
     ],
     "ready": [
       "57",
       "114-3",
-      "115-4",
       "115-12",
       "116-4",
       "117-5",
@@ -6700,15 +6701,19 @@
       "batch": "115",
       "title": "桌面操控与右侧浏览器验证",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4714"
+      ],
+      "openPrs": [
+        "4714"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4714 lane/115-4-specimen",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8667,7 +8672,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-4",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -10151,6 +10156,10 @@
     {
       "number": 4713,
       "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
+    },
+    {
+      "number": 4715,
+      "title": "四个用例跟上目标页和「以前的对话」的已合改动，main 整轮测试回绿"
     }
   ]
 }

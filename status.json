@@ -1,6 +1,6 @@
 {
   "revision": "544524a05c6cca98f2adb2ea1f5689cbaf05850f",
-  "generatedAt": "2026-12-30T13:40:21Z",
+  "generatedAt": "2026-12-30T13:51:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7096,8 +7096,8 @@
       "batch": "118",
       "title": "个人事务与每日简报场景包",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

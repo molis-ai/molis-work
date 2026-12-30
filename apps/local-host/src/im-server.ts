@@ -10,7 +10,7 @@ import {
   type ContinuityService, type DiscussionMessagePart, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
 import { actionErrorKind, actionHttpStatus, isRecord, untilAborted } from "@molis-ai/molis-work-plugin-sdk";
-import { IM_HISTORY_PAGE_SIZE, type CloudImClient } from "./cloud-im-client.js";
+import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import type { DiscussionMessageAt } from "./discussion-actions.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
@@ -250,10 +250,10 @@ export function discussionSurfaces(
 /** Who is signed in to the workbench. `own`: the Home is this account's alone; the device's Home is shared by whoever signs in there. */
 export interface DiscussionAccount { name(): string | undefined; readonly own: boolean }
 
-/** Only the IM surface is mounted here; the shared server owns identity and transport. */
 /** How long reading a discussion in place waits for what its own server has of it. */
 const HISTORY_WAIT_MS = 3_000;
 
+/** Only the IM surface is mounted here; the shared server owns identity and transport. */
 export function createLocalImServer(
   homeDirectory: string,
   projectFor?: DiscussionProjectLookup,
@@ -398,8 +398,8 @@ export function createLocalImServer(
       if (!cloud || !link) return teamSpace ? undefined : (resources ??= initialize()).collab.im.near(projectId, threadId, messageId, count);
       if (link.revoked) return undefined;
       const at = messageId === undefined ? undefined : cloud.cache(cache => cache.message(link.room, messageId))?.sequence;
-      // As many before it as after it, and only for as long as a person waits: without a connection it is read as far as it is here.
-      if (at !== undefined) await untilAborted(cloud.history(link, threadId ?? "", at + IM_HISTORY_PAGE_SIZE / 2), AbortSignal.any([AbortSignal.timeout(HISTORY_WAIT_MS), ...(signal ? [signal] : [])]))
+      // What came before it and after it, and only for as long as a person waits: without a connection it is read as far as it is here.
+      if (at !== undefined) await untilAborted(Promise.all([cloud.history(link, threadId ?? "", at + 1), cloud.since(link, at)]), AbortSignal.any([AbortSignal.timeout(HISTORY_WAIT_MS), ...(signal ? [signal] : [])]))
         .catch(error => { signal?.throwIfAborted(); hostLog.warn("host", "discussion_history_unread", error); });
       const now = cloud.cache(cache => cache.link(projectId));
       return !now || now.revoked || now.room !== link.room ? undefined : cloud.cache(cache => cache.near(link.room, cloud.member.id, threadId ?? "", messageId, count));

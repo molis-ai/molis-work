@@ -272,15 +272,17 @@ async function outsideSessions(ports: ConversationPorts, caller: ActionCallConte
   const signal = AbortSignal.any([AbortSignal.timeout(LOOK_MS * 2), ...(caller.signal ? [caller.signal] : [])]), client = bindActionClient(ports.clientFor(caller), () => ({ ...caller, signal }));
   try {
     if (of) {
-      const found: ConversationFound[] = [], until = Date.now() + LOOK_MS;
+      const found: ConversationFound[] = [], gaps = new Map<string, ConversationSource>(), until = Date.now() + LOOK_MS;
       let asked: string | null, next: string | null = null, sources: ConversationSource[];
       do {
         asked = next;
         const page: Awaited<ReturnType<typeof outsideSessions>> = await outsideSessions(ports, caller, query, { limit: CONVERSATIONS_FOUND_MAX, elsewhere, all, after: asked });
         found.push(...page.found.filter(one => of.has(one.conversation)));
         ({ next, sources } = page);
+        for (const one of sources) if (one.reason === "time" || one.reason === "unreadable") gaps.set(one.outside ?? "", one);
       } while (next && next !== asked && found.length < of.size && Date.now() < until);
-      return { found, next: null, sources };
+      // What one page could not look through, none of them did.
+      return { found, next: null, sources: [...gaps.values(), ...sources.filter(one => !gaps.has(one.outside ?? ""))] };
     }
     if (!query) {
       const { sessions, sources, next_cursor } = await client.invoke(sessionsActions.list, { view, limit, cursor: after });

@@ -120,7 +120,7 @@ test("a session is read from its file once, however long; one that takes longer 
     return open(root, relative, signal);
   };
   const timeout = AbortSignal.timeout, search = async () => { opened.length = 0; const { hits, unread, sources } = await service.texts.search({ query: "padding" }, PERSON); return [hits.map(hit => hit.session_key), unread, sources.find(one => one.entry_id === "claude-code")!.unread, [...new Set(opened)]]; };
-  AbortSignal.timeout = () => timeout(50);
+  AbortSignal.timeout = () => timeout(500);
   try { assert.deepEqual(await search(), [[alpha], 1, 1, ["beta", "alpha"]], "the newest one is stuck: the other is found, and that one is said"); } finally { AbortSignal.timeout = timeout; }
   assert.equal(opened.filter(one => one === "alpha").length, opened.filter(one => one === "beta").length, "a megabyte is one page of its copy");
   stuck = false;

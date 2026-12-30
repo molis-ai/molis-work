@@ -106,7 +106,7 @@ export class SessionTexts {
       return true;
     };
     const held: ExternalSessionListOutput["sessions"][number][] = [], rest = async () => {
-      for (const row of held) if (hits.length >= limit) leave(late, row); else if (await copied(row)) search(row);
+      for (const row of held) if (await copied(row)) { if (hits.length < limit) search(row); else leave(late, row); }
       if (held.length) hits.sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0);
     };
     // The list decides what this caller may see; each session is asked for again when its text is read.
@@ -150,11 +150,12 @@ export class SessionTexts {
   /** Reads one session's record from the tool and keeps the redacted copy, unless its scope changed on the way. */
   private async read(sessionKey: string, caller: SessionsCaller): Promise<Line[]> {
     const person = isPersonalCaller(caller), check = () => precheckHistoryRead({ session_key: sessionKey }, caller, person, this.store, this.ports);
-    const before = await check(), lines: Line[] = [], signal = caller.signal ?? AbortSignal.any([]);
+    const before = await check(), signal = caller.signal ?? AbortSignal.any([]);
     const context = { tool: before.tool, entry_id: before.session.entry_id, location_key: before.session.location_key, root: before.root, connection_id: before.connectionId, ports: this.ports };
+    let lines: Line[] = [];
     for (let from: { before: string } | undefined, more = true; more;) {
       const page = await before.adapter.readHistory!(context, before.session.native_id, { from, limit: EXTERNAL_SESSION_HISTORY_MAX, whole: true, reader: "other" }, signal);
-      lines.unshift(...page.entries.flatMap(({ position, role, at, text }) => role === "you" || role === "tool" ? [{ position, role, at, text: redactSecrets(text) }] : []));
+      lines = [...page.entries.flatMap(({ position, role, at, text }) => role === "you" || role === "tool" ? [{ position, role, at, text: redactSecrets(text) }] : []), ...lines];
       if (page.older_cursor) from = { before: page.older_cursor };
       else more = false;
     }

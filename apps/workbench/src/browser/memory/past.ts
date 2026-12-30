@@ -90,7 +90,7 @@ function stillLeft(before: readonly ConversationSource[], now: readonly Conversa
   const was = before.filter(one => one.left || one.reason === "unreadable" || one.reason === "not_allowed" || one.reason === "kept_here");
   return [...now.map((one): ConversationSource => {
     const old = was.find(same(one)), left = (one.left ?? 0) + (old?.left ?? 0);
-    return !old ? one : left ? { ...one, looked: "partly", reason: "time", left } : one.reason ? one : { ...one, looked: old.looked, reason: old.reason! };
+    return !old ? one : left ? { ...one, looked: "partly", reason: "time", left } : one.reason && one.reason !== "time" ? one : { ...one, looked: old.looked, reason: old.reason! };
   }), ...was.filter(one => !now.some(same(one)))];
 }
 

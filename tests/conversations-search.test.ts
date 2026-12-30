@@ -196,23 +196,21 @@ test("what was looked for is marked where it stands, whatever its letters grow t
   assert.deepEqual([wordsAt("东门", "门"), wordsAt("东门", "西"), wordsAt("东门", "")], [{ at: 1, end: 2 }, undefined, undefined]);
 });
 
-test("of a cloud discussion, what is kept here is found by topic, read in order without what was taken back, and known not to be all of it", () => {
+test("of a cloud discussion, what is kept here is found by topic, read in order without what was taken back, and not said to be all of it", () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cloud-discussion-"));
   try {
     withImCache(home, cache => {
       cache.bind("p1", { id: "r", projectId: "remote", tenantId: "team", title: "放映", lastSequence: 9 });
-      const said = (sequence: number, body: string, threadId: string | null = null, more = {}) => ({ id: "m" + sequence, roomId: "r", sequence, body, clientId: "c" + sequence, threadId, authorUserId: sequence % 2 ? "me" : "lin", authorDisplayName: sequence % 2 ? "我" : "林", createdAt: Date.UTC(2026, 10, sequence), quoteId: null, sharedMessageId: null, ...more });
+      const said = (sequence: number, body: string, threadId: string | null = null, more = {}) => ({ id: "m" + sequence, roomId: "r", sequence, body, clientId: "c" + sequence, threadId, authorUserId: sequence % 2 ? "me" : "lin", authorDisplayName: sequence % 2 ? "我" : "林", createdAt: Date.UTC(2026, 10, sequence) / 1000, quoteId: null, sharedMessageId: null, ...more });
       const thread = (id: string, createdAt: number) => ({ id, title: "入场", sourceMessageId: null, createdAt });
       cache.save("r", [said(1, "幕布用白色"), said(2, "Projector 放哪"), said(3, "幕布不对", "t2", { retractedAt: 1 }), said(4, "幕布先挂上", "t2"), said(5, "好", "t2"), said(6, "projector 借到了")], [thread("t1", 1), thread("t2", 2)], 6);
       const found = cache.find("r", "me", "幕布", 3);
-      assert.deepEqual(found.talks.map(one => [one.thread_id, one.topic, one.lines.map(line => [line.message_id, line.mine]), one.last_at.slice(8, 10)]), [["t2", { title: "入场", number: 2 }, [["m4", false]], "05"], [null, null, [["m1", true]], "06"]].sort((a, b) => a[3]! < b[3]! ? 1 : -1));
-      assert.equal(found.kept_here, undefined);
+      assert.deepEqual(found.talks.map(one => [one.thread_id, one.topic, one.lines.map(line => [line.message_id, line.mine]), one.last_at.slice(0, 10)]), [["t2", { title: "入场", number: 2 }, [["m4", false]], "2026-11-05"], [null, null, [["m1", true]], "2026-11-06"]].sort((a, b) => a[3]! < b[3]! ? 1 : -1));
+      assert.equal(found.kept_here, true, "whether that is all of the room cannot be told");
       assert.deepEqual(cache.find("r", "me", "projector", 1).talks.map(one => [one.lines.map(line => line.message_id), one.more]), [[["m6"], 1]]);
       assert.deepEqual(cache.find("r", "me", undefined, 1).talks.map(one => [one.lines[0]!.message_id, one.more]), [["m6", 0], ["m5", 0]], "the latest of each topic");
       assert.deepEqual([cache.near("r", "me", "", "m2", 1)!.said.map(one => one.message_id), cache.near("r", "me", "t2", undefined, 4)!.said.map(one => one.message_id)], [["m1", "m2", "m6"], ["m4", "m5"]]);
       assert.deepEqual([cache.near("r", "me", "t2", "m3", 2), cache.near("r", "me", "", "m4", 2)], [undefined, undefined], "taken back, or of another topic");
-      cache.save("r", [said(9, "到了")], [], 9);
-      assert.equal(cache.find("r", "me", "幕布", 3).kept_here, true, "seven and eight never came");
     });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

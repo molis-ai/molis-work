@@ -124,8 +124,10 @@ export function withExistingImCache<T>(home: string, fallback: T, work: (cache: 
   return withImCache(home, work);
 }
 
+/** The server counts in seconds. */
+const saidAt = (seconds: number) => new Date(seconds * 1000).toISOString();
 const cloudLine = ({ id, authorDisplayName, authorUserId, createdAt, body }: CloudMessage, user: string): DiscussionLine =>
-  ({ message_id: id, author: authorDisplayName, mine: authorUserId === user, at: new Date(createdAt).toISOString(), text: body });
+  ({ message_id: id, author: authorDisplayName, mine: authorUserId === user, at: saidAt(createdAt), text: body });
 
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}
@@ -219,7 +221,10 @@ export class CloudImCache {
       return [id, { title, number: count > 1 ? count : null }];
     }));
   }
-  /** What was looked for in what this device has of a room, or its latest topics: `lines` messages of each. `user`: whose own words are told apart. */
+  /**
+   * What was looked for in what this device has of a room, or its latest topics: `lines` messages of each. `user`: whose own words are told apart.
+   * Whether that is all of the room cannot be told: its server numbers the messages of every room together.
+   */
   find(room: string, user: string, query: string | undefined, lines: number): DiscussionFound {
     const rows = this.db.prepare(`SELECT * FROM (SELECT thread, data, seq, ROW_NUMBER() OVER (PARTITION BY thread ORDER BY seq DESC) AS place, COUNT(*) OVER (PARTITION BY thread) - ? AS more,
         (SELECT data FROM cloud_im_messages newest WHERE newest.room=said.room AND newest.thread=said.thread AND json_extract(newest.data,'$.retractedAt') IS NULL ORDER BY newest.seq DESC LIMIT 1) AS last
@@ -228,11 +233,9 @@ export class CloudImCache {
     for (const row of rows) {
       const thread = String(row.thread), line = cloudLine(JSON.parse(String(row.data)) as CloudMessage, user), talk = talks.get(thread);
       if (talk) talk.lines.push(line);
-      else talks.set(thread, { thread_id: thread || null, topic: topics.get(thread) ?? null, last_at: new Date((JSON.parse(String(row.last)) as CloudMessage).createdAt).toISOString(), lines: [line], more: query === undefined ? 0 : Math.max(0, Number(row.more)) });
+      else talks.set(thread, { thread_id: thread || null, topic: topics.get(thread) ?? null, last_at: saidAt((JSON.parse(String(row.last)) as CloudMessage).createdAt), lines: [line], more: query === undefined ? 0 : Math.max(0, Number(row.more)) });
     }
-    // Its server counts a room's messages from 1, and once more for each that was taken back: with fewer here than its last number, some never came.
-    const { kept, last } = this.db.prepare("SELECT (SELECT COUNT(*)+COUNT(json_extract(data,'$.retractedAt')) FROM cloud_im_messages WHERE room=?) AS kept, (SELECT MAX(cursor) FROM cloud_im_links WHERE room=?) AS last").get(room, room) as { kept: number; last: number | null };
-    return { talks: [...talks.values()].sort((a, b) => a.last_at < b.last_at ? 1 : -1), ...(kept < (last ?? 0) ? { kept_here: true as const } : {}) };
+    return { talks: [...talks.values()].sort((a, b) => a.last_at < b.last_at ? 1 : -1), kept_here: true };
   }
   /** Up to `count` messages of one topic on either side of one of them, or its latest. */
   near(room: string, user: string, thread: string, id: string | undefined, count: number): DiscussionStretch | undefined {
@@ -506,6 +509,11 @@ export class CloudImClient {
       "/v1/im/rooms/" + link.room + "/messages?" + query, undefined, link,
     );
     this.cache(c => c.save(link.room, page!.messages, []));
+  }
+  /** A page of what was said in the room after one message. The room is not taken as read up to there. */
+  async since(link: Binding, sequence: number) {
+    const page = await this.request<Page>("/v1/im/rooms/" + link.room + "/changes?afterSequence=" + sequence, undefined, link);
+    if (page) this.cache(c => c.save(link.room, page.messages, page.threads));
   }
   /** One page of matches, newest first; `before` is the sequence the previous page ended at. */
   async search(link: Binding, q: string, page: { before: number | null; size: number }) {

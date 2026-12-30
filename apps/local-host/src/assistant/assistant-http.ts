@@ -225,9 +225,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
-      return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
+      return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
-      (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
+      (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), store.policies.forRound(workPartition(work)),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
       assistantWorkConnections(accounts, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
       (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted()),

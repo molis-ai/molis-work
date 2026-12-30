@@ -24,7 +24,7 @@ import { agentErrors } from "../errors.js";
 import { reviewRefresh, reviewNotice } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
-import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
+import { actionReviewPermission, commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { reversibleAppAction, standingPlaces } from "./prologue-surfaces.js";
 
 /**
@@ -293,6 +293,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
       const facts = mcp?.facts ?? action?.mcp_tool;
       const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
+        : action ? actionReviewPermission(owner, action.view, action.control.accountSelection?.account, rulesAllowed)
         : proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
           ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
@@ -379,10 +380,12 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection && !permission?.mcp?.trust && permission?.subject.kind !== "browser") throw agentErrors.review_not_permitted("Run cannot reuse this grant", { key: "workbench.agent-review.authority-ended" });
       run.assertAuthority();
       // Turning a check off stops that check (`prologue-checks.ts`), not the round it looks at.
-      const held = queue.holdForRun(source, request, permission, permission?.standing_only ? async () => {} : run.stop);
-      // For the same reason the round's later requests do not lean on its allow: the check itself is asked about again before each of its processes.
+      // One action of the directory taken back is refused the next time it is called, and the round goes on without it.
+      const alone = permission?.standing_only || permission?.action !== undefined;
+      const held = queue.holdForRun(source, request, permission, alone ? async () => {} : run.stop);
+      // For the same reason the round's later requests do not lean on its allow: it is asked about again before each use.
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
-        activate: () => { if (!permission?.standing_only) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
+        activate: () => { if (!alone) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
     },
     // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {

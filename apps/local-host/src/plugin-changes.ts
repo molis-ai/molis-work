@@ -25,8 +25,8 @@ const conversation = (conversation_id: string) => ({ actor_id: LOCAL_PERSON_ACTO
 export class RoundChanges {
   readonly #offered = new Map<string, ActionView>();
   constructor(private readonly home: string, private readonly project_id: string, private readonly session_id: string,
-    /** What the person wants to be asked each time, whichever AI does it. */
-    private readonly confirmAlways: () => ReadonlySet<string>) {}
+    /** Whether what the person chose lets this AI make a change that can be taken back without asking. */
+    private readonly runsUnasked: (view: ActionView) => boolean) {}
 
   /** The whole directory as it is now. */
   all(views: readonly ActionView[]): readonly ActionView[] {
@@ -45,7 +45,7 @@ export class RoundChanges {
   static undoOf(view: ActionView): ExactActionReference | undefined {
     return view.action.undo && { capability_id: view.action.undo.capability_id, provider_id: view.provider.provider_id };
   }
-  direct(view: ActionView): boolean { return directEligible(view, [...this.#offered.values()], this.confirmAlways()); }
+  direct(view: ActionView): boolean { return directEligible(view, [...this.#offered.values()], this.runsUnasked); }
 
   /** A change was made, asked for or not: what it can be taken back by is kept, and an undo that it was itself is spent. It is made whatever becomes of this. */
   made(view: ActionView, input: unknown, output: unknown, step: AgentActionStep | undefined): void {

@@ -286,7 +286,7 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
   const base = assistantActionContext(work, { call_id: caller.call_id, locale: caller.locale, signal: caller.signal });
   const project = workReference(work);
   const metadata = await host.inspectPreparedActionMetadata(base, project);
-  const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id), permissions));
+  const context = assistantActionScope(base, assistantActionRows(metadata, base, permissions));
   const catalog = await host.actionClient(project, false).discover(context);
   const installed = await host.projectActionInstallations(project), owners = await assistantActionOwners({ projectActionInstallations: async () => installed, homeActionInstallations: host.homeActionInstallations }, work, catalog), targets = new CandidateTargets(owners);
   const asked = new Map(catalog.map(view => [actionKey(actionReferenceOf(view)), view]));

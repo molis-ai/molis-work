@@ -92,6 +92,12 @@ export type GrantOrigin = "action_as_grant" | "explicit_grant";
 /** Where a grant came from, for the "source" column of the permissions page. */
 export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
 
+/**
+ * The three answers a permission has (decision 143): always allow, ask every time, don't allow. On one key one of them is stored, or none and the
+ * permission's own default answers.
+ */
+export type PermissionAnswer = "allow" | "ask" | "deny";
+
 /** A lasting decision or a Host-memory allow limited to the client conversation named on its card. */
 export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { readonly lifespan: "conversation"; readonly conversationId: string }) & {
   readonly grantId: string;
@@ -99,7 +105,7 @@ export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { read
   readonly subjectKey: string;
   /** A name from {@link capability}, or a permission the plugin declared in its Manifest. */
   readonly capability: string;
-  readonly effect: "allow" | "deny";
+  readonly effect: PermissionAnswer;
   readonly origin: GrantOrigin;
   readonly createdAt: string;
   readonly source?: GrantSource;
@@ -142,6 +148,17 @@ export interface PermissionCheckRequest {
    * it the read is refused, so a caller that forgot to say where an asset lives cannot fall through to the scope's default (C-11).
    */
   readonly assetPartition?: string;
+  /**
+   * Only with `action:<capability_id>`: whose action it is and what it is done to or with (the connected account a send goes out from), from
+   * the action's registration and the Host, never from input. An answer stored for the action of that provider, or for that object alone,
+   * counts as well as one that names only the action.
+   */
+  readonly provider_id?: string;
+  readonly object?: string;
+  /** An AI's own change in a round, and whether it can be taken back: what cannot is asked unless the person said otherwise (S-agent-undo). */
+  readonly by_agent?: { readonly undoable: boolean };
+  /** Only with `dir:write:<dir_id>`: the project's directory list has the folder read-write as long as the person never switched it (batch 113 D-10). */
+  readonly folder_default?: "read_write";
   readonly effect: EffectClass;
   readonly metadata?: {
     readonly commandPrefix?: string;
@@ -221,7 +238,7 @@ export interface PermissionGrantQuery {
   readonly scopeKey?: PermissionScopeKey;
   readonly subjectKey?: string;
   readonly capabilityPrefix?: string;
-  readonly effect?: "allow" | "deny";
+  readonly effect?: PermissionAnswer;
 }
 
 /**
@@ -245,9 +262,11 @@ export interface UnifiedPermissionService {
   /**
    * The one place a permission is decided, in this order (the only authoritative order in the repository):
    * 0. a safety floor (C-02..C-07, C-11 across accounts or into an unticked space) → deny;
-   * 1. the person's revocation or explicit deny, a disabled plugin (C-09), or a write into a folder set to read-only → deny;
+   * 1. the person's revocation or explicit deny (on the action, on it for one object, or in the Home), a disabled plugin (C-09), or a write
+   *    into a folder set to read-only → deny;
    *    after that, the person acting directly (`isDirectHuman(request.caller)`) → allow, except C-08 effects they have not confirmed;
-   * 2. a lasting grant or an action that was itself the grant for (scope, subjectKey, capability) → allow;
+   * 2. a lasting grant or an action that was itself the grant for (scope, subjectKey, capability) → allow; the person's "ask every time" on it
+   *    → prompt, whatever the default below; without either, what they chose for every change, send or deletion of an AI (`default:<effect>`);
    * 3. a call between enabled plugins, tools, skills or connected MCP servers of the same scope, for `read` / `local_write` → allow (`scope_default`);
    * 4. a command inside a project folder follows the project's trust tier (`tier_default`): efficient → allow, cautious → prompt. A project whose
    *    person never chose is efficient (user 2026-12-21); the caller asks this only for a command inside a working system sandbox (D-28);
@@ -257,7 +276,7 @@ export interface UnifiedPermissionService {
    *    grant and a prompt never let one through. A folder set to read-only refuses the person too. Deleting or overwrite-moving a file is
    *    the same capability as `destructive`: refused as read-only unless the folder is read-write, and in a read-write folder it is C-08 (step 2
    *    or step 5);
-   * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
+   * 5. `external_send` / `destructive` (C-08) without a step-2 grant, and an AI's change that cannot be taken back → prompt, "allow, lasting" first.
    * A platform service a plugin uses (`service:<permission>`) that runs a command, sends out or deletes passes only on a stored allow: the one
    * the person's install, enable or add of the plugin recorded in the `home` scope under `plugin:<uuid>` (for each such service its Manifest
    * declares), or a same-key grant in the request's scope. A deny on either holds. It is refused, not asked, otherwise; a service that reads
@@ -318,6 +337,14 @@ export interface UnifiedPermissionService {
    * at every read like `memoryUse`. Undefined: they chose nothing, and what the reader's plugin declares or any AI is given goes for it.
    */
   memoryCard(cardId: string, subjectKeys: readonly string[]): "allow" | "deny" | undefined;
+  /**
+   * The person's one answer for this key, in place of any other stored there; `null` goes back to the permission's default. Anything but a new
+   * allow tells `onRevoked` (C-09): what ran on the old answer is asked, or refused, from now on.
+   */
+  setAnswer(
+    caller: PermissionCaller,
+    input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly answer: PermissionAnswer | null },
+  ): Promise<void>;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
@@ -350,7 +377,7 @@ const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
  * conversations in other AI tools, which their project switch still opens first (decision 127); it is no grant by itself. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:", "run:", "hand:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:", "run:", "hand:", "default:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -387,6 +414,9 @@ export function editableAssetKindOf(capabilityId: string): EditableAssetKind | u
 /** The subject of the person's switches over every plugin at once. No installation has it: a plugin's own key carries its UUID. */
 export const ALL_PLUGINS_SUBJECT_KEY = "plugins";
 
+/** The subject of what the person chose for every AI at once (`capability.byDefault`): the Assistant's and any plugin's. */
+export const ALL_AGENTS_SUBJECT_KEY = "agents";
+
 /** The subject of the person's memory switch over every outside MCP client at once. */
 export const ALL_MCP_CLIENTS_SUBJECT_KEY = "mcp_clients";
 
@@ -419,8 +449,13 @@ export const capability = {
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
-  /** An MCP client's decision names the exact provider and action, independent of labels, installations and versions. */
-  mcpAction: (providerId: string, capabilityId: string) => `action:${JSON.stringify([providerId, capabilityId])}` as const,
+  /** An answer for the exact provider's action, independent of labels, installations and versions; with `object`, for that object alone. */
+  actionOf: (providerId: string, capabilityId: string, object?: string) => `action:${JSON.stringify([providerId, capabilityId, ...(object === undefined ? [] : [object])])}` as const,
+  /**
+   * What the person chose for a whole kind of an AI's acts (decision 143), under `ALL_AGENTS_SUBJECT_KEY` in a space or, for every space, in the
+   * Home: it takes the place of the default alone, so an answer of its own on one action comes before it. Commands have the project's tier instead.
+   */
+  byDefault: (effect: Exclude<EffectClass, "read" | "exec">) => `default:${effect}` as const,
   /**
    * A platform service a plugin uses (`services.*`), named by the Manifest permission string the service has always been asked for (batch 113
    * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
@@ -500,15 +535,15 @@ export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, s
   return decision.verdict === "allow" ? decision.grantId : undefined;
 }
 
-/** Reads only the provider-qualified form of an MCP action grant. */
-export function mcpActionReference(key: string): ExactActionReference | undefined {
+/** The action a provider-qualified answer is for, and the one object it is limited to; undefined for any other permission. */
+export function actionReferenceOfGrant(key: string): (ExactActionReference & { readonly object?: string }) | undefined {
   const prefix = capability.action("");
   if (!key.startsWith(prefix + "[")) return undefined;
   try {
     const value: unknown = JSON.parse(key.slice(prefix.length));
-    if (!Array.isArray(value) || value.length !== 2) return undefined;
-    const [provider_id, capability_id] = value;
-    if (typeof provider_id === "string" && provider_id && typeof capability_id === "string" && capability_id) return { provider_id, capability_id };
+    if (!Array.isArray(value) || value.length < 2 || value.length > 3 || !value.every(part => typeof part === "string" && part)) return undefined;
+    const [provider_id, capability_id, object] = value as [string, string, string?];
+    return { provider_id, capability_id, ...(object === undefined ? {} : { object }) };
   } catch { /* A malformed grant names no action. */ }
 }
 

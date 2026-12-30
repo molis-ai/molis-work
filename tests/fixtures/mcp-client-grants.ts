@@ -36,7 +36,7 @@ export async function allowClientActions(host: PermissionsHost, clientId: string
   for (const row of actions) {
     const scope: PermissionScope = row.action?.scope === "home" || !projectId ? { kind: "home" } : { kind: "partition", partitionId: projectId };
     const providerId = "provider_id" in row ? row.provider_id : row.provider.provider_id;
-    await service.patchToggle(person(projectId), { scope, subjectKey: subject(clientId), capability: capability.mcpAction(providerId, row.capability_id), enabled });
+    await service.patchToggle(person(projectId), { scope, subjectKey: subject(clientId), capability: capability.actionOf(providerId, row.capability_id), enabled });
   }
 }
 

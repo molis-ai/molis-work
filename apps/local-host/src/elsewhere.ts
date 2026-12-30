@@ -1,4 +1,4 @@
-import { ActionError, subjectContext, type ActionSubjectContext, answersModel, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, subjectContext, type ActionSubjectContext, answersModel, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, requireSynchronous, type ActionCallContext, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { elsewhereActions, PROJECT_KIND, type JoinedProjectNames, type ElsewhereLine, type ElsewhereProject, type ElsewhereReadRequest, type ElsewhereReadResult, type ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 import { projectLineNow } from "@molis-ai/molis-work-app-workbench";
@@ -38,12 +38,14 @@ export const readerOf = (caller: ActionCallContext) => caller.project_id === PER
 const REFUSED = { reason: "Only the person and their own Assistant read other projects' work items, in the personal space", text_key: "common.error.forbidden" } as const;
 export const elsewhereAvailability = (caller: ActionCallContext) => readerOf(caller) ? { available: true } as const : { available: false, code: "actions.forbidden", ...REFUSED } as const;
 
+const elsewhereReference = { capability_id: elsewhereActions.read.capability_id, provider_id: elsewhereActions.read.provider_id! };
+
 /** The projects as the cross-space switch stands now, and which of them are joined. The Assistant is also held to whatever else the person refused it there. */
-export async function joinedNow(ports: JoinedPorts, caller: ActionCallContext, reader: "person" | "assistant", asks: string = elsewhereActions.read.capability_id) {
+export async function joinedNow(ports: JoinedPorts, caller: ActionCallContext, reader: "person" | "assistant", asks: ExactActionReference = elsewhereReference) {
   const service = ports.permissions();
   if (!service) throw new ActionError("actions.service_unavailable", "Cross-space settings are unavailable", { text_key: "common.error.unavailable" });
   const settings = await readPersonalCrossSpaceSettings(service, await ports.partitions());
-  const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(asks),
+  const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(asks.capability_id), provider_id: asks.provider_id,
     caller: { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID, call_id: caller.call_id } }).verdict === "allow";
   const chosen = settings.enabled ? settings.projects.flatMap(({ project_id, enabled }) => enabled || settings.all_projects ? [project_id] : []) : [];
   return { settings, joined: new Set(chosen.filter(mayRead)), withheld: new Set(chosen.filter(id => !mayRead(id))) };

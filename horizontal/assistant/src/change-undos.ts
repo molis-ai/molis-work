@@ -1,4 +1,4 @@
-import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -70,13 +70,14 @@ export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider
 
 /**
  * Whether a change may run without the person's confirmation: it declares how it is undone, that undo is offered here
- * now, and the person has not asked to confirm it each time. What cannot be taken back never does, nor what runs a program: that did more than its undo knows of.
+ * now (or that nothing of theirs is changed by it, `nothing_to_undo`), and what the person chose for it lets it (`runsUnasked`, decision 143). What cannot be taken back never does, nor what runs a program: that did more than its undo knows of.
  * The undo is held to no less: it runs on a press alone.
  */
-export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
+export function directEligible(view: ActionView, offered: readonly ActionView[], runsUnasked: (view: ActionView) => boolean): boolean {
   const undo = view.action.undo;
-  if (!undo || view.operation !== "command" || view.action.effect === "exec" || isIrreversible(view.action.effect)) return false;
-  if (confirmAlways.has(actionKey(actionReferenceOf(view)))) return false;
+  if (!undo && !view.action.nothing_to_undo || view.operation !== "command" || view.action.effect === "exec" || isIrreversible(view.action.effect)) return false;
+  if (!runsUnasked(view)) return false;
+  if (!undo) return true;
   return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available && undoesHere(row));
 }
 /** An undo that changes something here and nothing else: it sends nothing out, deletes nothing for good and runs no program. */

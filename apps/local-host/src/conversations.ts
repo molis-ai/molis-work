@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner, AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -64,7 +64,7 @@ function readerOf(ports: ConversationPorts, caller: ActionCallContext): Reader {
 }
 
 /** The projects whose conversations are looked through from here, as the switches stand now. The person may ask for all of theirs. */
-async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext, reader: Reader, asks: string, all = false): Promise<ReadonlySet<string>> {
+async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext, reader: Reader, asks: ExactActionReference, all = false): Promise<ReadonlySet<string>> {
   const here = caller.project_id!;
   if (all && reader !== "person") throw refused("Only the person asks for every project at once", "common.error.forbidden");
   if (all) return new Set([here, PERSONAL_SPACE_PROJECT_ID, ...(await ports.partitions()).map(one => one.project_id)]);
@@ -162,7 +162,7 @@ async function ready(ports: ConversationPorts): Promise<{ agents: AgentHost; ada
 const still = (caller: ActionCallContext) => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); };
 
 export async function searchConversations(ports: ConversationPorts, caller: ActionCallContext, request: ConversationSearchRequest): Promise<ConversationSearchResult> {
-  const reader = readerOf(ports, caller), query = request.query?.trim(), of = request.of && new Set(request.of), limit = of?.size ?? request.limit ?? FOUND_DEFAULT, asks = conversationActions.search.capability_id;
+  const reader = readerOf(ports, caller), query = request.query?.trim(), of = request.of && new Set(request.of), limit = of?.size ?? request.limit ?? FOUND_DEFAULT, asks = { capability_id: conversationActions.search.capability_id, provider_id: CONVERSATIONS_PROVIDER_ID };
   const projects = await projectsFrom(ports, caller, reader, asks, request.all), outer = { limit, elsewhere: projects.size > 1, ...(request.all ? { all: true } : {}), ...(of ? { of } : {}) };
   if (request.from === "outside") {
     const { found, next, sources } = await outsideSessions(ports, caller, query, { ...outer, after: request.cursor ?? null });
@@ -170,7 +170,7 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
     readerOf(ports, caller);
     return { conversations: found, next_cursor: next, sources, trust: "untrusted" };
   }
-  const cursor = pageCursor(["text", "text"], me, [asks, caller.project_id, reader, query ?? null, request.from ?? null, request.all ?? false, request.of ?? null]), after = cursor.decode(request.cursor);
+  const cursor = pageCursor(["text", "text"], me, [asks.capability_id, caller.project_id, reader, query ?? null, request.from ?? null, request.all ?? false, request.of ?? null]), after = cursor.decode(request.cursor);
   const { agents, adapter } = await ready(ports), all = await conversationsIn(ports, projects, agents, adapter), seen = await sight(ports, caller, reader, agents);
   const people = reader === "person" ? await discussionsIn(ports, caller, projects, query, new Map((await ports.partitions()).map(one => [one.project_id, one.display_name]))) : { places: [], rows: [] };
   const rows = [...all.rows, ...people.rows].sort(newestFirst).filter(row => !seen.own.has(row.session_id) && (!of || of.has(row.session_id)) && (!after || newestFirst(row, { at: after[0], session_id: after[1] }) > 0));
@@ -353,7 +353,7 @@ export async function readConversation(ports: ConversationPorts, caller: ActionC
     readerOf(ports, caller);
     return read;
   }
-  const { agents, adapter } = await ready(ports), asks = conversationActions.read.capability_id;
+  const { agents, adapter } = await ready(ports), asks = { capability_id: conversationActions.read.capability_id, provider_id: CONVERSATIONS_PROVIDER_ID };
   const missing = () => new ActionError("conversations.not_found", "No such earlier conversation here", { kind: "not_found", text_key: "workbench.conversations.error.missing" });
   /** A record that cannot be read is not one that is not there. */
   const kept = async <T>(work: () => Promise<T>): Promise<T> => {

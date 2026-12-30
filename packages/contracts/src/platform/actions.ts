@@ -692,6 +692,12 @@ export interface ActionMetadata {
     readonly input: Readonly<Record<string, string | readonly [string]>>;
   };
   /**
+   * On an ordinary change without `undo`: nothing of the person's is changed or lost by it, so there is nothing to take back (decision 143). It looks
+   * something up or works something out and keeps the answer, brings in what a source already has, marks something as seen, or stops work that can
+   * be started again. It runs without asking like a change that can be undone. One that changes or removes what the person made declares `undo`.
+   */
+  readonly nothing_to_undo?: true;
+  /**
    * How a person sees what this change did, wherever it is listed (「查看改动」): a query declared in the same registration and scope that answers
    * `ActionChangeText`, its input read from this command's output as `undo`'s is. `places` is where the output says how many places it changed.
    * An output that names nothing to read has no change to show.

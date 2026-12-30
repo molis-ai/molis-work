@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type DynamicTool, type ExactRef, type ResolveBatchChecks, type Run, type Runtime } from "@prologue/sdk";
 import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { carriedMemories, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -250,9 +250,9 @@ export function pluginRevocationSignal(
   const unsubscribe = permissions.onRevoked(event => {
     if (event.capability.startsWith("delegation:")) return;
     if (isAskedEachUse(event.capability)) return;
-    // Per-action Assistant switches (`assistant:disabled:*`, `assistant:confirm:*`) are enforced per action by
-    // `AssistantActionPolicies.hold()` so turning off one action rejects that action without aborting unrelated work (`APR-07`, `APR-08`).
-    if (isAssistant && (event.capability.startsWith("assistant:disabled:") || event.capability.startsWith("assistant:confirm:"))) return;
+    // An answer for one action is enforced on that action (`AssistantActionPolicies.hold()`), so turning one off rejects it without aborting
+    // unrelated work (`APR-07`, `APR-08`).
+    if (isAssistant && event.capability.startsWith(capability.action(""))) return;
     if (event.subjectKey !== subjectKey) return;
     if (event.scopeKey !== homeScope && event.scopeKey !== partitionScope) return;
     unsubscribe();

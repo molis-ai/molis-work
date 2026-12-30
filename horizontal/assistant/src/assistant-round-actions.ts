@@ -73,26 +73,25 @@ function upsRefusesAssistantAction(
     subject: { kind: "assistant" },
     caller: { principal: { kind: "assistant" }, project_id: caller.project_id, ...(caller.call_id ? { call_id: caller.call_id } : {}) },
     capability: capability.action(view.capability_id),
+    provider_id: view.provider.provider_id,
     effect: view.action.effect,
   });
   return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
-/** Whether the person refused their Assistant this one action where the caller is: in its settings, or by a permission. */
-export const assistantRefused = (disabled: ReadonlySet<string> | undefined, permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, view: Omit<ActionView, "availability">, caller: ActionCallContext): boolean =>
-  disabled?.has(actionKey(actionReferenceOf(view))) === true || !permissions || upsRefusesAssistantAction(permissions, view, caller);
+/** Whether the person refused their Assistant this one action where the caller is. */
+export const assistantRefused = (permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, view: Omit<ActionView, "availability">, caller: ActionCallContext): boolean =>
+  !permissions || upsRefusesAssistantAction(permissions, view, caller);
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(
   catalog: readonly View[],
   caller: ActionCallContext,
-  disabled: ReadonlySet<string>,
   permissions: Pick<UnifiedPermissionService, "check" | "holdsService">,
 ): View[] {
   if (!permissions) throw assistantErrors.authority("Assistant permission service missing", { key: "common.error.invalid" });
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey(actionReferenceOf(view)))
     && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
@@ -125,7 +124,6 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assig
 export function assistantRoundActions(
   localHost: RoundActionHost,
   work: StoredWork,
-  disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
   offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
   /** Told after a command succeeded, with the action as offered and the step it was, so the work can keep a relation to what it changed and the round what it made. */
@@ -136,8 +134,8 @@ export function assistantRoundActions(
   unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void,
   /** Remember, list and forget for the person (absent when forming memories is switched off). */
   memory?: AgentMemoryTools,
-  /** Changes the person wants confirmed each time even though they could be undone (action keys). */
-  confirmAlways?: () => ReadonlySet<string>,
+  /** What the person chose for single actions: to be asked each time, or whether a change that can be undone runs without asking. */
+  answers?: RoundAnswers,
   /** Told the moment a change is really handed to its owner (a stopped round's step that never was reads as not run). */
   dispatched?: (view: ActionView) => void,
   /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
@@ -173,7 +171,7 @@ export function assistantRoundActions(
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
       ...(assembled?.length ? { assembled } : {}), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
-  const catalog = createRoundActionCatalog(localHost, work, reference, disabled, base);
+  const catalog = createRoundActionCatalog(localHost, work, reference, base);
   return {
     call_id: callId,
     manifest: ASSISTANT_AGENT,
@@ -201,7 +199,7 @@ export function assistantRoundActions(
         discover: () => catalog.discover(validate, sessionId),
         discoverOne: action => catalog.discoverOne(action, validate, sessionId),
         prepareReview: (view, input, automaticPolicy, call) => prepareRoundActionReview({
-          localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented, mayChange,
+          localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, answers, accountChoice, supplemented, mayChange,
         }, view, input, automaticPolicy, call),
         ...(offer ? { offer: async (proposal: AgentActionOffer, signal?: AbortSignal) => {
           const view = await catalog.discoverOne(proposal.reference, validate, sessionId);
@@ -214,8 +212,8 @@ export function assistantRoundActions(
         ...(memory ? { memory } : {}),
         // A delegated work reports to the work that handed it over, which reads it with the identifiers it needs.
         ...(work.delegated_by ? { reader: "work" as const } : {}),
-        // A change that can be undone runs without a confirmation unless the person asked to confirm it each time.
-        direct: view => directEligible(view, [...catalog.knownViews.values()], confirmAlways?.() ?? new Set()),
+        // A change that can be undone runs without a confirmation unless the person chose otherwise.
+        direct: view => directEligible(view, [...catalog.knownViews.values()], runsUnasked(answers)),
         // Exactly the validation dispatch performs, so a bad input is refused before the person is asked.
         check: async (action, input) => {
           const view = await catalog.discoverOne(action, validate, sessionId);
@@ -229,6 +227,13 @@ export function assistantRoundActions(
     },
   };
 }
+
+/** What the person chose for single actions, as a round asks for it (`AssistantActionPolicies`). */
+export interface RoundAnswers {
+  asksEachTime(view: ActionView): boolean;
+  runsUnasked(view: ActionView): boolean;
+}
+const runsUnasked = (answers: RoundAnswers | undefined) => (view: ActionView): boolean => answers?.runsUnasked(view) ?? true;
 
 /** `beforeEffect`: whether the round still goes on and may act, asked right before anything is kept. */
 type MayChange = (caller: ActionCallContext, view: ActionView, input: unknown, step: AgentActionStep | undefined, beforeEffect: () => Promise<void>) => Promise<void>;
@@ -263,7 +268,6 @@ function createRoundActionCatalog(
   localHost: RoundActionHost,
   work: StoredWork,
   reference: ReturnType<typeof workReference>,
-  disabled: () => ReadonlySet<string>,
   base: (sessionId?: string, signal?: AbortSignal) => ActionCallContext,
 ) {
   const ups = () => {
@@ -272,7 +276,7 @@ function createRoundActionCatalog(
     return service;
   };
   const accepted = <View extends Omit<ActionView, "availability">>(rows: readonly View[], caller: ActionCallContext) =>
-    assistantActionRows(rows, caller, disabled(), ups());
+    assistantActionRows(rows, caller, ups());
   const inspectCatalog = (caller: ActionCallContext): Promise<readonly Omit<ActionView, "availability">[]> =>
     localHost.inspectPreparedActionMetadata ? localHost.inspectPreparedActionMetadata(caller, reference) : localHost.inspectActions(caller, reference);
   const inspectOneMetadata = async (caller: ActionCallContext, action: ActionReference): Promise<Omit<ActionView, "availability"> | undefined> => {
@@ -397,10 +401,10 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   work: StoredWork;
   validate: (() => void | Promise<void>) | undefined;
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void;
-  confirmAlways?: () => ReadonlySet<string>;
+  answers?: RoundAnswers | undefined;
   mayChange?: MayChange | undefined;
 }, view: ActionView, input: unknown, automaticPolicy?: "reversible" | "delegated", call?: Parameters<NonNullable<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>>["prepareReview"]>>[3]) {
-  const { localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented, mayChange } = deps;
+  const { localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, answers, accountChoice, supplemented, mayChange } = deps;
   const { accepted, knownViews, lookupOne, discover } = catalog;
   await validate?.();
   await mayChange?.(await currentContext(), view, input, call?.step, async () => { await validate?.(); call?.assertCurrent(); });
@@ -415,7 +419,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
     policy?.(); undoPolicy?.();
     if (accepted([view], caller).length !== 1 || related && accepted([related], caller).length !== 1)
       throw assistantErrors.action_revoked("Action or undo permission revoked", { key: "workbench.assistant.error.undo-revoked" });
-    if (automaticPolicy && (!related || !directEligible(view, [related], confirmAlways?.() ?? new Set()))) throw assistantErrors.action_revoked("Original action now requires confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
+    if (automaticPolicy && (undo && !related || !directEligible(view, related ? [related] : [], runsUnasked(answers)))) throw assistantErrors.action_revoked("Original action now requires confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
   };
   assertEnabled();
   const account_visible = view.action.account ? await accountChoice.visibility(supplemented) : undefined;
@@ -425,7 +429,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
     allowed_actions: related ? [action, actionReferenceOf(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReferenceOf(related));
   const mcp = await localHost.holdMcpTool?.(view);
   const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };
-  const confirmationRequired = () => { confirmation?.(); return confirmAlways?.().has(actionKey(action)) === true; };
+  const confirmationRequired = () => { confirmation?.(); return answers?.asksEachTime(view) === true; };
   assertCurrent();
   const originalCatalog = catalog.discovered();
   const installations = localHost.projectActionInstallations?.bind(localHost);

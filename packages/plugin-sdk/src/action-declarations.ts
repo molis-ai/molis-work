@@ -399,6 +399,9 @@ function resultItemsProblems(key: string, operation: unknown, a: ActionBody): st
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  if (a.nothing_to_undo !== undefined && (a.nothing_to_undo !== true || a.undo !== undefined || operation !== "command" || a.effect !== "local_write")) {
+    return [`Action ${key} nothing_to_undo must be true, on a local_write command that declares no undo`];
+  }
   if (a.undo === undefined) return [];
   const undo = a.undo;
   const fields = isRecord(undo) && isRecord(undo.input) ? Object.entries(undo.input) : [];

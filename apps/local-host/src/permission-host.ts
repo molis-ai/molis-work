@@ -450,17 +450,10 @@ function explicitlyDeniedService(permissions: ActionPermissionService, pluginUui
   return explicitlyDenied(permissions, pluginUuid, space, capability.service(permission), effect);
 }
 
+/** The permission service reads the Home's refusal of a service or an action together with the space's own. */
 function explicitlyDenied(permissions: ActionPermissionService, pluginUuid: string, space: string | null, denied: string, effect: EffectClass): boolean {
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  const ask = (scope: PermissionScope) => permissions.check({
-    scope,
-    subject: permissionSubjectOf(principal),
-    caller: { principal, project_id: space },
-    capability: denied,
-    effect,
-  });
-  return isExplicitDeny(ask(permissionScopeForProject(space)))
-    || (space !== null && isExplicitDeny(ask({ kind: "home" })));
+  return isExplicitDeny(permissions.check({ scope: permissionScopeForProject(space), subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: denied, effect }));
 }
 
 /**
@@ -579,6 +572,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
+          provider_id: provider.provider_id,
           effect: definition.action.effect,
         })));
     });

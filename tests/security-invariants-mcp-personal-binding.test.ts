@@ -71,7 +71,7 @@ test("S-mcp-personal-binding a client the person has not answered is refused in 
   assert.equal(decision.verdict === "prompt" && decision.promptKey, PERSONAL_CLIENT_PROMPT_KEY);
   for (const effect of ["read", "destructive"] as const) {
     const action = held.service.check({ scope: PERSONAL, subject: { kind: "mcp_client", clientId: CLIENT }, caller: callerIn("conv-1"),
-      capability: capability.mcpAction(read.provider.provider_id, read.capability_id), effect });
+      capability: capability.actionOf(read.provider.provider_id, read.capability_id), effect });
     assert.equal(action.verdict === "deny" && action.floorId, "C-09", "no individual action can be enabled while the switch is off");
   }
   assert.deepEqual(allowed(held, callerIn("conv-1")), [], "nothing in the personal space is discovered before the person answers");
@@ -377,7 +377,7 @@ test("S-mcp-personal-binding settings list and revoke an individual conversation
   const h = await openTestHome(t), held = h.host.permissions!;
   const query = { scopeKey: "partition:personal", subjectKey: clientSubjectKey(CLIENT) } as const;
   const reader = settingsReader("personal"), person = settingsPerson("personal");
-  await held.service.recordGrant(person, { scope: PERSONAL, subjectKey: query.subjectKey, capability: capability.mcpAction("fixture", "fixture.read"), origin: "explicit_grant" });
+  await held.service.recordGrant(person, { scope: PERSONAL, subjectKey: query.subjectKey, capability: capability.actionOf("fixture", "fixture.read"), origin: "explicit_grant" });
   for (const session of ["first", "second"]) {
     held.personalRequests.ask(CLIENT, session);
     await h.web.post("/api/settings/mcp/personal-access", { client_id: CLIENT, answer: "conversation", conversation_id: session });

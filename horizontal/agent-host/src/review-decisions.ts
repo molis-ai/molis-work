@@ -4,7 +4,7 @@ import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256Canonica
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
-import { capability, type EffectClass, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type EffectClass, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -207,6 +207,8 @@ export interface ReviewPermission {
   readonly capability: string;
   readonly effect: EffectClass;
   readonly mcp?: { project: string; trust?: { serverId: string; identity: string } };
+  /** An action of the business directory: whose it is, the one account it goes out from, and that it is an AI's, asked because nothing takes it back. */
+  readonly action?: Required<Pick<PermissionCheckRequest, "provider_id" | "by_agent">> & Pick<PermissionCheckRequest, "object">;
   /**
    * Present when the person may keep this as a lasting allow, and the only case a standing rule or the workspace tier can answer it:
    * an eligible MCP tool or a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
@@ -296,6 +298,22 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
     mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
+
+/**
+ * One action of the business directory (decision 143): "always allow" covers that action of that provider and, where it goes out from a connected
+ * account, that account alone. One whose decision is a record of its owner's (`requires_trusted_decision`), or that has a review of its own, is
+ * asked every time.
+ */
+export function actionReviewPermission(owner: { project_id: string; plugin_id: string }, view: ActionView, account: string | undefined, rulesAllowed: boolean): ReviewPermission {
+  const { action, capability_id, provider } = view, of = { provider_id: provider.provider_id, capability_id, ...(account === undefined ? {} : { object: account }) };
+  return { scope: action.scope === "home" ? { kind: "home" } : projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.action(capability_id), effect: action.effect,
+    action: { provider_id: of.provider_id, ...(account === undefined ? {} : { object: account }), by_agent: { undoable: false } },
+    ...(rulesAllowed && !action.requires_trusted_decision && !action.agent_scenario?.review ? { lasting: { label: action.title, coverage: { kind: "action", ...of } } } : {}) };
+}
+
+/** The key a lasting allow of this is kept under: an action's names its provider, and the account it was given for. */
+export const keptUnder = ({ action, capability: name }: ReviewPermission): string =>
+  action ? capability.actionOf(action.provider_id, name.slice(capability.action("").length), action.object) : name;
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
 interface CommandFacts extends CommandPlanFacts {

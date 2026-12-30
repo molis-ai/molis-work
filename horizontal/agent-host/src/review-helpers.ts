@@ -27,7 +27,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ReviewDecisionControl } from "./review-decisions.js";
 import type { ExactPermission } from "./adapters/prologue-refusals.js";
-import type { ReviewPermission } from "./review-decisions.js";
+import { keptUnder, type ReviewPermission } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
 
 /** The owner commits first, then uses the same caller control for its recovery projection and SDK answer. */
@@ -271,7 +271,7 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
     ...row.receipt,
     status: record.decision === "approve" ? "approved" : "rejected",
     decided_by: record.actor_id, decided_at: record.decided_at, note: record.note, source: structuredClone(record.source),
-    ...(record.source.kind === "policy" && (record.source.owner === "agent.command-rule" || record.source.owner === "agent.mcp-tool")
+    ...(record.source.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.action-rule"].includes(record.source.owner)
       ? { standing_rule: { set_by: record.source.set_by, set_at: record.source.set_at } } : {}),
   };
   delete row.receipt.decision_save_error;
@@ -306,7 +306,7 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
   }
   if (input.remember === "files") return fileRulePermissions(permission!)[0];
-  return request.kind === "command" || permission?.mcp ? permission : undefined;
+  return request.kind === "command" || permission?.mcp || permission?.action ? permission : undefined;
 }
 
 /** Validates ownership and pinned reference invariants for an admitted review request. */
@@ -328,7 +328,7 @@ export function policyCheckFor(permission: ReviewPermission, caller: PermissionC
   const trust = permission.mcp?.trust;
   return trust
     ? { scope: permission.scope, subject: { kind: "mcp", serverId: trust.serverId }, capability: capability.mcpTrustAnnotations, mcpIdentity: trust.identity, effect: "read", caller }
-    : { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller };
+    : { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller, ...permission.action };
 }
 
 export function checkRequestForPolicy(permissions: UnifiedPermissionService, source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined): PermissionCheckRequest | undefined {
@@ -341,17 +341,14 @@ export function checkRequestForPolicy(permissions: UnifiedPermissionService, sou
     : source.owner === "agent.folder-write" ? permission?.byFolder === true
     : source.owner === "agent.mcp-trust" ? !!permission?.mcp?.trust
     : source.owner === "agent.mcp-tool" ? !!permission?.mcp && !!permission.lasting
+    : source.owner === "agent.action-rule" ? !!permission?.action && !!permission.lasting
     : source.owner === "agent.workspace-tier" && (permission?.lasting !== undefined || permission?.download === true) && !permission.mcp;
   return fits && permission ? policyCheckFor(permission, subjectCheckCaller(request)) : undefined;
 }
 
 
 export function isFolderWritable(permissions: UnifiedPermissionService, check: PermissionCheckRequest): boolean {
-  const folder = check.capability.startsWith(capability.dirWrite("")) ? check.capability.slice(capability.dirWrite("").length) : undefined;
-  if (folder === undefined || check.scope.kind !== "partition") return false;
-  if (permissions.directoryAccess(check.scope.partitionId, folder) === "read-only") return false;
-  const decision = permissions.check(check);
-  return decision.verdict !== "deny" || decision.floorId === "directory_read_only";
+  return check.capability.startsWith(capability.dirWrite("")) && permissions.check({ ...check, folder_default: "read_write" }).verdict === "allow";
 }
 
 export function assertGrantCurrent(permissions: UnifiedPermissionService, check: PermissionCheckRequest, grantId: string): void {
@@ -377,7 +374,7 @@ export function assertRuleCurrent(permissions: UnifiedPermissionService, source:
 export async function rememberRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
   if (!request.run && request.operation?.kind !== "hand-work" || !permission.lasting) return;
   await permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
-    scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: permission.capability,
+    scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: keptUnder(permission),
     origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: permission.lasting.label },
     coverage: { ...permission.lasting.coverage, set_by: actor, set_at: at },
   }, current => {
@@ -437,23 +434,24 @@ export async function matchRuleGrant(permissions: UnifiedPermissionService, perm
 async function matchOneRule(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
   if (subject.kind !== "assistant" && subject.kind !== "plugin" && subject.kind !== "folder_checks") return undefined;
-  const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project;
-  if (!projectId) return undefined;
+  const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project ?? null;
+  if (!projectId && !permission.action) return undefined;
   const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "system" }, project_id: projectId };
   const check = policyCheckFor(permission, caller);
   const decision = permissions.check(check);
   if (decision.verdict !== "allow" || permission.standing_only && decision.via !== "persistent_grant") return undefined;
   const owner = decision.via === "persistent_grant"
-    ? permission.mcp?.trust ? "agent.mcp-trust" : permission.mcp ? "agent.mcp-tool" : "agent.command-rule"
+    ? permission.mcp?.trust ? "agent.mcp-trust" : permission.mcp ? "agent.mcp-tool" : permission.action ? "agent.action-rule" : "agent.command-rule"
     : !permission.mcp && decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
   if (!owner) return undefined;
-  if (owner === "agent.workspace-tier" && !decision.grantId) {
+  if (owner === "agent.workspace-tier" && !decision.grantId && projectId) {
     const source: PolicySource = { kind: "policy", owner, id: capability.workspaceAuto, revision: 1, set_by: "molis-work", set_at: now().toISOString() };
     return { source, assertCurrent: () => assertRuleCurrent(permissions, source, check) };
   }
-  const listed = await permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(scope), effect: "allow",
+  // An action's allow may be kept for the project or for every one, for this AI or for all of them.
+  const listed = await permissions.listGrants(personListCaller(projectId), permission.action ? { effect: "allow" } : { scopeKey: permissionScopeKey(scope), effect: "allow",
     ...(owner !== "agent.workspace-tier" ? { subjectKey: subjectKeyOf(check.subject), capabilityPrefix: check.capability }
-      : { subjectKey: spaceSubjectKey(projectId), capabilityPrefix: capability.workspaceAuto }) });
+      : { subjectKey: spaceSubjectKey(projectId!), capabilityPrefix: capability.workspaceAuto }) });
   const grant = listed.items.find(item => item.grantId === decision.grantId);
   if (!grant) return undefined;
   const setBy = owner !== "agent.workspace-tier" && typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID;

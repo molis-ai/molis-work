@@ -11,7 +11,7 @@ import {
   type ExactActionReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, mcpActionReference, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, actionReferenceOfGrant, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import {
@@ -476,7 +476,7 @@ async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostP
 }
 
 function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantRecord): string | undefined {
-  const target = mcpActionReference(grant.capability);
+  const target = actionReferenceOfGrant(grant.capability);
   return target ? actionTitle(ports, target, grantProjectId(grant)) : undefined;
 }
 

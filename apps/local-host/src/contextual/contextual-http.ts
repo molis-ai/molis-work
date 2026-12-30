@@ -168,7 +168,7 @@ function destinationsFor(views: readonly ActionView[], focus: SurfaceFocus, land
     const view = views.find(entry => isExactAction(entry, item.action));
     const intake = view?.action.intake;
     return { key: item.key, title: item.title, plugin_title: item.provider_title, ...(view?.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
-      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}), ...(view && directEligible(view, views, new Set()) ? { at_once: true as const } : {}) };
+      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}), ...(view && directEligible(view, views, () => true) ? { at_once: true as const } : {}) };
   });
 }
 
@@ -213,7 +213,7 @@ const installOf = (views: readonly ActionView[], reference: ActionReference & { 
  */
 function directCreationAllowed(view: ActionView, views: readonly ActionView[], draft: ContextualDraft): boolean {
   const intake = view.action.intake;
-  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && draft.missing.length === 0 && directEligible(view, views, new Set());
+  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && draft.missing.length === 0 && directEligible(view, views, () => true);
 }
 
 function keepUndo(owner: UndoOwner, views: readonly ActionView[], install: string,

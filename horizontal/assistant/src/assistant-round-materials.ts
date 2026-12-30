@@ -162,7 +162,7 @@ type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "re
  * collaborators come through `link`.
  */
 export class AssistantRoundMaterials {
-  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "confirmAlways" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "policies" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
 
   chosenMethods(work: StoredWork, materials: AssistantMaterial[]) {
     return chooseAssistantMethods(this.link, work, materials);
@@ -284,8 +284,8 @@ export class AssistantRoundMaterials {
       // The space's own list comes in full: it is short, and it is what the model needs to choose where to look. A conversation that arranges
       // a space reads that space through its own tool: a new project runs in the personal space, whose plugins are not the ones being arranged.
       if (!work.arrangement) semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
-      const confirm = this.store.confirmAlways(this.actorId);
-      semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
+      const runsUnasked = (view: ActionView) => this.store.policies.runsUnasked(view, { kind: "assistant" }, workPartition(work));
+      semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, runsUnasked)));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", lists: true, ...quoting(directory.pieces) }, "knowledge", directory.text));
       if (directory.unread) semiStatic.push(unreadMaterial("knowledge", "Knowledge directory"));
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);

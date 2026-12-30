@@ -2,7 +2,7 @@ import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts } from "./project-host-ports.js";
 import { ActionError, isIrreversible, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  PERSONAL_CLIENT_PROMPT_KEY, capability, isExternalRuntimeClient, isHostAgentClient, mcpActionReference, permissionScopeKey, subjectKeyOf,
+  PERSONAL_CLIENT_PROMPT_KEY, capability, isExternalRuntimeClient, isHostAgentClient, actionReferenceOfGrant, permissionScopeKey, subjectKeyOf,
   type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
   type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -45,7 +45,7 @@ const permissionCaller = (caller: ActionCallContext): PermissionCaller => ({
 export const clientSubjectKey = (clientId: string) => subjectKeyOf({ kind: "mcp_client", clientId });
 
 /** One key for settings, admission and revocation. */
-export const mcpActionGrantKey = (view: Pick<ActionView, "capability_id" | "provider">) => capability.mcpAction(view.provider.provider_id, view.capability_id);
+export const mcpActionGrantKey = (view: Pick<ActionView, "capability_id" | "provider">) => capability.actionOf(view.provider.provider_id, view.capability_id);
 
 const REFUSED: PermissionDecision = { verdict: "deny", floorId: "C-09", reasonKey: "disabled" };
 
@@ -139,7 +139,7 @@ export async function listClientGrants(service: Pick<UnifiedPermissionService, "
   capabilityPrefix?: string): Promise<PermissionGrantRecord[]> {
   const page = await service.listGrants(caller, capabilityPrefix === undefined ? {} : { capabilityPrefix });
   return page.items.filter(row => row.subjectKey.startsWith("mcp_client:")
-    && (row.capability === capability.clientUse || mcpActionReference(row.capability) !== undefined));
+    && (row.capability === capability.clientUse || actionReferenceOfGrant(row.capability) !== undefined));
 }
 
 /** The client a stored grant belongs to. */

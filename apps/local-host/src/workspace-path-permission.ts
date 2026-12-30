@@ -28,7 +28,7 @@ export function refusedPluginWorkspacePath(home: string, request: {
 }): PermissionDecision | undefined {
   const { pluginUuid, projectId, workspaceId, resourcePath } = request;
   const service = homePermissionServiceFor(home);
-  const refused = (held: Pick<PermissionCheckRequest, "capability" | "effect">) => {
+  const refused = (held: Pick<PermissionCheckRequest, "capability" | "effect" | "folder_default">) => {
     const decision = service.check({
       ...held, resourcePath, scope: { kind: "partition", partitionId: projectId }, subject: { kind: "plugin", pluginUuid },
       caller: { principal: { kind: "plugin", plugin_uuid: pluginUuid }, project_id: projectId, ...(request.callId ? { call_id: request.callId } : {}) },
@@ -36,6 +36,5 @@ export function refusedPluginWorkspacePath(home: string, request: {
     return decision.verdict === "allow" ? undefined : decision;
   };
   return refused({ capability: capability.dirRead(workspaceId), effect: "read" })
-    ?? (request.writing && service.directoryAccess(projectId, workspaceId) !== undefined
-      ? refused({ capability: capability.dirWrite(workspaceId), effect: "local_write" }) : undefined);
+    ?? (request.writing ? refused({ capability: capability.dirWrite(workspaceId), effect: "local_write", folder_default: "read_write" }) : undefined);
 }

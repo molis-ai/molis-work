@@ -32,7 +32,7 @@ test("S-15 C-08: a plugin's Agent round finds what must be asked each time, and 
 });
 
 test("S-15 C-08: asking the person lifts no refusal: an action turned off for the plugin or the Agent stays gone", async () => {
-  for (const [subjectKey, key] of [[pluginSubjectKey(CODING), capability.action(SEND.capability_id)], ["mcp_client:agent:prologue", capability.mcpAction(MAIL, SEND.capability_id)]] as const) {
+  for (const [subjectKey, key] of [[pluginSubjectKey(CODING), capability.action(SEND.capability_id)], ["mcp_client:agent:prologue", capability.actionOf(MAIL, SEND.capability_id)]] as const) {
     const service = testPermissionService();
     await service.patchToggle(settingsPerson("project"), { scope: { kind: "partition", partitionId: "project" }, subjectKey, capability: key, enabled: false });
     assert.ok(!names(asking, service).includes("mail.external_send"), subjectKey);

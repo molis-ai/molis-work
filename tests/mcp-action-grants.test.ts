@@ -36,7 +36,7 @@ function permissions(t: TestContext) {
     /** The person turns one action of a client on (a lasting allow) or off (an explicit deny), in the space it works in. */
     action: (clientId: string, projectId: string | null, row: ActionView, enabled: boolean) => service.patchToggle(settingsPerson(projectId), {
       scope: row.action.scope === "home" || !projectId ? { kind: "home" } : { kind: "partition", partitionId: projectId },
-      subjectKey: clientSubjectKey(clientId), capability: capability.mcpAction(row.provider.provider_id, row.capability_id), enabled }),
+      subjectKey: clientSubjectKey(clientId), capability: capability.actionOf(row.provider.provider_id, row.capability_id), enabled }),
   };
 }
 
@@ -272,7 +272,7 @@ test("P1-02 C-09 mcpSessionsRevokedBy matches client:use, service:connections:us
   assert.ok(onClientUse, "client:use matches MCP sessions");
   assert.equal(onClientUse!(clientSession), true);
   assert.equal(onClientUse!(pluginSession), false);
-  const connectorAction = capability.mcpAction("system.connectors#mcp:s1", "mcp.connector.shared.read");
+  const connectorAction = capability.actionOf("system.connectors#mcp:s1", "mcp.connector.shared.read");
   const onConnector = mcpSessionsRevokedBy(event(connectorAction, "partition:p1", clientSession.subject));
   assert.ok(onConnector);
   assert.equal(onConnector(clientSession), true);

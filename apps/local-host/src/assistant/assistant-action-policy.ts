@@ -102,7 +102,7 @@ async function withConnectionActions<T>(home: string, localHost: HostActionClien
       if (store.get(scope.actor_id, work.work_id).revision !== work.revision || grants() !== expectedGrants) throw new ActionError("actions.forbidden", "Work or grants changed during wait", { text_key: "workbench.assistant.error.work-permissions-changed" });
     };
     // The role this work carries is the round's own: its pinned version is checked by the round's guards, not again here.
-    const authority = assistantRoundActions(localHost, work, () => store.disabledActions(scope.actor_id));
+    const authority = assistantRoundActions(localHost, work);
     const actions = await authority.actions!("prologue", { validate: current });
     const expected = required;
     const available = !!(await exactBoundActionView(actions, { ...expected, provider_id: "system.connectors" }))?.availability.available;

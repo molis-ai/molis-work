@@ -27,7 +27,7 @@ import {
   type JudgmentUseDefaultRule,
   type SearchSourceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, actionReferenceOfGrant, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentCapabilityWords, AgentToolActivity, CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -304,10 +304,10 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
   if (permissions) handlers.push(bindActionHandler(grantReporter, async (input, caller) => {
     const service = permissions();
     const { capability_id, provider_id } = input.action;
-    const key = provider_id ? capability.mcpAction(provider_id, capability_id) : capability.action("");
+    const key = provider_id ? capability.actionOf(provider_id, capability_id) : capability.action("");
     const saved = service ? await listClientGrants(service, caller, key) : [];
     return { usages: saved.flatMap(grant => {
-      const target = mcpActionReference(grant.capability);
+      const target = actionReferenceOfGrant(grant.capability);
       if (target?.capability_id !== capability_id || (provider_id && target.provider_id !== provider_id)
         || grantProjectId(grant) !== caller.project_id) return [];
       const client = grantClientId(grant), project = grantProjectId(grant), enabled = grant.effect === "allow";

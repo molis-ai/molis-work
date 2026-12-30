@@ -59,10 +59,10 @@ test("S-08 C-08 with the switch on, a send out or a deletion still waits for the
   for (const row of [send, remove]) {
     assert.throws(() => assertMcpActionAuthority(caller, [row], service, ref(row)), { code: "mcp.action_revoked" }, row.capability_id);
   }
-  await toggle(service, capability.mcpAction(send.provider.provider_id, send.capability_id), true);
+  await toggle(service, capability.actionOf(send.provider.provider_id, send.capability_id), true);
   assert.deepEqual(allowed(service), ["fixture.read", "fixture.write", "fixture.send"], "the allow opens that action and no other");
   // Turning one action off is an explicit deny: it beats the space default, and the switch staying on does not lift it.
-  await toggle(service, capability.mcpAction(write.provider.provider_id, write.capability_id), false);
+  await toggle(service, capability.actionOf(write.provider.provider_id, write.capability_id), false);
   assert.throws(() => assertMcpActionAuthority(caller, [write], service, ref(write)), { code: "mcp.action_revoked" });
   assert.deepEqual(allowed(service), ["fixture.read", "fixture.send"]);
 });
@@ -132,7 +132,7 @@ test("S-08 C-09 revoking a read in Permissions & Allowances stores off while the
   const mcp = await home.mcp(CLIENT, project.project_id);
   const invoke = () => mcp.client.invoke(mcp.caller, ref(read), {});
   assert.equal(await invoke(), 1);
-  const key = capability.mcpAction(provider.provider_id, read.capability_id);
+  const key = capability.actionOf(provider.provider_id, read.capability_id);
   const list = () => clientGrants(home.host, CLIENT);
   const grant = (await list()).find(row => row.capability === key && row.effect === "allow");
   assert.ok(grant);

@@ -1,10 +1,10 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  capability as capabilities, isDirectHuman, isExternalRuntimeClient, PERSONAL_CLIENT_PROMPT_KEY, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
-  type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
+  ALL_AGENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, PERSONAL_CLIENT_PROMPT_KEY, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { allowed, deny, HOME_SCOPE_KEY, inFolder, inScope, partitionOf, personalAllows, ruleOf, spaceSubjectKey, switchedOffAbove, type GrantLookup, type StoredAnswer } from "./permission-rules.js";
+import { allowed, deny, HOME_SCOPE_KEY, inFolder, inScope, partitionOf, personalAllows, ruleOf, spaceSubjectKey, switchedOffAbove, type GrantLookup, type PermissionRule, type StoredAnswer } from "./permission-rules.js";
 
 /**
  * What only the Host knows, asked through one port handed in when the service is built: never from the request or a caller's input (C-05).
@@ -39,6 +39,31 @@ export interface PermissionHost {
 
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
+
+/**
+ * What the person stored for this under `at`: a refusal of the name, of the provider's action or of its one object holds whatever else is stored (C-09);
+ * of the other answers the narrowest counts.
+ */
+function storedAt(at: PermissionScopeKey, subjectKey: string, { capability, provider_id, object }: PermissionCheckRequest, grants: GrantLookup): StoredAnswer {
+  const action = provider_id !== undefined && capability.startsWith(capabilities.action("")) ? capability.slice(capabilities.action("").length) : undefined;
+  if (action === undefined) return grants.find(at, subjectKey, capability);
+  const found = [...(object === undefined ? [] : [capabilities.actionOf(provider_id!, action, object)]), capabilities.actionOf(provider_id!, action), capability]
+    .map(name => grants.find(at, subjectKey, name));
+  return found.find(({ deny }) => deny) ?? found.find(({ allow, ask }) => allow ?? ask) ?? {};
+}
+
+/** What the person chose for every AI at once, the space's before the Home's: for this action, or for the whole kind of act (`default:<effect>`). */
+function everyAgent(request: PermissionCheckRequest, scopeKey: PermissionScopeKey, grants: GrantLookup): { readonly action: StoredAnswer; readonly kind: StoredAnswer } {
+  const { effect, by_agent } = request, places = scopeKey === HOME_SCOPE_KEY ? [HOME_SCOPE_KEY] : [scopeKey, HOME_SCOPE_KEY];
+  const first = (answers: StoredAnswer[]) => answers.find(({ allow, ask, deny: no }) => allow ?? ask ?? no) ?? {};
+  if (!by_agent) return { action: {}, kind: {} };
+  return { action: first(places.map(at => storedAt(at, ALL_AGENTS_SUBJECT_KEY, request, grants))),
+    kind: effect === "read" || effect === "exec" ? {} : first(places.map(at => grants.find(at, ALL_AGENTS_SUBJECT_KEY, capabilities.byDefault(effect)))) };
+}
+
+/** What an ordinary act answers while nothing at all is said of it: the row's own word, but an AI's change that cannot be taken back is asked. */
+const unsetAnswer = (rule: PermissionRule, { effect, resourcePath, by_agent }: PermissionCheckRequest) =>
+  effect === "local_write" && by_agent?.undoable === false ? "ask" : (resourcePath === undefined ? rule.unset : inFolder)[effect];
 
 /** The folder a request writes into, named by its `dir:write:<dir_id>` capability. */
 function folderOf(capability: string): string | undefined {
@@ -198,9 +223,10 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (crossing) return crossing;
   // 1. An explicit deny (in this scope, in the Home for a permission that has one there, or on the switch above it), a disabled subject, or a
   //    write into a folder set to read-only.
-  const own = grants.find(scopeKey, subjectKey, capability);
-  const inHome: StoredAnswer = rule.home && scopeKey !== HOME_SCOPE_KEY ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
-  if (own.deny || inHome.deny || switchedOffAbove(rule, subject, grants)) return deny("explicit_deny", "explicit");
+  const own = storedAt(scopeKey, subjectKey, request, grants);
+  const inHome: StoredAnswer = rule.home && scopeKey !== HOME_SCOPE_KEY ? storedAt(HOME_SCOPE_KEY, subjectKey, request, grants) : {};
+  const agents = everyAgent(request, scopeKey, grants);
+  if (own.deny || inHome.deny || agents.action.deny || switchedOffAbove(rule, subject, grants)) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = subject.kind === "mcp_client" && request.scope.kind === "home" && !caller.project_id && own.allow !== undefined;
   // A connector or Home-scoped service grant lives in Home. Its calling plugin must still be enabled in the project that started the round (`C-09`).
@@ -228,23 +254,31 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
   // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no
-  // grant, one-time grant, trust tier or prompt opens another road. A path the Host did not resolve to a folder of this space is not writable.
+  // grant, one-time grant, trust tier or prompt opens another road. A folder the person never switched is as the project's directory list has it
+  // (`folder_default`). A path the Host did not resolve to a folder of this space is not writable.
   if (folder !== undefined || ((effect === "local_write" || effect === "destructive") && request.resourcePath !== undefined && !rule.outsideFolders)) {
-    if (!(folderMode.allow && inScope(request) && subject.kind !== "mcp")) return deny("directory_read_only", "read_only");
+    if (!((folderMode.allow || folder !== undefined && partition !== undefined && request.folder_default) && inScope(request) && subject.kind !== "mcp")) return deny("directory_read_only", "read_only");
     // In a read-write folder a write passes; a delete is C-08 and goes on to step 2 or the prompt like any other destructive act.
-    if (effect !== "destructive") return allowed(folderMode.allow);
+    if (effect !== "destructive") return folderMode.allow ? allowed(folderMode.allow) : { verdict: "allow", via: "scope_default" };
   }
-  // 2. A lasting grant, an action that was itself the grant, or this call's one-time grant.
-  if (own.allow) return allowed(own.allow);
+  // 2. A lasting grant, an action that was itself the grant, or this call's one-time grant; then the person's "ask every time", here or for every space.
+  if (own.allow && !own.ask) return allowed(own.allow);
   if (request.once_grant_id !== undefined && caller.call_id !== undefined) {
     const once = grants.spendOnce(request.once_grant_id, { scopeKey, subjectKey, capability, callId: caller.call_id });
     if (once) return { verdict: "allow", grantId: once.grantId, via: "once" };
   }
+  if (own.ask || inHome.ask || agents.action.ask) return prompt(effect);
+  // An AI's allow for one action given for every space counts here; anyone else's stays where it was given.
+  const everywhere = request.by_agent && inHome.allow || agents.action.allow;
+  if (everywhere) return allowed(everywhere);
+  if (agents.kind.deny) return deny("explicit_deny", "explicit");
+  if (agents.kind.ask) return prompt(effect);
+  if (agents.kind.allow) return allowed(agents.kind.allow);
   // 3–5. Nothing is stored in this scope: the row's own answer.
   const passed = rule.passes?.(asked);
   if (passed) return passed;
   if (rule.unset[effect] === "refuse") return rule.home === "answers" && inHome.allow ? allowed(inHome.allow) : deny("explicit_deny", rule.refusal!);
-  const unset = (request.resourcePath === undefined ? rule.unset : inFolder)[effect];
+  const unset = unsetAnswer(rule, request);
   if (unset === "allow" && inScope(request)) return { verdict: "allow", via: "scope_default" };
   // A command inside a project folder: the efficient workspace lets it through, the cautious tier asks (the tier governs commands only).
   // Efficient is the default (user 2026-12-21): only the person's stored `cautious` turns it off. An outside MCP server reads and writes through

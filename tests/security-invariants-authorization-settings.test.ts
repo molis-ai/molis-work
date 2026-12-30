@@ -141,7 +141,7 @@ test("H1: only the person reads the unified settings, and the MCP client owner l
   const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(capability);
   const todo = capabilities.find(item => item.capability_id === "todo.items.create")!;
   const action = { capability_id: todo.capability_id, provider_id: todo.provider_id };
-  const grantKey = permissionCapability.mcpAction(todo.provider_id, todo.capability_id);
+  const grantKey = permissionCapability.actionOf(todo.provider_id, todo.capability_id);
   await f.web.post(capability, { ...action, expected: todo.expected, confirm_always: true });
   const grantPath = "/api/settings/mcp/actions";
   // The person turns the client on in a space and allows the action there (batch 113 P3a): two grants of the permission service, kept in that space.

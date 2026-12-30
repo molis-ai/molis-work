@@ -225,7 +225,7 @@ test("an action that works through other actions is turned on with the ones it n
     const on = await change(main, true); assert.equal(on.status, 200, await on.clone().text());
     assert.deepEqual(await statuses(), ["public", "enabled", "enabled"], "the send it needs is turned on with it; the read already passes and is left alone");
     assert.deepEqual((await clientGrants(host, client)).filter(row => row.capability !== "client:use").map(row => row.capability).sort(),
-      [capability.mcpAction(provider_id, main.capability_id), capability.mcpAction(provider_id, send.capability_id)]);
+      [capability.actionOf(provider_id, main.capability_id), capability.actionOf(provider_id, send.capability_id)]);
     const off = await change(main, false); assert.equal(off.status, 200, await off.clone().text());
     assert.deepEqual(await statuses(), ["public", "enabled", "disabled"], "turning it off turns off that one action");
     assert.equal((await change(send, false)).status, 200);

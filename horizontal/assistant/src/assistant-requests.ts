@@ -5,7 +5,11 @@ import { assistantErrors } from "./assistant-errors.js";
 import { storedCharacter } from "./assistant-service-shared.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { createHash } from "node:crypto";
-import { subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReferenceOfGrant, ALL_AGENTS_SUBJECT_KEY, capability, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionReferenceOf, parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import type { RoundAnswers } from "./assistant-round-actions.js";
+import { actionKey } from "./change-undos.js";
 import type { LocalPermissionService, PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
@@ -201,22 +205,26 @@ const HOME_SCOPE = { kind: "home" } as const;
 
 const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
 
-const DISABLED_PREFIX = "assistant:disabled:";
-
-const CONFIRM_PREFIX = "assistant:confirm:";
+const ACTION_PREFIX = capability.action("");
 
 const PERSON_CALLER: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
 
-/** Capability key stored in `UnifiedPermissionService` (`effect: "deny"`) when the person turns an action off for the Assistant. */
-export const assistantDisabledCapability = (actionKey: string): string => `${DISABLED_PREFIX}${actionKey}`;
+/** The permission an action's key (`actionKey`) names, and back. */
+const permissionOf = (key: string): string => {
+  const parsed = parseJson<unknown>(key, undefined), [action, provider] = Array.isArray(parsed) ? parsed as unknown[] : [];
+  return typeof action === "string" && typeof provider === "string" && provider ? capability.actionOf(provider, action) : capability.action(typeof action === "string" ? action : key);
+};
+const keyOfPermission = (name: string): string => {
+  const reference = actionReferenceOfGrant(name);
+  return reference ? actionKey(reference) : name.slice(ACTION_PREFIX.length);
+};
 
-/** Capability key stored in `UnifiedPermissionService` (`effect: "deny"`) when the person requires per-call confirmation for a reversible action. */
-export const assistantConfirmCapability = (actionKey: string): string => `${CONFIRM_PREFIX}${actionKey}`;
+type Answered = ReadonlyMap<string, string>;
 
 /**
- * Per-action Assistant access and confirmation switches backed solely by `UnifiedPermissionService`
- * (`permission_grants`, scope `home`, subject `assistant`) with `onRevoked` (C-09) invalidation fences.
- * Zero parallel policy tables or `assistant_settings` rows (Batch 113 P3b).
+ * What the person chose for single actions, kept as the permission service keeps every answer (decision 143): an action turned off for the
+ * Assistant is a refusal under it, and one to be asked each time is that answer for every AI, whichever does it (S-agent-undo). Nothing here is
+ * a table of its own; `onRevoked` (C-09) ends what was approved before.
  */
 export class AssistantActionPolicies {
   readonly #revocations = new Map<string, number>();
@@ -231,10 +239,10 @@ export class AssistantActionPolicies {
     if (this.#subscribedTo !== current) {
       this.#unsubscribe?.();
       this.#subscribedTo = current;
-      this.#unsubscribe = current.onRevoked(event => {
-        if (event.scopeKey !== "home" || event.subjectKey !== ASSISTANT_SUBJECT) return;
-        if (!event.capability.startsWith(DISABLED_PREFIX) && !event.capability.startsWith(CONFIRM_PREFIX)) return;
-        this.#revocations.set(event.capability, (this.#revocations.get(event.capability) ?? 0) + 1);
+      this.#unsubscribe = current.onRevoked(({ scopeKey, subjectKey, capability: name }) => {
+        if (scopeKey !== "home" || !name.startsWith(ACTION_PREFIX) || subjectKey !== ASSISTANT_SUBJECT && subjectKey !== ALL_AGENTS_SUBJECT_KEY) return;
+        const seen = `${subjectKey}\0${name}`;
+        this.#revocations.set(seen, (this.#revocations.get(seen) ?? 0) + 1);
       });
     }
     return current;
@@ -246,17 +254,13 @@ export class AssistantActionPolicies {
     this.#subscribedTo = undefined;
   }
 
-  private grants(service: LocalPermissionService) {
-    const disabled = new Map<string, string>();
-    const confirmation = new Map<string, string>();
-    for (const row of service.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, effect: "deny" })) {
-      if (row.capability.startsWith(DISABLED_PREFIX)) disabled.set(row.capability.slice(DISABLED_PREFIX.length), row.grantId);
-      else if (row.capability.startsWith(CONFIRM_PREFIX)) confirmation.set(row.capability.slice(CONFIRM_PREFIX.length), row.grantId);
-    }
-    return { disabled, confirmation };
+  private grants(service: LocalPermissionService): { disabled: Answered; confirmation: Answered } {
+    const answered = (subjectKey: string, effect: "deny" | "ask") => new Map(service.listGrantsSync({ scopeKey: "home", subjectKey, capabilityPrefix: ACTION_PREFIX, effect })
+      .map(row => [keyOfPermission(row.capability), row.grantId]));
+    return { disabled: answered(ASSISTANT_SUBJECT, "deny"), confirmation: answered(ALL_AGENTS_SUBJECT_KEY, "ask") };
   }
 
-  private actionState(actorId: string, key: string, disabled: ReadonlyMap<string, string>, confirmation: ReadonlyMap<string, string>) {
+  private actionState(actorId: string, key: string, disabled: Answered, confirmation: Answered) {
     return {
       enabled: !disabled.has(key),
       confirm_always: confirmation.has(key),
@@ -275,75 +279,62 @@ export class AssistantActionPolicies {
     };
   }
 
-  private buildToggleOp(capability: string, existingDenyId: string | undefined, deny: boolean): PermissionSyncOp | undefined {
-    if (deny) {
-      if (!existingDenyId) return { kind: "toggle", input: { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability, enabled: false } };
-    } else if (existingDenyId) {
-      return { kind: "revoke", grantId: existingDenyId };
-    }
-    return undefined;
+  /** Whether this AI may make the change without asking, as it can be taken back (S-agent-undo). */
+  runsUnasked(view: Omit<ActionView, "availability">, principal: CallPrincipal, projectId: string | null): boolean {
+    return this.service().check({
+      scope: view.action.scope === "home" || !projectId ? HOME_SCOPE : { kind: "partition", partitionId: projectId }, subject: permissionSubjectOf(principal),
+      caller: { principal, project_id: projectId }, capability: capability.action(view.capability_id), provider_id: view.provider.provider_id,
+      effect: view.action.effect, by_agent: { undoable: true },
+    }).verdict === "allow";
   }
 
-  private applyToggle(service: LocalPermissionService, key: string, capability: string, existingDenyId: string | undefined, deny: boolean): void {
-    const op = this.buildToggleOp(capability, existingDenyId, deny);
-    if (op) service.applySync(PERSON_CALLER, [op]);
+  /** For one round of the Assistant in a project. */
+  forRound(projectId: string | null): RoundAnswers {
+    return { asksEachTime: view => this.grants(this.service()).confirmation.has(actionKey(actionReferenceOf(view))), runsUnasked: view => this.runsUnasked(view, { kind: "assistant" }, projectId) };
+  }
+
+  private write(service: LocalPermissionService, key: string, answers: { enabled?: boolean | undefined; confirm?: boolean | undefined }): void {
+    const { disabled, confirmation } = this.grants(service), name = permissionOf(key);
+    const ops: PermissionSyncOp[] = [];
+    if (answers.enabled !== undefined && answers.enabled === disabled.has(key)) {
+      ops.push({ kind: "answer", input: { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability: name, answer: answers.enabled ? null : "deny" } });
+    }
+    if (answers.confirm !== undefined && answers.confirm !== confirmation.has(key)) {
+      ops.push({ kind: "answer", input: { scope: HOME_SCOPE, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: name, answer: answers.confirm ? "ask" : null } });
+    }
+    if (!ops.length) return;
+    service.applySync(PERSON_CALLER, ops);
     this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
   }
 
-  /** Both switches belong to this exact action and change atomically under one CAS check on the current permission grants. */
+  /** Both answers belong to this exact action and change together under one CAS check on what is stored now. */
   change(actorId: string, key: string, input: { expected: string; enabled?: boolean; confirm_always?: boolean }, assertCurrent: () => void) {
-    const service = this.service();
-    const { disabled, confirmation } = this.grants(service);
-    const current = this.actionState(actorId, key, disabled, confirmation);
+    const service = this.service(), current = this.read(actorId).forAction(key);
     if (input.expected !== current.expected) throw assistantErrors.conflict("Work permissions changed", { key: "workbench.assistant.error.permissions-changed" }, { current });
-    const enabled = input.enabled ?? current.enabled, confirm = input.confirm_always ?? current.confirm_always;
     assertCurrent();
-    const ops: PermissionSyncOp[] = [];
-    if (enabled !== current.enabled) {
-      const op = this.buildToggleOp(assistantDisabledCapability(key), disabled.get(key), !enabled);
-      if (op) ops.push(op);
-    }
-    if (confirm !== current.confirm_always) {
-      const op = this.buildToggleOp(assistantConfirmCapability(key), confirmation.get(key), confirm);
-      if (op) ops.push(op);
-    }
-    if (ops.length > 0) {
-      service.applySync(PERSON_CALLER, ops);
-      this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
-    }
+    this.write(service, key, { enabled: input.enabled, confirm: input.confirm_always });
     return this.read(actorId).forAction(key);
   }
 
-  /** Direct toggle for the Assistant's access to one action (`enabled: false` stores an explicit deny and fires `onRevoked` C-09). */
+  /** The Assistant's access to one action. */
   setEnabled(key: string, enabled: boolean): Set<string> {
     const service = this.service();
-    const { disabled } = this.grants(service);
-    if (enabled !== !disabled.has(key)) this.applyToggle(service, key, assistantDisabledCapability(key), disabled.get(key), !enabled);
+    this.write(service, key, { enabled });
     return new Set(this.grants(service).disabled.keys());
   }
 
-  /** Direct toggle for requiring confirmation on a reversible action (`on: true` stores an explicit deny and fires `onRevoked` C-09). */
-  setConfirmAlways(key: string, on: boolean): void {
-    const service = this.service();
-    const { confirmation } = this.grants(service);
-    if (on !== confirmation.has(key)) this.applyToggle(service, key, assistantConfirmCapability(key), confirmation.get(key), on);
-  }
+  /** Whether one action is asked each time. */
+  setConfirmAlways(key: string, on: boolean): void { this.write(this.service(), key, { confirm: on }); }
 
-  /** An old action approval remains revoked via `UnifiedPermissionService.onRevoked` even if turned back on later (C-09). */
+  /** An approval given before the person refused the action, or asked to be asked, does not come back when they change their mind again (C-09). */
   hold(_actorId: string, key: string, includeConfirmation = false): () => void {
     this.service();
-    const accessCap = assistantDisabledCapability(key), confirmCap = assistantConfirmCapability(key);
-    const accessBefore = this.#revocations.get(accessCap) ?? 0;
-    const confirmBefore = this.#revocations.get(confirmCap) ?? 0;
+    const name = permissionOf(key), seen = () => [ASSISTANT_SUBJECT, ...(includeConfirmation ? [ALL_AGENTS_SUBJECT_KEY] : [])]
+      .map(subject => this.#revocations.get(`${subject}\0${name}`) ?? 0).join();
+    const before = seen();
     return () => {
-      const current = this.service();
-      const accessChanged = (this.#revocations.get(accessCap) ?? 0) !== accessBefore;
-      const confirmChanged = includeConfirmation && (this.#revocations.get(confirmCap) ?? 0) !== confirmBefore;
-      const disabledNow = current.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, capabilityPrefix: accessCap, effect: "deny" })
-        .some(row => row.capability === accessCap);
-      const confirmNow = includeConfirmation && current.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, capabilityPrefix: confirmCap, effect: "deny" })
-        .some(row => row.capability === confirmCap);
-      if (accessChanged || confirmChanged || disabledNow || confirmNow) {
+      const { disabled, confirmation } = this.grants(this.service());
+      if (seen() !== before || disabled.has(key) || includeConfirmation && confirmation.has(key)) {
         throw assistantErrors.action_revoked("Approval predates a permission change", { key: "workbench.assistant.error.approval-outdated" });
       }
     };

@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import {
@@ -69,7 +69,7 @@ function attentionPermitNow(home: string, projectId: string): ((owner: string) =
     try {
       const decision = service.check({
         scope: { kind: "partition", partitionId: projectId }, subject: { kind: "plugin", pluginUuid: owner },
-        caller: { principal, project_id: projectId }, capability: PLUGIN_ATTENTION_WRITE_PERMISSION, effect: "local_write",
+        caller: { principal, project_id: projectId }, capability: capability.service(PLUGIN_ATTENTION_WRITE_PERMISSION), effect: "local_write",
       });
       return decision.verdict !== "deny" || decision.floorId !== "explicit_deny";
     } catch {

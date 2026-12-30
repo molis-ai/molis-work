@@ -11,8 +11,8 @@ export interface GrantView {
   readonly origin: "action_as_grant" | "explicit_grant";
 }
 
-/** What is stored for one name: the person's allow, their refusal, both or neither. */
-export interface StoredAnswer { readonly allow?: GrantView; readonly deny?: GrantView }
+/** What is stored for one name (decision 143): always allow, ask every time or don't allow. Of several, the refusal wins, then the asking. */
+export interface StoredAnswer { readonly allow?: GrantView; readonly ask?: GrantView; readonly deny?: GrantView }
 
 /** The grants the evaluation may read; the service hands in its in-memory index. */
 export interface GrantLookup {
@@ -41,12 +41,14 @@ export interface PermissionRule {
   readonly unset: Readonly<Record<EffectClass, Unset>>;
   /** Why it is refused, for `unset: "refuse"`. */
   readonly refusal?: string;
-  /** What the Home's row under the same name does to a question asked in a space: only its refusal counts, or its allow as well. */
+  /** What the Home's row under the same name does to a question asked in a space: only a refusal and "ask every time" count, or its allow as well. */
   readonly home?: "refuses" | "answers";
   /** A switch of the Home above this one, for the caller or for every plugin at once: turned off, this is refused too. */
   readonly under?: string;
   /** The person's own act is no grant here: they answer by the stored allow like anyone else. */
   readonly personToo?: true;
+  /** Turned off or taken back, it stays off: the refusal is kept, so the default never brings it back. */
+  readonly staysOff?: true;
   /** Asked in the Home by a plugin working in a project, the plugin has to be enabled in that project. */
   readonly enabledWhereCalled?: true;
   /** A Manifest permission the subject has to hold beside the stored allow, the person's own act included. */
@@ -155,7 +157,7 @@ const refused = { read: "refuse", local_write: "refuse", exec: "refuse", externa
  */
 export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read", "commands:read"];
 
-const heldService = { refusal: "service_not_held", enabledWhereCalled: true } as const;
+const heldService = { refusal: "service_not_held", enabledWhereCalled: true, staysOff: true } as const;
 
 /** Every kind of permission, one row each. */
 const RULES: readonly PermissionRule[] = ([
@@ -174,18 +176,25 @@ const RULES: readonly PermissionRule[] = ([
   { name: "asset:edit:", unset: refused, refusal: "asset_edit", outsideFolders: true, passes: assetEditors },
   { name: capabilities.spacePush(""), unset: refused, decide: publish },
   // Local files and network pass only on the stored allow the install asked for.
-  { name: "local:", unset: refused, refusal: "local_access", personToo: true, outsideFolders: true },
+  { name: "local:", unset: refused, refusal: "local_access", personToo: true, outsideFolders: true, staysOff: true },
   // On the stored allow the install preview recorded (C-10).
   { name: "plugin:read-predecessor:", unset: refused, refusal: "predecessor_not_held", personToo: true },
   { name: "plugin:consent:", unset: refused, refusal: "consent_not_held", personToo: true },
   { name: capabilities.pluginDir(""), unset: refused, refusal: "directory_not_held", home: "answers", personToo: true },
   { name: "delegation:", unset: refused, refusal: "delegation_not_held", personToo: true },
-  { name: capabilities.operateComputer, unset: refused, refusal: "computer_disabled", personToo: true },
+  { name: capabilities.operateComputer, unset: refused, refusal: "computer_disabled", personToo: true, staysOff: true },
+  { name: capabilities.operateBrowser, unset: ordinary, staysOff: true },
+  // Commands without a sandbox (D-28) and dictation sent to a service (120-2) are the person's informed consent, given in settings and never on a card.
+  ...[capabilities.commandsWithoutSandbox, capabilities.voiceTranscription].map(name => ({ name, unset: refused, refusal: "not_agreed", personToo: true as const })),
+  // Conversations in other AI tools are read by an AI only where the person opened them for the project.
+  { name: capabilities.sessionsRead, unset: refused, refusal: "sessions_off" },
+  ...[capabilities.workspaceAuto, capabilities.agentNetwork, capabilities.memoryUse, capabilities.memoryCard("")].map(name => ({ name, unset: ordinary, staysOff: true as const })),
   // Work with nobody there runs on what the person agreed to on the platform's card, and there is nobody to ask (decision 119).
   { name: capabilities.runsByItself, unset: refused, refusal: "not_turned_on" },
   { name: "dir:", unset: inFolder },
   { name: capabilities.exec(""), unset: inFolder },
-  // Actions, tools, the switches of a space or the Home, and whatever a plugin named itself.
+  { name: capabilities.action(""), unset: ordinary, home: "refuses", staysOff: true },
+  // Tools, the other switches of a space or the Home, and whatever a plugin named itself.
   { name: "", unset: ordinary },
 ] satisfies PermissionRule[]).sort((left, right) => right.name.length - left.name.length);
 

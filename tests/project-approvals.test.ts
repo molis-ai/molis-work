@@ -879,7 +879,7 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
 
 test("权限服务：外部主体——本人启用的 MCP 客户端与本人加的 MCP 服务继承同域读写，宿主记录没启用就拒；网站、桌面应用只认长期授权", async (t) => {
   const library = permissionLibrary(t), service = library.open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
-  const read = ask(p1, client, capability.mcpAction("notes", "notes.read"), "read"), save = ask(p1, client, capability.mcpAction("notes", "notes.save"), "local_write");
+  const read = ask(p1, client, capability.actionOf("notes", "notes.read"), "read"), save = ask(p1, client, capability.actionOf("notes", "notes.save"), "local_write");
   assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "宿主记录没说本人启用过");
   library.enable(client, true);
   assert.deepEqual(service.check(read), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
@@ -887,7 +887,7 @@ test("权限服务：外部主体——本人启用的 MCP 客户端与本人加
   for (const subject of [{ kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
     assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read")).verdict, "prompt", subject.kind);
   }
-  const send = ask(p1, client, capability.mcpAction("mail", "mail.send"), "external_send");
+  const send = ask(p1, client, capability.actionOf("mail", "mail.send"), "external_send");
   const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: "mcp_client:codex", capability: send.capability, origin: "explicit_grant", source: "approval_card" });
   assert.equal(service.check(send).verdict, "allow");
   await service.revoke(me(), grantId);

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionReferenceOfGrant } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { FEED_PLUGIN_ID, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -18,7 +18,7 @@ const CLIENT = "runtime:fixture";
 /** The single actions a client was allowed (or refused), as the permission service holds them: its switch is not one. */
 const actionsHeld = async (host: Parameters<typeof clientGrants>[0], clientId: string) =>
   (await clientGrants(host, clientId)).flatMap(row => {
-    const action = mcpActionReference(row.capability);
+    const action = actionReferenceOfGrant(row.capability);
     return action ? [action.capability_id] : [];
   }).sort();
 

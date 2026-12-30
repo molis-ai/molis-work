@@ -371,7 +371,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
     });
     // What the person can take back runs without asking them, as with the Assistant; not in a round held to less than that, nor where nobody was there to have it done.
     const store = localHost.assistantStore, changes = session && store && !narrowed && !wasSetOffByItself(forWork.pieces_of_work)
-      ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, () => store().confirmAlways(LOCAL_PERSON_ACTOR_ID)) : undefined;
+      ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, view => store().policies.runsUnasked(view, roundPrincipal, runtime.project_id)) : undefined;
     const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
     const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {
       caller?.assertActive(); signal?.throwIfAborted(); memorySelection?.assert_current();

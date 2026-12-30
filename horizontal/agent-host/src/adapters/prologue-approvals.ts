@@ -267,7 +267,7 @@ export class PrologueApprovalBridge {
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.action-rule", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("The round can no longer use the standing permission", { key: "workbench.agent-review.authority-ended" });
     let receipt: AgentReviewReceipt;
@@ -300,7 +300,7 @@ export class PrologueApprovalBridge {
           }
         }
       }));
-      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && !approval?.permission?.mcp && receipt.source?.kind === "person") {
+      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && !approval?.permission?.mcp && !approval?.permission?.action && receipt.source?.kind === "person") {
         try {
           if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("The original app permission is unavailable", { key: "workbench.agent-review.authority-ended" });
           this.#assertOpen(); commit.assertCurrent();

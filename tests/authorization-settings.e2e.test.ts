@@ -194,7 +194,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const revoked = await page.evaluate<string>(`document.querySelector('${rows} [data-authorization-revoke]').closest('.authorization-row').querySelector('strong').textContent`);
   await page.click(rows + " [data-authorization-revoke]");
   await page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.revoked-toast', { title: ${JSON.stringify(revoked)} })`);
-  const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.mcpAction(provider_id, capability_id));
+  const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.actionOf(provider_id, capability_id));
   assert.deepEqual(stored.map(row => row.effect), ["deny"], "the original grant is replaced by an off decision");
 
   // What already went to another plugin goes on there, so taking that permission back promises no stop.

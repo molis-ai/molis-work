@@ -126,7 +126,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     // A model's client cannot hold a grant for the person's decision: the access settings never offer the action to the client, so the
     // request is refused as unknown and nothing is saved (the client's audience rule is pinned in mcp-action-grants.test.ts).
     await assert.rejects(served.grant("runtime:tree", project.project_id, [view]), { status: 404, code: "actions.missing" });
-    assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === capability.mcpAction(GOALS_PLUGIN_ID, goalsActions.treeDecide.capability_id)), [], "a refused grant leaves no record");
+    assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === capability.actionOf(GOALS_PLUGIN_ID, goalsActions.treeDecide.capability_id)), [], "a refused grant leaves no record");
     const untrusted = { code: "goals.goal_tree_proposal.untrusted_actor", text_key: "goals.error.decision-person-only" };
     await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), untrusted);
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), untrusted);

@@ -48,6 +48,33 @@ test('independent client modules preserve public methods, optional chains, write
   assert.equal(compactPluginModule(withNamedExport), withNamedExport);
 });
 
+test('a packaged client shares a namespace while passing each distinct key intact', async () => {
+  const keys = Array.from({ length: 48 }, (_, i) => 'example.recurrence.display.option-' + i);
+  const rows = keys.map(key => 'host.read(' + JSON.stringify(key) + ')');
+  const source = 'export default host=>[' + rows.join(',') + '];';
+  const code = compactPluginModule(source);
+  const baseline = transformSync(source, { format: 'esm', minify: true, target: 'es2022' }).code;
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(baseline));
+  const { default: read } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const seen = [];
+  const labels = read({ read(key) { seen.push(key); return key; } });
+  assert.deepEqual(seen, keys);
+  assert.deepEqual(labels, keys);
+});
+
+test('packaged local initializers keep each data attribute intact', async () => {
+  const attributes = Array.from({ length: 32 }, (_, i) => 'data-calendar-recurrence-option-' + i);
+  const locals = attributes.map((key, i) => 'const field' + i + '=' + JSON.stringify(key) + ';');
+  const reads = attributes.map((_, i) => 'row.getAttribute(field' + i + ')');
+  const source = locals.join('') + 'export default row=>[' + reads.join(',') + '];';
+  const code = compactPluginModule(source);
+  const baseline = transformSync(source, { format: 'esm', minify: true, target: 'es2022' }).code;
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(baseline));
+  const { default: read } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const values = new Map(attributes.map((name, index) => [name, index]));
+  assert.deepEqual(read({ getAttribute: name => values.get(name) }), [...values.values()]);
+});
+
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
   const calls = Array(16).fill('host.encodeURIComponent(String(value))').join(',');
   const source = `const String = n => "标签 " + n;

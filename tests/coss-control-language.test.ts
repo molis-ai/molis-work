@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { join } from "node:path";
 import { readdirSync, readFileSync } from "node:fs";
+import { parse } from "postcss";
 
 import { COSS_CONTROL_STYLES, INTERACTION_QUESTION_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { FEED_STYLES } from "@molis-ai/molis-work-plugin-feed";
@@ -80,8 +81,23 @@ test("production CSS does not paint indigo or blue focus strokes", () => {
 });
 
 test("legacy input cosmetics leave mw-* fields to the primitive layer", () => {
-  assert.match(PRIMITIVE_STYLES, /\.mw-input-group \.mw-input,[\s\S]*?background: transparent/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-input-group \.mw-input:is\(:hover, :focus, :focus-visible, \[aria-invalid="true"\]\)/);
+  const primitives = parse(PRIMITIVE_STYLES);
+  for (const field of [".mw-input-group .mw-input", ".mw-number .mw-input"]) {
+    const group = primitives.nodes.find(rule => rule.type === "rule" && rule.selectors.includes(field));
+    assert.ok(group?.type === "rule", field);
+    const active = group.nodes.find(rule => rule.type === "rule" && rule.selector.startsWith("&:is("));
+    assert.ok(active?.type === "rule", field);
+    for (const state of [":hover", ":focus", ":focus-visible", '[aria-invalid="true"]']) {
+      assert.ok(active.selector.slice(5, -1).split(",").some(part => part.trim() === state), field + state);
+    }
+    for (const rule of [group, active]) {
+      const style = new Map(rule.nodes.flatMap(node => node.type === "decl" ? [[node.prop, node.value] as const] : []));
+      assert.equal(style.get("background"), "transparent");
+      assert.equal(style.get("box-shadow"), "none");
+      assert.equal(style.get("outline"), "0");
+      assert.equal(style.get("border"), "0");
+    }
+  }
   const settings = renderMolisWorkSettingsStylesheet();
   assert.match(settings, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]\):not\(\.mw-slider\):not\(\.mw-input\)/);
   assert.match(settings, /:not\(\[type="range"\]\):not\(\.mw-slider\):not\(\.mw-input\):not\(\.mw-textarea\):not\(\.mw-select\)/);

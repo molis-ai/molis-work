@@ -2,11 +2,12 @@ import { transformSync } from "esbuild";
 import ts from "typescript";
 import { poolModuleLiterals } from "./client-literals.mjs";
 
-/** Only literal values in the assembled client. Leave directives, import paths and declarations alone. */
+/** Only literal values in the assembled client. Leave directives, import paths and binding names alone. */
 function valueLiteral(node) {
   const parent = node.parent;
   return ts.isCallExpression(parent) && parent.expression.kind !== ts.SyntaxKind.ImportKeyword && parent.expression !== node
     || ts.isPropertyAssignment(parent) && parent.initializer === node
+    || ts.isVariableDeclaration(parent) && parent.initializer === node
     || ts.isArrayLiteralExpression(parent) || ts.isReturnStatement(parent)
     || ts.isBinaryExpression(parent) || ts.isConditionalExpression(parent);
 }

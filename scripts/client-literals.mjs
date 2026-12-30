@@ -38,14 +38,19 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     declarations.push(name + '=' + value);
     return name;
   };
-  // Share the namespace of distinct dotted strings. Only value expressions can
-  // become a concatenation. Property names and directives must stay literal.
+  // Prefer the dictionary namespace. Self-contained plugin modules can also
+  // share prefixes of hyphenated names such as data attributes.
+  const prefixOf = value => {
+    const dot = value.lastIndexOf('.');
+    const end = dot < 0 && ts.isSourceFile(scope) ? value.lastIndexOf('-') : dot;
+    return value.slice(0, end + 1);
+  };
+  // Only value expressions can become a concatenation. Property names and directives stay literal.
   const prefixes = new Map();
   if (byBytes && members && sharePrefixes) {
     for (const [value, uses] of groups) {
-      const end = value.lastIndexOf('.') + 1;
-      if (end < 10 || end === value.length || !uses.every(use => use.value)) continue;
-      const prefix = value.slice(0, end);
+      const prefix = prefixOf(value);
+      if (prefix.length < 10 || prefix === value || !uses.every(use => use.value)) continue;
       prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
     }
   }
@@ -54,7 +59,7 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
   const ordered = [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   for (const [value, uses] of ordered) {
     let literal = JSON.stringify(value);
-    const prefix = value.slice(0, value.lastIndexOf('.') + 1);
+    const prefix = prefixOf(value);
     const count = prefixes.get(prefix) ?? 0;
     if (count * (prefix.length - 5) > prefix.length + 12 && uses.every(use => use.value)) {
       if (!shared.has(prefix)) shared.set(prefix, binding(JSON.stringify(prefix)));
@@ -111,7 +116,7 @@ function applyEdits(source, edits) {
 export function poolModuleLiterals(file, result, valueLiteral) {
   const edits = [];
   const names = identifierNames(file);
-  poolScope(file, { byBytes: true, members: true, names, edits, valueLiteral });
+  poolScope(file, { byBytes: true, members: true, sharePrefixes: true, names, edits, valueLiteral });
   if (!edits.length) return;
   edits.push(result);
   // Local parameters let esbuild shorten repeated references. Keep the module in

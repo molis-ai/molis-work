@@ -9,6 +9,9 @@
     "node": ">=24"
   },
   "sideEffects": [
+    "./src/browser/personal-account.ts",
+    "./src/browser/shell/subscribe.ts",
+    "./src/browser/settings-update.ts",
     "./dist/board/board-text.js",
     "./dist-board/board-text.js"
   ],

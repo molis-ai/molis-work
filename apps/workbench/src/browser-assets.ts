@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
+  COMPOSER_LOADER_CLIENT_SCRIPT,
+  COMPOSER_SWEEP_CLIENT_SCRIPT,
   CONTEXT_TOOLBAR_CLIENT_SCRIPT,
+  DROP_ZONE_CLIENT_SCRIPT,
   FILE_PREVIEW_CLIENT_SCRIPT,
   INPUT_RECEIPTS_CLIENT_SCRIPT,
   INTERACTION_CLIENT_SCRIPT_TYPED_DATES,
@@ -128,7 +131,11 @@ const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle }) => ({ id,
 
 /** Only the host catalog and other packages' browser factories need to cross the build boundary. */
 export const CLIENT_SCRIPT = `
-;${shell}({
+;const mountShell = ${shell};
+${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}
+${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}
+${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}
+;mountShell({
   mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),
   relay() { ${FRAME_VISIBILITY_RELAY_SCRIPT} },
   renderFilePreview: (() => { ${FILE_PREVIEW_CLIENT_SCRIPT} return renderFilePreview; })(),

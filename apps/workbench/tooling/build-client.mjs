@@ -58,7 +58,7 @@ function factory(entry, name, output) {
 
 const BROWSER_BUNDLES = [
   ...[
-    ["initialization", "mountShell", "shell-client"],
+    ["entry", "mountShell", "shell-client"],
     ["directory-width", "restoreWidth", "restore-width"],
     ["home-tool-keys", "bindToolKeys"],
     ["home-plugin", "mountHomePlugin"],

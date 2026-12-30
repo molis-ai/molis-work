@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import ts from "typescript";
 import { ActionError, bindActionClient, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
@@ -1113,9 +1114,12 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   assert.equal(bundleResp.status, 200);
   const bundleText = await bundleResp.text();
   const afterReq = bundleText.slice(UI_REQUEST_CLIENT_SCRIPT.length);
-  const homeViewEnd = afterReq.indexOf('\n"use strict";', 1);
-  assert.ok(homeViewEnd > 0, "molisWorkHomeView script boundary found in workbench bundle");
-  const homeBundle = afterReq.slice(0, homeViewEnd);
+  // Stop at the shipped Home declaration. The next program may share its strict mode.
+  const script = ts.createSourceFile("workbench.js", afterReq, ts.ScriptTarget.Latest);
+  const homeDeclaration = script.statements.find(statement => ts.isVariableStatement(statement)
+    && statement.declarationList.declarations.some(({ name }) => ts.isIdentifier(name) && name.text === "molisWorkHomeView"));
+  assert.ok(homeDeclaration, "molisWorkHomeView declaration found in workbench bundle");
+  const homeBundle = afterReq.slice(0, homeDeclaration.end);
   assert.match(homeBundle, /^"use strict";var molisWorkHomeView=/u);
 
   let groupsHtml = "";

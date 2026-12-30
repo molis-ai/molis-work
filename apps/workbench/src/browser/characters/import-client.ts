@@ -126,7 +126,7 @@ class ImportView {
   private selection: Selection = { rule_paths: [], skill_ids: [] };
   private execution: Execution | null = null;
   private readonly tasks = new Map<string, { task: string; workspace_id: string }>();
-  private readonly launches = new Map<string, string>();
+  private readonly launches = new Map<string, { request_id: string; busy: boolean }>();
   private runTicket = 0;
   private shownCharacter = "";
   private snapshot?: ImportSnapshot;
@@ -150,7 +150,7 @@ class ImportView {
     q("import-confirm").onclick = () => void this.importSelected();
     q("use").onclick = () => void host.act(() => this.prepareRun());
     q("run-close").onclick = () => this.runDialog.close();
-    const keep = () => this.tasks.set(this.shownCharacter, this.task());
+    const keep = () => { this.tasks.set(this.shownCharacter, this.task()); this.launchButton(); q("run-notice").textContent = ""; };
     q("run-task").addEventListener("input", keep);
     q("run-workspace").addEventListener("change", keep);
     q("run-internal").onclick = () => this.runInternal();
@@ -347,17 +347,18 @@ class ImportView {
     if (active?.state !== "active") throw new Error(uiText.text("workbench.characters.must-enable"));
     const record = host.dirty() ? await host.save() : active;
     if (!record || record.character_id !== active.character_id) return;
-    const ticket = this.runTicket;
+    // A launch finishing in the background refreshes history, without changing which role is being opened.
+    const current = () => this.shownCharacter === record.character_id && this.snapshot === record.import_snapshot;
     let execution: Execution;
     try {
       execution = await host.request<Execution>("POST", "/execution", { character_id: record.character_id });
-      if (ticket !== this.runTicket) return;
+      if (!current()) return;
       await host.load();
     } catch (error) {
-      if (ticket === this.runTicket) host.failure(error);
+      if (current()) host.failure(error);
       return;
     }
-    if (ticket !== this.runTicket) return;
+    if (!current()) return;
     this.execution = execution;
     const kept = this.tasks.get(record.character_id);
     q<HTMLTextAreaElement>("run-task").value = kept?.task ?? "";
@@ -373,13 +374,19 @@ class ImportView {
     const incompatible = (snapshot?.skills || []).filter(s => s.compatibility !== "portable");
     q("internal-status").textContent = incompatible.length ? uiText.text("workbench.characters.skills-require-native", { count: incompatible.length }) : "";
     q<HTMLButtonElement>("run-internal").disabled = incompatible.length > 0;
-    q<HTMLButtonElement>("run-native").disabled = !execution.executable || !execution.workspaces.length;
+    this.launchButton();
     q("run-notice").textContent = "";
     this.runDialog.showModal();
   }
 
   private task() {
     return { character_id: this.shownCharacter, workspace_id: this.q<HTMLSelectElement>("run-workspace").value, task: this.q<HTMLTextAreaElement>("run-task").value };
+  }
+
+  private launchButton(): void {
+    const { execution } = this;
+    this.q<HTMLButtonElement>("run-native").disabled = !execution?.executable || !execution.workspaces.length
+      || (this.launches.size > 0 && this.launches.get(JSON.stringify(this.task()))?.busy === true);
   }
 
   /** A new conversation of the Assistant's that names this role, with the task as it is written: the person looks it over and sends it. */
@@ -399,18 +406,18 @@ class ImportView {
     const request = this.task(), { character_id, task } = request;
     if (!task.trim()) { q("run-notice").textContent = uiText.text("workbench.characters.must-enter-task"); return; }
     // The launch service binds a request to this role, folder and exact task in this project.
-    const draft = this.tasks.get(character_id), key = JSON.stringify(request), request_id = this.launches.get(key) ?? crypto.randomUUID();
-    this.launches.set(key, request_id);
-    const current = () => this.execution === execution && this.runDialog.open && this.tasks.get(character_id) === draft;
-    submit.disabled = true;
+    const key = JSON.stringify(request), launch = this.launches.get(key) ?? { request_id: crypto.randomUUID(), busy: false };
+    this.launches.set(key, launch);
+    const current = () => this.runDialog.open && JSON.stringify(this.task()) === key;
+    launch.busy = submit.disabled = true;
     q("run-notice").textContent = "";
     try {
-      const result = await host.request<{ run: RunRecord; spawn: unknown; folder_busy?: { text: { owner: string; key: string } | { literal: string }; plugin_text: { owner: string; key: string } | { literal: string } } }>("POST", "/execution/native", { ...request, request_id });
-      if (result.run.status !== "starting" && this.launches.get(key) === request_id) this.launches.delete(key);
-      const here = current();
-      if (result.run.status === "dispatched" && this.tasks.get(character_id) === draft) this.tasks.delete(character_id);
-      if (this.execution === execution) void this.loadRuns(character_id);
-      if (!here) return;
+      const result = await host.request<{ run: RunRecord; spawn: unknown; folder_busy?: { text: { owner: string; key: string } | { literal: string }; plugin_text: { owner: string; key: string } | { literal: string } } }>("POST", "/execution/native", { ...request, request_id: launch.request_id });
+      if (result.run.status !== "starting") this.launches.delete(key);
+      const kept = this.tasks.get(character_id);
+      if (result.run.status === "dispatched" && kept?.task === task && kept.workspace_id === request.workspace_id) this.tasks.delete(character_id);
+      if (this.shownCharacter === character_id) void this.loadRuns(character_id);
+      if (!current()) return;
       if (result.run.status !== "dispatched") {
         q("run-notice").textContent = result.run.status_message || uiText.text(result.run.status === "failed" ? "workbench.characters.error.launch-failed" : "workbench.characters.terminal-connecting");
         return;
@@ -423,7 +430,8 @@ class ImportView {
     } catch (error) {
       if (current()) molisWorkRequest.show(q("run-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
-      if (this.execution === execution) submit.disabled = false;
+      launch.busy = false;
+      if (this.shownCharacter === character_id) this.launchButton();
     }
   }
 }

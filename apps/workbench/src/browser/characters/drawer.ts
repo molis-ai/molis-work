@@ -1,4 +1,5 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import type { AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -9,7 +10,7 @@ import type {
   CharacterRoleSection,
   CharacterSectionPatch,
 } from "@molis-ai/molis-work-contracts/modules/characters";
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RoleEditor } from "./creation.js";
 import type { ActionClient, SkillClient } from "./action-client.js";
@@ -28,15 +29,17 @@ const say = (key: string, values?: Record<string, string | number>): string => g
 
 /* ───────── Session-scoped unsaved role drafts (RAC-1607) ───────── */
 
-interface StoredDraft { content: CharacterRoleContent; request_id?: string }
+interface Creation { request_id: string; content: CharacterRoleContent; id?: string }
+interface StoredDraft { content: CharacterRoleContent; creation?: Creation }
 
-function isStoredDraft(value: unknown): value is StoredDraft {
-  if (!isRecord(value)) return false;
-  const content = (value as Record<string, unknown>).content;
-  if (!isRecord(content)) return false;
-  const draft = content as Record<string, unknown>;
-  return typeof draft.title === "string" && typeof draft.instructions === "string"
+function isDraftContent(draft: unknown): draft is CharacterRoleContent {
+  return isRecord(draft) && typeof draft.title === "string" && typeof draft.instructions === "string"
     && (draft.host_tools === null || Array.isArray(draft.host_tools) && draft.host_tools.every(tool => typeof tool === "string"));
+}
+function isStoredDraft(value: unknown): value is StoredDraft {
+  if (!isRecord(value) || !isDraftContent(value.content)) return false;
+  const sent = value.creation;
+  return sent === undefined || isRecord(sent) && isUuid(sent.request_id) && isDraftContent(sent.content) && (sent.id === undefined || isUuid(sent.id));
 }
 
 function createWindowDrafts(key: string) {
@@ -119,7 +122,7 @@ class RoleDrawerState {
   protected undoSave: (() => Promise<void>) | null = null;
   protected readonly editor: RoleEditor;
   protected readonly drafts: WindowDrafts;
-  protected creationId?: string;
+  protected creation?: Creation;
   constructor(protected readonly host: DrawerHost) {
     this.panel = host.q("drawer");
     this.drafts = createWindowDrafts("molis.characters.drafts:" + host.api);
@@ -193,7 +196,7 @@ class RoleDrawerState {
   protected keep(): void {
     const key = this.roleKey();
     if (!key) return;
-    const draft = this.dirty() ? { content: this.values(), request_id: this.creationId } : null;
+    const draft = this.dirty() ? { content: this.values(), creation: this.creation } : null;
     if (!this.drafts.set(key, draft)) this.showNote(say("workbench.characters.draft-cache-unavailable"));
   }
 }
@@ -296,7 +299,6 @@ class RoleDrawerView extends RoleDrawerState {
 
 /** The editor replaces the roster in Settings. */
 export class RoleDrawer extends RoleDrawerView {
-  private pendingOriginal: { id: string; content: CharacterRoleContent } | null = null;
   private listScroll = 0;
   constructor(host: DrawerHost) {
     super(host);
@@ -305,7 +307,7 @@ export class RoleDrawer extends RoleDrawerView {
 
   async open(target: DrawerTarget, opener: HTMLElement | null): Promise<void> {
     const seq = ++this.readSeq;
-    this.loadingSeq = 0; this.pendingOriginal = null; this.loadFailed = false; this.refreshPending = false;
+    this.loadingSeq = 0; this.loadFailed = false; this.refreshPending = false;
     this.target = target; this.opener = opener; this.undoSave = null;
     const row = target.kind === "new" ? null : opener?.closest<HTMLElement>(".roles-row");
     this.focusRow = row?.id || null;
@@ -314,7 +316,7 @@ export class RoleDrawer extends RoleDrawerView {
     const blank: CharacterRoleContent = { title: "", instructions: "", host_tools: null };
     this.baseline = target.kind === "new" ? target.from ? { ...target.from, title: say("workbench.roles.copy-title", { name: target.from.title }) } : blank : blank;
     const kept = target.kind === "new" ? this.drafts.get(this.roleKey() ?? "") : undefined;
-    this.creationId = typeof kept?.request_id === "string" ? kept.request_id : undefined;
+    this.creation = kept?.creation;
     const initial = target.kind === "new" ? (kept?.content ?? this.baseline) : { ...blank, title: this.title() };
     this.editor.start(target.kind === "new" && !initial.instructions);
     // A new role starts as a personal original even when it will also join this project.
@@ -508,7 +510,7 @@ export class RoleDrawer extends RoleDrawerView {
 
   private close(): void {
     const restoreFocus = this.canRestoreFocus();
-    this.readSeq++; this.loadingSeq = 0; this.pendingOriginal = null;
+    this.readSeq++; this.loadingSeq = 0; this.creation = undefined;
     this.target = null; this.ask = null; this.clearNotice();
     this.host.imported(null, false);
     const created = this.editor.receipt;
@@ -585,11 +587,22 @@ export class RoleDrawer extends RoleDrawerView {
     const creating = this.target, draftKey = this.roleKey();
     const data = { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
       ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }), skills: values.skills ?? [] };
-    // One draft can make a personal original and then its membership, even when either reply is lost.
-    if (!this.creationId) { this.creationId = crypto.randomUUID(); this.keep(); }
-    const request_id = this.creationId, prior = this.pendingOriginal;
-    const id = prior?.id ?? (await this.host.request<{ character: { character_id: string } }>("POST", "/originals", { ...data, request_id })).character.character_id;
-    if (this.target !== creating) return;
+    // A lost creation reply can only be recovered with the exact first submission. Apply later edits to that original.
+    const prior = this.creation, sent: Creation = prior ?? { request_id: crypto.randomUUID(), content: data };
+    if (!prior) { this.creation = sent; this.keep(); }
+    const { request_id } = sent;
+    if (!sent.id) {
+      try {
+        const { character } = await this.host.request<{ character: { character_id: string } }>("POST", "/originals", { ...sent.content, request_id });
+        if (this.target !== creating) return;
+        sent.id = character.character_id;
+        if (prior) this.keep();
+      } catch (error) {
+        if (!prior && this.target === creating && stepOf(error) !== "check_result") { this.creation = undefined; this.keep(); }
+        throw error;
+      }
+    }
+    const id = sent.id;
     if (prior) {
       const current = await this.host.request<CharacterRoleContent>("POST", "/roles/content", { role: { kind: "personal", character_id: id } });
       if (this.target !== creating) return;
@@ -602,10 +615,10 @@ export class RoleDrawer extends RoleDrawerView {
     }
     let memberId: string | null = null;
     if (this.host.scope === "project") {
-      this.pendingOriginal = { id, content: data };
+      sent.content = data;
+      this.keep();
       const added = await this.host.request<{ role: MemberRole }>("POST", "/members", { character_id: id, request_id });
       if (this.target !== creating) return;
-      this.pendingOriginal = null;
       memberId = added.role.current.member_id;
       this.target = { kind: "member", id: memberId };
       this.focusRow = "roles-row-member-" + memberId;
@@ -615,7 +628,7 @@ export class RoleDrawer extends RoleDrawerView {
       this.focusRow = "roles-row-original-" + id;
       this.host.landed("original:" + id);
     }
-    this.creationId = undefined;
+    this.creation = undefined;
     if (draftKey) this.drafts.set(draftKey, null);
     this.done(async () => {
       if (memberId) {
@@ -667,7 +680,7 @@ export class RoleDrawer extends RoleDrawerView {
   dispose(): void {
     this.readSeq++;
     this.loadingSeq = 0;
-    this.pendingOriginal = null;
+    this.creation = undefined;
     this.target = null;
     this.ask = null;
     this.phase = "clean";

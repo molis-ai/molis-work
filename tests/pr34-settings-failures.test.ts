@@ -3032,7 +3032,8 @@ async function characterPage(
   const { noop } = mockMatterDom(t);
   const { renderCharacters } = await import("../apps/workbench/src/characters/ui.js");
   const route_prefix = scope === "project" ? "/projects/p" : "";
-  doc.body.innerHTML = renderCharacters({ route_prefix, scope, primitives: { escape: sdkUi.escapeHtml } });
+  const html = renderCharacters({ route_prefix, scope, primitives: { escape: sdkUi.escapeHtml } });
+  const drafts = new Map<string, string>();
   const api = route_prefix + "/api/platform/characters";
   const reads: string[] = [];
   let offline = false;
@@ -3046,12 +3047,12 @@ async function characterPage(
   };
   const { mountCharacters } = browserModule("characters/client", {
     document: doc, window: { addEventListener: noop, dispatchEvent: window.dispatchEvent }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
-    structuredClone, requestAnimationFrame, sessionStorage, matchMedia, getComputedStyle, HTMLInputElement, CustomEvent,
+    structuredClone, requestAnimationFrame, sessionStorage: { getItem: drafts.get.bind(drafts), setItem: drafts.set.bind(drafts) }, matchMedia, getComputedStyle, HTMLInputElement, CustomEvent,
     setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
   });
-  mountCharacters();
-  await flush();
-  return { ...settingsControls(doc), reads, offline: (value: boolean) => { offline = value; } };
+  const remount = () => { doc.body.innerHTML = html; mountCharacters(); return flush(); };
+  await remount();
+  return { ...settingsControls(doc), reads, remount, offline: (value: boolean) => { offline = value; } };
 }
 
 function loseRoleReplies(...paths: string[]) {
@@ -3161,7 +3162,7 @@ const roleSkills = (project: boolean, personalEnabled = false, availability: Ski
 
 async function roleSkillPage(t: TestContext, existing: typeof projectReview[] = [], original: typeof projectReview[] = []) {
   const ui = await projectRoleRoster(t, "active");
-  const previous = requestHandler, read: string[] = [], puts: unknown[] = [];
+  const previous = requestHandler, read: string[] = [], puts: unknown[] = [], created = crypto.randomUUID();
   const { get } = ui;
   let memberSkills = existing;
   let list = async (project: boolean) => roleSkills(project);
@@ -3182,7 +3183,7 @@ async function roleSkillPage(t: TestContext, existing: typeof projectReview[] = 
     }
     if (url.endsWith("/originals")) {
       ui.writes.push({ url, body: structuredClone(init?.body) });
-      return { character: { character_id: "created" } };
+      return { character: { character_id: created } };
     }
     return previous(url, init);
   };
@@ -3201,7 +3202,7 @@ async function roleSkillPage(t: TestContext, existing: typeof projectReview[] = 
   const open = async () => { await ui.act("open"); await ui.click("[data-roles-drawer=skills]"); };
   const save = () => ui.click("[data-roles-drawer=save]");
   const where = (target: string) => ui.click("[data-roles-where=" + target + "]");
-  return { ...ui, list: (readList: typeof list) => { list = readList; }, checks, chips, names, toggle, fill, open, save, where, read, puts };
+  return { ...ui, created, list: (readList: typeof list) => { list = readList; }, checks, chips, names, toggle, fill, open, save, where, read, puts };
 }
 
 test("Role skills use the member's project and keep its selections when the person changes where to save", async t => {
@@ -3279,8 +3280,8 @@ test("Role skills for a new personal original ignore a late project directory", 
   await page.open();
   await page.click("[data-roles-drawer=back]");
   await page.click("[data-roles-drawer=back]");
-  await page.act("add");
-  await page.click('[data-roles-act=open][data-roles-arg=new]');
+  const start = async () => { await page.act("add"); await page.click('[data-roles-act=open][data-roles-arg=new]'); };
+  await start();
   await page.click("[data-roles-drawer=skills]");
   assert.deepEqual(page.read, ["/projects/p/api/skills/list", "/api/skills/list"]);
   page.toggle(0);
@@ -3289,37 +3290,45 @@ test("Role skills for a new personal original ignore a late project directory", 
   assert.ok(page.get("[data-character-skills-list]").textContent.includes("Check a draft"));
   await page.click("[data-roles-drawer=back]");
   page.fill("title", "Note reader");
-  loseRoleReplies("/originals", "/members");
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await page.save();
-    assert.equal(page.get("[data-character-drawer-notice]").textContent, "Reply lost");
-    assert.equal(page.get("[data-character-title]").value, "Note reader");
-  }
   const previous = requestHandler;
   const saved = { title: "Note reader", instructions: "", host_tools: null, action_tools: null, skills: [personalReview] };
-  let remote = { ...saved, instructions: "Changed elsewhere" };
+  let remote = saved;
   requestHandler = async (url, init) => {
-    if (url.endsWith("/roles/content") && (init?.body as { role: { character_id?: string } }).role.character_id === "created") return remote;
-    if (url.endsWith("/originals/created")) {
+    if (url.endsWith("/roles/content") && (init?.body as { role: { character_id?: string } }).role.character_id === page.created) return remote;
+    if (url.endsWith("/originals/" + page.created)) {
       remote = structuredClone(init!.body) as typeof saved;
       page.writes.push({ url, body: remote });
       return { character: remote };
     }
     return previous(url, init);
   };
+  const amended = { ...saved, instructions: "Keep  both" };
+  const replies = ["/originals", "/originals/" + page.created, "/members"];
+  loseRoleReplies(...replies);
+  for (const path of replies) {
+    const instructions = path === "/originals" ? "" : amended.instructions;
+    page.fill("instructions", instructions);
+    await page.save();
+    assert.equal(page.get("[data-character-drawer-notice]").textContent, "Reply lost");
+    await page.remount(); await start();
+    assert.equal(page.get("[data-character-title]").value, saved.title);
+    assert.equal(page.get("[data-character-instructions]").value, instructions);
+  }
+  assert.deepEqual(remote, amended);
+  remote = { ...amended, instructions: "Changed elsewhere" };
   page.fill("instructions", "Keep  both lines");
   await page.save();
   assert.equal(remote.instructions, "Changed elsewhere");
-  assert.equal(page.writes.length, 3);
+  assert.equal(page.writes.length, 4);
   assert.equal(page.get("[data-character-instructions]").value, "Keep  both lines");
-  remote = saved;
+  remote = amended;
   await page.save();
   const { request_id } = page.writes[0]!.body as { request_id: string };
   assert.ok(request_id);
   const original = { url: "/projects/p/api/platform/characters/originals", body: { request_id, ...saved } };
-  const member = { url: "/projects/p/api/platform/characters/members", body: { request_id, character_id: "created" } };
-  const edited = { url: original.url + "/created", body: { ...saved, instructions: "Keep  both lines" } };
-  assert.deepEqual(page.writes, [original, original, member, edited, member]);
+  const member = { url: "/projects/p/api/platform/characters/members", body: { request_id, character_id: page.created } };
+  const edited = { url: original.url + "/" + page.created, body: { ...saved, instructions: "Keep  both lines" } };
+  assert.deepEqual(page.writes, [original, original, { url: edited.url, body: amended }, member, edited, member]);
   assert.deepEqual(remote, edited.body);
 });
 
@@ -4505,6 +4514,14 @@ test("Role import keeps unconfirmed tasks apart by role, words and folder, and l
   assert.equal(new Set(ids).size, 4);
   assert.deepEqual(attempt.body, { character_id: "b", workspace_id: "x", task, request_id: ids[1] });
   assert.deepEqual(retry.body, attempt.body);
+  await press("run-close"); await close();
+  await open("b"); await press("use");
+  assert.equal(part("run-task").value, task);
+  assert.equal(part("run-native").disabled, true, "the same launch is pending after reopening");
+  setField(part("run-task"), "A different task");
+  assert.equal(part("run-native").disabled, false);
+  setField(part("run-task"), task);
+  assert.equal(part("run-native").disabled, true);
   await respond(retry.pending, success("b"));
   assert.deepEqual(terminals, ["b"]);
   assert.equal(part("run-dialog").open, false);
@@ -4512,7 +4529,14 @@ test("Role import keeps unconfirmed tasks apart by role, words and folder, and l
   assert.equal(part("run-task").value, "");
   const fresh = await launch(task);
   assert.notEqual((fresh.body as { request_id: string }).request_id, ids[1]);
-  await respond(fresh.pending, { run: { status: "failed", status_message: "Start failed" }, spawn: { panelId: "failed" } });
+  await press("run-close"); await press("use");
+  setField(part("run-task"), "New task for B");
+  await respond(fresh.pending, success("earlier"));
+  assert.equal(part("run-dialog").open, true);
+  assert.equal(part("run-task").value, "New task for B");
+  assert.equal(part("run-native").disabled, false);
+  const later = await launch("New task for B");
+  await respond(later.pending, { run: { status: "failed", status_message: "Start failed" }, spawn: { panelId: "failed" } });
   assert.equal(part("run-notice").textContent, "Start failed");
   assert.equal(part("run-dialog").open, true);
   assert.deepEqual(terminals, ["b"]);

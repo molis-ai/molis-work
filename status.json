@@ -1,6 +1,6 @@
 {
   "revision": "1e03ab0a2f92872afb3af85de4856692b9744367",
-  "generatedAt": "2026-12-30T01:06:19Z",
+  "generatedAt": "2026-12-30T01:11:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6799,8 +6799,8 @@
       "batch": "116",
       "title": "空闲整理、按需查原话与反馈",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10168,6 +10168,10 @@
     {
       "number": 4669,
       "title": "灵光：统一想法阅读与头脑风暴，逐条保留草稿和转出去向"
+    },
+    {
+      "number": 4670,
+      "title": "表单切到结果时，编辑、试填和结果三个按钮保持原位"
     }
   ]
 }

@@ -11,12 +11,18 @@ pub(crate) async fn page(
     space: &str,
     namespace: &str,
     after: i64,
-    team: bool,
+    team: Option<&super::Team>,
 ) -> ApiResult<Value> {
-    let rows = change_store::prepare_page(db, space, namespace, after, team)?
-        .all()
-        .await?
-        .results()?;
+    let rows = change_store::prepare_page(
+        db,
+        space,
+        namespace,
+        after,
+        super::projects::visible(team, db).await?,
+    )?
+    .all()
+    .await?
+    .results()?;
     encode_page(&change_store::selected_rows(rows)?)
 }
 
@@ -49,12 +55,18 @@ pub(super) async fn followup(
     space: &str,
     namespace: &str,
     after: i64,
-    team: bool,
+    team: Option<&super::Team>,
     limit: i64,
 ) -> ApiResult<Value> {
     let batch = db
         .batch(vec![
-            change_store::prepare_page(db, space, namespace, after, team)?,
+            change_store::prepare_page(
+                db,
+                space,
+                namespace,
+                after,
+                super::projects::visible(team, db).await?,
+            )?,
             db.prepare(quota::READ).bind(&[space.into()])?,
         ])
         .await?;

@@ -163,8 +163,8 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
 }
 
 /**
- * The requirements of one deliverable, in a block of the right column (`side-panel.ts` "acceptance"): the column opens, folds, moves and
- * closes it as it does every other block. Which deliverable it shows stays while it is folded or closed, and so does what the person was writing.
+ * The requirements of one deliverable in the right column. Switching tools or closing the column
+ * keeps both the chosen deliverable and what the person was writing.
  */
 export function installAcceptance(route: (path: string) => string, request: UiRequest, openObject: (subject: ActionSubject) => void): { overview(slot: HTMLElement, targets: () => AcceptanceTarget[]): AcceptanceOverview; refresh(): void } {
   const known = new Map<string, KnownAcceptance>(), slots = new Set<() => void>();
@@ -197,7 +197,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     } else draw();
     reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
-    (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-fold]"))?.focus();
+    (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-switch]"))?.focus();
   };
   /** The block came into sight. After a reload it goes back to the deliverable it was on; only which one is kept, never its words. */
   const shown = (asked?: AcceptanceTarget | null) => {

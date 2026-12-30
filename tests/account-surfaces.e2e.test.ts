@@ -153,11 +153,8 @@ test("the workbench account modal styles reveal, phone prefix, and tenant messag
   assert.equal(await evaluate(isRed), false, "success is no longer red");
 });
 
-test("the space selector explains the selected space before switching", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
-  if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+function accountWithTeam(teamSpace: boolean) {
+  return `{
     const send = window.fetch.bind(window), Source = window.EventSource;
     window.EventSource = function(url, options) {
       if (new URL(url, location.href).pathname === "/api/personal/events") return { close() {} };
@@ -166,29 +163,69 @@ test("the space selector explains the selected space before switching", { timeou
     window.fetch = async (input, init) => {
       const path = new URL(String(input), location.href).pathname;
       if (path === "/api/personal/status") return Response.json({ configured: true, identity: { userId: "alice", displayName: "Alice" },
-        pageBinding: "synthetic-page-binding", accountGeneration: 1, ready: true, space: "account" });
-      if (path === "/api/spaces") return Response.json({ current: { kind: "personal" }, teams: [{ name: "Example", space: { kind: "team", teamId: "test" } }] });
+        pageBinding: "synthetic-page-binding", accountGeneration: 1, ready: true, space: "account", teamSpace: ${teamSpace} });
+      if (path === "/api/spaces") return Response.json({ current: ${teamSpace ? '{ kind: "team", teamId: "test" }' : '{ kind: "personal" }'}, teams: [{ name: "Example", space: { kind: "team", teamId: "test" } }] });
       return send(input, init);
     };
-  }` }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
-  await waitFor("document.querySelector('[data-menu-name]')?.textContent === 'Alice'");
-  await click("[data-bar-you]");
-  await waitFor("document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=spaces]')?.disabled === false");
-  await click("#mw-account-menu [data-personal-action=spaces]");
-  await waitFor("document.querySelector('dialog[open] select[aria-describedby]')");
-  for (const width of [600, 390]) {
+  }`;
+}
+
+test("the avatar opens a checked space menu on the chooser and project", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: accountWithTeam(false) }, sessionId);
+  const toggle = "#mw-account-menu [data-personal-action=spaces]";
+  const open = async () => {
+    await click("[data-bar-you]");
+    await waitFor("document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=spaces]')?.disabled === false");
+    await click(toggle);
+    await waitFor("document.querySelector('[data-space-menu] [aria-checked=true]')?.checkVisibility()");
+  };
+  for (const [path, width] of [["/", 1180], ["/projects/" + projectId + "/", 600], ["/", 390]] as const) {
     await setViewport(width, 800);
-    for (const [value, key] of [["personal", "workbench.spaces.personal-scope"], ["local", "workbench.spaces.local-scope"], ["team:test", "workbench.spaces.team-scope"]]) {
-      const result = await evaluate(`(() => {
-        const select = document.querySelector('dialog[open] select[aria-describedby]'), dialog = select.closest('dialog');
-        select.value = ${JSON.stringify(value)};
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        const note = document.getElementById(select.getAttribute('aria-describedby'));
-        return [note.checkVisibility(), note.textContent === t.text(${JSON.stringify(key)}), dialog.scrollWidth <= dialog.clientWidth,
-          dialog.querySelector('footer button:last-child').disabled];
-      })()`);
-      assert.deepEqual(result, [true, true, true, value === "personal"], width + " / " + value);
-    }
+    await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    await waitFor("document.querySelector('[data-menu-name]')?.textContent === 'Alice'");
+    if (path === "/") assert.equal(await evaluate("document.querySelector('[data-current-space]').textContent === t.text('workbench.account-menu.personal-space')"), true);
+    await open();
+    const state = await evaluate(`(() => {
+      const menu = document.querySelector("[data-space-menu]");
+      const rect = menu.getBoundingClientRect();
+      const rows = [...menu.querySelectorAll("button[role=menuitemradio]")];
+      return [rows.length, rows.findIndex(row => row.getAttribute("aria-checked") === "true"),
+        rows[2].textContent, rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight,
+        Boolean(menu.querySelector("[data-back]")?.checkVisibility()), Boolean(document.querySelector("dialog[open]"))];
+    })()`);
+    assert.deepEqual(state, [3, 1, "Example", true, width === 390, false]);
+    if (width === 390) await click("[data-space-menu] [data-back]");
+    else await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" }, sessionId);
+    await waitFor("document.querySelector('[data-space-menu]').hidden && !document.querySelector('#mw-account-menu').hidden");
+    await click(toggle);
+    await waitFor("document.querySelector('[data-space-menu] [aria-checked=true]')?.checkVisibility()");
+    await click("[data-space-menu] [aria-checked=true]");
+    await waitFor("document.querySelector('[data-space-menu]').hidden && document.querySelector('#mw-account-menu').hidden");
+    assert.equal(await evaluate('document.activeElement.hasAttribute("data-bar-you")'), true);
   }
 });
+
+for (const embedded of [true, false]) {
+  test("a team account uses the standard settings navigation in the " + (embedded ? "drawer" : "standalone page"), { timeout: 90_000 }, async t => {
+    // With an existing project the host redirects a direct settings visit into that project's drawer.
+    const browser = await openGoalBrowser(t, embedded ? "user" : "empty", undefined, embedded ? undefined : null, undefined, undefined, { chrome });
+    if (!browser) return;
+    const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
+    await setViewport(1180, 760);
+    await command("Page.addScriptToEvaluateOnNewDocument", { source: accountWithTeam(true) }, sessionId);
+    const path = embedded ? "/projects/" + projectId + "/" : "/settings/appearance";
+    await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    await waitFor("document.querySelector('[data-menu-name]')?.textContent === 'Alice'");
+    if (embedded) {
+      await click("[data-bar-you]");
+      await click('#mw-account-menu [data-directory-open="settings"]');
+    }
+    const nav = embedded ? "[data-plugin-section=settings]" : ".settings-navigation";
+    await waitFor(`document.querySelector('${nav} [data-settings-nav-filter]')?.checkVisibility()`);
+    assert.equal(await evaluate(`document.querySelectorAll('${nav} .settings-scope-switch .mw-toggle').length`), embedded ? 2 : 0);
+    assert.equal(await evaluate(`document.querySelectorAll('${nav} [data-team-settings], dialog[open]').length`), 0);
+  });
+}

@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -47,6 +47,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_card_fts USING fts5(title, body, co
 
 type Row = Record<string, unknown>;
 type IndexTx = <T>(run: () => T) => T;
+const bodyHash = (body: string) => createHash("sha256").update(body).digest("hex");
 const cardText = (record: KnowledgeCardRecord) => [record.brief, record.keywords.join(" "), ...record.outline.map(note => `${note.title} ${note.summary}`)].join("\n");
 const parseBody = <T>(row: Row): T => JSON.parse(String(row.body)) as T;
 
@@ -154,7 +155,7 @@ function indexCard(index: DatabaseSync, cardId: number, body: string): void {
   unindexCard(index, cardId);
   const record = JSON.parse(body) as KnowledgeCardRecord, text = cardText(record);
   index.prepare("INSERT INTO knowledge_card_index (card_id, project_id, kind, object_id, title, text, body_hash) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(cardId, record.project_id, record.subject.kind, record.subject.id, record.title, text, sha256Hex(body));
+    .run(cardId, record.project_id, record.subject.kind, record.subject.id, record.title, text, bodyHash(body));
   prepareFtsStatement(index, "INSERT INTO knowledge_card_fts (rowid, title, body) VALUES (?, ?, ?)").run(cardId, searchTokens(record.title), searchTokens(text));
 }
 
@@ -180,7 +181,7 @@ function fillIndexWhenBehind(index: DatabaseSync, read: <T>(work: (db: DatabaseS
     const cards = read<Row[]>(db => db.prepare("SELECT card_id, body FROM knowledge_cards ORDER BY card_id").all() as Row[]);
     const indexed = index.prepare("SELECT card_id, body_hash FROM knowledge_card_index ORDER BY card_id").all() as Row[];
     const same = cards.length === indexed.length
-      && cards.every((card, at) => Number(card.card_id) === Number(indexed[at]!.card_id) && sha256Hex(String(card.body)) === indexed[at]!.body_hash);
+      && cards.every((card, at) => Number(card.card_id) === Number(indexed[at]!.card_id) && bodyHash(String(card.body)) === indexed[at]!.body_hash);
     if (same) return;
     indexTransaction(() => {
       prepareFtsStatement(index, "INSERT INTO knowledge_card_fts (knowledge_card_fts) VALUES ('delete-all')").run();

@@ -11,8 +11,8 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { createMemoryPromotion } from "../horizontal/memory/dist/forgetting.js";
+import { createPrologueMemoryAuthority } from "../horizontal/agent-host/dist/adapters/prologue-memory-authority.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 // MR-20, MR-24: what the person closes or forgets while a round runs is out of its next model request, and the round goes on to its answer.
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", NOTICES = "system.assistant/conversation/notices", BODY = "通知先写时间";
@@ -26,7 +26,6 @@ const closing: Record<string, (f: Home, memory_id: string) => Promise<unknown>> 
 async function round(t: TestContext, calls: readonly Parameters<typeof cogniaScriptedResponse>[0][], during: (f: Home, memory_id: string) => Promise<unknown>) {
   const turns: string[] = []; let kept = "";
   const f: Home = await codingProductHost(t, async (request: CodingProviderRequest) => {
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     turns.push(JSON.stringify(request.messages));
     if (turns.length === 2) await during(f, kept);
     const call = calls[turns.length - 1];
@@ -50,7 +49,6 @@ const looked = (messages: string) => (JSON.parse(messages) as { content: unknown
 async function handed(t: TestContext, plugin: string | null, child: string[], look: Parameters<typeof cogniaScriptedResponse>[0], seen = { parent: 0 }, first = async () => {}): Promise<Home> {
   let kept = "";
   const f: Home = await codingProductHost(t, async (request: CodingProviderRequest) => {
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     if (!request.tools?.length) return cogniaModelResponse("{}");
     const messages = JSON.stringify(request.messages);
     if (messages.includes("HELPER_LOOKS") && !request.tools.some(tool => tool.name === "delegate-work")) {
@@ -256,4 +254,56 @@ test("P1-14 assertStands enforces character_id across write, update/reclassify/r
     at: new Date(now).toISOString(),
   });
   assertMinaOnly(promoMemId, "recordPromoted character memory");
+});
+
+test("a round is held to what the person kept out of the conversation as it began; a helper gone on with later also to what they kept out since", async () => {
+  const live = ["kept-out-first"], seen: (readonly string[] | undefined)[] = [];
+  const at = (session_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "assistant", current_scene: "assistant", purpose: "task" as const, session_id, skipped: [...live] });
+  const attempt = (skipped?: string[]) => ({ memory_context: { spaces: ["a"], consumer: "assistant", current_scene: "assistant", ...(skipped ? { skipped } : {}) } });
+  const saved = { ref: { kind: "session", id: "talk", revision: 1 }, owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", plugin_id: "p", install_id: "i" }, attempts: [attempt([...live]), attempt()] };
+  const memory = createPrologueMemoryAuthority({ callerForSession: async (_owner: unknown, id: string) => at(id), authorize: async (caller: { skipped?: readonly string[] }) => { seen.push(caller.skipped); return { allowed: true, current: () => true }; } } as never,
+    { read: async () => saved } as never, { beforeEffect: async () => {}, assertCurrent() {} });
+  const reads = (session: string) => async () => { await memory.authority.authorize({ operation: "read", context: memory.binding.context({ ...at(session), run_explicit: true, spaces: ["a"] }), refs: [{ kind: "memory", id: "m", revision: 1 }] } as never); return { run: { subscribe: () => () => {} } } as never; };
+  live.push("kept-out-since");
+  await memory.forAttempt("talk", 0, reads("talk"));
+  await memory.forAttempt("talk", 0, reads("helper"), undefined, { kind: "session", id: "helper", revision: 1 } as never);
+  await memory.forAttempt("talk", 1, reads("talk"));
+  assert.deepEqual(seen, [["kept-out-first"], ["kept-out-first", "kept-out-since"], ["kept-out-first", "kept-out-since"]], "the last from a round that does not say what it began with");
+  memory.close();
+});
+
+test("P0-1 assertStands rejects expired, auto-disabled, and removed memories while allowing renewed or re-enabled ones", { timeout: 60_000 }, async t => {
+  let now = Date.parse("2026-12-28T08:00:00Z");
+  const env = await memoryServiceHome(t, { projects: ["here"], now: () => new Date(now) }), service = await env.open();
+  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true };
+  const ai: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", session_id: "talk", spaces: ["*", "here"] };
+  const stands = (id: string) => {
+    try { service.assertStands(ai, [id]); return true; }
+    catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; }
+  };
+
+  // 1) Short-term memory stands before expires_at, stops once expired, and stands again after renew.
+  const shortTerm = (await service.write(person, { text: "这周发布前要核对版本号", spaces: ["here"], expires_at: new Date(now + 60_000).toISOString() })).memory!.memory_id;
+  assert.equal(stands(shortTerm), true);
+  now += 60_000;
+  assert.equal(stands(shortTerm), false, "expired memory must fail assertStands");
+  await service.change(person, { memory_id: shortTerm, action: "renew", expires_at: new Date(now + 120_000).toISOString() });
+  assert.equal(stands(shortTerm), true, "renewed memory stands again until new expires_at");
+  now += 120_000;
+  assert.equal(stands(shortTerm), false, "renewed memory fails assertStands once its renewed expiry passes");
+
+  // 2) auto_disabled and removed memories fail assertStands, and enabling an auto-disabled memory restores it.
+  const autoDisabled = (await service.write(person, { text: "自动停用的习惯", spaces: ["here"] })).memory!.memory_id;
+  assert.equal(stands(autoDisabled), true);
+  const latest = env.ledger().changesOf(autoDisabled)[0]!;
+  env.ledger().saveChange({ ...latest, change_id: randomUUID(), kind: "auto_disabled", by: "policy", at: new Date(now).toISOString() });
+  assert.equal(stands(autoDisabled), false, "auto_disabled memory must fail assertStands");
+  await service.change(person, { memory_id: autoDisabled, action: "enable" });
+  assert.equal(stands(autoDisabled), true, "re-enabled memory stands again");
+
+  const removed = (await service.write(person, { text: "已移除的条目", spaces: ["here"] })).memory!.memory_id;
+  assert.equal(stands(removed), true);
+  const latestRemoved = env.ledger().changesOf(removed)[0]!;
+  env.ledger().saveChange({ ...latestRemoved, change_id: randomUUID(), kind: "removed", by: "person", at: new Date(now).toISOString() });
+  assert.equal(stands(removed), false, "removed memory must fail assertStands");
 });

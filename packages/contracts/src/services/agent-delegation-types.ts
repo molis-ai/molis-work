@@ -298,8 +298,8 @@ export interface AgentSavedHistoryRun extends Pick<import("./agent-host-run-view
   readonly requested: boolean;
   /** What the person sent the round with, by name; what is in them is for the model and is not in a transcript, nor is what the platform or a plugin added. */
   readonly materials: readonly { readonly material_id: string; readonly title?: string }[];
-  /** How the check after each write ended, by its own receipt; `unreadable`: there was one, and its receipt could not be read. */
-  readonly write_checks: readonly (Pick<import("./agent-host-run-view.js").AgentWriteCheckResult, "call_id" | "exit_code" | "timed_out" | "cancelled"> | { readonly call_id: string; readonly unreadable: true })[];
+  /** What the person's checks came to, without what they wrote. */
+  readonly checks?: import("./agent-host-checks.js").AgentRoundChecks;
 }
 /** A passive, portable view of canonical saved SDK history. */
 export interface AgentSavedHistoryView { runs: AgentSavedHistoryRun[] }

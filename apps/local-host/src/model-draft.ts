@@ -29,7 +29,12 @@ export function draftMaterials() {
  * A material too long for the window goes there whole, read on demand (decision 91). Which model judges is `askJudgment`'s (judgment-model.ts);
  * this asks the text model it is given.
  */
-export function hostJudgment(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }), origin?: HostTextObservationOrigin): AgentJudgment {
+export function hostJudgment(
+  homeDirectory: string,
+  generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }),
+  origin?: HostTextObservationOrigin,
+  onValidated?: (validateResult: () => void) => void,
+): AgentJudgment {
   return async ({ questions, material, signal, beforeDispatch, assertDispatchCurrent, onReceipt }) => {
     const generate = generation();
     if (!generate) throw textModelRequired();
@@ -39,6 +44,7 @@ export function hostJudgment(homeDirectory: string, generation: () => HostTextGe
       ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(assertDispatchCurrent ? { assertDispatchCurrent } : {}), ...(onReceipt ? { onReceipt } : {}) }));
     // A withdrawn model or connection, or the caller's cancel, drops the answer (C-09).
     reply.validateResult();
+    onValidated?.(reply.validateResult);
     return judgmentResult(questions, reply);
   };
 }

@@ -192,7 +192,9 @@ export function isPresentationBlockReader(action: unknown, gives: PresentationBl
   if (!isRecord(action)) return false;
   const metadata = metadataOf(action), kinds = Array.isArray(metadata.subject_kinds) ? metadata.subject_kinds : [];
   const given = of === undefined ? [] : ["subject"], input = metadata.input_schema;
+  // Pages of a project ask for it, for the person looking: one that answers neither would be installed and never seen.
   return isAutomaticPresentationRead(action, metadata) && metadata.output_type === PRESENTATION_BLOCK_OUTPUT_TYPES[gives]
+    && metadata.scope === "project" && Array.isArray(metadata.audiences) && metadata.audiences.includes("user")
     && (of === undefined ? kinds.length === 0 : kinds.length === 1 && kinds[0] === of)
     // A block about an object says so in its schema: whoever calls it without one is told what is missing, not that something was not found.
     && isRecord(input) && given.every(key => Array.isArray(input.required) && input.required.includes(key))
@@ -440,7 +442,7 @@ function blocksProblems(value: unknown, actions: readonly Record<string, unknown
     if (of !== undefined && !member(kinds, of)) problems.push(`${at}.of must be an object kind already declared by this plugin's search sources or actions`);
     if (!isGives(block.gives)) return [...problems, `${at}.gives must be one of ${PRESENTATION_BLOCK_GIVES.join(", ")}`];
     const looks: readonly string[] = PRESENTATION_BLOCK_LOOKS[block.gives];
-    if (block.look !== undefined && !looks.includes(String(block.look))) problems.push(`${at}.look must be one of ${looks.join(", ")} for ${block.gives}`);
+    if (block.look !== undefined && (typeof block.look !== "string" || !looks.includes(block.look))) problems.push(`${at}.look must be one of ${looks.join(", ")} for ${block.gives}`);
     const action = ownAction(actions, block.capability_id);
     if (!action) problems.push(`${at} must point to one of this Manifest's own actions (capability_id must match)`);
     else if (!isPresentationBlockReader(action, block.gives, typeof of === "string" ? of : undefined)) {

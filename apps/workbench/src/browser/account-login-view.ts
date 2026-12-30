@@ -73,6 +73,7 @@ export function surface(direct: boolean) {
   const modes = node("div", "", entry ? "account-modes" : "account-modes mw-toggle-group"),
     form = document.createElement("form"),
     message = node("p", "", "account-message");
+  if (!entry) modes.setAttribute("data-view-switch", "");
   form.className = "account-form";
   message.setAttribute("role", "alert");
   const social = node("div", "", "account-social");

@@ -173,10 +173,12 @@ function announceWorkItemChange(current: MainlineViewResponse, previousId: strin
   const id = current.mainline.current;
   const item = id ? current.mainline.items.find((entry) => entry.item_id === id) : undefined;
   const res = id ? current.resolved[id] : undefined;
+  const turnedSet = new Set(turned);
   const detail: WorkItemChangedDetail = {
     item_id: id, item_name: id ? itemDisplayTitle(res, item?.name) : null, previous_id: previousId, first_entry: firstEntry,
     source: item?.source ?? null, other_waiting: otherItemsWaitingCount(current, id),
-    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items, behind: subjectsBehind(current), turned: subjectsIn(current, new Set(turned)),
+    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items, behind: subjectsBehind(current),
+    turned: [...subjectsIn(current, turnedSet), ...turned.map(itemId => `work_item:${itemId}`)],
   };
   document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail }));
 }
@@ -367,7 +369,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const turned = firstRead ? [] : turnedSince(stood, view); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
-      if (emit || changed) {
+      if (emit || changed || turned.length) {
         announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then));
       }
       // Their page says it where they stand; anywhere else in the window the person is told.
@@ -418,12 +420,18 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const viewListeners = new Set<() => void>();
   const leaveMenu = () => { if (host.menus.isOpen("projects")) close(); };
   const actions = host.matters;
-  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
+  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, stream: (path, signal, onProgress) => request.stream(host.route(path), { body: {}, signal, onProgress }), toast: (message, isErr) => host.showToast(message, isErr),
     undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast),
     openObject: host.openObject, openPage: () => { const opened = openMatters(); leaveMenu(); return opened; },
     openPlace: place => { actions.openPlace(place); leaveMenu(); },
     ask: (words, id) => { leaveMenu(); return actions.ask(words, id); },
     putIn: (id, entries) => { leaveMenu(); actions.putIn(id, entries); },
+    async goOn(work_id, text) {
+      // It goes on from the round before it, in the same folder and with the same tools.
+      const { rounds } = await request<{ rounds: readonly { readonly run_id: string }[] }>(host.route(`/api/assistant/works/${encodeURIComponent(work_id)}`)), goes_on_run = rounds.at(-1)?.run_id;
+      await api("/api/assistant/send", { work_id, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(goes_on_run ? { goes_on_run } : {}), text });
+      window.dispatchEvent(new CustomEvent("molis:assistant-went-on", { detail: { work_id } }));
+    },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };
   const line = slot.querySelector<HTMLElement>("[data-ml-path]")!, index = slot.querySelector<HTMLElement>("[data-ml-index]")!;

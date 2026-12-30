@@ -85,7 +85,7 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
   }
   @container plugin-stage (max-width: 679px) {
     .form-add-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .form-add-row > .form-add-type { min-height: 44px; }
+    .form-add-row > .form-add-type { min-height: var(--compact-h); }
   }
   @media (pointer: coarse) { .form-add-row > .form-add-type { min-height: 44px; } }
   .form-prompt:has([data-form-ai-prompt]:placeholder-shown) [data-form-generate] { display: none; }

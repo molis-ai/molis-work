@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { act, backTo, colleague, connect, decided, discussion, dockLists, dockOpen, easeToEnd, fold, highlighted, homes, live, near, noteForm, noteSave, noteText, noticeButton, numbered, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, readsTo, ready, reload, said, saveDrafts, seek, side, stepFirst, stepTitle, tap, tick, unbroken, view, wheel, write } from "./fixtures/discussion-page.js";
+import { pressSideTool } from "./fixtures/workbench-bar.js";
+import { act, backTo, colleague, connect, decided, discussion, dockLists, dockOpen, easeToEnd, highlighted, homes, live, near, noteForm, noteSave, noteText, noticeButton, numbered, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, readsTo, ready, reload, said, saveDrafts, seek, side, stepFirst, stepTitle, tap, tick, unbroken, view, wheel, write } from "./fixtures/discussion-page.js";
 
 test("IM-03 a search hit at the very end offers the way back to unread messages, and a dragged width does not stop following", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
@@ -415,14 +416,14 @@ test("IM-08 an original that is gone says so and still leads back, and Escape go
 test("IM-03 only messages the person could see count as read, from the first unread one down to the end", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   await page.viewport(1440, 900);
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
   const first = kim.say(numbered("before", 30));
   await page.evaluate("molisWorkDiscussion.open()");
   assert.equal(kim.position(), 0, "loaded behind a fold is not read");
   assert.equal(await page.evaluate("molisWorkDiscussion.intake.state.unread['']"), 30);
 
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
   assert.match(await page.evaluate<string>(`document.querySelector('${side} > [data-discussion-unread]').textContent`), /30/);
   assert.equal((await view(page, side)).first, "before 1");
@@ -449,13 +450,13 @@ test("IM-03 only messages the person could see count as read, from the first unr
   near(held.offset, reading.offset, "the line being read does not move");
   assert.ok(await page.evaluate(`document.querySelector('${side} > [data-discussion-unread]').getBoundingClientRect().top > document.querySelector('${side}').getBoundingClientRect().bottom`));
   assert.match(await page.evaluate<string>("document.querySelector('[data-discussion-latest]').textContent"), /3/);
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
   later.push(...kim.say(["later 4"]));
   await page.evaluate("molisWorkDiscussion.open()");
   assert.equal(await page.evaluate("molisWorkDiscussion.intake.state.unread['']"), 4);
   assert.equal(kim.position(), read);
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`document.querySelector('${side}').checkVisibility()`);
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const back = await view(page, side);
@@ -546,7 +547,7 @@ test("IM-03 a long absence opens at the first unread message, and earlier histor
   assert.equal((await view(page, side)).first, "old 1", "someone who has never read here starts at the first message, however far back");
   await page.click("[data-discussion-latest]");
   await readsTo(kim, old.at(-1)!, "read to the end");
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
   await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
   await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
@@ -600,10 +601,10 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   assert.equal(await page.evaluate("molisWorkDiscussion.intake.state.unread['']"), 0);
   assert.ok(await page.evaluate(`molisWorkDiscussion.intake.state.unread['${thread}']`), "the older answer does not say the topic has nothing new");
 
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
   kim.say(numbered("news", 20));
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
 
   // Access withdrawn: what it let the person read leaves the page, their own words stay, and a retry connects again.
@@ -1061,15 +1062,14 @@ test("IM-02 IM-11 what others say while a conclusion is written is seen or count
   const inView = (id: string) => `(box => { const at = ${said(side, id)}.getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; })(document.querySelector('${side}').getBoundingClientRect())`;
   await page.wait(`${said(side, lines[69]!)} && ${inView(lines[69]!)}`);
   const latest = "document.querySelector('[data-discussion-latest]')";
-  // What can be done with a message comes over its line: no message is a line taller for buttons that are not in view, however long the name.
+  // A long author, the time and the actions have separate space, including while the buttons are visible.
   assert.equal(await page.evaluate(`(row => {
-    row.querySelector('.mw-disc-msg-author').textContent = 'Alexandra Montgomery';
-    const { height } = row.getBoundingClientRect(), acts = row.querySelector('.mw-disc-msg-acts');
-    acts.style.display = 'none';
-    const bare = row.getBoundingClientRect().height;
-    acts.style.display = '';
-    return height - bare;
-  })(${said(side, lines[60]!)})`), 0);
+    const author = row.querySelector('.mw-disc-msg-author');
+    author.textContent = 'Alexandra Montgomery';
+    const [name, time, actions] = [author, row.querySelector('.mw-disc-msg-time'), row.querySelector('.mw-disc-msg-acts')].map(node => node.getBoundingClientRect());
+    const separate = (a,b) => a.right <= b.left || a.bottom <= b.top;
+    return name.width > 0 && time.height > 0 && actions.width > 0 && separate(name,time) && separate(time,actions) && separate(name,actions);
+  })(document.querySelector('${side} > [data-message]:not([data-same])'))`), true);
   // From the newest one: what comes next is followed.
   await write(page, lines[69]!, "Desktop ships Friday.");
   await page.wait(inView(lines[69]!));
@@ -1286,11 +1286,11 @@ test("IM-13 a notice with a button stands clear of the discussion wherever it is
     return document.querySelector('[data-toast]').getBoundingClientRect().bottom < innerHeight / 2;
   })()`);
   assert.deepEqual([await above(true), await above(false)], [true, false], "on the right");
-  // Folded to its title it has no box to stand clear of.
-  await page.click(fold);
-  await page.wait("document.querySelector('[data-side-block=discussion]').hasAttribute('data-folded')");
+  // Closed it has no box to stand clear of.
+  await pressSideTool(page, "discussion");
+  await page.wait("!document.querySelector('[data-discussion-pane]').checkVisibility()");
   assert.equal(await above(true), false);
-  await page.click(fold);
+  await pressSideTool(page, "discussion");
   assert.ok(await page.evaluate(`${railNotice}.hidden`));
   assert.equal(await above(true), true, "open again, also with nothing said beside the messages");
 });

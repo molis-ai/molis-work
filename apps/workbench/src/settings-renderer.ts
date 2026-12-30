@@ -11,7 +11,7 @@ import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderDeveloperSettings, renderPagesUnder, renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
+import { renderSettingsLocation, renderSettingsSurface } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
@@ -79,6 +79,9 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
     ? renderCharacters({ ...view.characters, primitives: { escape: escapeHtml } }) : "",
   prompts: ({ view }) => renderPromptSettings({ displayModel: view.agent_display_model }),
   kit: () => renderKitSettings({ projectId: null }),
+  scenes: () => renderKitSettings({ projectId: null, section: "scenes" }),
+  tools: () => renderKitSettings({ projectId: null, section: "tools" }),
+  mcp: () => renderKitSettings({ projectId: null, section: "mcp" }),
   runtimes: ({ view, primitives }) => renderRuntimeSettings(view, primitives),
   library: ({ capabilities }) => capabilities?.library() ?? "",
   "judgment-rules": ({ primitives: { readText, escapeHtml } }) => renderFunctionsWorkbench({ primitives: { escape: escapeHtml, text: readText } }),
@@ -87,8 +90,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),
-  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, renderPagesUnder("update", path => settingsContextHref(path, contextProject))),
-  developer: ({ primitives: { settingsContextHref }, contextProject }) => renderDeveloperSettings(path => settingsContextHref(path, contextProject)),
+  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, path => settingsContextHref(path, contextProject)),
   diagnostics: ({ view, primitives }) => renderDiagnosticsSettings(view, primitives),
 };
 
@@ -99,18 +101,18 @@ export function createWorkbenchSettingsRenderer(primitives: SettingsRenderPrimit
 function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = ""): string {
   const appearance = primitives.appearance?.current();
   const capabilities = view.capabilities ? createCapabilitiesRenderer(primitives, view.capabilities, view.context_project ?? null, view.projects) : undefined;
-  const pluginPage = findPluginSettingsNavItem(view.section);
   const declared = platformSettingsPage(view.section);
-  const title = declared && "title" in declared ? settingsPageTitle(declared.id)
-    : pluginPage?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? groupedGlobalSettingsSections().flatMap(group => group.sections).find(section => section.id === view.section)?.label ?? view.section;
+  const title = declared
+    ? "title" in declared ? settingsPageTitle(declared.id) : settingsRowLabel(declared.id)
+    : findPluginSettingsNavItem(view.section)?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? view.section;
   const contextProject = view.context_project ?? null;
   const settingsPath = settingsContextHref(`/settings/${encodeURIComponent(view.section)}`, contextProject);
   const returnHref = contextProject ? `/projects/${encodeURIComponent(contextProject.project_id)}/` : "/";
   const projectManager = view.section === "projects";
-  // The row lit in the directory: a page's own, or the row a page without one opens under (全部能力 under 能力包, 服务连接 by its id).
+  // The row lit in the directory: a page's own, or the row a page without one opens under (storage under update, connections by its id).
   const navRow = declared && "under" in declared ? declared.under : declared?.id ?? view.section;
   const drawn = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath }) : renderSettingsSurface(view);
-  // A page without a row of its own says where it sits: 能力包 › 提示词, 诊断 › 调用记录.
+  // A page without a row of its own says where it sits: 助理 › 用量.
   const parent = declared && "under" in declared ? platformSettingsPage(declared.under) : undefined;
   const content = parent && "row" in parent ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
@@ -123,7 +125,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}</head>
 <body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page" data-settings-section="${escapeHtml(view.section)}"${contextProject ? ` data-project-id="${escapeHtml(contextProject.project_id)}"` : ""} data-desktop-shell="false">
   ${renderIconSprite()}
-  <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
+  <header class="project-preferences-chrome" data-tauri-drag-region="deep">${projectManager ? `<span>${uiText("workbench.settings-renderer.project-management")}</span>` : renderSettingsLocation(uiText("workbench.settings-renderer.global-settings"), icon)}<a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
   <main class="settings-shell${projectManager ? " settings-shell--standalone" : ""}">
     ${projectManager ? "" : renderSettingsNavigation(navRow, contextProject, view.projects, view.shown_plugins, view.dynamic_plugin_settings)}
     ${panel}

@@ -22,8 +22,9 @@ fn storage(data: &Value) -> ApiResult<i64> {
     }
 }
 
-enum Operation {
+enum Operation<'a> {
     Entitlement,
+    Seat { actor: &'a str, target: &'a str },
     Balance,
 }
 
@@ -32,7 +33,7 @@ async fn request(
     bearer: &str,
     owner_kind: &str,
     owner_id: &str,
-    operation: Operation,
+    operation: Operation<'_>,
 ) -> ApiResult<Value> {
     let origin = env
         .var("BILLING_ORIGIN")
@@ -50,6 +51,7 @@ async fn request(
     )?;
     let path = match operation {
         Operation::Entitlement => "/api/v1/entitlements/check",
+        Operation::Seat { .. } => "/internal/v1/work/seat",
         Operation::Balance => "/api/v1/credits/balance",
     };
     url.set_path(path);
@@ -59,6 +61,16 @@ async fn request(
         .append_pair("ownerId", owner_id);
     let headers = Headers::new();
     headers.set("Authorization", bearer)?;
+    if let Operation::Seat { actor, target } = operation {
+        headers.set(
+            "X-Molis-Internal-Secret",
+            &env.secret("BILLING_INTERNAL_SECRET")
+                .map_err(|_| UNAVAILABLE)?
+                .to_string(),
+        )?;
+        headers.set("X-Molis-Work-Subject", actor)?;
+        headers.set("X-Molis-Seat-Subject", target)?;
+    }
     let mut init = RequestInit::new();
     if matches!(operation, Operation::Entitlement) {
         headers.set("Content-Type", "application/json")?;
@@ -107,6 +119,17 @@ fn validate_owner(data: &Value, tenant: &str) -> ApiResult<()> {
     Ok(())
 }
 
+// Billing serializes Amount fields as unsigned canonical decimal strings.
+// Work exposes only exact, safe integer counts to the desktop.
+fn team_amount(value: &Value) -> ApiResult<i64> {
+    let raw = value.as_str().ok_or(UNAVAILABLE)?;
+    let count = raw.parse::<i64>().map_err(|_| UNAVAILABLE)?;
+    if !(0..=9_007_199_254_740_991).contains(&count) || count.to_string() != raw {
+        return Err(UNAVAILABLE);
+    }
+    Ok(count)
+}
+
 impl TenantEntitlement {
     fn parse(data: &Value, tenant: &str) -> ApiResult<Self> {
         validate_owner(data, tenant)?;
@@ -146,10 +169,7 @@ impl TenantEntitlement {
         };
         let limit = match data["entitlements"].get("storageLimitBytes") {
             None if !sync_enabled => 0,
-            Some(value) => value
-                .as_i64()
-                .filter(|n| (0..=9_007_199_254_740_991).contains(n))
-                .ok_or(UNAVAILABLE)?,
+            Some(value) => team_amount(value)?,
             None => return Err(UNAVAILABLE),
         };
         Ok(Self {
@@ -170,13 +190,47 @@ pub(super) async fn tenant(env: &Env, bearer: &str, tenant: &str) -> ApiResult<T
     TenantEntitlement::parse(&data, tenant)
 }
 
+/// A private one-subject check, never a member-visible enumeration of seats.
+pub(super) async fn assignment(
+    env: &Env,
+    bearer: &str,
+    tenant: &str,
+    actor: &str,
+    target: &str,
+) -> ApiResult<Option<String>> {
+    let data = request(
+        env,
+        bearer,
+        "TENANT",
+        tenant,
+        Operation::Seat { actor, target },
+    )
+    .await?;
+    validate_owner(&data, tenant)?;
+    require(
+        data["ownerId"] == tenant
+            && data["product"] == "WORK"
+            && data["ownerKind"] == "TENANT"
+            && data["userId"] == target,
+        503,
+        "TEAM_SEAT_UNCONFIRMED",
+    )?;
+    if data.get("seatId") == Some(&Value::Null) {
+        return Ok(None);
+    }
+    Ok(Some(
+        data["seatId"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 200)
+            .ok_or(SEAT_UNCONFIRMED)?
+            .to_owned(),
+    ))
+}
+
 pub(super) async fn credits(env: &Env, bearer: &str, tenant: &str) -> ApiResult<i64> {
     let data = request(env, bearer, "TENANT", tenant, Operation::Balance).await?;
     validate_owner(&data, tenant)?;
-    data["available"]
-        .as_i64()
-        .filter(|n| (0..=9_007_199_254_740_991).contains(n))
-        .ok_or(UNAVAILABLE)
+    team_amount(&data["available"])
 }
 
 #[cfg(test)]
@@ -184,8 +238,21 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
+    fn billing_amounts_are_lossless() {
+        assert_eq!(team_amount(&json!("53687091200")), Ok(53687091200));
+        for invalid in [
+            json!("0001"),
+            json!("+1"),
+            json!(1),
+            json!("9007199254740992"),
+            json!("-1"),
+        ] {
+            assert_eq!(team_amount(&invalid), Err(UNAVAILABLE));
+        }
+    }
+    #[test]
     fn tenant_downgrade_seat_and_binding_are_distinct() {
-        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":5}});
+        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":"5"}});
         let parse = |v: &Value| TenantEntitlement::parse(v, "t");
         assert!(!parse(&data).unwrap().read_only());
         data["entitlements"]["syncEnabled"] = json!(false);

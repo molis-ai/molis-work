@@ -20,7 +20,8 @@ function team(t, limit = 100_000) {
     await db.batch(statements);
     return sql.prepare('SELECT revision FROM sync_receipts WHERE operation=?').get(operation).revision;
   };
-  const read = async after => (await db.prepare(page).bind('s', guidance, after, 21, 20, 2_097_152, 1).all()).results.filter(row => row.revision !== null);
+  const read = async after => (await db.prepare(page).bind('s', guidance, after, 21, 20, 2_097_152,
+    JSON.stringify({live:Object.fromEntries(sql.prepare('SELECT project FROM team_live_projects').all().map(row=>[row.project,1])),all:{p:1,q:1}}), 1).all()).results.filter(row => row.revision !== null);
   return {sql, write, read, project: id => ({spaceId: 's', plugins: [], project: {id, title: id}})};
 }
 

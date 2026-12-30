@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash, randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceContext, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -7,6 +6,7 @@ import { browserErrors } from "./errors.js";
 import type { BrowserPage } from "./browser-page.js";
 import { BrowserSurfaceNodes } from "./surface-nodes.js";
 
+const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 // Namespace for range references issued by this driver, independent of page content.
 export const OBSERVATION_ID_PREFIX = "browser-";
 const unavailable = () => browserErrors.load_failed("Browser observation expired", { key: "workbench.computer.error.observation-expired" });
@@ -111,10 +111,10 @@ export class BrowserSurfaceRound {
   }
 
   rememberScreen(bytes: Uint8Array): void {
-    this.assertCurrent(); this.screens.push(sha256Hex(bytes));
+    this.assertCurrent(); this.screens.push(digest(bytes));
     if (this.screens.length > 32) this.screens.shift();
   }
-  masked(bytes: Uint8Array): boolean { return this.live && this.screens.includes(sha256Hex(bytes)); }
+  masked(bytes: Uint8Array): boolean { return this.live && this.screens.includes(digest(bytes)); }
 
   input(operation: () => Promise<void>): Promise<void> {
     this.assertCurrent(); const pending = operation(); this.inputs.add(pending);

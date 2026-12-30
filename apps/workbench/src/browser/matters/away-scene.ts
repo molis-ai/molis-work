@@ -27,7 +27,7 @@ export function createAwayScene(ports: AwayScenePorts) {
   svg.setAttribute("class", "mt-threads"); svg.setAttribute("aria-hidden", "true"); svg.dataset.away = "";
   svg.innerHTML = `<defs><linearGradient id="${fade}" gradientUnits="userSpaceOnUse" x1="0" x2="0"><stop stop-color="currentColor" stop-opacity=".78"/><stop offset=".62" stop-color="currentColor" stop-opacity=".6"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>`;
   layer.append(svg, scene);
-  let page: HTMLElement | null = null, phase: "rest" | "open" | "leaving" = "rest", on = "", busy = false, leaving = 0, rest = 0, calm = 0, calmOf = "", was: ReadonlySet<string> = new Set(), at = { rail: 0, top: 0, foot: 0 };
+  let page: HTMLElement | null = null, phase: "rest" | "open" | "leaving" = "rest", on = "", busy = false, leaving = 0, rest = 0, calm = 0, calmed = 0, calmOf = "", was: ReadonlySet<string> = new Set(), at = { rail: 0, top: 0, foot: 0 };
 
   const box = (node: Range | Element): DOMRect => { const its = node.getBoundingClientRect(), from = page!.getBoundingClientRect(); return new DOMRect(its.left - from.left, its.top - from.top, its.width, its.height); };
   const names = () => [...scene.querySelectorAll<HTMLElement>(".mt-scene-name")], nameOf = (id: string) => names().find(one => one.dataset.mtSceneOf === id);
@@ -35,7 +35,11 @@ export function createAwayScene(ports: AwayScenePorts) {
   const atOnce = (change: () => void) => { page!.toggleAttribute("data-at-once", true); change(); void page!.offsetWidth; page!.toggleAttribute("data-at-once", false); };
   const front = (open: boolean) => { page!.toggleAttribute("data-linked-open", open); page!.toggleAttribute("data-away-open", open); page!.querySelector<HTMLElement>(".mt-canvas")!.inert = open; for (const part of parts()) part.style.opacity = open ? "0" : ""; };
   /** A press made twice, or held down, is one press: for a moment nothing more is taken about that project, or about any where the names have just come. */
-  const rests = (id = "") => { calm = performance.now() + CALM_MS; calmOf = id; }, resting = () => performance.now() < calm && (!calmOf || calmOf === on);
+  const rests = (id = "") => {
+    calm = performance.now() + CALM_MS; calmOf = id;
+    scene.toggleAttribute("data-calm", true);
+    clearTimeout(calmed); calmed = window.setTimeout(() => { calm = 0; scene.removeAttribute("data-calm"); }, CALM_MS);
+  }, resting = () => performance.now() < calm && (!calmOf || calmOf === on);
 
   /** A bundle from the left of each name that is joined, down into where the line stands. */
   function paint(): void {
@@ -107,7 +111,7 @@ export function createAwayScene(ports: AwayScenePorts) {
     }
     (nameOf(on) ?? scene).focus({ preventScroll: true });
   }
-  function gone(): void { clearTimeout(leaving); if (phase !== "rest" && page) front(false); phase = "rest"; scene.hidden = true; scene.innerHTML = ""; svg.removeAttribute("data-leave"); for (const bundle of svg.querySelectorAll("g")) bundle.remove(); paint(); }
+  function gone(): void { clearTimeout(leaving); clearTimeout(calmed); scene.removeAttribute("data-calm"); if (phase !== "rest" && page) front(false); phase = "rest"; scene.hidden = true; scene.innerHTML = ""; svg.removeAttribute("data-leave"); for (const bundle of svg.querySelectorAll("g")) bundle.remove(); paint(); }
   function close(): void {
     if (phase !== "open" || !page) return;
     const back = scene.contains(document.activeElement); phase = "leaving";

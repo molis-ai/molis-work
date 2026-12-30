@@ -50,10 +50,12 @@ async function createDeck(page: PptPage): Promise<void> {
   await page.loadList();
   // Typed on in the deck still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveDeck(page)) return;
-  page.s.slideKey = payload.presentation.slides[0]?.id || "";
-  page.fillEditor(payload.presentation);
-  page.el.bench.setAttribute("data-stage-new", "");
-  page.placed({ verb: "created", title: deckTitle(payload.presentation.title), object: { kind: "presentation", id: payload.presentation.id } });
+  if (page.host.scope.signal.aborted) return;
+  const fresh = page.s.directory.records.find(row => row.id === payload.presentation.id);
+  const opened = fresh && fresh.version >= payload.presentation.version ? fresh : payload.presentation;
+  page.s.slideKey = opened.slides[0]?.id || "";
+  page.fillEditor(opened, payload.presentation.version);
+  page.placed({ verb: "created", title: deckTitle(opened.title), object: { kind: "presentation", id: opened.id } });
 }
 
 async function openDeck(page: PptPage, id: string, signal = page.host.scope.signal): Promise<void> {
@@ -161,7 +163,9 @@ async function deleteDeck(page: PptPage, found: HTMLElement): Promise<void> {
   const { s } = page, seq = s.editorSeq, deck = s.selected;
   if (!deck) return;
   const discard = found.hasAttribute("data-stage-discard-new");
-  const same = () => seq === s.editorSeq && s.selected?.id === deck.id && (!discard || page.el.bench.hasAttribute("data-stage-new"));
+  let removed = false;
+  const sameEditor = () => seq === s.editorSeq && s.selected?.id === deck.id;
+  const same = () => sameEditor() && (!discard || page.el.bench.hasAttribute("data-stage-new"));
   const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm", { title: deckTitle(page.el.titleInput.value) }), uiText.text("ppt.action.delete"), async () => {
     if (same()) {
       clearTimeout(s.saveTimer);
@@ -171,10 +175,17 @@ async function deleteDeck(page: PptPage, found: HTMLElement): Promise<void> {
       if (discard) throw new Error(uiText.text("ppt.error.discard-changed"));
       return;
     }
-    await page.request("POST", deckUrl(page, deck.id, "/delete"), discard ? { discard_version: deck.version } : {});
+    try {
+      await page.request("POST", deckUrl(page, deck.id, "/delete"), discard ? { discard_version: deck.version } : {});
+    } catch (error) {
+      if (discard && sameEditor() && (statusOf(error) === 409 || (error as Failure).code === "ppt.conflict"))
+        page.el.bench.removeAttribute("data-stage-new");
+      throw error;
+    }
+    removed = true;
   });
-  if (!deleted) return;
-  if (same()) page.closeEditor();
+  if (!deleted || !removed) return;
+  if (sameEditor()) page.closeEditor();
   await page.loadList();
 }
 

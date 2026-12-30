@@ -2,7 +2,7 @@ import { memoryStorePlace, type AgentMemoryTools, type AgentMemoryExecutionContr
 import { findSubjectReader, ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantMemoryChange, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { setTimeout } from "node:timers/promises";
-import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn } from "./assistant-store.js";
+import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn, onAssistantWorkHoldChange } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
@@ -115,29 +115,29 @@ export class AssistantMemoryBridge {
     this.store.update(this.actorId, workId, null, { remembering: id ? undefined : next }, false);
   }
 
-  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
+  /** The round's memory tools: the look-up alone in a conversation that arranges a space, none without a memory service. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
-    const memory = work.arrangement ? undefined : this.ports.memory?.();
+    const memory = this.ports.memory?.();
     if (!memory) return undefined;
     const projectId = workPartition(work), recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
-    return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
+    const tools = assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
-      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
+      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {
         // A work deleted meanwhile has spoken nothing more; a store that cannot be read is thrown, not taken for that.
         const current = whenThere(() => this.store.get(this.actorId, work.work_id));
         return memoryInputSnapshots(this.actorId, (current ? await Promise.resolve().then(() => this.link.assistantPart(current)).catch(() => null) : null)?.sourceViews ?? []);
       } });
+    return tools && work.arrangement ? { list: tools.list } : tools;
   }
 
   /**
-   * The memories this round is given (specs/archive/memory-system §7.2): the platform recall for the Assistant, handed to the
-   * runtime as exact entries it re-reads and injects as data. Chosen once as the round is prepared (so its materials can
-   * say what did not fit); the Agent Host asks for the same choice while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
+   * What this round may read of memory, the cards it may open and what its conversation opened before (specs/memory-redesign §7.2).
+   * Settled once as the round is prepared, so its materials can say what is off; the Agent Host asks for the same while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
    */
-  async memoryForRound(work: StoredWork, task: string, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
+  async memoryForRound(work: StoredWork, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
     const prepared = this.chosenMemory.get(work.work_id);
     if (prepared !== undefined) return prepared ? structuredClone(prepared) : null;
     const memory = this.ports.memory?.();
@@ -151,15 +151,15 @@ export class AssistantMemoryBridge {
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
     // A part that is called back is at what the work it belongs to is at now.
     const for_plugin = answersPlugin(this.store, work.delegated_by && !from && this.link.delegations.parentOf(work) || work, from);
-    const chosen = await memory.forRun({ ...this.memoryCaller(work, null), ...(for_plugin ? { for_plugin } : {}) }, { query: task === work.title ? task : `${task} ${work.title}`,
-      ...(Object.keys(situation).length ? { situation } : {}) })
-      .catch((error: unknown) => { hostLog.warn("assistant", "memory_unread", error, { work_id: work.work_id }); this.unread.add(work.work_id); return null; });
-    if (chosen) this.unread.delete(work.work_id);
+    this.unread.delete(work.work_id);
+    const unread = (error: unknown) => { hostLog.warn("assistant", "memory_unread", error, { work_id: work.work_id }); this.unread.add(work.work_id); };
+    const chosen = await memory.forRun({ ...this.memoryCaller(work, null), ...(for_plugin ? { for_plugin } : {}) }, Object.keys(situation).length ? { situation } : {}, unread)
+      .catch((error: unknown) => { unread(error); return null; });
     this.chosenMemory.set(work.work_id, chosen);
     return chosen && structuredClone(chosen);
   }
 
-  /** Whether the memory of the round being prepared could not be read. */
+  /** Whether nothing of memory could be settled for the round being prepared. Where only the cards could not be read, the Agent Host says so (`AgentRecalledMemory.unread`). */
   memoryUnread(work: StoredWork): boolean { return this.chosenMemory.get(work.work_id) === null && this.unread.has(work.work_id); }
 
   /** The plugin whose reader reads `kind` in the work's scope, preferring the page's own plugin when multiple plugins declare `kind`. */
@@ -182,7 +182,10 @@ export class AssistantMemoryBridge {
     facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: AssistantMemoryChange[] }> {
     const memory = this.ports.memory?.();
     if (!memory) return { changes: [] };
-    const caller = this.memoryCaller(null, null, true), changes = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
+    const caller = this.memoryCaller(null, null, true), own = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
+    // What a plugin that carries the work draws from the person's words there names its conversation, not this work.
+    const carried = work.executor.kind === "plugin" ? this.conversationOf(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, since: work.created_at, limit: 20 }) : [];
+    const changes = [...new Map([...own, ...there].map(one => [one.change_id, one])).values()].sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0).slice(0, 20);
     if (!facts.size && !changes.length) return { changes: [] };
     const listed = await memory.list(caller).catch(() => null), items = new Map((listed?.items ?? []).map(item => [item.memory_id, item]));
     for (const round of rounds) {
@@ -466,11 +469,43 @@ export async function assistantWordsFor(home: string, actorId: string, conversat
  * Never waited for inside a memory write: the store takes one at a time, the person's own among them.
  */
 async function messageTaken(home: string, actorId: string, sessionId: string, over: () => boolean): Promise<void> {
-  const held = () => {
-    const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
-    try { const work = assistantWorkForSession(db, actorId, sessionId); return work?.continuation_hold === "input" && !work.archived; } finally { db.close(); }
-  };
-  for (let tries = 0; tries < 200 && !over() && held(); tries++) await setTimeout(50, undefined, { ref: false });
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const held = () => {
+      const work = assistantWorkForSession(db, actorId, sessionId);
+      return work?.continuation_hold === "input" && !work.archived;
+    };
+    if (over() || !held()) return;
+    const file = (db as { location?: () => string | null }).location?.() ?? undefined;
+    await new Promise<void>(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        unwatch?.();
+        clearTimeout(deadline);
+        clearInterval(checkOver);
+        resolve();
+      };
+      const check = () => {
+        if (over() || !held()) done();
+      };
+      const unwatch = file ? onAssistantWorkHoldChange(file, check) : undefined;
+      const deadline = globalThis.setTimeout(done, 10_000);
+      deadline.unref?.();
+      // Poll only `over()` in memory (and re-check SQLite on the single handle at a coarse 500ms cadence for any out-of-process writer).
+      let ticks = 0;
+      const checkOver = globalThis.setInterval(() => {
+        ticks += 1;
+        if (over() || (ticks % 5 === 0 && !held())) done();
+      }, 100);
+      checkOver.unref?.();
+      // Re-check once after subscribing so a change right before subscribing is never missed.
+      check();
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */

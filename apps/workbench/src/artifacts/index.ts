@@ -384,8 +384,8 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-raw summary { cursor:pointer; padding:8px 0; }
   .artifact-raw pre { max-height:min(45dvh,400px); overflow:auto; overscroll-behavior:contain; padding:16px; background:var(--rail); border-radius:8px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
   @container plugin-stage (max-width:760px) {
-    .artifact-detail-content > p > .mw-btn { min-height:44px; }
-    .artifact-actions .mw-btn, .artifact-document-actions .mw-btn { min-height:44px; }
+    .artifact-detail-content > p > .mw-btn { min-height:var(--compact-h); }
+    .artifact-actions .mw-btn, .artifact-document-actions .mw-btn { min-height:var(--compact-h); }
     .artifact-facts div { grid-template-columns:84px minmax(0,1fr); }
   }
 `;

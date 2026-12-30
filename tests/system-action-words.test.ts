@@ -43,7 +43,7 @@ test("every registered system action, including page-only and installation-speci
     assert.ok(ids.has(id), `provider not started for ${id}`);
   }
   for (const locale of ["zh", "en", "ja"]) {
-    const { titles } = resolveActionLibraryWords(entries, { locale });
+    const { titles, descriptions } = resolveActionLibraryWords(entries, { locale });
     const { messages } = workbenchPlatformText.pack(locale)!;
     for (const entry of entries) {
       const id = `${entry.provider.provider_id}/${entry.capability_id}`;
@@ -51,6 +51,19 @@ test("every registered system action, including page-only and installation-speci
       const expected = word && "key" in word ? messages[word.key] : undefined;
       assert.ok(typeof expected === "string" && expected.trim(), `missing ${locale} title for ${id}`);
       assert.equal(titles.get(entry), expected, `${locale} title for ${id}`);
+      const desc = entry.action.description_text ?? SYSTEM_LIBRARY_WORDS[id]?.description;
+      if (desc && "key" in desc) {
+        const expectedDesc = messages[desc.key];
+        assert.ok(typeof expectedDesc === "string" && expectedDesc.trim(), `missing ${locale} description for ${id}`);
+        assert.equal(descriptions.get(entry), expectedDesc, `${locale} description for ${id}`);
+      }
+    }
+    for (const folderCap of ["materials.folder.browse", "materials.folder.roots", "materials.folder.subject"]) {
+      const id = `system.materials/${folderCap}`;
+      const desc = SYSTEM_LIBRARY_WORDS[id]?.description;
+      assert.ok(desc && "key" in desc, `missing description mapping for ${id}`);
+      const expectedDesc = messages[desc.key];
+      assert.ok(typeof expectedDesc === "string" && expectedDesc.trim(), `missing ${locale} description for ${id}`);
     }
   }
 });

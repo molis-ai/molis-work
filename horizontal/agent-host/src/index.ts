@@ -36,7 +36,7 @@ export { waitForSubagent } from "./subagent-queue.js";
 export { PROLOGUE_APP_ID } from "./app-identity.js";
 export { sessionGone } from "./errors.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
-import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
+import { conversationAbove, conversationsAbove, loadAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 import { takenFor } from "./dispatch/hand-over.js";
 import { nextOf } from "./dispatch/parts.js";
@@ -459,6 +459,7 @@ export class AgentHost implements AgentHostApi {
   /** The conversation this one works for (`conversationAbove`), by what is loaded; `allAbove`: each of them, the nearest first. */
   above(session_id: string): string | undefined { return conversationAbove(this.#tree, session_id); }
   allAbove(session_id: string): Promise<string[]> { return conversationsAbove(this.#tree, session_id); }
+  loadAbove(session_id: string): Promise<void> { return loadAbove(this.#tree, session_id); }
   /** The trees that work for a conversation and hold it for a write nobody knows the outcome of (`AgentRuntimeAdapter.unsettledBelow`). */
   async unsettledBelow(session_id: string): Promise<readonly string[]> { return await this.#adapters.get(PROLOGUE_RUNTIME_ID)?.unsettledBelow?.({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }) ?? []; }
   /** What the runtime has on record of a conversation: whose it is, what it is called and what that plugin's page knows it by. */

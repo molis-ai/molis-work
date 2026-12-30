@@ -58,6 +58,16 @@ async function readSessionView(deps: SessionsPortDeps, ref: AgentSessionRef) {
   return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
 }
 
+/** What a session is called, where it is a conversation of its own that is still kept. */
+async function talkIn({ runtime }: Pick<SessionsPortDeps, "runtime">, index: SessionIndex): Promise<{ title: string; archived?: true } | undefined> {
+  // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
+  if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return undefined;
+  // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
+  if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return undefined;
+  const state = (await runtime.sessions.open(index.ref))?.state;
+  return state === "active" || state === "archived" ? { title: index.title, ...(state === "archived" ? { archived: true as const } : {}) } : undefined;
+}
+
 /** This session and the earlier sessions it continued from (`Sk..S1`), stopping on any cycle or missing index. */
 async function conversationChain(deps: SessionsPortDeps, head: SessionIndex): Promise<SessionIndex[]> {
   const chain: SessionIndex[] = [head], seen = new Set([head.ref.id]);
@@ -299,21 +309,28 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
     queued: id => deps.recovery.queued(id),
     unsettledWrite: id => heldByWrite(deps.runtime, deps.index, id),
     unsettledBelow: id => unsettledBelow(deps.runtime, { index: deps.index, handedOut: deps.workGraphs.port }, id),
-    async listOf(owner) {
-      const { found, damaged } = await deps.index.listOf(owner);
+    async listOf(...owners) {
+      const { found, damaged } = await deps.index.listOf(owners);
       return { damaged, sessions: await Promise.all(found.map(async one => {
-        const { id: session_id, changed_at } = one;
-        if ("unreadable" in one) return [{ session_id, changed_at, unreadable: one.unreadable }];
-        const { index } = one;
-        // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
-        if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return [];
-        // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
-        if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return [];
+        const { id: session_id, owner, changed_at } = one;
+        if ("unreadable" in one) return [{ owner, session_id, changed_at, unreadable: one.unreadable }];
         try {
-          const state = (await deps.runtime.sessions.open(index.ref))?.state;
-          return state === "active" || state === "archived" ? [{ session_id, title: index.title, changed_at, ...(state === "archived" ? { archived: true as const } : {}) }] : [];
-        } catch (unreadable) { return [{ session_id, changed_at, unreadable }]; }
+          const talk = await talkIn(deps, one.index);
+          return talk ? [{ ...talk, owner, session_id, changed_at }] : [];
+        } catch (unreadable) { return [{ owner, session_id, changed_at, unreadable }]; }
       })).then(rows => rows.flat()) };
+    },
+    async listed(session_id) {
+      const index = await deps.index.read(session_id), talk = index && await talkIn(deps, index);
+      if (!talk) return undefined;
+      const sessions = new Set([session_id]), left = [index];
+      for (let at = left.pop(); at; at = left.pop()) for (const id of [at.continues, at.forked_from?.session]) {
+        if (id === undefined || sessions.has(id)) continue;
+        sessions.add(id);
+        const before = await deps.index.read(id);
+        if (before) left.push(before);
+      }
+      return { ...talk, owner: { ...index.owner }, session_id, sessions: [...sessions] };
     },
     search: sessionSearchPort(deps),
     async readStatus(id) {

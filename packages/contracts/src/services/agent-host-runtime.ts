@@ -400,15 +400,20 @@ export interface AgentSessionLifecycleCapability {
 /** What ending a conversation stopped: the cells it cancelled (none when nothing was unfinished). */
 export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
-/** One message in a conversation that holds words looked for (`AgentRuntimeAdapter.searchSessions`), whole. */
+/** An input of a conversation, by the session it was sent in: a round that goes on in a later session still answers this one. */
+export interface AgentSaidInput { session_id: string; kind: "original" | "supplement"; input_id: string }
+
+/** A conversation as its record has it (`AgentRuntimeAdapter.sessionsOf`). */
+export interface AgentSessionRecord { owner: AgentSessionOwner; session_id: string; title: string; changed_at: string; archived?: true }
+
+/** One message in a conversation that holds words looked for (`AgentRuntimeAdapter.searchSession`), whole. */
 export interface AgentFoundPassage {
-  /** The conversation as it was asked for, and its session these words were said in: an earlier one where it went on in a fresh session. */
-  conversation: string;
+  /** The session these words were said in: an earlier one of the conversation's where it went on in a fresh session. */
   session_id: string;
   run_id: string;
   who: "person" | "ai";
-  /** Which input of the person's it is, or answers, for an owner that keeps some of those back. None where the round was not begun by words of theirs. */
-  input?: { kind: "original" | "supplement"; input_id: string };
+  /** The input it is; for the AI's, every one its round answers: what began it and what was added to it. For an owner that keeps some of the person's back. */
+  inputs: readonly AgentSaidInput[];
   /** When the person sent it; for the AI's, when its round began. */
   at: string;
   text: string;
@@ -449,16 +454,18 @@ export interface AgentRuntimeAdapter {
    */
   unsettledBelow?(session: AgentSessionRef): Promise<readonly string[]>;
   /**
-   * The conversations this installation began for this person in this project, newest change first, by the record kept of each and not by its rounds:
+   * The conversations these installations began, each for its person in its project, newest change first, by the record kept of each and not by its rounds:
    * neither a sub-task's nor a part handed to a role nor a single call of the plugin's is among them. `damaged`: how many records could not be read well enough to say whose they are.
    */
-  sessionsOf?(owner: AgentSessionOwner): Promise<{ sessions: ReadonlyArray<{ session_id: string; title: string; changed_at: string; archived?: true } | { session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
+  sessionsOf?(...owners: AgentSessionOwner[]): Promise<{ sessions: ReadonlyArray<AgentSessionRecord | { owner: AgentSessionOwner; session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
+  /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept. */
+  sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] } | undefined>;
   /**
-   * The words of these conversations of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
-   * Not what the platform or another AI put before the model, nor its thinking or its tools. Read-only. `stop` is asked between rounds: true ends the
-   * search with what it has. `unread`: the conversations some of which could not be read, which is not the same as holding nothing.
+   * The words of one conversation of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
+   * Not what the platform or another AI put before the model, nor its thinking or its tools, nor what a branch carried over. Read-only. `stop` is
+   * asked between rounds: true ends the search there, and it was not looked through. `unread`: some of it could not be read, which is not the same as holding nothing.
    */
-  searchSessions?(owner: AgentSessionOwner, search: { text: string; session_ids: readonly string[]; stop?: () => boolean }): Promise<{ passages: AgentFoundPassage[]; unread: string[]; stopped: boolean }>;
+  searchSession?(owner: AgentSessionOwner, search: { text: string; session_id: string; stop?: () => boolean }): Promise<{ passages: AgentFoundPassage[]; unread: boolean; stopped: boolean }>;
   /** True while the original start, recovery or publication still owns this session's transition. */
   sessionTransitionPending?(session: AgentSessionRef): boolean;
   /** The project's work under way, when this Runtime keeps it. */

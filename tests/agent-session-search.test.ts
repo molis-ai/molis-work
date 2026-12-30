@@ -30,8 +30,8 @@ async function conversations(t: TestContext, answer: (body: string) => string | 
   const say = async (...args: Parameters<typeof start>) => { const run = await start(...args); assert.equal((await ended(run)).phase, "completed"); return run; };
   return { get adapter() { return adapter; }, session, start, say, ended, async restart() { await adapter.close(); adapter = await open(); },
     async find(text: string, sessions: AgentSessionRef[], more: { stop?: () => boolean; whose?: typeof owner } = {}) {
-      const { passages, ...rest } = await adapter.searchSessions!(more.whose ?? owner, { text, session_ids: sessions.map(one => one.session_id), ...(more.stop ? { stop: more.stop } : {}) });
-      return { ...rest, passages, said: passages.map(one => [one.who, one.text]) };
+      const found = await Promise.all(sessions.map(({ session_id }) => adapter.searchSession!(more.whose ?? owner, { text, session_id, ...(more.stop ? { stop: more.stop } : {}) }))), passages = found.flatMap(one => one.passages);
+      return { passages, unread: found.some(one => one.unread), stopped: found.some(one => one.stopped), said: passages.map(one => [one.who, one.text]) };
     } };
 }
 
@@ -43,21 +43,21 @@ test("what the person wrote and what the AI answered are found, apart; what the 
   await c.restart();
   const { passages, unread, stopped } = await c.find("幕布", [first, second]);
   assert.deepEqual(passages, [
-    { conversation: first.session_id, session_id: first.session_id, run_id: run.run_id, who: "person", input: { kind: "original", input_id: "in-1" }, at: AT, text: "幕布怎么选" },
-    { conversation: first.session_id, session_id: first.session_id, run_id: run.run_id, who: "ai", input: { kind: "original", input_id: "in-1" }, at: passages[1]!.at, text: "幕布用白色的。" }]);
-  assert.deepEqual([unread, stopped], [[], false]);
+    { session_id: first.session_id, run_id: run.run_id, who: "person", inputs: [{ session_id: first.session_id, kind: "original", input_id: "in-1" }], at: AT, text: "幕布怎么选" },
+    { session_id: first.session_id, run_id: run.run_id, who: "ai", inputs: [{ session_id: first.session_id, kind: "original", input_id: "in-1" }], at: passages[1]!.at, text: "幕布用白色的。" }]);
+  assert.deepEqual([unread, stopped], [false, false]);
   assert.deepEqual((await c.find("平台说明", [first, second])).passages, []);
   assert.deepEqual((await c.find("PROJECTOR", [first, second])).said, [["person", "第二段：projector 放哪"], ["ai", "Projector 放在南墙。"], ["ai", "Projector 放在南墙。"]], "letter case apart; nobody said what a page wrote");
   assert.deepEqual([(await c.find("projector", [first])).passages, (await c.find("  ", [first])).passages], [[], []], "only where it was asked to look");
   const other = { ...owner, project_id: "project-b" };
-  assert.deepEqual(await c.find("幕布", [first], { whose: other }), { passages: [], said: [], unread: [], stopped: false }, "another project's are not its to search");
+  assert.deepEqual(await c.find("幕布", [first], { whose: other }), { passages: [], said: [], unread: false, stopped: false }, "another project's are not its to search");
   assert.equal((await c.find("幕布", [first, second], { stop: () => true })).stopped, true);
 });
 
 test("a supplement is the person's too, once, and not after they took it back", { timeout: 60_000 }, async t => {
   const reached = Promise.withResolvers<void>(), sent = Promise.withResolvers<void>();
   let turn = 0;
-  const c = await conversations(t, async () => { if (!turn++) { reached.resolve(); await sent.promise; } return "好的。"; }), talk = await c.session("放映");
+  const c = await conversations(t, async () => { if (!turn++) { reached.resolve(); await sent.promise; } return "音箱按你说的放。"; }), talk = await c.session("放映");
   const run = await c.start(talk, "安排一下");
   await reached.promise;
   const kept = await c.adapter.inputs!.send(run, { text: "音箱放门口", key: "s.1" });
@@ -66,8 +66,11 @@ test("a supplement is the person's too, once, and not after they took it back", 
   await c.adapter.inputs!.withdraw!(run, dropped.input_id);
   sent.resolve();
   assert.equal((await c.ended(run)).phase, "completed");
-  const { passages } = await c.find("音箱", [talk]);
-  assert.deepEqual(passages.map(({ who, input, text, run_id }) => ({ who, input, text, run_id })), [{ who: "person", input: { kind: "supplement", input_id: kept.input_id }, text: "音箱放门口", run_id: run.run_id }]);
+  const { passages } = await c.find("音箱", [talk]), added = { session_id: talk.session_id, kind: "supplement", input_id: kept.input_id }, [first, ...answers] = passages;
+  assert.deepEqual([first!.who, first!.inputs, first!.text, first!.run_id], ["person", [added], "音箱放门口", run.run_id]);
+  // What the AI said there answers what was added as well as what the round began with; what the platform added is nobody's message.
+  assert.ok(answers.length);
+  for (const one of answers) assert.deepEqual([one.who, one.inputs.map(input => input.kind), one.inputs[1]], ["ai", ["original", "supplement"], added]);
   assert.ok(Date.parse(passages[0]!.at) > Date.parse(AT));
 });
 
@@ -77,6 +80,11 @@ test("one that went on in a fresh session is still one conversation, and a branc
   const branch = await c.adapter.conversation!.fork(talk), next = await c.adapter.conversation!.continue(talk);
   await c.say(next, "海报再大一点"); await c.say(branch, "海报改成横版");
   const found = await c.find("海报", [next, branch]);
-  assert.deepEqual(found.passages.map(({ conversation, session_id, run_id, text }) => [conversation, session_id, run_id === before.run_id, text]), [
-    [next.session_id, next.session_id, false, "海报再大一点"], [next.session_id, talk.session_id, true, "海报要竖版"], [branch.session_id, branch.session_id, false, "海报改成横版"]]);
+  assert.deepEqual(found.passages.map(({ session_id, run_id, text }) => [session_id, run_id === before.run_id, text]), [
+    [next.session_id, false, "海报再大一点"], [talk.session_id, true, "海报要竖版"], [branch.session_id, false, "海报改成横版"]]);
+  // Whose words each holds, and one list for several owners, read once.
+  const other = { ...owner, project_id: "project-b" }, there = await c.session("别处", other), listed = await c.adapter.sessionsOf!(owner, other);
+  assert.deepEqual(listed.sessions.map(one => [one.session_id, one.owner.project_id]).sort(), [[next.session_id, "project-a"], [branch.session_id, "project-a"], [there.session_id, "project-b"]].sort());
+  assert.deepEqual([(await c.adapter.sessionOf!(next.session_id))!.sessions, (await c.adapter.sessionOf!(branch.session_id))!.sessions], [[next.session_id, talk.session_id], [branch.session_id, talk.session_id]]);
+  assert.equal(await c.adapter.sessionOf!(talk.session_id), undefined, "it is the one it went on in");
 });

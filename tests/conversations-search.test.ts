@@ -1,62 +1,124 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ConversationSearchRequest } from "@molis-ai/molis-work-contracts/services/conversations";
 import { type ConversationPorts, readConversation, searchConversations } from "../apps/local-host/dist/conversations.js";
 
 // How a search goes through many conversations and several places (116-4). The real record and its owners' rules are in security-invariants-conversations-search.
-const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] } as unknown as ActionCallContext;
-const day = (n: number) => new Date(Date.UTC(2026, 10, 1) - n * 86_400_000).toISOString(), id = (n: number) => "s" + String(n).padStart(3, "0");
+const actor_id = LOCAL_PERSON_ACTOR_ID, person = { actor_id, project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] } as unknown as ActionCallContext;
+const assistant = { actor_id, project_id: "p1", audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:asking", runtime_session_id: "asking", permissions: [] } as unknown as ActionCallContext;
+const day = (n: number) => new Date(Date.UTC(2026, 10, 1) - n * 86_400_000).toISOString(), id = (n: number) => "s" + String(n).padStart(3, "0"), nth = (session: string) => Number(session.slice(1));
 
-/** `count` conversations with the Assistant, the latest first by number, and a plugin that has none. */
-function ports(count: number, { says = (_n: number) => ["幕布用白色"], outside, search }: { says?: (n: number) => string[]; outside?: (capability: string) => unknown; search?: (ids: readonly string[]) => { unread?: string[]; stopped?: boolean } } = {}) {
-  const looked: string[][] = [];
+interface Given {
+  says?: (n: number) => string[];
+  outside?: (capability: string) => unknown;
+  /** Asked as each conversation is looked through; `true`: it could not be read whole. */
+  looking?: (n: number, stop: () => boolean) => boolean | "stopped" | void;
+  listing?: () => void;
+  /** What stands of each as it is asked: 无痕 kept on the work, sessions a forgotten memory rests on, sessions whose record is damaged. */
+  remembering?: Map<number, { incognito: boolean; no_earlier: boolean; ended_at?: string }>;
+  forgotten?: string[];
+  damaged?: string[];
+}
+/** `count` conversations with the Assistant, the latest first by number; the last words of each are its latest. */
+function ports(count: number, { says = () => ["幕布用白色"], outside, looking, listing, remembering = new Map(), forgotten = [], damaged = [] }: Given = {}, caller = person) {
+  const looked: string[] = [], owner = { project_id: "p1", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id };
+  const work = (n: number) => ({ work_id: "w" + n, session_id: id(n), title: "对话 " + n, updated_at: day(n), scope: { project_id: "p1" }, project_ref: { project_id: "p1" }, executor: { kind: "assistant" }, ...(remembering.has(n) ? { remembering: remembering.get(n) } : {}) });
   const adapter = {
-    sessionsOf: async () => ({ sessions: [], damaged: 0 }),
-    searchSessions: async (_owner: unknown, { text, session_ids }: { text: string; session_ids: string[] }) => {
-      looked.push([...session_ids]);
-      const { unread = [], stopped = false } = search?.(session_ids) ?? {};
-      return { unread, stopped, passages: session_ids.flatMap(conversation => says(Number(conversation.slice(1))).filter(said => said.includes(text)).map((said, at) => ({ conversation, session_id: conversation, run_id: `r${at}`, who: "person", at: day(100 - at), text: said }))) };
+    sessionsOf: async () => { listing?.(); return { sessions: [], damaged: 0 }; },
+    sessionOf: async (session_id: string) => session_id.startsWith("s") ? { owner, session_id, title: "", sessions: [session_id, "before-" + session_id] } : undefined,
+    searchSession: async (_owner: unknown, { text, session_id, stop }: { text: string; session_id: string; stop: () => boolean }) => {
+      looked.push(session_id);
+      const answer = looking?.(nth(session_id), stop), said = says(nth(session_id));
+      return { unread: answer === true, stopped: answer === "stopped", passages: said.filter(one => one.toLowerCase().includes(text)).map((one, at) => ({ session_id, run_id: `r${at}`, who: "person", at: day(100 - at), inputs: [], text: one })) };
     },
   };
   const given = {
-    works: () => ({ ofSession: () => undefined, list: () => Array.from({ length: count }, (_, n) => ({ work_id: "w" + n, session_id: id(n), title: "对话 " + n, updated_at: day(n), scope: { project_id: "p1" }, project_ref: { project_id: "p1" } })) }),
-    agents: async () => ({ runs: () => true, adapter: () => adapter, conversation: () => undefined, allAbove: async () => [] }), memory: () => undefined, manifests: () => [], nameOf: () => "",
-    permissions: () => undefined, partitions: async () => [{ project_id: "p1", display_name: "放映" }],
-    clientFor: () => ({ discover: async () => [], invoke: async (_caller: unknown, { capability_id }: { capability_id: string }) => outside ? outside(capability_id) : { hits: [], sessions: [], unread: 0, more: false } }),
+    works: () => ({ ofSession: (_actor: string, session: string) => session.startsWith("s") ? work(nth(session)) : undefined, carriedIn: () => undefined, get: (_actor: string, one: string) => work(nth(one)), list: () => Array.from({ length: count }, (_, n) => work(n)) }),
+    agents: async () => ({ runs: () => true, adapter: () => adapter, conversation: () => undefined, allAbove: async () => ["above"], loadAbove: async (session: string) => { if (damaged.includes(session)) throw new Error("damaged"); } }),
+    memory: () => ({ conversation: () => ({ incognito: false, no_earlier: false }), conversationState: () => ({ incognito: false, no_earlier: false }), mayBeShownLater: () => true, forgottenFrom: (_actor: string, sessions: string[]) => sessions.some(one => forgotten.includes(one)) }),
+    manifests: () => [], nameOf: () => "", permissions: () => undefined, partitions: async () => [{ project_id: "p1", display_name: "放映" }],
+    clientFor: () => ({ discover: async () => [], invoke: async (_caller: unknown, { capability_id }: { capability_id: string }) => outside ? outside(capability_id) : { hits: [], sessions: [], sources: [], next_cursor: null, unread: 0, more: false } }),
   } as unknown as ConversationPorts;
-  return { looked, find: (request: ConversationSearchRequest) => searchConversations(given, person, request), read: (conversation: string) => readConversation(given, person, { conversation }) };
+  const find = (request: ConversationSearchRequest) => searchConversations(given, caller, request);
+  return { looked, find, read: (conversation: string) => readConversation(given, caller, { conversation }),
+    /** Every page of it, one after the other. */
+    async pages(request: ConversationSearchRequest) {
+      const pages: string[][] = [];
+      for (let cursor: string | undefined; ; ) {
+        const page = await find({ ...request, ...(cursor ? { cursor } : {}) });
+        pages.push(page.conversations.map(one => one.conversation));
+        if (!page.next_cursor) return pages;
+        assert.equal(page.sources[0]!.looked, "partly", "there is more to look through"); cursor = page.next_cursor;
+      }
+    } };
 }
+const clock = (t: TestContext) => { t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 1) }); return (ms: number) => t.mock.timers.setTime(Date.now() + ms); };
 
 test("the latest come first, one page goes on where the other ended, and no more is looked through than is asked for", async () => {
-  const { find, looked } = ports(60, { says: n => n % 2 ? ["幕布用白色"] : ["别的"] }), ids: string[] = [];
-  for (let cursor: string | undefined; ;) {
-    const page = await find({ query: "幕布", limit: 8, ...(cursor ? { cursor } : {}) });
-    ids.push(...page.conversations.map(one => one.conversation));
-    if (!page.next_cursor) break;
-    assert.equal(page.sources[0]!.looked, "partly", "there is more to look through"); cursor = page.next_cursor;
-  }
-  assert.deepEqual(ids, Array.from({ length: 30 }, (_, n) => id(n * 2 + 1)));
-  assert.deepEqual(looked[0], Array.from({ length: 25 }, (_, n) => id(n)));
+  const { find, pages, looked } = ports(60, { says: n => n % 2 ? ["幕布用白色"] : ["别的"] });
+  assert.deepEqual((await pages({ query: "幕布", limit: 8 })).flat(), Array.from({ length: 30 }, (_, n) => id(n * 2 + 1)));
+  assert.deepEqual(looked, Array.from({ length: 60 }, (_, n) => id(n)), "each once");
   await assert.rejects(find({ query: "别的", cursor: (await find({ query: "幕布", limit: 1 })).next_cursor! }), { code: "actions.input_invalid" });
 });
 
 test("one conversation is one entry, with the latest of what was found, a stretch around the words and how much more there is", async () => {
-  const long = "前".repeat(500) + "幕布" + "后".repeat(500), { find } = ports(1, { says: () => [long, "幕布二", "幕布三", "幕布四", "幕布五"] });
+  const long = "前".repeat(500) + "幕布" + "后".repeat(500), { find } = ports(1, { says: () => ["幕布二", "幕布三", "幕布四", "幕布五", long] });
   const [one] = (await find({ query: "幕布" })).conversations;
-  assert.deepEqual([one!.passages.map(p => p.round), one!.more, one!.project_title], [["r0", "r1", "r2"], 2, "放映"]);
+  assert.deepEqual([one!.passages.map(p => p.round), one!.more, one!.project_title], [["r4", "r3", "r2"], 2, "放映"]);
   assert.deepEqual([one!.passages[0]!.text, one!.passages[0]!.cut, one!.passages[1]!.cut], ["前".repeat(160) + "幕布" + "后".repeat(160), true, undefined]);
+  // A letter that is longer in lower case does not move the stretch.
+  const wide = (await ports(1, { says: () => ["İ".repeat(400) + "Film"] }).find({ query: "film" })).conversations[0]!.passages[0]!;
+  assert.equal(wide.text, "İ".repeat(160) + "Film");
 });
 
-test("what was not looked through is said: some unreadable, time over, an outside tool the AI may not read", async () => {
-  const outside = (capability: string) => { if (capability === "sessions.text.search") throw new ActionError("sessions.project_ai_read_off", "off", { kind: "forbidden", text_key: "common.error.forbidden" }); return { sessions: [] }; };
-  const unread = await ports(3, { search: () => ({ unread: ["s001"] }), outside }).find({ query: "幕布" });
-  assert.deepEqual(unread.sources.map(({ looked, reason }) => [looked, reason]), [["partly", "unreadable"], ["not", "not_allowed"]]);
-  // Out of time in the second lot: it is looked through again next time, and the first is not lost.
-  let turn = 0;
-  const { find } = ports(60, { search: () => ({ stopped: ++turn === 2 }), says: n => n === 3 || n === 30 ? ["幕布"] : [] }), late = await find({ query: "幕布" });
-  assert.deepEqual([late.conversations.map(one => one.conversation), late.sources[0]], [["s003"], { name: "Assistant", looked: "partly", reason: "time" }]);
-  assert.deepEqual((await find({ query: "幕布", cursor: late.next_cursor! })).conversations.map(one => one.conversation), ["s030"]);
+test("what was not looked through is said: some unreadable, an outside tool the AI may not read or that has more", async () => {
+  const outside = (capability: string) => { if (capability === "sessions.text.search") throw new ActionError("sessions.project_ai_read_off", "off", { kind: "forbidden", text_key: "common.error.forbidden" }); return { sessions: [], sources: states.map(state => ({ state })), next_cursor: more }; };
+  let states = ["complete", "not_allowed", "unsupported"], more: string | null = "more";
+  const { find } = ports(3, { looking: n => n === 1, outside }), sources = async (request: ConversationSearchRequest) => (await find(request)).sources.map(({ looked, reason }) => [looked, reason]);
+  assert.deepEqual(await sources({ query: "幕布" }), [["partly", "unreadable"], ["not", "not_allowed"]]);
+  assert.deepEqual(await sources({}), [["all", undefined], ["partly", undefined]]);
+  more = null;
+  assert.deepEqual(await sources({}), [["all", undefined], ["all", undefined]], "a tool that was never opened to it is no gap");
+  states = ["complete", "failed"];
+  assert.deepEqual(await sources({}), [["all", undefined], ["partly", "unreadable"]]);
+});
+
+test("time runs from when it is known what there is; what it was not enough for is looked through next time, and nothing is passed over", async t => {
+  const pass = clock(t), all = Array.from({ length: 5 }, (_, n) => id(n));
+  // Slow to list, quick to look through: nothing is left out.
+  const slow = await ports(5, { listing: () => pass(60_000) }).find({ query: "幕布" });
+  assert.deepEqual([slow.conversations.map(one => one.conversation), slow.next_cursor, slow.sources[0]!.looked], [all, null, "all"]);
+  // Three seconds each: two are done before the four are over.
+  const each = ports(5, { looking: () => pass(3_000) });
+  assert.deepEqual((await each.find({ query: "幕布" })).sources[0], { name: "Assistant", looked: "partly", reason: "time" });
+  assert.deepEqual(await each.pages({ query: "幕布" }), [[id(0), id(1)], [id(2), id(3)], [id(4)]]);
+  // One that takes longer than there is, is done all the same; one that was broken off is begun again.
+  const long = ports(5, { looking: (_n, stop) => { pass(9_000); return stop() ? "stopped" : undefined; } });
+  assert.deepEqual(await long.pages({ query: "幕布" }), all.map(one => [one]));
+});
+
+test("one whose record is damaged is left out and said, and the others are found", async () => {
+  const { find } = ports(3, { damaged: [id(1)] }, assistant), found = await find({ query: "幕布" });
+  assert.deepEqual([found.conversations.map(one => one.conversation), found.sources[0]], [[id(0), id(2)], { name: "Assistant", looked: "partly", reason: "unreadable" }]);
+  assert.deepEqual((await ports(3, { damaged: ["before-" + id(1)] }, assistant).find({ query: "幕布" })).conversations.map(one => one.title), ["对话 0", "", "对话 2"], "what it went on from cannot be told, so its title is not");
+});
+
+test("无痕 that is still on the work, chosen before there was a conversation to keep it on, holds as well, and turned on while it is searched", async () => {
+  const remembering: NonNullable<Given["remembering"]> = new Map([[1, { incognito: true, no_earlier: false }], [2, { incognito: false, no_earlier: false, ended_at: day(99) }]]);
+  const given: Given = { remembering, says: () => ["幕布一", "幕布二", "幕布三"] }, { find, read } = ports(4, given, assistant);
+  const found = (await find({ query: "幕布" })).conversations;
+  assert.deepEqual(found.map(one => [one.conversation, one.title, one.passages.length]), [[id(0), "对话 0", 3], [id(2), "", 2], [id(3), "对话 3", 3]]);
+  assert.deepEqual((await ports(4, given).find({ query: "幕布" })).conversations.map(one => one.title), ["对话 0", "对话 1", "对话 2", "对话 3"], "the person is shown all of it");
+  await assert.rejects(read("k1"), { code: "conversations.not_found" });
+  const late = ports(4, { ...given, looking: n => { if (n === 3) remembering.set(0, { incognito: true, no_earlier: false }); } }, assistant);
+  assert.deepEqual((await late.find({ query: "幕布" })).conversations.map(one => one.conversation), [id(2), id(3)]);
+});
+
+test("the title of a conversation a forgotten memory rests on says nothing, also where that was said before it went on", async () => {
+  const titles = async (forgotten: string[], caller = assistant) => (await ports(2, { forgotten }, caller).find({ query: "幕布" })).conversations.map(one => one.title);
+  assert.deepEqual([await titles([]), await titles([id(0)]), await titles(["before-" + id(1)]), await titles([id(0)], person)], [["对话 0", "对话 1"], ["", "对话 1"], ["对话 0", ""], ["对话 0", "对话 1"]]);
 });
 
 test("sessions of outside tools stand among the others by when they were last used, named by their tool, and are read with their own action", async () => {

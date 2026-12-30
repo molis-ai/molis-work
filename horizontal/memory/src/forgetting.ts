@@ -39,6 +39,8 @@ export function learnedInSession(caller: Pick<MemoryCaller, "memory_session">, m
 export interface MemoryPromotionApi {
   readonly capability: AgentMemoryPromotion;
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean;
+  /** What the memories the person forgot rest on, by the events' ids. */
+  forgottenSources(actor: string): string[];
   linked(actor: string, memory: string): readonly AgentMemorySourceRef[];
   link(actor: string, memory: string, refs: readonly AgentMemorySourceRef[]): void;
   recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id"> & { session_id?: string }, input: {
@@ -58,10 +60,13 @@ export function createMemoryPromotion(ports: {
   cardEverywhere(actor: string, cardId: string): boolean;
 }): MemoryPromotionApi {
   /** A message whose memory the person forgot forms nothing again, wherever that memory was used: the decision itself says so, for good. */
-  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+  const forgottenSources = (actor: string) => {
     const { decisions, leaving } = ports.ledger.forgetting.read();
-    return !decisions.some(one => one.actor_id === actor && refs.some(ref => one.source_event_ids.includes(ref.event_id)))
-      && !leaving.some(id => ports.ledger.sources(actor, id).some(source => refs.some(ref => ref.event_id === source.event_id)));
+    return [...decisions.flatMap(one => one.actor_id === actor ? one.source_event_ids : []), ...leaving.flatMap(id => ports.ledger.sources(actor, id).map(source => source.event_id))];
+  };
+  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+    const forgotten = forgottenSources(actor);
+    return !refs.some(ref => forgotten.includes(ref.event_id));
   };
   const link = (actor: string, memory: string, refs: readonly AgentMemorySourceRef[]) => {
     if (ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === memory)))
@@ -89,7 +94,7 @@ export function createMemoryPromotion(ports: {
   };
   return {
     capability: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide },
-    sourceAllowed,
+    sourceAllowed, forgottenSources,
     linked: ports.ledger.sources,
     link,
     recordPromoted: (caller, input) => {

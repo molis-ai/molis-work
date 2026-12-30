@@ -15531,7 +15531,6 @@
     "workbench.browser.step.hover-point": "把指针移到 {origin} 的（{x}, {y}）",
     "workbench.browser.step.drag-label": "在 {origin} 拖动「{label}」",
     "workbench.browser.step.drag-point": "在 {origin} 从（{x}, {y}）开始拖动",
-    "workbench.browser.step.scroll": "滚动 {origin} 的页面",
     "workbench.browser.step.width": "换成 {width} 宽",
     "workbench.browser.step.width-phone": "换成手机的 {width} 宽",
     "workbench.browser.step.press": "在 {origin} 按下 {label}",

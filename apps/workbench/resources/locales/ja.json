@@ -15456,7 +15456,6 @@
     "workbench.browser.step.hover-point": "{origin} の（{x}, {y}）にポインターを移動",
     "workbench.browser.step.drag-label": "{origin} の「{label}」をドラッグ",
     "workbench.browser.step.drag-point": "{origin} の（{x}, {y}）からドラッグ",
-    "workbench.browser.step.scroll": "{origin} のページをスクロール",
     "workbench.browser.step.width": "幅 {width} に切り替え",
     "workbench.browser.step.width-phone": "スマホの幅 {width} に切り替え",
     "workbench.browser.step.press": "{origin} で {label} を押す",

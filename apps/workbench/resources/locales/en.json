@@ -16818,7 +16818,6 @@
     "workbench.browser.step.hover-point": "Move the pointer to ({x}, {y}) on {origin}",
     "workbench.browser.step.drag-label": "Drag “{label}” on {origin}",
     "workbench.browser.step.drag-point": "Drag from ({x}, {y}) on {origin}",
-    "workbench.browser.step.scroll": "Scroll the page on {origin}",
     "workbench.browser.step.width": "Laying it out {width} wide",
     "workbench.browser.step.width-phone": "Laying it out as a phone, {width} wide",
     "workbench.browser.step.press": "Press {label} on {origin}",

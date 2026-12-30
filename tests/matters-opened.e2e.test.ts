@@ -88,7 +88,8 @@ test("122-3 what the person opens together is drawn between the two matters, goe
   });
 
   await t.test("on a touch screen the words and the way back are as large as a finger", async () => {
-    await f.setViewport(1024, 768, true);
+    const touch = (enabled: boolean) => f.command("Emulation.setTouchEmulationEnabled", { enabled, ...(enabled ? { maxTouchPoints: 1 } : {}) }, f.sessionId);
+    await f.setViewport(1024, 768); await touch(true);
     const tall = (selector: string) => evaluate<boolean>(`(() => { const all = [...document.querySelectorAll('${FACE} ${selector}')].filter(one => one.checkVisibility()); return all.length > 0 && all.every(one => one.getBoundingClientRect().height >= 44); })()`);
     await waitFor(`matchMedia('(pointer:coarse)').matches && !!document.querySelector('${LINK}')`);
     assert.deepEqual([await tall("button.mt-link"), await tall(".mt-check > button")], [true, true]);
@@ -98,7 +99,7 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     assert.equal(await tall(".mt-link > button"), true);
     await click(`${LINK} [data-mt-link-undo]`);
     await waitFor(`!document.querySelector('${LINK} [data-mt-link-undo]')`);
-    await f.setViewport(1280, 860);
+    await touch(false); await f.setViewport(1280, 860);
   });
 
   await t.test("what is in one of them says it as well, and in a narrow window it is under the first of the two", async () => {

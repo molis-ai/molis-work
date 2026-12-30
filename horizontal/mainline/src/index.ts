@@ -14,20 +14,20 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codeOf, untilCancelled } from "./sources.js";
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
-import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isNonEmptyString as text, isRecord as record } from "@molis-ai/molis-work-contracts/platform/json";
+import { actionReferenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
 export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, suggestRelation, undoRelation, withdrawRelation } from "./relation-actions.js";
 export { assertStillJoined, matterReader, type JoinedProjects, type MatterProject, type MatterText, type RelationPlaces, type RelationPorts } from "./matter-text.js";
-export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
-  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
+export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
+  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts } from "./items.js";
 
 // The mainline service (specs/work-line §5–§6): discovers a project's event registrants and task providers in the caller's own
 // directory, asks each once and checks every row before a page draws it. Nothing is stored here; every call asks again.
 
 const TOKEN = /^[a-zA-Z0-9_-]{1,64}$/;
 const STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
-const text = (value: unknown, max = Infinity): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 
 function phraseOf(value: unknown): BackgroundTaskPhrase | null {
   return record(value) && text(value.text) && Object.keys(value).length === 1 ? { text: value.text } : null;

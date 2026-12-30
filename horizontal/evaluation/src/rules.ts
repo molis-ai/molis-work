@@ -1,4 +1,4 @@
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   EVALUATION_RULES_REVISION,
   type EvaluationAnswer,
@@ -559,7 +559,7 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
       ...(ctx.answer && !kept ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
   } catch (error) {
     if (ctx.caller.signal?.aborted) throw error;
-    return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: (error instanceof Error ? error.message : String(error)).slice(0, JUDGE_FAILURE_CHARS) });
+    return unknown(["judge_unavailable"], words("workbench.evaluation.reason.judge-no-answer"), pointers, { judgeFailure: errorMessage(error).slice(0, JUDGE_FAILURE_CHARS) });
   }
   const judge = { ...judged.receipt, points: judged.points };
   const against = new Set(judged.points.filter(point => point.verdict === "not_met").map(point => point.point_id));

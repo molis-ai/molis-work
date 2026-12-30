@@ -375,9 +375,9 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-list{flex:1;min-height:0;overflow:auto;padding:0 8px 12px}
 .side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .side-files-group{margin:4px 0 0}
-.side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 8px 4px;color:var(--muted);font-size:12px;font-weight:500}
-.side-files-group h3 svg{width:12px;height:12px}
-.side-files-group h3{overflow-wrap:anywhere}
+.side-files-group>h3,.side-files-location{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;margin:0;padding:8px 8px 4px;color:var(--muted);font-size:12px;font-weight:500}
+.side-files-location svg{flex:none;width:12px;height:12px}
+.side-files-location h3{min-width:0;margin:0;font:inherit}
 .side-file-mark{width:28px;height:32px;display:grid;place-items:center;border-radius:6px;color:var(--mark-blue);background:color-mix(in srgb,currentColor 10%,transparent)}
 .side-file-mark[data-type=presentation]{color:var(--mark-clay)}
 .side-file-mark[data-type=grid]{color:var(--success,var(--mark-blue))}

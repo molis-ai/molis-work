@@ -2,7 +2,7 @@ import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
-  fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
+  fileContentOf, searchRevisionOf, searchText, SLIDE_CONTEXT_TYPE, SLIDE_REQUEST_TYPE, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext,
   type ExactActionReference, type InferActionInput, type SearchEntry, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -115,7 +115,7 @@ const documentOutput = { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA, properties: { ...SUBJ
 export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof documentInput>, DocumentPage>("shelf.documents.read", "query", {
   ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
   title: "Read Shelf document text", description: "Extract text from a PDF, Office file or other document saved on the Shelf, with optional paging.",
-  input_schema: documentInput, output_schema: documentOutput,
+  input_type: SLIDE_REQUEST_TYPE, output_type: SLIDE_CONTEXT_TYPE, input_schema: documentInput, output_schema: documentOutput,
 }), "documents-read");
 
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
@@ -200,7 +200,7 @@ async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectCont
   const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
   const result = subjectContextPage({
     subject: { kind: "shelf_item", id },
-    revision: searchRevisionOf([item.status, item.name, content]),
+    revision: slide ? fileRevision(item) : searchRevisionOf([item.status, item.name, content]),
     title: item.name,
     content,
     truncated,
@@ -245,7 +245,12 @@ function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCall
 
 const shelfFileKinds = [{ kind: "shelf_item", title: "Shelf material", surface: SHELF_PLUGIN_ID }];
 export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-entries");
-export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "Shelf", ["shelf:read", "materials:read"], "home"), "files-content");
+export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-content");
+
+// All pages of one copy must share the revision used for its entry and original bytes.
+function fileRevision(item: ShelfItemRecord) {
+  return searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
+}
 
 const canPage = (item: ShelfItemRecord, caller: ActionCallContext) =>
   isDirectShelfHuman(caller) && caller.permissions.includes("materials:read") && !item.sensitive && materialFormatOf(item.name)?.office === "pptx";
@@ -258,7 +263,7 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
     .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
     .map(item => ({
       subject: { kind: "shelf_item", id: item.item_id },
-      revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]),
+      revision: fileRevision(item),
       title: item.name,
       ...(canPage(item, caller) && { paged: true as const }),
       folder: [item.group === "result" ? resultFolder : materialFolder],
@@ -278,25 +283,18 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
-    bindActionHandler(shelfFileContentAction, async ({ subject, name_only, preview_page }, caller) => {
+    bindActionHandler(shelfFileContentAction, async ({ subject, name_only }, caller) => {
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       assertSensitiveReadable(item, caller);
       if (name_only) {
-        return { ...fileContentOf({ subject, revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]), title: item.name, media_type: shelfMedia(item), text: "" }),
+        return { ...fileContentOf({ subject, revision: fileRevision(item), title: item.name, media_type: shelfMedia(item), text: "" }),
           sensitive: item.sensitive === true };
       }
       if (item.kind === "folder") throw shelfErrors.invalid_file("A folder is not one file", { key: "shelf.error.folder-not-file", args: { name: item.name } });
       if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "shelf.error.reference-only" });
-      const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
-      if (preview_page && canPage(item, caller)) {
-        const { slide, text, truncated } = await subjectText(item, readFile, { openFile, extract, signal: caller.signal, slide: preview_page });
-        if (slide) return {
-          ...fileContentOf({ subject, revision, title: item.name, media_type: media, text }),
-          truncated: !!truncated, page: slide, sensitive: false,
-        };
-      }
+      const media = shelfMedia(item), revision = fileRevision(item);
       const { bytes } = readFile(item.item_id), page = item.kind === "url" || item.kind === "website";
       const file = { subject, revision, title: item.name, media_type: page && !media.startsWith("text/") ? "text/plain" : media };
       const text = page || media.startsWith("text/") ? fileText(bytes) : null;

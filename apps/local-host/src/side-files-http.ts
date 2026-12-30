@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ARTIFACT_SUBJECT_KIND, isImportedDocumentVersion, parseArtifactSubjectId, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
-  ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource,
+  ActionError, SLIDE_CONTEXT_TYPE, SLIDE_REQUEST_TYPE, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource,
   isFileEntriesSource, isSubjectReader, type ActionDefinition, type ActionProgressEvent, type ActionSubject, type ActionSubjectContext,
   type ActionView, type BoundActionClient, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -55,6 +55,7 @@ interface SideFilesPorts {
 
 const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}`;
 const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_CONTEXT_TYPE;
+const isSlideReader = (action: ActionView["action"]) => action.input_type === SLIDE_REQUEST_TYPE && action.output_type === SLIDE_CONTEXT_TYPE;
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|typescript|x-sh)$|\+(json|xml)$/u.test(mediaType);
 
@@ -159,7 +160,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const hostClient = ports.localHost.actionClient(ports.reference);
     const preview = route === "content" || route === "raw";
     const discovered = await matchingActions(hostClient, caller, ({ action }) => isFileEntriesSource(action)
-      || preview && (isFileContentSource(action) || isReader({ action }) || kind === ARTIFACT_SUBJECT_KIND && isArtifactPreviewAction(action)));
+      || preview && (isFileContentSource(action) || isSlideReader(action) || isReader({ action }) || kind === ARTIFACT_SUBJECT_KIND && isArtifactPreviewAction(action)));
     const shown = await ports.shownPlugins?.();
     const hiddenHere = ({ provider }: ActionView) => {
       if (!shown || provider.kind !== "plugin") return false;
@@ -204,14 +205,26 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (owned && route !== "raw") { json(200, { content: owned, via: "owner" }); return true; }
     // The owner's preview of a 成果 also gives the frame its bytes (an imported PDF in the side panel), under the same rule as below.
     if (owned) return sendRaw(owned);
+    if (route === "content" && url.searchParams.has("page")) {
+      const page = Number(url.searchParams.get("page"));
+      if (!Number.isSafeInteger(page) || page < 1) throw missingPreview();
+      const reader = views.find(view => isSlideReader(view.action) && view.availability.available &&
+        view.provider.provider_id === provider && view.action.subject_kinds.includes(kind));
+      if (!reader) throw missingPreview();
+      const context = await hostClient.invoke(caller, actionReferenceOf(reader), { subject_id: id, slide: page }) as
+        ActionSubjectContext & { slide?: FileContent["page"] };
+      const file = safeFileContent({
+        subject: context.subject, title: context.title, revision: context.revision, media_type: "text/plain",
+        encoding: "utf8", data: context.content, truncated: context.truncated, page: context.slide,
+      }, page);
+      if (!file?.page || file.subject.kind !== kind || file.subject.id !== id) throw missingPreview();
+      json(200, { content: file, via: "reader" });
+      return true;
+    }
     const content = views.find(view => isFileContentSource(view.action) && view.availability.available && view.provider.provider_id === provider
       && view.action.file_source?.kinds.some(entry => entry.kind === kind));
     if (content) {
-      const page = route === "content" && url.searchParams.has("page") ? Number(url.searchParams.get("page")) : undefined;
-      if (page !== undefined && (!Number.isSafeInteger(page) || page < 1)) throw missingPreview();
-      const file = safeFileContent(await hostClient.invoke(caller, actionReferenceOf(content), {
-        subject: { kind, id }, ...(page && { preview_page: page }),
-      }), page);
+      const file = safeFileContent(await hostClient.invoke(caller, actionReferenceOf(content), { subject: { kind, id } }));
       if (!file || file.subject.kind !== kind || file.subject.id !== id) {
         if (route === "raw") throw noRaw();
         json(200, { content: null, via: "none" });

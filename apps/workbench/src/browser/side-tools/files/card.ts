@@ -78,7 +78,8 @@ export function paintFileList(
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(
           ([folder, folderRows]) =>
-            "<h3>" + sourceName + (folder ? icon("chevron-right") + esc(folder) : "") + "</h3>" +
+            '<div class="side-files-location"><h3>' + sourceName + "</h3>" +
+            (folder ? icon("chevron-right") + "<span>" + esc(folder) + "</span>" : "") + "</div>" +
             folderRows
               .map((item) => {
                 const on =
@@ -116,7 +117,7 @@ export function paintFileList(
         .join("");
       return (
         '<section class="side-files-group">' +
-        (held.error || !rows ? "<h3>" + sourceName + "</h3>" : "") +
+        (!rows ? "<h3>" + sourceName + "</h3>" : "") +
         (held.error ? '<p class="side-files-note" data-source-error="' + esc(source.id) + '"></p>' : "") +
         rows +
         (held.next && !query

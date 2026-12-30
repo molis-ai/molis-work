@@ -81,7 +81,7 @@ export async function offerSkills(fixture: TestHome, project: TestProject, ids: 
   const { service } = assistantServiceFor({ localHost: fixture.host, homeDirectory: fixture.home } as Parameters<typeof assistantServiceFor>[0]);
   const offered = await offerProjectAutomation(fixture.home, { actor: LOCAL_PERSON_ACTOR_ID, project: project.project_id, incarnation: JSON.stringify([created_at, project.reference.storage_key]) },
     { ...report, groups: [{ category: "skills", suggestions }, ...report.groups.filter(group => group.category === "connections")] },
-    { place: (input, assertBeforeStart) => service.offers.placeForPerson(input, { project_ref: project.reference, assertBeforeStart }), notify() {} }, () => {});
+    { place: (input, assertBeforeStart) => service.offers.placeForPerson(input, { project_ref: project.reference, assertBeforeStart }) }, () => {});
   assert.ok(offered.offered);
   return offered.work_id;
 }

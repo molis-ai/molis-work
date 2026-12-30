@@ -263,7 +263,8 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
       for (const locale of ["zh", "en", "ja"]) {
         const { messages } = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8")), skills = await ours(locale, pluginId);
         assert.deepEqual(skills.map(skill => skill.ref.skill_id).sort(), folders);
-        assert.ok(skills.every(skill => skill.proactive === true), "each may be taken up with nobody asking");
+        assert.ok(skills.every(skill => skill.proactive), "each may be taken up with nobody asking");
+        assert.deepEqual(skills.filter(skill => skill.proactive === "habit").map(skill => skill.ref.skill_id).sort(), ["let-tools-do-it", "usual-step"], "what says how the person works rests on what they did");
         for (const skill of skills) {
           assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use],
             ["name", "description", "when-to-use", "when-not-to-use"].map(field => messages[`proactive-help.skill.${skill.ref.skill_id}.${field}`]));

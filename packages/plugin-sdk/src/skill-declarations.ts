@@ -79,7 +79,7 @@ function skillFieldProblems(skill: AgentSkillDeclaration): PluginDeclarationProb
   const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `Skill ${skill_id} ${reason}` });
   if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
   if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
-  if (skill.proactive !== undefined && typeof skill.proactive !== "boolean") say("proactive can only be a boolean");
+  if (skill.proactive !== undefined && typeof skill.proactive !== "boolean" && skill.proactive !== "habit") say("proactive can only be a boolean or habit");
   if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
   if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("native_only_reason is limited to 1-512 characters");
   if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("description cannot be empty");
@@ -239,7 +239,7 @@ export function readSkillHeader(markdown: string, options: SkillFrontmatterOptio
     tools: listOf(fields.get("tools")) ?? [],
     ...optional("description", description), ...optional("when_to_use", text("when_to_use")), ...optional("when_not_to_use", text("when_not_to_use")),
     ...optional("applies_to", (fields.get("applies_to") as AgentSkillDeclaration["applies_to"]) ?? options.applies_to),
-    ...optional("user_invocable", fields.get("user_invocable") as boolean | undefined), ...optional("proactive", fields.get("proactive") as boolean | undefined), ...optional("argument_hint", text("argument_hint")),
+    ...optional("user_invocable", fields.get("user_invocable") as boolean | undefined), ...optional("proactive", fields.get("proactive") as boolean | "habit" | undefined), ...optional("argument_hint", text("argument_hint")),
     ...optional("native_only_reason", text("native_only_reason")),
     body: skillBodyPath(skill_id),
     ...optional("resources", resources?.length ? resources.map(resource => ({ ...resource })) : undefined),

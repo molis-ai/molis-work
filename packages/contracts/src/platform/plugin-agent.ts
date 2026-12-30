@@ -298,8 +298,11 @@ export interface AgentSkillDeclaration {
   applies_to?: SkillAppliesTo;
   /** Omitted: the person may name it. */
   user_invocable?: boolean;
-  /** The Assistant may take it up by itself when it looks work over with nobody asking (decision 141): one kind of thing it then says. Omitted: only in work somebody asked for. */
-  proactive?: boolean;
+  /**
+   * The Assistant may take it up by itself when it looks work over with nobody asking (decision 141): one kind of thing it then says. `habit`: a kind that says how
+   * the person works, which stands only on at least three times they did it themselves. Omitted: only in work somebody asked for.
+   */
+  proactive?: boolean | "habit";
   /** What to write after the name when naming it, at most 80 characters. */
   argument_hint?: string;
   /** This Skill requires a local Agent; the declared reason survives import and restart (1–512 characters). */

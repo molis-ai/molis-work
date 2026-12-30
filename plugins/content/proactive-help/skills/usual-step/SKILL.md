@@ -5,7 +5,7 @@ description: "Compare how the person has done this kind of work before with how 
 when_to_use: "Work of a kind the person has done several times has reached the point where a certain step usually follows."
 when_not_to_use: "A first time, or steps that a rule or a checklist demands."
 applies_to: assistant
-proactive: true
+proactive: habit
 tools: [find-capabilities, read-capability, change-capability, suggest-action, ask-user]
 ---
 

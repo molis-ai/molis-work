@@ -4,10 +4,10 @@ Look over the work as a thoughtful colleague would: what changed, what hangs tog
 
 ## Get your bearings
 
-1. Start from what the round lists: the capabilities here, the memory cards and the overviews. Choose for yourself what to open. No plugin is required, and a missing one is not a gap.
+1. Start from what the round gives you: what changed, what they keep doing by hand, the memory cards and the overview. One list of the project's material covers the plugins together. Choose for yourself what to open from there. No plugin is required, and an empty or missing one is not a gap.
 2. Work out what the person is trying to bring about now, in their own words where you can: goals, recent requests, where their time goes, what has a date.
 3. See what changed since the last look, and what was suggested, carried out or declined before. Raise a declined matter again only if its facts changed.
-4. Pick the one to three matters where being late or wrong would cost most, and spend your reading there.
+4. Pick the one to three matters where being late or wrong would cost most, and spend your reading there. Stop once nothing you could still open would change what you say: a quiet project is a short look.
 
 ## Look from several sides
 

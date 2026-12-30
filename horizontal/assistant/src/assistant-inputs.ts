@@ -1,3 +1,4 @@
+import type { ObservationHandiwork } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
@@ -49,8 +50,13 @@ type RoundInputOutcome = "steered" | "queued";
 export type DelegationEvent =
   | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
   | CorrectionEvent | HandBackEvent;
-/** What a look the Assistant takes by itself goes by: the kinds that are on, when it last looked and what it said before, with what became of it. */
-export interface LookEvent { source: "look"; readonly looked_before: string | null; readonly room: number; readonly kinds: readonly { readonly kind: string; readonly name: string; readonly what: string }[];
+/**
+ * What a look the Assistant takes by itself goes by: the kinds that are on (`habit`: one that stands only on what the person did themselves), when it
+ * last looked and what it said before, with what became of it. `changed` and `by_hand` are the work records summed up, so that it starts from what
+ * happened here and not from every list there is; none when the records are off or say nothing.
+ */
+export interface LookEvent { source: "look"; readonly looked_before: string | null; readonly room: number; readonly kinds: readonly { readonly kind: string; readonly name: string; readonly what: string; readonly habit?: true }[];
+  readonly changed: readonly { readonly kind: string; readonly id: string; readonly at: string }[]; readonly by_hand: readonly ObservationHandiwork[];
   readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "none" }[] }
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
 export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }

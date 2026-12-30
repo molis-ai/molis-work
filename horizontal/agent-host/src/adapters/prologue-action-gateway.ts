@@ -242,7 +242,11 @@ export function prologueActionGateway(
       effectKind: "external_send", timeoutMs: Math.min(timeoutMs, execution?.timeout_ms ?? timeoutMs) } });
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
       JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))
-        .catch(async (error: unknown) => { throw await inputRefusal(feedback, error, report.view, async () => !(error instanceof ActionError && refusedFields(error)?.length)); })) ?? "null");
+        .catch(async (error: unknown) => {
+          const why = await inputRefusal(feedback, error, report.view, async () => !(error instanceof ActionError && refusedFields(error)?.length));
+          // A hand-in of the Host's own says in its words what to correct; a plugin's goes on by its code, as any owner's does.
+          throw why === error && error instanceof ActionError && error.code === "actions.input_invalid" && report.view.provider.kind === "system" ? toolFeedback(error) : why;
+        })) ?? "null");
   }
   // Dynamic tools belong to this session and every bound one reaches the model, so only the offered ones are bound.
   // Each executor still enforces its own role restrictions.

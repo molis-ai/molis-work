@@ -1,14 +1,15 @@
-import { type ActionExecutionContext, LOCAL_PERSON_ACTOR_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionExecutionContext, LOCAL_PERSON_ACTOR_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { PROACTIVE_OCCASIONS, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookEvent, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
+import { localDate, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { spaceName } from "../personal-space.js";
 import { automationOfferKey } from "../automation-recommendations.js";
+import type { HostObservation } from "../observation-host.js";
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 
 type Assistant = Pick<ReturnType<typeof assistantServiceFor>, "service" | "store" | "defaultFolder">;
@@ -24,7 +25,7 @@ function personReads({ localHost }: AssistantHttpPorts, project: LocalHostProjec
 
 /** The kinds as the person has them, in one project or for all of them. */
 const kindsFor = async (ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined, control: Control): Promise<SkillCatalogEntry[]> =>
-  (await bindLocalWebActions(ports.localHost, project, SKILLS_PERMISSIONS, control).invoke(skillActions.list, { applies_to: "assistant" })).skills.filter(skill => skill.proactive === true);
+  (await bindLocalWebActions(ports.localHost, project, SKILLS_PERMISSIONS, control).invoke(skillActions.list, { applies_to: "assistant" })).skills.filter(skill => skill.proactive !== undefined);
 
 /** What stands for the person there, each source as it reads now. The page hears of every change in the project: while what it knows of still stands (`known`), no source is read. */
 export async function readProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, control: Control, known: string | null): Promise<ProactiveStanding | { same: true }> {
@@ -119,3 +120,13 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
 /** The person opened the project's page, or came back to it. */
 export const arriveAtProject = ({ service, defaultFolder }: Assistant, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ look: boolean; hold?: string }> =>
   service.looks.arrive(project, caller, defaultFolder satisfies HoldFolder).then(answer => "hold" in answer ? { look: false, hold: answer.hold } : { look: true });
+
+/** How far back a first look asks what changed, and how far back a habit is looked for: three weeks hold a weekly thing three times. */
+const CHANGED_DAYS = 7, HABIT_DAYS = 21, CHANGED_SHOWN = 40;
+/** The work records summed up for a look: the objects that have a new version, the latest first, and what the person keeps doing by hand. */
+export async function lookedLately(layer: Pick<HostObservation["layer"], "objectTouches" | "handiwork"> | undefined, person: ActionCallContext, since: string | null): Promise<Pick<LookEvent, "changed" | "by_hand">> {
+  if (!layer) return { changed: [], by_hand: [] };
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { touches } = await layer.objectTouches(person, since ?? ago(CHANGED_DAYS), { changed: true }), latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
+  return { changed: [...latest.values()].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, CHANGED_SHOWN), by_hand: await layer.handiwork(person, ago(HABIT_DAYS), PROACTIVE_OCCASIONS, at => localDate(new Date(at), zone)) };
+}

@@ -124,7 +124,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   };
   /** Holds the one command a round that a plugin's time opened hands in with to that installation's own data (`assistant.scheduled.run`). */
   /** What the gate for looks of its own asks of the Host: until when the project holds back what runs by itself, and whether something changed there since then. */
-  proactive?: { heldUntil(projectId: string): string | null; changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null> };
+  proactive?: { heldUntil(projectId: string): string | null; changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null>;
+    lately(project: LocalHostProjectReference, since: string | null): Promise<Pick<import("./assistant-inputs.js").LookEvent, "changed" | "by_hand">> };
   scheduledReport?: Pick<import("./assistant-scheduled.js").ScheduledPorts, "reportTo" | "stillReads">;
   /** The platform memory of this Home (specs/archive/memory-system). Absent: the Assistant keeps and recalls nothing. */
   /** `editor`: the Assistant's own call context, whose edits the memory owner asks the permission service about (see memory-host `withExecution`). */

@@ -174,7 +174,7 @@ export interface SkillCatalogEntry {
   applies_to: SkillAppliesTo;
   user_invocable: boolean;
   /** The Assistant may take it up with nobody asking (`AgentSkillDeclaration.proactive`). */
-  proactive?: true;
+  proactive?: true | "habit";
   argument_hint?: string;
   /** Declared, not granted. */
   tools: string[];
@@ -564,7 +564,7 @@ export const SKILL_SCENE_BINDING_SCHEMA = object({ scene: SKILL_ENTRY_SCHEMA, sc
 
 export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   ref: SKILL_SELECTION_SCHEMA, name: text, description: text, when_to_use: text, when_not_to_use: text, applies_to: appliesTo,
-  user_invocable: { type: "boolean" }, proactive: { const: true }, argument_hint: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
+  user_invocable: { type: "boolean" }, proactive: { enum: [true, "habit"] }, argument_hint: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
   connector_categories: { type: "array", items: text }, runs_scripts: { type: "boolean" }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   pack: object({ plugin_id: text, title: text, publisher_label: text, authored_here: { const: true }, scope },
     ["plugin_id", "title", "publisher_label", "scope"]),

@@ -44,8 +44,8 @@ export const observationVersion = { type: ["string", "integer"] } as const;
 
 /** Record filters shared by observation queries and saved evaluation samples. The action supplies its own use. */
 export const OBSERVATION_QUERY_FIELDS = {
-  project_id: observationNullableToken,
-  all_projects: { type: "boolean" },
+  project_id: { ...observationNullableToken, description: "Leave out to read the project this call is in. An AI can read no other." },
+  all_projects: { type: "boolean", description: "Every project at once: the person's own view only." },
   work_ref: observationToken,
   call_id: observationToken,
   invocation_id: observationToken,
@@ -54,24 +54,32 @@ export const OBSERVATION_QUERY_FIELDS = {
   tool_call_id: observationToken,
   replay_id: observationToken,
   subject: objectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
-  fact: { type: "string", minLength: 1 },
+  fact: { type: "string", minLength: 1, description: "What kind of thing was recorded, exactly as a record names it." },
   provider_id: observationToken,
   owner_kind: { enum: ["plugin", "service", "shell"] },
   owner_id: observationToken,
-  entry: { enum: OBSERVATION_ENTRIES },
+  entry: { enum: OBSERVATION_ENTRIES, description: "Where it came from. workbench and desktop are the person's own hands; the others acted for them." },
   actor_id: observationToken,
   outcomes: { type: "array", items: { enum: OBSERVATION_OUTCOMES } },
   source_classes: { type: "array", items: { enum: OBSERVATION_SOURCE_CLASSES } },
   include_simulated: { type: "boolean" },
   kinds: { type: "array", items: { enum: OBSERVATION_RECORD_KINDS } },
-  since: { type: "string" },
-  until: { type: "string" },
+  since: { type: "string", description: "ISO 8601 instant" },
+  until: { type: "string", description: "ISO 8601 instant" },
   platform_version: observationToken,
   after_seq: { type: "integer", minimum: 0 },
   limit: { type: "integer", minimum: 1 },
   resolve_subjects: { type: "boolean" },
   newest_first: { type: "boolean" },
 } as const;
+/** What the records are read for (OCL-11): the person has a switch for each. */
+export const OBSERVATION_USE_FIELD = { enum: OBSERVATION_USES, description: "What the records are read for. An AI leaves this out: it reads for `assistant`, and lookback and statistics are the person's own views." } as const;
+
+/**
+ * One thing the person did themselves again and again in a project, by the action it was: how often, on which days, and the records that say so.
+ * Never what they did it to or what they wrote.
+ */
+export interface ObservationHandiwork { readonly action: string; readonly provider_id: string | null; readonly times: number; readonly days: readonly string[]; readonly record_ids: readonly string[] }
 
 // ── observation-holds.ts ──
 
@@ -429,7 +437,7 @@ export const observationSummaryAction = {
   action: { title: "Summarize work records", description: "Count work records by the platform's shared rules: tool attempts, action calls, model requests with known and unknown usage, and deliveries confirmed by their owner. Respect purpose settings and cross-project access boundaries.",
     kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
     input_schema: inputSchemaFor<ObservationSummaryInput>()(objectSchema({
-      use: { enum: OBSERVATION_USES },
+      use: OBSERVATION_USE_FIELD,
       ...SUMMARY_FILTERS,
       record_ids: { type: "array", minItems: 1, items: token },
       group_by: { enum: OBSERVATION_SUMMARY_GROUPS },

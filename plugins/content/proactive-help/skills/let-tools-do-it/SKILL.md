@@ -5,7 +5,7 @@ description: "Notice repeated manual work, name the occasions, and offer a ready
 when_to_use: "The person has done the same few steps by hand on several days, or keeps asking for the same thing in nearly the same words."
 when_not_to_use: "A one-off job, work that needs their judgement each time, or advertising features they have not used."
 applies_to: assistant
-proactive: true
+proactive: habit
 tools: [find-capabilities, read-capability, change-capability, suggest-action, ask-user]
 ---
 

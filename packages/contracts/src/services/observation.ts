@@ -3,11 +3,12 @@ import type { ActionCallContext, ActionDefinition } from "../platform/actions.js
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_ERROR_KIND_NAMES } from "../platform/action-errors-and-client.js";
 import type { CallPrincipal } from "../platform/permissions.js";
-import { observationHoldActions, observationSummaryAction, OBSERVATION_ENTRIES, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES, OBSERVATION_USES, observationNullableToken as nullableToken, observationToken as token, observationVersion } from "./observation-parts.js";
+import { observationHoldActions, observationSummaryAction, OBSERVATION_ENTRIES, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES, OBSERVATION_USE_FIELD, OBSERVATION_USES, observationNullableToken as nullableToken, observationToken as token, observationVersion } from "./observation-parts.js";
 
 export { OBSERVATION_ENTRIES, OBSERVATION_LIMITS, OBSERVATION_OUTCOMES, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES, OBSERVATION_USES } from "./observation-parts.js";
 export { OBSERVATION_BUSINESS_SERVICES, OBSERVATION_INTERACTION_STAGES, OBSERVATION_SUMMARY_GROUPS, OBSERVATION_SUMMARY_MAX_GROUPS, OBSERVATION_WORK_STAGES, type ObservationActionSummary, type ObservationKnownSum, type ObservationModelBilling, type ObservationModelSummary, type ObservationSkillStage, type ObservationSummary, observationSummaryAction, type ObservationSummaryGroup, type ObservationSummaryGroupBy, type ObservationSummaryInput, type ObservationSummaryTotals, type ObservationToolSummary, type ObservationWorkStage, type ObservationWorkSummary } from "./observation-parts.js";
 export type {
+  ObservationHandiwork,
   ObservationHoldListInput,
   ObservationHoldListOutput,
   ObservationHoldPutInput,
@@ -574,10 +575,10 @@ export const observationActions = {
   recordsQuery: {
     capability_id: "observation.records.query",
     operation: "query",
-    action: { title: "Search work records", description: "Query work records by work, object, time, revision or incremental cursor. Respect purpose settings and cross-project access boundaries.",
+    action: { title: "Search work records", description: "What was done in this project and when, by whom and from where. Query by work, object, entry, time, revision or incremental cursor. Respect purpose settings and cross-project access boundaries.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationQueryInput>()(objectSchema({
-        use: { enum: OBSERVATION_USES },
+        use: OBSERVATION_USE_FIELD,
         ...OBSERVATION_QUERY_FIELDS,
         record_ids: { type: "array", minItems: 1, items: token },
       }, [])),
@@ -598,7 +599,7 @@ export const observationActions = {
       input_schema: inputSchemaFor<ObservationEvidenceGetInput>()(objectSchema({
         record_id: token,
         role: token,
-        use: { enum: OBSERVATION_USES },
+        use: OBSERVATION_USE_FIELD,
       }, ["record_id"])),
       output_schema: objectSchema({
         record_id: token,
@@ -615,7 +616,7 @@ export const observationActions = {
       input_schema: inputSchemaFor<ObservationEvidenceListInput>()(objectSchema({
         record_ids: { type: "array", minItems: 1, maxItems: OBSERVATION_EVIDENCE_LIST_MAX_RECORDS, items: token },
         role: token,
-        use: { enum: OBSERVATION_USES },
+        use: OBSERVATION_USE_FIELD,
       }, ["record_ids"])),
       output_schema: objectSchema({
         records: { type: "array" },
@@ -629,7 +630,7 @@ export const observationActions = {
     action: { title: "View recording coverage", description: "Inspect collection coverage, cutoffs and gaps by entry point, plugin and background task. Distinguish inactivity from missing records.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCoverageGetInput>()(objectSchema({
-        use: { enum: OBSERVATION_USES },
+        use: OBSERVATION_USE_FIELD,
         project_id: nullableToken,
         all_projects: { type: "boolean" },
         scope_filter: { enum: OBSERVATION_COVERAGE_SCOPE_FILTERS },

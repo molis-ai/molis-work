@@ -564,7 +564,7 @@ function wireAssistantCollaborators(
   // One an earlier Host left under way did not go on, and is not made up for.
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
-    changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, settleUse: () => usage.today(),
+    changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, lately: async (project, since) => await ports.proactive?.lately(project, since) ?? { changed: [], by_hand: [] }, settleUse: () => usage.today(),
     reads: async work => (await ports.authority(work, { source: "host" })).actions?.(RUNTIME), stop: async work => { await stop(work); } });
   // Switched off, whoever changed it: what is under way ends at once.
   store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });

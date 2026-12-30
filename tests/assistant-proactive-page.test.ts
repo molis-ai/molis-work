@@ -31,14 +31,13 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
   const asked: string[] = [];
-  let found: object[] = [], handed = false;
+  let found: object[] = [], misquoted: object[] = [], hands = 0;
   const endpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const text = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array), { tools = [] } = JSON.parse(text) as { tools?: { name: string }[] };
     asked.push(text);
-    const tool = handed ? undefined : tools.find(one => one.name === "report-round");
+    const tool = hands === 2 ? undefined : tools.find(one => one.name === "report-round");
     if (!tool) return reply({ type: "text", text: "好的。" });
-    handed = true;
-    return reply({ type: "tool_use", name: tool.name, input: { suggestions: found } });
+    return reply({ type: "tool_use", name: tool.name, input: { suggestions: hands++ ? found : misquoted } });
   });
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-proactive-")));
   await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], endpoint);
@@ -57,6 +56,7 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   const page = async (title: string, markdown: string) => (await client.invoke(person, { capability_id: "pages.create" } as never, { title, markdown } as never) as { document: { id: string } }).document.id;
   const reminder = await page("志愿者提醒", "17:30 在南门集合。"), letter = await page("场地来信", "入口改到东门。");
   found = [{ kind: "reconcile-facts", words: "提醒里还写着南门，场地已改到东门", first_step: "把提醒改成东门", sources: [{ kind: "pages_document", id: reminder, quote: "在南门集合" }, { kind: "pages_document", id: letter, quote: "入口改到东门" }] }];
+  misquoted = [{ ...found[0], sources: [{ kind: "pages_document", id: reminder, quote: "在北门集合" }] }];
 
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "off" });
   assert.equal(asked.length, 0, "off, no model is asked");
@@ -64,6 +64,7 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: true });
   const [one] = await until(async () => { const now = await stands(); return now.length ? now : undefined; }, "a suggestion");
   assert.deepEqual([one!.kind.name, one!.unspoken, one!.sources.map(source => [source.title, source.quote])], ["两边对不上", true, [["志愿者提醒", "在南门集合"], ["场地来信", "入口改到东门"]]]);
+  assert.match(asked[1]!, /does not say .{0,4}在北门集合/u, "the round is told what is wrong with what it handed in, and hands in again");
   await until(async () => (await ask<ProactiveStatus>("/proactive/status")).today.tokens || undefined, "the look's use is known");
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "looked" });
   assert.deepEqual((await ask<{ items: unknown[] }>("/works")).items, [], "the look is no conversation of the person's");

@@ -7,7 +7,7 @@ import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis
 import { AssistantStore, molisWorkHostProjectReference, reportOnlyAuthority } from "@molis-ai/molis-work-app-local-host/testing";
 import type { SendIntent } from "../horizontal/assistant/dist/assistant-inputs.js";
 import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
-import { createProactiveLooks } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
+import { createProactiveLooks, type ProactiveLooksPorts } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
 import { toldNow } from "./fixtures/told-now.js";
 
 // S-task-report-read-only, for a look the Assistant takes by itself (decision 141): nobody asked for it and nobody watches it, so it reads what is
@@ -18,7 +18,7 @@ const view = (capability_id: string, operation: "query" | "command", action: obj
   action: { effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], ...action } }) as unknown as ActionView;
 const SUBJECT_READER = { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, subject_kinds: ["note"] };
 
-function bench({ records = [] as { record_id: string; entry: string; who?: string }[] } = {}) {
+function bench({ records = [] as { record_id: string; entry: string; who?: string }[], habit = false } = {}) {
   const store = new AssistantStore(new DatabaseSync(":memory:")), clock = { now: new Date("2026-12-30T01:00:00.000Z") };
   const things = new Map([["n1", "入口在南门。17:30 集合。"], ["n2", "场地今天改了：从东门进。"]]), stopped: string[] = [];
   const world = { state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined };
@@ -31,13 +31,13 @@ function bench({ records = [] as { record_id: string; entry: string; who?: strin
     return { subject: { kind: "note", id: input.subject_id }, title: input.subject_id, content, truncated: false, next_cursor: null };
   } };
   const looks = createProactiveLooks({ actorId: "person", store, gate, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => null, round: async () => { throw new Error("unreadable"); },
-    skills: async () => [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: true, state: "auto", availability: { available: true } }] as never,
-    heldUntil: () => null, changedSince: async () => true, settleUse: async () => {}, reads: async () => reads as never, stop: async work => { stopped.push(work.work_id); },
-    start: async (work, _text, _materials, _context, intent, caller) => {
+    skills: async () => [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: habit ? "habit" : true, state: "auto", availability: { available: true } }] as never,
+    heldUntil: () => null, changedSince: async () => true, lately: async () => ({ changed: [], by_hand: [] }), settleUse: async () => {}, reads: async () => reads as never, stop: (async work => { stopped.push(work.work_id); }) as ProactiveLooksPorts["stop"],
+    start: (async (work, _text, _materials, _context, intent, caller) => {
       await caller.beforeStart(); intent.handed?.(); world.intent = intent;
       store.addRound(work.work_id, { run_id: "run-1", text: "", materials: [], context: null, started_at: clock.now.toISOString(), written_by: "host", opening: { kind: "look" } } as never);
       return { work, run_id: "run-1" } as never;
-    } } as never);
+    }) as ProactiveLooksPorts["start"] } as never);
   const caller = { actor_id: "person", project_id: PROJECT, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   const arrive = async () => { const answer = await looks.arrive(project, caller, () => undefined); assert.ok("look" in answer, JSON.stringify(answer)); return store.get("person", store.list("person").find(work => work.look?.look_id === answer.look.look_id)!.work_id); };
   const handIn = async (...suggestions: object[]) => (await world.intent!.report!({ session_id: "s" })).submit({ suggestions: suggestions.map(one => ({ kind: "reconcile", words: "提醒里还写着南门", first_step: "核对提醒", sources: [], ...one })) }, new AbortController().signal);
@@ -84,6 +84,10 @@ test("S-task-report-read-only a habit needs three times the person did it by han
   await assert.rejects(b.handIn({ occasions: ["a", "a", "a"] }), refusal(/names 1 occasions/));
   for (const other of ["ai", "flow", "hers", "made-up"]) await assert.rejects(b.handIn({ occasions: ["a", "b", other] }), refusal(new RegExp(other)), other);
   assert.deepEqual(await b.handIn({ occasions: ["a", "b", "c"] }), { kept: 1, said_before: 0, no_room: 0 });
+  const only = bench({ habit: true, records: ["a", "b", "c"].map(record_id => ({ record_id, entry: "workbench" })) });
+  await only.arrive();
+  await assert.rejects(only.handIn(SOUTH), refusal(/names 0 occasions/), "a kind that stands on what the person does is not said from two documents alone");
+  assert.deepEqual(await only.handIn({ ...SOUTH, occasions: ["a", "b", "c"] }), { kept: 1, said_before: 0, no_room: 0 });
 });
 
 test("S-task-report-read-only C-09 switched off, paused or left out meanwhile, a look hands in nothing, and what stood is not shown until it is on again", async () => {

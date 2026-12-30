@@ -39,6 +39,8 @@ export interface ProactiveLooksPorts extends HostedPorts {
   /** Until when everything that runs by itself there is held back (`automatic.hold`). */
   heldUntil(projectId: string): string | null;
   changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null>;
+  /** What the work records say happened there of late, for the round to start from. */
+  lately(project: LocalHostProjectReference, since: string | null): Promise<Pick<LookEvent, "changed" | "by_hand">>;
   /** Settles the use of rounds that ended, so that a limit is held against all of it. */
   settleUse(): Promise<unknown>;
   /** The Assistant's own reads there, without a model's round behind them. None: nothing can be read now. */
@@ -48,7 +50,7 @@ export interface ProactiveLooksPorts extends HostedPorts {
 
 /** Which kind it is, whatever version of its Skill said it. */
 const kindKey = ({ install_id, skill_id }: Pick<SkillSelection, "install_id" | "skill_id">): string => JSON.stringify([install_id, skill_id]);
-const proactive = (skill: SkillCatalogEntry): boolean => skill.proactive === true && skill.state === "auto" && skill.availability.available;
+const proactive = (skill: SkillCatalogEntry): boolean => skill.proactive !== undefined && skill.state === "auto" && skill.availability.available;
 /** The kinds that are on, each under a short name of its own: two packs may call theirs the same. */
 function kindsOf(skills: readonly SkillCatalogEntry[]): ReadonlyMap<string, SkillCatalogEntry> {
   const kinds = new Map<string, SkillCatalogEntry>();
@@ -60,6 +62,7 @@ function kindsOf(skills: readonly SkillCatalogEntry[]): ReadonlyMap<string, Skil
   return kinds;
 }
 
+/** The round reads the message and corrects itself by it: the hand-in is a tool of the Host's own, whose words go on to the model. */
 const refused = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 
 /** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. */
@@ -99,7 +102,8 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
       if (!passage) wrong.push(`${said}: ${kind} ${id} does not say "${plainText(quote).slice(0, 80)}". Copy the passage word for word.`);
       else sources.push({ subject: { kind, id }, title: found.title, passage });
     }
-    if (occasions.length && occasions.length < PROACTIVE_OCCASIONS) wrong.push(`${said} names ${occasions.length} occasions. A habit needs at least ${PROACTIVE_OCCASIONS}.`);
+    const habit = kinds.get(one.kind)!.proactive === "habit";
+    if ((habit || occasions.length) && occasions.length < PROACTIVE_OCCASIONS) wrong.push(`${said} names ${occasions.length} occasions. What it says of how the person works needs at least ${PROACTIVE_OCCASIONS}: record ids of what they did themselves, as by_hand in the event lists them.`);
     const unfit = occasions.filter(id => { const record = records.get(id); return !record || !BY_HAND.has(record.entry) || record.actor.principal_kind !== "human"; });
     if (unfit.length) wrong.push(`${said}: ${unfit.join(", ")} ${unfit.length === 1 ? "is not a record" : "are not records"} of something the person did themselves.`);
     const skill = kinds.get(one.kind)!, inferred = one.inferred?.trim();
@@ -179,7 +183,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       const work = (): StoredWork => store.get(actorId, opened ?? store.list(actorId, { archived: "any" }).find(one => one.look?.look_id === look.look_id)!.work_id);
       const stands = () => { if (!preference().enabled || gate.pausedUntil() || gate.leftOut(project.project_id)) throw assistantErrors.action_revoked("Proactive help was switched off", { key: "common.error.forbidden" }); };
       const held = holdFolder(project.project_id), said = gate.suggestions<KeptSuggestion>(project.project_id, false), before = gate.latest().find(one => one.project_id === project.project_id && one.look_id !== look.look_id);
-      const event: LookEvent = { source: "look", looked_before: before?.started_at ?? null, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description })),
+      const event: LookEvent = { source: "look", looked_before: before?.started_at ?? null, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })), ...await ports.lately(project, before?.started_at ?? null),
         said_before: said.slice(-SAID_BEFORE).map(({ body, said_at, answer: came }) => ({ words: body.words, said_at, answer: came ?? "none" })) };
       try {
         const title = readWorkbenchText("workbench.assistant-proactive.look-title");

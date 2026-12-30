@@ -1,6 +1,6 @@
 {
   "revision": "a98a6a7fc26fe278c38167287ef127b85e78079e",
-  "generatedAt": "2026-12-30T10:40:29Z",
+  "generatedAt": "2026-12-30T10:46:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6815,8 +6815,8 @@
       "batch": "116",
       "title": "空闲整理、按需查原话与反馈",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

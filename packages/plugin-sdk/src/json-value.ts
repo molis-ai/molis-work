@@ -1,7 +1,7 @@
-import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { compareCodeUnits, isNonBlankText, isPositiveSafeInteger, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 
-export { compareCodeUnits, isRecord };
+export { compareCodeUnits, isNonBlankText, isPositiveSafeInteger, isRecord };
 
 export function decodeMaterialHTMLEntities(source: string): string {
   const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

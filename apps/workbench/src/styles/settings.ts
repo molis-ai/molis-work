@@ -14,11 +14,6 @@ export const SETTINGS_STYLES = `
   .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
   .settings-shell--standalone .settings-document { margin-inline: auto; }
   .settings-navigation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; background: var(--paper); display: flex; flex-direction: column; gap: 4px; }
-  .settings-nav-group { min-width: 0; display: grid; gap: 4px; }
-  .settings-nav-group + .settings-nav-group { margin-top: 24px; }
-  .settings-nav-label { min-width: 0; padding: 0 12px 4px; display: grid; gap: 4px; color: var(--faint); }
-  .settings-nav-label > span { font-size: 11px; font-weight: 400; letter-spacing: .07em; text-transform: uppercase; }
-  .settings-nav-label > small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
   .settings-navigation a { min-height: 32px; padding: 6px 10px; border-radius: var(--r-control, 8px); color: var(--ink-soft); display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 10px; text-decoration: none; }
   .settings-navigation a:hover { background: var(--nav-hover); }
   .settings-navigation a[aria-current=page] { color: var(--ink); background: var(--accent-soft); font-weight: var(--weight-control, 500); }
@@ -28,7 +23,6 @@ export const SETTINGS_STYLES = `
   .settings-navigation small { color: var(--muted); font-size: 11px; }
   .project-settings-back { min-height: var(--compact-h) !important; margin-bottom: 12px; color: var(--muted) !important; }
   .project-settings-back svg { transform: rotate(180deg); }
-  .project-settings-navigation .settings-nav-label { padding-top: 4px; }
   .settings-content { container: settings-content / inline-size; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--paper); }
   .settings-content > .project-manager { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-columns: 264px minmax(0, 1fr); caret-color: var(--ink); }
   .settings-content > .project-manager ::selection { background: color-mix(in srgb, var(--blue) 28%, transparent); color: var(--ink); }
@@ -163,9 +157,6 @@ export const SETTINGS_STYLES = `
   .settings-connector-auth code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-soft); background: var(--rail); font-family: var(--font-mono); }
   .settings-connector-field { display: grid; gap: 8px; color: var(--ink-soft); font-size: 12px; }
   .settings-connector-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .settings-connector-extra { display: grid; gap: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
-  .settings-connector-extra summary { color: var(--muted); font-size: 12px; cursor: pointer; }
-  .settings-connector-whoami { margin: 0; font-size: 13px; }
   .diagnostics-summary dt, .runtime-plan-meta dt { color: var(--muted); font-size: 11px; font-weight: var(--weight-control, 500); }
   .diagnostics-summary dd, .runtime-plan-meta dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--ink-soft); font-size: 12px; }
   .settings-footnote { max-width: 72ch; margin: 24px 0 0; color: var(--muted); font-size: 12px; }
@@ -182,7 +173,6 @@ export const SETTINGS_STYLES = `
   .inline-settings-form .inline-confirm { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
   .inline-settings-form .settings-form-error { grid-column: 1 / -1; }
   .settings-form-error { margin: 0; color: var(--red); font-size: 12px; }
-  .project-delete-section > button { justify-self: start; }
   /* The same in project settings on their own page and over the workbench (a settings cover). */
   :is(.settings-page, body.immersive-workbench) .project-delete-button:disabled { opacity: .5; cursor: not-allowed; }
   :is(.settings-page, body.immersive-workbench) .project-delete-dialog.runtime-plan-dialog { width: min(560px, calc(100vw - 28px)); height: fit-content; max-height: calc(100dvh - 28px); margin: auto; border-radius: var(--radius-surface); }
@@ -269,8 +259,6 @@ export const SETTINGS_STYLES = `
     .settings-desktop-project,
     .settings-desktop-heading{ display: none !important; }
     .settings-nav-body { display: contents; }
-    .settings-nav-group { display: contents; }
-    .settings-nav-label { display: none; }
     .settings-navigation a { min-width: max-content; min-height: 40px; grid-template-columns: 18px auto; }
     .settings-navigation small { display: none; }
     .settings-document { padding: 24px 16px 0; }

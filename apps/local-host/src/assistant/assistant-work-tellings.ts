@@ -1,5 +1,5 @@
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { liveObservation } from "../observation-live.js";
@@ -18,7 +18,7 @@ export async function announceAssistantWorkChanged(homeDirectory: string, store:
     let work;
     try { work = store.get(actorId, workId); } catch { return; }
     const id = identity(work);
-    const objects = new Map(subtasks ? [] : store.relations.forWork(id).map(row => [JSON.stringify([row.object.kind, row.object.id]), row.object]));
+    const objects = new Map(subtasks ? [] : store.relations.forWork(id).map(row => [actionSubjectKey(row.object), row.object]));
     const opened = work.delegated_by ? store.list(actorId, { archived: "any", root_taskboard_id: work.delegated_by.taskboard_id, limit: 1 })[0] : work;
     const keeper = opened?.scheduled_by !== undefined && workPartition(opened) === id.project_id ? opened.scheduled_by : undefined;
     if (!objects.size && keeper === undefined) return;

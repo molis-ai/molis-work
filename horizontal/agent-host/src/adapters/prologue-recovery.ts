@@ -7,7 +7,7 @@ import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_STOP_CATEGORIES, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -255,6 +255,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.step_subjects ? { step_subjects: attempt.step_subjects } : {}),
         ...(attempt.memories_answered ? { memories_answered: attempt.memories_answered } : {}),
         ...(attempt.pictures ? { pictures: attemptPictures(attempt.pictures) } : {}),
+        ...(attempt.checks ? { checks: settledChecks(attempt.checks) } : {}),
         ...(attempt.switched_to ? { switched_to: attempt.switched_to } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
@@ -327,6 +328,7 @@ type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["mat
   file_numbers?: number[];
   /** Run-local ordinals for `file-change` tool-calls in event order, paired with `file_numbers` when export redaction collides paths. */
   write_file_numbers?: number[];
+  checks?: AgentRoundChecks;
   /** Per-call outcomes only. A saved copy never carries the local decision, effect handle or authority to act. */
   settled_steps?: readonly SettledStep[];
   /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
@@ -382,8 +384,15 @@ async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["atte
     materials: chosen.map(({ material_id, title }) => ({ material_id, ...(title ? { title: redactText(title) } : {}) })),
     ...(frozen.action_gateway || frozen.action_tools?.length ? { acts: true as const } : {}),
     ...(stop_intent ? { stop_intent } : {}), ...(stop_reason ? { stop_reason: redactText(stop_reason) } : {}), ...(stop_category ? { stop_category } : {}),
-    ...(Object.keys(refused).length ? { failures: refused } : {}), ...(Object.keys(ends).length ? { ends } : {}), ...(capability_words ? { capability_words: words } : {}), ...(timing ? { timing } : {}) };
+    ...(Object.keys(refused).length ? { failures: refused } : {}), ...(Object.keys(ends).length ? { ends } : {}), ...(capability_words ? { capability_words: words } : {}), ...(timing ? { timing } : {}), ...(attempt.checks ? { checks: checksToTake(attempt.checks) } : {}) };
 }
+
+/** A check still running when the Host stopped has no result, and will have none. */
+const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
+/** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02). */
+const checksToTake = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...settledChecks(checks), runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}) })) });
+const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) && checks.runs.every(run => text(run?.run_id) && text(run.check_id) && text(run.display_name) && text(run.at) && AGENT_CHECK_MOMENTS.includes(run.when)
+  && AGENT_CHECK_STATES.includes(run.state) && optional(run.reason, (reason: AgentCheckReason) => AGENT_CHECK_REASONS.includes(reason)) && Array.isArray(run.files) && run.files.every(text) && optional(run.exit_code, Number.isInteger));
 
 const optional = (value: unknown, holds: (value: never) => boolean) => value === undefined || holds(value as never), text = (value: unknown): value is string => typeof value === "string";
 /** A record of entries by call id, each as `holds` says. */
@@ -400,6 +409,7 @@ const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
     && optional(round.file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
     && optional(round.write_file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
     && optional(round.settled_steps, isSettledSteps)
+    && optional(round.checks, isRoundChecks)
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
     && optional(round.capability_words, entries((one: AgentCapabilityWords | null) => text(one?.title) && text(one.provider?.title)))
@@ -415,16 +425,6 @@ export function readSavedAgentHistory(json:string):SavedHistory {
    if(!isSavedRoundRecord(run.round))throw agentErrors.history_invalid("History lacks the original round record", { key: "common.error.invalid" });}
   if(JSON.stringify(value)!==json)throw agentErrors.history_invalid("Noncanonical history export", { key: "common.error.invalid" });return value;
  }catch {throw agentErrors.history_invalid("Corrupt or unsupported history export", { key: "workbench.prologue.error.history-damaged" });}
-}
-
-/** The check after a write is a command of its own, by the write's call id. */
-const AFTER_WRITE = ":diagnostics";
-function savedWriteChecks(events: readonly ModelEvent[], ends: Record<string, CommandEnd> = {}): AgentSavedHistoryRun["write_checks"] {
-  const ids = new Set(events.flatMap(event => event.type === "command-receipt" && event.callId.endsWith(AFTER_WRITE) ? [event.callId] : []));
-  return [...ids].map(id => {
-    const call_id = id.slice(0, -AFTER_WRITE.length), end = Object.hasOwn(ends, id) ? ends[id] : undefined;
-    return end === undefined ? { call_id, unreadable: true as const } : { call_id, exit_code: typeof end === "number" ? end : null, timed_out: end === "timed-out", cancelled: end === "cancelled" };
-  });
 }
 
 /** What was said during the round. The prompts it opened with are said by its record; another session's report has a sender only a live record can check. */
@@ -456,7 +456,7 @@ export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
     }
     if (failures) applyToolFailures(state.activity, failures);
     for (const item of [...state.activity]) if (item.activity_kind === "command" && item.state === "completed" && ends && Object.hasOwn(ends, item.call_id)) replaceActivity(state.activity, item, { command_end: ends[item.call_id] });
-    return { ref, phase, started_at, ended_at: endedAt, requested: request !== undefined, materials, write_checks: savedWriteChecks(events, ends), turns: state.turns, activity: state.activity,
+    return { ref, phase, started_at, ended_at: endedAt, requested: request !== undefined, materials, ...(state.checks ? { checks: state.checks } : {}), turns: state.turns, activity: state.activity,
       ...(state.error_code ? { error_code: state.error_code } : {}), ...(state.stop_reason ? { stop_reason: state.stop_reason } : {}), ...(state.stop_category ? { stop_category: state.stop_category } : {}),
       ...(state.model_failure ? { model_failure: state.model_failure } : {}), ...turnChangeFacts(state) };
   }) };

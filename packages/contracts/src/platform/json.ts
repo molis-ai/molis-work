@@ -26,6 +26,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Do not trim the caller's value. Whitespace counts only when deciding whether it is blank. */
+export function isNonBlankText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
 /** Raw UTF-16 code unit order, the same on every host whatever its language. Anything that ends up in a digest, a
  * signature or a stored comparison sorts with this; `localeCompare` is only for what a person reads. The SDK re-exports it. */
 export function compareCodeUnits(left: string, right: string): number {

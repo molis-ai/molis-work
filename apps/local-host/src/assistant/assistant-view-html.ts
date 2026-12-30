@@ -12,7 +12,7 @@ import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardO
 import { assistantReviewDisplay, shownInQueue } from "@molis-ai/molis-work-service-assistant";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { isIrreversible, validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, isIrreversible, validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -392,8 +392,8 @@ function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Ne
   // Stuck, it has just been told to say more or try another way: not the same words again. Nor where something of it turned out to be done: they would do that twice.
   if (last?.phase === "failed") return last.stuck || last.activity.some(item => item.settled === "completed") ? [] : [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
   if (last?.phase !== "completed") return [];
-  const made = new Set(last.made?.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
-  return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(JSON.stringify([object.subject.kind, object.subject.id]))).slice(0, OUTCOME_STEPS)
+  const made = new Set(last.made?.map(item => actionSubjectKey(item.subject)));
+  return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(actionSubjectKey(object.subject))).slice(0, OUTCOME_STEPS)
     .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.works-client.work-result"),
       ...(index ? { primary: false } : {}) }));
 }

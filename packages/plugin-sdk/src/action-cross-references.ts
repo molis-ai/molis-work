@@ -1,5 +1,6 @@
-import { canonicalJsonText, isRecord } from "./json-value.js";
-import { isId, isOutputPath, isText } from "./action-declarations.js";
+import { isActionId as isId } from "@molis-ai/molis-work-contracts/platform/actions";
+import { canonicalJsonText, isNonBlankText as isText, isRecord } from "./json-value.js";
+import { isOutputPath } from "./action-declarations.js";
 import { readerKinds } from "./source-declarations.js";
 import { workExecutorSetProblems } from "./service-declarations.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";

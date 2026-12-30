@@ -326,20 +326,20 @@ test("a conversation that only waits for an answer does not hold the folder it c
   await assert.rejects(idle(), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy" });
 });
 
-test("the Assistant has no command of its own; a check the person set to run after writes in that folder asks them first, there too", { timeout: 90_000 }, async t => {
+test("the Assistant has no command of its own; a check the person has on for that folder asks them first, there too, and what it finds goes back to it", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, { system } = await owner(home);
   const [own] = (await home.web.get<ProjectDirectories>(api + "/project-settings/directories")).directories;
-  await home.web.post(api + "/project-settings/write-checkers", { workspace_id: own!.workspace_id, expected_version: 0,
-    checkers: [{ checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"] }] });
-  const model = await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "write", input: { path: "seats.js", text: "const seats = 48;\n" } } : "Done.", home.withCatalog);
+  await home.web.post(`${api}/agent/checks?workspace=${own!.workspace_id}`, { save: { display_name: "Seats", when: "after-changes", pace: "batch", command: "grep -q 48 seats.js || { echo 'still 40 seats' >&2; exit 1; }", files: [".js"] }, shared: false });
+  const model = await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "write", input: { path: "seats.js", text: "const seats = 40;\n" } } : "Done.", home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the script", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
-  const seen = new Set<string>(), next = () => untilSetup(async () => {
-    const view = await home.web.get<AssistantWorkView>(path);
-    assert.notEqual(view.work.state, "completed", `ended without asking: ${JSON.stringify([view.rounds, model.requests.map(request => request.messages)]).slice(-3000)}`);
-    return view.reviews.find(review => !seen.has(review.review_id));
-  }, "a change to approve");
-  const approve = async () => { const review = await next(), kind = system.agentHost.reviews.get(review.review_id)?.document.kind; seen.add(review.review_id); await home.web.post(`${path}/reviews/${review.review_id}`, { decision: "approve", version: review.version }); return kind; };
-  assert.deepEqual([await approve(), await approve()], ["text-edit", "command"]);
-  assert.equal((model.requests[0]!.tools as { name: string }[]).some(tool => tool.name === "run-command"), false);
+  const seen = new Set<string>(), approve = async () => {
+    const review = await untilSetup(async () => (await home.web.get<AssistantWorkView>(path)).reviews.find(one => !seen.has(one.review_id)), "a change to approve"), { document } = system.agentHost.reviews.get(review.review_id)!;
+    seen.add(review.review_id);
+    await home.web.post(`${path}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
+    return document.kind === "command" ? [document.kind, document.check?.display_name] : [document.kind];
+  };
+  assert.deepEqual([await approve(), await approve()], [["text-edit"], ["command", "Seats"]]);
   await settledAt(home, path)(1, "completed");
+  assert.equal((model.requests[0]!.tools as { name: string }[]).some(tool => tool.name === "run-command"), false);
+  assert.match(JSON.stringify(model.requests.at(-1)!.messages), /still 40 seats/, "what did not pass went back to it");
 });

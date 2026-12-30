@@ -19,6 +19,7 @@ import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
 import { roundGiven, turnNode } from "./run-turn.js";
 import { roundPictures } from "./run-pictures.js";
 import { planProposalCard } from "../plans.js";
+import { sendBeside } from "./composer-mount.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
 export function leaveSession(page: Page, flush = true) {
@@ -118,12 +119,14 @@ export async function openCodingItem(page: Page, itemId: string) {
   s.changeItem = "";
   const prefix = "/artifacts/versions/";
   if (!itemId.startsWith(prefix)) {
-    await select(page, itemId);
-    if (ticket === s.itemTicket) {
+    // Switching sessions closes the old readers in load. On the same tab, close them before
+    // waiting too: the person can already be looking at a new change when the read finishes.
+    if (itemId === s.current) {
       closeReport(page);
       changeReview.close();
-      sayName(page, itemId);
     }
+    await select(page, itemId);
+    if (ticket === s.itemTicket) sayName(page, itemId);
     return;
   }
   const uuid = itemId.slice(prefix.length);
@@ -202,6 +205,7 @@ export function renderRuns(page: Page, runs: readonly RunView[], all: readonly R
   holdPlace(page, () => {
     welcome(page, all, placeOpening(page, all));
     for (const run of runs) drawRun(page, blockOf(page, run, all), run, all);
+    page.refs.refreshFileChecks(runs);
     renderCommandRows(page, all);
     renderNextSteps(page, all);
     renderOutcomes(page, all);
@@ -349,6 +353,28 @@ function placePictures(page: Page, block: HTMLElement, run: RunView, ordered: HT
   ordered.splice(said ? ordered.indexOf(said) + 1 : ordered.length, 0, row);
 }
 
+/**
+ * What the folder's checks wait to be told after the newest round: whether to run the repository's, or how to go on past a step one of them held
+ * back. The platform draws the card and turns them on or off (S-42); the page says which round, and goes on from what was decided.
+ */
+function placeChecks(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], end: HTMLElement) {
+  const { s } = page, over = isTerminalOrReconcilingAgentPhase(run.phase), last = run.checks?.runs.filter(one => one.when === "before-step").at(-1);
+  let place = block.querySelector<HTMLElement>(":scope > [data-coding-checks]");
+  if (run !== all.at(-1) || !over || !s.runtimeSessionId || !run.checks?.unseen && last?.state !== "not-run" || s.checksAnswered === run.ref.run_id) { place?.remove(); return; }
+  if (place) { if (place.nextElementSibling !== end) block.insertBefore(place, end); return; }
+  place = el("div", "", "coding-checks-place");
+  place.dataset.codingChecks = "";
+  block.insertBefore(place, end);
+  const held = place, id = s.current;
+  void page.host.checksCard(held, { session_id: s.runtimeSessionId, run_id: run.ref.run_id }, { ...(s.viewSignal ? { signal: s.viewSignal } : {}) }).then(async ({ status: decided }) => {
+    held.remove();
+    if (s.current !== id) return;
+    s.checksAnswered = run.ref.run_id;
+    if (decided === "on") await readCurrent(page);
+    else if (decided === "go-on") await sendBeside(page, id, uiText.text("coding.checks.go-on-prompt"), () => undefined);
+  }).catch(error => { held.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
+}
+
 /** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, roundView } = page.refs, last = run === all.at(-1), over = isTerminalOrReconcilingAgentPhase(run.phase);
@@ -371,6 +397,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   // Its place is the block's end, whatever stands there: a review card with the focus in it is never moved for it.
   if (block.lastElementChild !== now) block.append(now);
   placeReview(page, block, run, all, now);
+  placeChecks(page, block, run, all, now);
   // Its files are known; how many lines they gained and lost is read once, and the round drawn again with it.
   if (last) readChangeTally(page, run, () => { drawRounds(page, page.s.allRuns.filter(one => one.ref.run_id === run.ref.run_id)); renderChanged(page); });
 }

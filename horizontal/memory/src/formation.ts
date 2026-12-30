@@ -109,7 +109,7 @@ interface LearningPortion { own: AgentMemorySourceSnapshot[]; earlier: AgentMemo
 
 /**
  * All the person said in a round, however much: whole messages in order, as many at a time as one request takes, and one longer than that
- * alone. Beside each go the nearest messages before it that there is still room for.
+ * alone. Beside each go the messages before it that there is still room for, the nearest first.
  */
 export function learningPortions(own: readonly AgentMemorySourceSnapshot[], earlier: readonly AgentMemorySourceSnapshot[] = []): LearningPortion[] {
   const portions: LearningPortion[] = [{ own: [], earlier: [] }];
@@ -118,12 +118,11 @@ export function learningPortions(own: readonly AgentMemorySourceSnapshot[], earl
     if (one.text.length > left && portions.at(-1)!.own.length) { portions.push({ own: [], earlier: [] }); left = PORTION_CHARS; }
     portions.at(-1)!.own.push(one); left -= one.text.length;
   }
-  const said = [...earlier, ...own];
-  let before = earlier.length;
+  const before = [...earlier];
   for (const portion of portions) {
-    let room = PORTION_CHARS - portion.own.reduce((sum, one) => sum + one.text.length, 0), from = before;
-    while (from > 0 && said[from - 1]!.text.length <= room) room -= said[--from]!.text.length;
-    portion.earlier = said.slice(from, before); before += portion.own.length;
+    let room = PORTION_CHARS - portion.own.reduce((sum, one) => sum + one.text.length, 0);
+    portion.earlier = [...before].reverse().filter(one => { const fits = one.text.length <= room; if (fits) room -= one.text.length; return fits; }).reverse();
+    before.push(...portion.own);
   }
   return portions;
 }
@@ -234,15 +233,18 @@ export function createMemoryLearning(ports: LearningPorts) {
   const skipped = async (caller: MemoryCaller): Promise<MemoryLearningResult> => ({ learned: [], formation: await ports.backend.withCaller(caller).candidates.form({
     operation_id: caller.operation_id!, trigger: "none", ...optSignal(caller.signal) }) });
 
-  /** One request to the model. `key` names it within the task, so that a retry finds what it already formed; `oneOf`: one of several, not asked again once it is done. */
-  const learnPortion = async (caller: MemoryCaller, portion: LearningPortion, key: string, oneOf: boolean): Promise<MemoryLearningResult> => {
+  /**
+   * One request to the model. `key` names it within the task, so that a retry finds what it already formed. `oneOf`: one of several, not asked
+   * again once it is done. `overtaken`: what the person said after it is learned already, so what comes of it now waits for them.
+   */
+  const learnPortion = async (caller: MemoryCaller, portion: LearningPortion, key: string, { oneOf, overtaken }: { oneOf: boolean; overtaken: boolean }): Promise<MemoryLearningResult> => {
     const known = ports.operations.find(caller, key);
     if (known?.phase === "committed") return { learned: [], formation: { operation_id: known.operation_id, outcome: "completed", items: [], extraction: { calls: 0 } } };
     const backend = ports.backend.withCaller(caller), originals = portion.own, refs = originals.map(({ event_id, version }) => ({ event_id, version }));
     const snap = await snapshot(caller), mark = ports.operations.begin(caller, key, { kind: "form" });
     const slots = formationSlots(caller, snap, mark.at);
     if (!slots.length) return skipped(caller);
-    const changed = { context: false }, notes = new Map<string, AgentMemoryDraftNote>();
+    const changed = { context: overtaken }, notes = new Map<string, AgentMemoryDraftNote>();
     const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: refs,
       slots, context: formationContext(caller, snap, places(caller, snap), earlierWords(caller, portion.earlier), !!known), noted: (slot, note) => { notes.set(slot, note); }, validate_context: answered => validateContext(caller, snap, changed, answered === true),
       ...optSignal(caller.signal) });
@@ -334,10 +336,10 @@ export function createMemoryLearning(ports: LearningPorts) {
       const originals = personOriginals(caller.actor_id, input.sources ?? []);
       await ports.bindFormationSources?.(originals.map(({ event_id, version }) => ({ event_id, version })));
       // In turn: what one request kept is there for the next, which may correct it. One that fails does not cost the others.
-      const results: MemoryLearningResult[] = [], portions = learningPortions(originals, input.earlier);
+      const results: MemoryLearningResult[] = [], portions = learningPortions(originals, earlierWords(caller, input.earlier ?? [])), keys = portions.map((_, nth) => nth ? `form-${nth}` : "form");
       for (const [nth, portion] of portions.entries()) {
-        results.push(await learnPortion(caller, portion, nth ? `form:${nth}` : "form", portions.length > 1));
-        if (caller.signal?.aborted) break;
+        caller.signal?.throwIfAborted();
+        results.push(await learnPortion(caller, portion, keys[nth]!, { oneOf: portions.length > 1, overtaken: keys.slice(nth + 1).some(key => ports.operations.find(caller, key)?.phase === "committed") }));
       }
       return together(results);
     },

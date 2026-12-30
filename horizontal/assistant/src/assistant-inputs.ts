@@ -121,14 +121,14 @@ export function memorySourceIdentity(source: AssistantMemorySourceRef): string {
   return JSON.stringify(source.original ? ["original", source.original.session_id, source.original.input_id, source.original.version] : ["input", source.input_id, source.version]);
 }
 
-/** Only Runtime-owned originals and non-withdrawn personal supplements qualify, never an App display row or a prepared task. */
+/** Only Runtime-owned originals and the personal supplements the model was given qualify, never an App display row or a prepared task. */
 export function typedMemorySources(views: readonly AgentRunView[]): AssistantMemorySource[] {
   const seen = new Set<string>(), sources: AssistantMemorySource[] = [];
   for (const view of views) {
     const original = view.original_input;
     const eligible: AssistantMemorySource[] = [
       ...(original?.written_by === "person" ? [{ run_id: view.ref.run_id, input_id: null, version: "1" as const, original: original.ref, text: original.text }] : []),
-      ...view.turns.filter(turn => turn.steer && personalInputText(turn.text, turn.steer) !== undefined && turn.steer.state !== "withdrawn")
+      ...view.turns.filter(turn => turn.steer && ["applied", "read"].includes(turn.steer.state) && personalInputText(turn.text, turn.steer) !== undefined)
         .map(turn => ({ run_id: view.ref.run_id, input_id: turn.steer!.id, version: "1" as const, text: personalInputText(turn.text, turn.steer!)! })),
     ];
     for (const source of eligible) {
@@ -142,9 +142,17 @@ export function typedMemorySources(views: readonly AgentRunView[]): AssistantMem
 /** How many messages of earlier rounds go beside a round's own, to say what it is about. */
 const EARLIER_MESSAGES = 5;
 
-/** All the person said in this round, however much, after the last of what they said before it; nothing for a round they said nothing in. */
+/** A round, and before it the completed ones it goes on from: the person spoke once and the platform took it up again, as after a wait. */
+export function roundsGoneOn(runId: string, view: (runId: string) => AgentRunView | undefined): string[] {
+  const rounds: string[] = [];
+  for (let at = view(runId); at?.phase === "completed" && !rounds.includes(at.ref.run_id); at = at.frozen.continued_from && view(at.frozen.continued_from.run_id)) rounds.push(at.ref.run_id);
+  return rounds;
+}
+
+/** All the person said in this round and those it goes on from, however much, after the last of what they said before; nothing where they said nothing. */
 export function memoryLearningSources(views: readonly AgentRunView[], runId: string): { said: string[]; sources: AssistantMemorySourceRef[] } {
-  const typed = typedMemorySources(views.filter(view => view.phase === "completed")), own = typed.filter(source => source.run_id === runId);
+  const rounds = roundsGoneOn(runId, id => views.find(view => view.ref.run_id === id));
+  const typed = typedMemorySources(views.filter(view => view.phase === "completed")), own = typed.filter(source => rounds.includes(source.run_id));
   const sources = own.length ? [...typed.slice(0, typed.indexOf(own[0]!)).slice(-EARLIER_MESSAGES), ...own] : [];
   return { said: sources.map(source => source.text), sources: sources.map(({ text: _text, ...ref }) => ref) };
 }

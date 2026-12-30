@@ -20,7 +20,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { sessionGone, PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
-import { typedMemorySources, memorySourceIdentity } from "./assistant-inputs.js";
+import { typedMemorySources, memorySourceIdentity, roundsGoneOn } from "./assistant-inputs.js";
 
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput">; delegations: Pick<AssistantDelegations, "parentOf"> };
@@ -562,7 +562,11 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
     }
     if (new Set(refs.map(identity)).size !== refs.length) return null;
-    // Each message is drawn on once, in the round that brought it; the ones before it only say what it is about.
+    // Each message is drawn on once: with the round that brought it or, when the platform went on from that one before it was learned, with the
+    // one that ended it. The ones before only say what it is about.
+    for (let at = originalRun.frozen.continued_from; at && !views.has(at.run_id); at = views.get(at.run_id)?.frozen.continued_from) if (!await readRun(at.run_id)) break;
+    const learned = (id: string) => id !== trigger.run_id && !!adapter.schedule?.find(`memory-learn:${workId}:${id}`);
+    const gone = roundsGoneOn(trigger.run_id, id => learned(id) ? undefined : views.get(id));
     const said: string[] = [], snapshots: AgentMemorySourceSnapshot[] = [], earlier: AgentMemorySourceSnapshot[] = [];
     for (const ref of refs) {
       const run = await readRun(ref.run_id);
@@ -572,7 +576,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       const event = memoryInputSource({ actor_id: actor, session_id: task.session_id, kind: ref.original ? "original" : "supplement", input_id: ref.original?.input_id ?? ref.input_id! });
       const snapshot = memoryInputSnapshots(actor, [run]).find(item => item.event_id === event.event_id);
       if (!snapshot) return null;
-      if (ref.run_id !== trigger.run_id) { earlier.push(snapshot); continue; }
+      if (!gone.includes(ref.run_id)) { earlier.push(snapshot); continue; }
       said.push(source.text); snapshots.push(snapshot);
     }
     if (!snapshots.length) return null;

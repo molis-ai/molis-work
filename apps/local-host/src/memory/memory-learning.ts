@@ -105,17 +105,15 @@ export function formationSourceBinding(adapter: AgentRuntimeAdapter, caller: Mem
       for (const id of added) observed.add(id);
     }
     const nextOwned: MemoryLearningOwnedSource[] = [], nextAssistant: Array<{ session_id: string; project_id: string | null }> = [];
-    for (const [position, ref] of refs.entries()) {
-      const identity = identities[position]!;
-      const canonical = await lifecycle.read({ session_id: identity.session_id, runtime_id: adapter.descriptor.runtime_id });
+    for (const session_id of new Set(identities.map(identity => identity!.session_id))) {
+      const canonical = await lifecycle.read({ session_id, runtime_id: adapter.descriptor.runtime_id });
       assert_current();
       if (canonical.view.state !== "active") throw memoryErrors.forbidden("Memory source session is archived", { key: "workbench.memory.error.session-archived" });
-      const session = await adapter.readSessionStatus?.({ session_id: identity.session_id, runtime_id: adapter.descriptor.runtime_id });
+      const session = await adapter.readSessionStatus?.({ session_id, runtime_id: adapter.descriptor.runtime_id });
       if (!session || !isDeepStrictEqual(session.owner, canonical.owner) || session.owner.actor_id !== caller.actor_id || session.status.recovery) throw memoryErrors.forbidden("Cannot verify the formation session owner", { key: "common.error.forbidden" });
-      if (session.owner.plugin_id === ASSISTANT_PLUGIN_ID) nextAssistant.push({ session_id: identity.session_id,
-        project_id: session.owner.project_id });
+      if (session.owner.plugin_id === ASSISTANT_PLUGIN_ID) nextAssistant.push({ session_id, project_id: session.owner.project_id });
       else if (session.owner.plugin_id && session.owner.plugin_id === caller.plugin_id && session.owner.project_id === caller.project_id)
-        nextOwned.push(Object.freeze({ ...ref, session_id: identity.session_id }));
+        nextOwned.push(...refs.filter((_, position) => identities[position]!.session_id === session_id).map(ref => Object.freeze({ ...ref, session_id })));
       else throw memoryErrors.forbidden("Formation source does not belong to the current owner", { key: "common.error.forbidden" });
     }
     owned = Object.freeze([...owned, ...nextOwned.filter(next => !owned.some(old => old.event_id === next.event_id && old.version === next.version && old.session_id === next.session_id))]);

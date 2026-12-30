@@ -207,9 +207,10 @@ function memoryBackgroundWork(input: {
       // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
       await refreshProjects();
       if (task.payload.source_kind === "plugin-run") {
-        await pluginLearning.run(task);
-        // It is learned by now: a page that could not be told does not have it done again.
-        for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); }
+        // Told however it ended, since one part of a long round can be kept where another failed: a page only reads again. It is learned by now, and
+        // a page that could not be told does not have it done again.
+        try { await pluginLearning.run(task); }
+        finally { for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); } }
         return;
       }
       const outcome = await learnFromQueuedWork(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
@@ -217,9 +218,10 @@ function memoryBackgroundWork(input: {
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),
         ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
       logMemoryLearning(outcome);
-      const tell = told.get(task.key); told.delete(task.key);
-      if (outcome.learned.length) tell?.();
+      if (outcome.learned.length) told.get(task.key)?.();
+      told.delete(task.key);
     } catch (error) {
+      told.get(task.key)?.();
       // A failure can follow an earlier completed proposal; the same queue key remains the retry identity.
       hostLog.warn("memory", "learning_failed", error);
       throw error;

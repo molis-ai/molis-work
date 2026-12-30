@@ -15,6 +15,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
 import { formationSourceBinding, learnFromQueuedWork, learnFromWork } from "../apps/local-host/dist/memory/memory-learning.js";
+import { memoryLearningSources } from "../horizontal/assistant/dist/assistant-inputs.js";
 import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -215,27 +216,28 @@ test("however much the person said in one round, all of it is learned: whole mes
   });
   const before = sources.add("before", "这周的周报"), outcome = await learnFromWork(service, { caller: { ...inWork("long", "周报"), operation_id: "long" }, said, sources: said.map((text, index) => sources.add(`long:${index}`, text)), earlier: [before] });
   assert.deepEqual(asked.map(one => one.own), [[first, ...many], [article], [last]], "every message once, whole and in order");
-  assert.deepEqual(asked.map(one => one.earlier), [[before.text], [], []], "what came before goes along while there is room for it, nearest first");
+  assert.deepEqual(asked.map(one => one.earlier), [[before.text], [], [before.text, first, ...many]], "what came before goes along where there is room for it: a long one is left out, not what is around it");
   assert.deepEqual(outcome.learned.map(item => [item.text, item.outcome]), [[first, "written"], [last, "written"]]);
   assert.deepEqual([outcome.formation?.outcome, outcome.formation?.extraction.calls], ["completed", 3]);
 });
 
-test("one request of a long round that fails does not cost the others, and the retry asks only for what is missing", { timeout: 60_000 }, async t => {
+test("one request of a long round that fails does not cost the others; the retry asks only for what is missing, and does not put an older wish over a newer one by itself", { timeout: 60_000 }, async t => {
   const { service, sources, model, setGeneration } = await memoryHome(t), asked: number[] = [];
-  const wish = "以后周报都用表格", article = "材料正文。".repeat(8_000), said = [article, wish];
+  const older = "以后周报都写成要点", wish = "还是算了，以后周报都用表格", article = `${older}。${"材料正文。".repeat(8_000)}`, said = [article, wish];
   let refuses = true;
   setGeneration(async (prompt, options) => {
     const own = parseFencedMaterials<{ sources: Array<{ text: string }> }>(prompt).sources.map(one => one.text);
     asked.push(said.indexOf(own[0]!));
     if (own.includes(article) && refuses) throw new Error("The model does not take this much");
-    model.set(own.includes(wish) ? [{ kind: "convention", text: wish, basis: "explicit", quote: wish }] : []);
+    model.set([own.includes(wish) ? { kind: "convention", text: wish, basis: "explicit", quote: wish } : { kind: "convention", text: older, basis: "explicit", quote: older, supersedes: "it", replaces_text: wish }]);
     return model.generate(prompt, options);
   });
   const round = { caller: { ...inWork("long", "周报"), operation_id: "long" }, said, sources: said.map((text, index) => sources.add(`long:${index}`, text)) };
   const outcome = await learnFromWork(service, round);
   assert.deepEqual([outcome.formation?.outcome, outcome.learned.map(item => item.outcome)], ["failed", ["written"]], "not complete, and what could be learned is");
   refuses = false;
-  assert.equal((await learnFromWork(service, round)).formation?.outcome, "completed");
+  const again = await learnFromWork(service, round);
+  assert.deepEqual([again.formation?.outcome, again.learned.map(item => item.outcome)], ["completed", ["candidate"]], "the person is asked");
   assert.deepEqual(asked, [0, 1, 0]);
   assert.deepEqual((await service.list(person)).items.map(item => item.text), [wish]);
 });
@@ -476,6 +478,39 @@ test("a later round of the same conversation hands over only what is new in it, 
   const data = parseFencedMaterials<{ sources: Array<{ text: string }>; earlier: Array<{ text: string }> }>(fixture.prompts.at(-1)!);
   assert.deepEqual([data.sources.map(one => one.text), data.earlier.map(one => one.text)], [[text], ["标题改短一点"]]);
   assert.deepEqual(fixture.notes().map(note => note.source_refs?.length), [1]);
+});
+
+test("everything added while a round runs is learned from the queue, however many; one it ended without reading is not, and does not cost the others", { timeout: 90_000 }, async t => {
+  const fixture = await queuedLearning(t), gate = Promise.withResolvers<void>(); fixture.holdRound(gate.promise);
+  const wish = "以后周报都把风险放最前面", first = await fixture.start(wish); await fixture.asked.promise;
+  const added = Array.from({ length: 40 }, (_, index) => `第${index + 1}处按批注改`);
+  for (const [index, text] of added.entries()) await fixture.adapter.inputs!.send(first.ref, { text, key: `added.${index}` });
+  gate.resolve(); await fixture.ended(first.ref);
+  const view = await fixture.adapter.read(first.ref), last = view.turns.findLast(turn => turn.steer)!;
+  const unread = { ...last, text: "刚好没赶上", steer: { ...last.steer!, id: "late", state: "unread" as const } };
+  const handed = memoryLearningSources([{ ...view, turns: [...view.turns, unread] }], first.ref.run_id);
+  assert.deepEqual(handed.said, [wish, ...added]);
+  fixture.attach(); await fixture.enqueue({ ...first.task, payload: { ...first.task.payload, sources: handed.sources } });
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual(parseFencedMaterials<{ sources: Array<{ text: string }> }>(fixture.prompts.at(-1)!).sources.map(one => one.text), handed.said);
+});
+
+test("a round the platform took up again after a wait is learned with what the person said to begin it, unless that was learned already", { timeout: 60_000 }, async t => {
+  for (const before of [false, true]) {
+    const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref); fixture.attach();
+    if (before) { await fixture.enqueue(first.task); await fixture.settled(first.task.key); }
+    const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
+    const { session } = await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id });
+    const next = await fixture.adapter.start({ ...owner, session, task: "等到了，接着做", role_id: "assistant", continued_from: first.ref,
+      role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [], memory: (await fixture.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, {})) ?? undefined } });
+    fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text: "等到了，接着做", written_by: "page", materials: [], context: null, started_at: new Date().toISOString() });
+    await fixture.ended(next.ref);
+    const handed = memoryLearningSources([await fixture.adapter.read(first.ref), await fixture.adapter.read(next.ref)], next.ref.run_id);
+    assert.deepEqual(handed.said, ["以后周报都把风险放最前面"]);
+    const task = { key: `memory-learn:${first.work.work_id}:${next.ref.run_id}`, session_id: first.ref.session_id, payload: { ...first.task.payload, run_id: next.ref.run_id, sources: handed.sources } };
+    await fixture.enqueue(task); assert.equal((await fixture.settled(task.key)).state, "done", JSON.stringify(fixture.failures));
+    assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1], before ? "it was drawn on with its own round" : "it is drawn on now");
+  }
 });
 
 /** The person's next message in the same conversation, and the round it brings. */

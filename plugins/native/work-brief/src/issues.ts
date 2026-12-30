@@ -171,13 +171,15 @@ export class IssueWriter {
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };
       try {
         const { work_id } = await this.ports.invokeOwn(assistantScheduledActions.run, input, authority);
-        // Watched before it is written down, so that an end that comes at once is heard of too.
+        // Watched before it is written down, so that an end that comes meanwhile is heard of too.
         this.ports.due.watch(endKey(run.run_id), { subject: { plugin_uuid: WORK_BRIEF_PLUGIN_ID, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, quiet_ms: 500 });
         if (!await this.ports.write(store => store.issues.opened(run.run_id, work_id), { before: () => authority.beforeEffect() })) {
           this.ports.due.cancel(endKey(run.run_id));
           await this.#letGo(work_id, authority);
           return run;
         }
+        // One that was over before it was waited for will not say so again. Where that cannot be told now, its end is still waited for.
+        await this.settle({ ...run, work_id }, authority).catch(() => undefined);
       } catch (error) {
         authority.signal.throwIfAborted();
         authority.assertCurrent();

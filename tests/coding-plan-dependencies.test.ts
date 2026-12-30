@@ -12,6 +12,7 @@ import { codingAgentManifest, executionSteps, parseCodingPlan, planMaterial } fr
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { CONFIRMED_PLAN } from "../horizontal/agent-host/dist/run-prompts.js";
+import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { freezeExecutionPlan } from "../horizontal/agent-host/dist/tool-catalog.js";
 import { createConfirmedPlanBoards } from "../horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -56,7 +57,7 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
 test("steps that wait on nothing are ready side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-step-deps-"));
   const finalCriterion = "the final pinned criterion";
-  let turn = 0, calls = 0, ref: AgentRunRef | undefined, sideBySide: string[] = [], early = "", stillWaiting = "";
+  let turn = 0, calls = 0, ref: AgentRunRef | undefined, sideBySide: string[] = [], early = "", stillWaiting = "", reorder = "";
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "21bbdb88-dd58-4d0b-8ced-257716df13cd", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const adapter = await make();
@@ -85,6 +86,9 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
       assert.ok(system.includes(rules), "the registered dependency rules are bound to this board");
       return response("", { name: "board-read", input: { board } });
     }
+    // Another order for what the person confirmed is theirs to give, not the AI's.
+    if (turn === 2 && !reorder) { reorder = "asked"; turn--; return response("", { name: "board-revise", input: { board, node: `${prefix}.step-3`, change: "depends-on", dependsOn: [], version } }); }
+    if (reorder === "asked") reorder = last();
     if (turn === 2) return open("step-3");
     if (turn === 3) { early = last(); sideBySide = (await adapter.read(ref!)).step_board!.nodes.map(node => node.state); return open("step-2"); }
     if (turn === 4) return report("step-2", "succeeded", "b 的测试通过");
@@ -118,6 +122,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     assert.equal(done.phase, "completed", JSON.stringify(done));
     // The two independent steps were ready at the same time; the joining step was not, and could not be taken up until both succeeded.
     assert.deepEqual(sideBySide, ["ready", "ready", "not-started"], "the two independent steps were ready at the same time");
+    assert.ok(reorder.includes(TOOL_PROMPTS.planKept.body), reorder);
     assert.match(early, /TASKBOARD_/, early);
     assert.match(stillWaiting, /TASKBOARD_/, stillWaiting);
     const nodes = done.step_board!.nodes;

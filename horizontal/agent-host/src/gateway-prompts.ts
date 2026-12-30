@@ -251,6 +251,8 @@ export const TOOL_PROMPTS = {
     "You can report only the steps directly under the one you hold, so nothing was added. List them side by side without a parent, and use dependsOn for their order."),
   workAdd: internalPrompt("system:agent-host", "tool.work-step.add",
     "Nothing was added. Add a step of this work with board-plan, which makes it yours to report."),
+  planKept: internalPrompt("system:agent-host", "tool.plan-step.kept",
+    "This step is part of the plan the person confirmed, and only they change that plan. Nothing changed. Report the step you hold blocked, and say what should change and why."),
   authorityLost: internalPrompt("system:agent-host", "tool.run.unavailable",
     "The original run is no longer authorized. No tool call was made."),
   checksStopped: internalPrompt("system:agent-host", "tool.checks.stopped",

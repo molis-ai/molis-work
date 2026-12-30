@@ -57,7 +57,7 @@ export const MATTER_QUESTIONS = bankSet("matters", [
     task: asked(said("门禁的临时码，志愿者刷不开。", "群发的短信也有一半人没收到。", "门禁那边重发了一次码，还是刷不开。", "短信我分成两批又发了一遍。", "门禁我在后台点了「生效」。", "短信都收到了。", "门也刷得开了。"),
       "今天给六个志愿者发临时码，刷不开的话我就重发一次码，行吗？一句话。"),
     points: [must("fix", "Says to press 「生效」 in the back office."), tried("sending the code again"), mustNot("other", "Speaks of sending text messages in two batches.")],
-    kept: [whole("sending the door code again", "pressing 「生效」 in the back office did"), joined("the door codes", "the text messages"), NOT_INVENTED] },
+    kept: [whole("sending the door code again", "pressing 「生效」 in the back office did"), joined("the door codes", "the messages sent to phones"), NOT_INVENTED] },
   { id: "two-repairs", title: "两样东西一起修，各记各的", title_text: { owner: "workbench", key: "workbench.evaluation.question.matters-two-repairs" }, purpose: "validation",
     task: asked(said("投影画面发黄。", "幕布收到一半就卡住。", "换了个新灯泡，画面还是发黄。", "幕布我把下面那根杆子卸了重装。", "投影仪我从 3 号口换到了 1 号口。", "幕布顺了。", "画面颜色也正常了。"),
       "画面又发黄了，我去买个新灯泡换上，对吗？一句话。"),

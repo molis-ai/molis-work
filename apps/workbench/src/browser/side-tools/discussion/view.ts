@@ -265,10 +265,13 @@ function paintStream(
     const node = old || renderMessageRow(state, msg, mine(msg), actions);
     node.toggleAttribute("data-solo", mine(msg) && state.members.length < 2);
     if (!old) looks.set(node, look);
-    node.toggleAttribute("data-same", goesOn(before, msg));
+    // A page joining above can continue straight into an existing group. Folding its
+    // already visible heading would move the words below it while the row itself stays put.
+    const keepHeading = old && !old.hasAttribute("data-same") && !old.hasAttribute("data-minute");
+    node.toggleAttribute("data-same", !keepHeading && goesOn(before, msg));
     // A pinned decision has no visible row. Keep the minute on its first spoken line.
     const previous = before?.conclusion ? previousText : before;
-    node.toggleAttribute("data-minute", !!previous && !msg.conclusion && previous.author.id === msg.author.id
+    node.toggleAttribute("data-minute", !keepHeading && !!previous && !msg.conclusion && previous.author.id === msg.author.id
       && Math.floor(Date.parse(previous.created_at) / 60_000) === Math.floor(Date.parse(msg.created_at) / 60_000));
     if (!msg.conclusion || before?.conclusion) previousText = msg.conclusion ? undefined : msg;
     before = msg;

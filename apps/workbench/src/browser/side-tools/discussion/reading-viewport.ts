@@ -79,8 +79,9 @@ export function findVisibleStream(
   return open.find((stream) => stream === shown) ?? open[0] ?? null;
 }
 
-export function measurePlace(stream: HTMLElement, state: DiscussionState, rows = rowsOf(stream)): Place | null {
-  const top = stream.getBoundingClientRect().top,
+export function measurePlace(stream: HTMLElement, state: DiscussionState): Place | null {
+  const rows = rowsOf(stream),
+    top = stream.getBoundingClientRect().top,
     row = rows[firstBelow(rows, top)],
     message = row && state.messages.find((item) => item.id === row.dataset.message);
   if (!row || !message) return null;
@@ -120,26 +121,19 @@ export function holdStreamPlace(
   found: string,
   owner: (stream: HTMLElement) => ScrollFollower | undefined,
   put: (stream: HTMLElement, place: Place) => boolean,
-  setHere: (place: Place | null) => void,
+  clearHere: () => void,
 ): () => void {
   // With nothing left below and all of it read, the person is at the end however they got there, unless they are selecting words.
-  const rows = rowsOf(stream),
-    last = rows.at(-1)?.dataset.message,
+  const last = rowsOf(stream).at(-1)?.dataset.message,
     done = state.messages.some((message) => message.id === last && message.sequence <= readPos);
   if (done && !found && atLatest(state) && toBottom(stream) <= 1 && getSelection()?.isCollapsed !== false) {
     owner(stream)?.resume();
-    setHere(null);
+    clearHere();
     return () => {};
   }
-  // When the previous page joins, the old first row can lose its author and time. Anchor the
-  // next visible message instead, then remember the new top row for the resize notification.
-  const head = rows[0]?.dataset.message;
-  const joining = head && head !== state.messages[0]?.id && rows[1] &&
-    rows[1].getBoundingClientRect().top < stream.getBoundingClientRect().bottom &&
-    state.messages.some((message) => message.id === head);
-  const place = measurePlace(stream, state, joining ? rows.slice(1) : rows);
+  const place = measurePlace(stream, state);
   return () => {
-    if (place && put(stream, place) && joining) setHere(measurePlace(stream, state));
+    if (place) put(stream, place);
   };
 }
 

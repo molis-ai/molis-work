@@ -505,7 +505,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browserMarkup, /data-directory-open="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-plugin-section="sessions"/);
     const goalsDoc = goalFixture(view);
-    assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
+    assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-board-switch[\s\S]*data-tree-filter-trigger/);
     assert.match(goalsDoc, /data-tree-depth="4"/);
     assert.match(goalsDoc, /data-goal-id="WEB-SCAN-ROW"/);
     assert.match(goalsDoc, /data-tree-depth="5"/);
@@ -627,7 +627,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /data-tab-panes/);
     assert.match(goalsDoc, /data-goal-canvas-shell[\s\S]*data-goal-frame-surface/);
     assert.match(goalsDoc, /data-goal-canvas-shell[^>]*data-board-view="list"/);
-    assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
+    assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-board-switch[\s\S]*data-tree-filter-trigger/);
     assert.match(goalsDoc, /data-board-view-tab="list"[^>]*aria-label="列表"[^>]*>\s*<svg/);
     assert.match(goalsDoc, /data-board-view-tab="canvas"[^>]*aria-label="画布"[^>]*>\s*<svg/);
     assert.match(goalsDoc, /data-board-view-tab="kanban"[^>]*aria-label="看板"[^>]*>\s*<svg/);

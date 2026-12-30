@@ -790,7 +790,7 @@ async function directoryPanel(t: TestContext, initial: string[] | null = []) {
   const { provide } = mockMatterDom(t);
   const { renderProjectDirectoriesSection } = await import("../apps/workbench/src/project-settings-folds.js");
   const { bindProjectDirectories } = await import("../apps/workbench/src/browser/project-directories.js");
-  doc.body.innerHTML = renderProjectDirectoriesSection(sdkUi.t.text, "/projects/p");
+  doc.body.innerHTML = renderProjectDirectoriesSection("/projects/p");
   const root = doc.querySelector("[data-project-directories]")!;
   for (const template of root.querySelectorAll("template[data-pd]")) {
     provide(template.content.firstElementChild!, {

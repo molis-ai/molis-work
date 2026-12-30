@@ -174,8 +174,8 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-marker[hidden]{display:none}
  .side-browser-cover,.side-computer-cover{position:absolute;inset:0;overflow:auto;padding:16px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
 .side-browser-cover[hidden],.side-computer-cover[hidden]{display:none}
-:is(.side-browser-cover-copy,.side-computer-cover-copy) p{margin:0 0 8px}
-.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:16px;font-weight:600}
+:is(.side-browser-cover-copy,.side-computer-cover-copy) p{margin:0 0 6px}
+.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:15px;font-weight:600}
 .side-browser-cover .mw-btn{margin-top:8px}
 .side-browser-recent{display:grid;gap:8px;width:100%;text-align:start;padding:0 0 0 10px;color:var(--ink);border:0;border-inline-start:2px solid var(--line-strong);font:inherit;background:none;cursor:pointer;margin:0 0 16px}
 .side-browser-recent[hidden]{display:none}
@@ -305,7 +305,7 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
 .side-computer:has(.side-computer-status[data-setup]) .side-computer-view{display:none}
 .side-computer-status[data-setup]{flex:1;padding:16px;border:0;line-height:1.7}
-.side-computer-status[data-setup] h3{font-size:16px;line-height:1.55}
+.side-computer-status[data-setup] h3{font-size:15px;line-height:1.55}
 .side-computer-status .side-computer-policy{margin-top:4px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 .side-computer:has(.side-computer-approval:not([hidden])) .side-computer-cover-copy{display:none}
 .side-computer-status[hidden]{display:none}
@@ -601,7 +601,7 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .side-review-copy{display:contents}
 .side-review-note{color:var(--muted)}
 :is(.side-browser-approval,.side-computer-approval) :is(h2,p,dl,dd){margin:0;overflow-wrap:anywhere}
-:is(.side-browser-approval,.side-computer-approval) h2{font-size:16px;font-weight:600;line-height:1.5}
+:is(.side-browser-approval,.side-computer-approval) h2{font-size:15px;font-weight:600;line-height:1.5}
 :is(.side-browser-approval,.side-computer-approval) dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;font-size:12px;line-height:1.65;border-block:1px solid var(--line);padding-block:10px}
 :is(.side-browser-approval,.side-computer-approval) dt{color:var(--muted)}
 .side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}

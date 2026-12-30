@@ -17,7 +17,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   MEMORY_GATE_POLICY, MEMORY_GATE_VERSION,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, tonight, type AssistantMemorySourceWork,
+  TAKE_BACK_MS, type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, tonight, type AssistantMemorySourceWork,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -378,9 +378,8 @@ function memoryActionBindings(input: {
     bindActionHandler(memoryActions.remove, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...params, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (params, context) => { const call = forCall(context); await context.beforeEffect();
-      const erased = await call.change(caller(context), { ...params, action: "erase" });
-      if (erased.also_forgotten) removeAfter(erased.also_forgotten.until);
-      return erased; }),
+      // However it ended, what it left to be done (the account beside it, one the person reworded) is seen to once its minute is over.
+      try { return await call.change(caller(context), { ...params, action: "erase" }); } finally { removeAfter(new Date(Date.now() + TAKE_BACK_MS).toISOString()); } }),
     bindActionHandler(memoryActions.forget, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       const forgetting = await call.forget(caller(context), params.memory_ids);
       removeAfter(forgetting.until);

@@ -2,6 +2,7 @@ export {
   MemoryService, applies, SIGNAL_THRESHOLD,
   type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts, type MemoryProposal, type MemoryLearned,
 } from "./service.js";
+export { TAKE_BACK_MS } from "./forget-soon.js";
 export { memoryDuplicateState } from "./mutations.js";
 export { type MemoryConversationState } from "./conversations.js";
 export { isUnreadableRow, memoryErrors } from "./support.js";

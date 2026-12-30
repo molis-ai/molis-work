@@ -61,8 +61,6 @@ interface HostedRequest {
   prepare?(work: StoredWork): Promise<StoredWork>;
 }
 
-/** The requests each store is opening a conversation for now, by their key. */
-const openings = new WeakMap<object, Set<string>>();
 /**
  * A request that was claimed and that nobody is at any more: the Host stopped, or its start failed once the runtime had been asked. Where a round came of
  * it, that is what came of the request, and it is never run again. Where none did, what was left goes, and the request may be carried out.
@@ -85,7 +83,9 @@ async function settleCutOff({ store, actorId, firstRun, takenUp }: HostedPorts, 
     }
   }
   if (work && run) {
-    requests.finishRequest(actorId, key, { work: { ...work, state: "running" }, outcome: "started", run_id: run });
+    // One opened so is nobody's part.
+    const { delegated_by: _none, ...own } = work;
+    requests.finishRequest(actorId, key, { work: { ...own, state: "running" }, outcome: "started", run_id: run });
     takenUp(work, { session_id: work.session_id!, run_id: run });
     return;
   }
@@ -99,10 +99,9 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
   await caller.beforeEffect();
   // The plugin's own words for this request, within its project, as an identifier the Assistant keeps.
   const key = `${request.kind}-${sha256Json([surface, project.project_id, request.request_id])}`;
-  const under = openings.get(store.requests) ?? new Set<string>();
-  openings.set(store.requests, under);
-  if (under.has(key)) throw assistantErrors.pending_request("The conversation is still being opened for this request", { key: "workbench.assistant.error.pending-request" });
-  under.add(key);
+  const { opening } = store.requests;
+  if (opening.has(key)) throw assistantErrors.pending_request("The conversation is still being opened for this request", { key: "workbench.assistant.error.pending-request" });
+  opening.add(key);
   let handed = false, opened: string | undefined, claimed = false;
   try {
     await settleCutOff(ports, request, key);
@@ -125,7 +124,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
       if (opened) store.discard(actorId, opened);
     }
     throw error;
-  } finally { under.delete(key); }
+  } finally { opening.delete(key); }
 }
 
 /** A round nobody but the Host or the Assistant itself asked for. */

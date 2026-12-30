@@ -18,6 +18,8 @@ function storedResult(body: string): AssistantRequestResult {
 
 /** The existing Send ledger: claiming writes; checking never creates or repeats a Send. */
 export class AssistantRequests {
+  /** Those a conversation is being opened for here now. One that is claimed and not among them was cut off (`openHostedWork`). */
+  readonly opening = new Set<string>();
   constructor(private readonly db: DatabaseSync, private readonly now: () => Date) {}
   read(actorId: string, requestId: string): { state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantRequestResult } {
     const row = this.db.prepare("SELECT state, result FROM assistant_requests WHERE actor_id=? AND request_id=?").get(actorId, requestId) as { state: string; result: string | null } | undefined;

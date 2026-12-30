@@ -16,7 +16,7 @@ import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryConversation, MemoryKept } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
-export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export { subtaskSegment, subtaskOfSegment, type AssistantSubtaskBinding, type AssistantSubtaskRef, type AssistantSubtaskCommand, type AssistantSubtaskReview, type AssistantSubtaskView, type AssistantRequestResult } from "./assistant-parts.js";
 export type { AssistantWorkCard, AssistantWorkCardItem } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";

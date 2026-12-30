@@ -95,11 +95,13 @@ export function walkGoalTree<T extends Pick<GoalsTreeItem, "goal" | "status" | "
 }
 
 export interface GoalsTreeItem {
-  goal: Pick<GoalRecord, "goal_id" | "title" | "priority" | "created_at" | "fulfillment_state" | "acceptance_criteria"> & Partial<Pick<GoalRecord, "accepted_by">>;
+  goal: Pick<GoalRecord, "goal_id" | "title" | "priority" | "created_at" | "fulfillment_state" | "acceptance_criteria"> & Partial<Pick<GoalRecord, "accepted_by" | "updated_at">>;
   created_by?: string | null;
   status: GoalPresentationState;
   display_status: GoalDisplayStatus;
   presentation_status?: import("./presentation.js").GoalPresentationStatus;
+  requirement_counts?: { satisfied: number; total: number };
+  action_summary?: string;
   relations: GoalRelationRecord[];
 }
 export interface GoalsTreeView<T extends GoalsTreeItem = GoalsTreeItem> {
@@ -124,11 +126,11 @@ export interface GoalsTreeUiPrimitives {
 export function findGoalTreeItem<T extends GoalsTreeItem>(view: GoalsTreeView<T>, goalId: string): T | null {
   return [...view.goals, ...view.archived_goals].find(item => item.goal.goal_id === goalId) ?? null;
 }
-export function visibleGoalStatus(item: Pick<GoalsTreeItem, "status" | "display_status">): GoalVisibleStatus {
+export function visibleGoalStatus(item: Pick<GoalsTreeItem, "status" | "display_status" | "presentation_status">): GoalVisibleStatus {
   if (item.status === "archived" || item.status === "trashed") {
     return item.status;
   }
-  return item.display_status;
+  return item.presentation_status === "pending_acceptance" ? "waiting_user" : item.display_status;
 }
 
 export function treeDependencySearchText(item: GoalsTreeItem, view: GoalsTreeView): string {

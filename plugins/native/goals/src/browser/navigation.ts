@@ -6,7 +6,7 @@ export interface WorkFrameHost {
 }
 
 /**
- * The open Goal's frame (`[data-goal-node-workspace]`): a bar with the way back and the Goal's 「···」, over the Goal's document, always
+ * The open Goal’s frame: a bar with the way back, neighboring goals and the current actions, over the document, always
  * open. The document draws its own menu; the bar shows the one of the document in view, whenever a document arrives or is redrawn.
  */
 export function workFrameClient(host: WorkFrameHost) {
@@ -19,23 +19,47 @@ export function workFrameClient(host: WorkFrameHost) {
     const { slot, menu } = mounted;
     mounted = null;
     if (menu.parentElement === barEnd && slot.isConnected) {
-      menu.removeAttribute("open");
+      menu.querySelectorAll("details").forEach(detail => { detail.open = false; });
       slot.append(menu);
     }
+  };
+  const syncPager = (id: string) => {
+    const pager = frame?.querySelector<HTMLElement>("[data-goal-pager]");
+    if (!pager) return;
+    const view = frame?.closest<HTMLElement>("[data-goal-canvas-shell]")?.dataset.boardView;
+    const group = [...document.querySelectorAll<HTMLElement>("[data-goal-collection-fold]")].find(fold =>
+      fold.querySelector('[data-tree-item][data-goal-id="' + CSS.escape(id) + '"]'));
+    const rows = view === "kanban" ? document.querySelectorAll<HTMLElement>("[data-kanban-card]")
+      : group?.querySelectorAll<HTMLElement>("[data-tree-item]") ?? [];
+    const ids = [...rows].filter(row => !row.closest("[hidden]") && !row.parentElement?.closest(".is-collapsed"))
+      .map(row => row.dataset.goalId);
+    const pos = ids.indexOf(id);
+    pager.hidden = pos < 0 || ids.length <= 1;
+    if (pager.hidden) return;
+    const set = (selector: string, target?: string) => {
+      const button = pager.querySelector<HTMLButtonElement>(selector)!;
+      button.disabled = !target;
+      button.dataset.goalOpen = target ?? "";
+    };
+    set("[data-goal-previous]", ids[pos - 1]);
+    set("[data-goal-next]", ids[pos + 1]);
+    pager.querySelector("[data-goal-position]")!.textContent = (pos + 1) + " / " + ids.length;
   };
   const syncBar = () => {
     if (!barEnd) return;
     const shown = documentPane.querySelector<HTMLElement>("[data-goal-view]:not([hidden])");
-    const menu = shown?.querySelector<HTMLElement>(".goal-doc-more > [data-goal-more]");
+    const menu = shown?.querySelector<HTMLElement>(".goal-doc-more > [data-goal-actions]");
     if (shown && menu) {
       const slot = menu.parentElement;
       if (mounted && mounted.view !== shown) restoreMounted();
+      syncPager(shown.dataset.goalView || "");
       barEnd.replaceChildren(menu);
       mounted = slot ? { view: shown, slot, menu } : null;
       return;
     }
     if (shown && mounted && mounted.view === shown && mounted.menu.parentElement === barEnd) return;
     restoreMounted();
+    frame?.querySelector("[data-goal-pager]")?.setAttribute("hidden", "");
     if (barEnd.hasChildNodes()) barEnd.replaceChildren();
   };
   if (barEnd) new MutationObserver(syncBar).observe(documentPane, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
@@ -171,7 +195,7 @@ export interface TreeHost {
   readonly treeFilter: HTMLElement | null;
   readonly treeFilterTrigger: HTMLElement | null;
   readonly treeScroll: HTMLElement | null;
-  readonly updateGraphVisibility: () => void;
+  readonly updateGraphVisibility: (visible: ReadonlySet<string> | null) => void;
   readonly queueSave: () => void;
   readonly saveUiState: () => void;
 }
@@ -237,7 +261,9 @@ export function treeClient(host: TreeHost) {
         : globalThis.t.text("goals.tree-client.showing-shown-total-suffix-goals", { shown: matched.length, total: items.length, suffix: suffixText });
     }
     if (empty) empty.hidden = matched.length > 0 || items.length === 0;
-    updateGraphVisibility();
+    const total = document.querySelector("[data-goal-total]");
+    if (total) total.textContent = String(matched.length);
+    updateGraphVisibility(query || selectedStatuses.size ? new Set(matched.map(item => item.dataset.goalId || "")) : null);
   }
 
   const expandAncestors = (node: Element | null) => {

@@ -1,10 +1,9 @@
-import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { collectPages, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
 import { relationWord } from "../relation-words.js";
@@ -346,7 +345,6 @@ export const applyLaneFilter = (node: HTMLElement, filter: string) => {
   node.hidden = filter !== "all" && node.dataset.lane !== filter;
 };
 
-const pad = (value: number) => String(value).padStart(2, "0");
 const markOf = (item: TimelineItem) => item.relation ? "↗" : item.lane === "result" ? "✓" : item.lane === "decision" ? "◇" : item.lane === "problem" ? "!" : "·";
 
 /** Appends the rows of `items` the timeline does not show yet, under a day heading when the day changes. */
@@ -360,7 +358,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const received = item.received_at || "";
     const date = new Date(received);
     const validDate = !Number.isNaN(date.getTime());
-    const day = validDate ? formatLocalDate(date) : globalThis.t.text("goals.event-document-client.no-date");
+    const day = validDate ? format.date(received, "date") : globalThis.t.text("goals.event-document-client.no-date");
     if (day !== lastDay) {
       const heading = document.createElement("div");
       heading.className = "day-label";
@@ -380,7 +378,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     button.setAttribute("aria-current", String(item.item_id === reading.item));
     button.setAttribute("aria-expanded", "false");
     applyLaneFilter(button, reading.filter);
-    const time = validDate ? pad(date.getHours()) + ":" + pad(date.getMinutes()) : "--:--";
+    const time = validDate ? format.date(received, "time") : "--:--";
     const typeKey = item.type_key;
     const hasTypeKey = isHistoryType(typeKey);
     const typeLabel = hasTypeKey ? historyTypeLabel(typeKey, globalThis.t.text) : (item.type_label || "");

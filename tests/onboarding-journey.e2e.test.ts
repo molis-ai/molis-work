@@ -96,7 +96,7 @@ type JourneyPage = NonNullable<Awaited<ReturnType<typeof openPage>>>;
 const on = (view: string) => `!!document.querySelector('[data-ob-view=${JSON.stringify(view)}]') && document.querySelector('#cx-app').getAttribute('aria-busy') !== 'true'`;
 const text = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`;
 const zh = pageText("zh");
-const workbenchTitle = zh("workbench.chooser.personal-space");
+const workbenchTitle = zh("workbench.arrange.plan.personal");
 const newProject = zh("workbench.arrange.plan.new-project");
 const whereIs = (name: string) => `document.querySelector('[data-where]')?.textContent === ${JSON.stringify(name)}`;
 const skipLabels = "[document.querySelector('#cx-skip').innerText.trim(), document.querySelector('#cx-skip').getAttribute('aria-label')]";

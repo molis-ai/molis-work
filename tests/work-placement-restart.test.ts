@@ -58,7 +58,7 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   type Description = { state: string; title: string; location: PlacementLocation | null; moved_from: PlacementLocation | null;
     associations: { key: string; type: string; label: string; target: { project_id: string | null } }[] };
   const zh = pageTextForPacks("zh", chinesePagePacks());
-  const workbench: PlacementLocation = { kind: "personal", project_id: "personal", title: zh("workbench.chooser.personal-space"),
+  const workbench: PlacementLocation = { kind: "personal", project_id: "personal", title: zh("workbench.index.personal-space"),
     access: "private", access_label: zh("workbench.index.only") };
   const q4Title = "项目「Q4 新版发布」", interviewsTitle = "项目「客户访谈计划」";
 

@@ -1,6 +1,6 @@
 {
   "revision": "5be24d5cf28d40c0bbed50b001a8fe76083b6862",
-  "generatedAt": "2026-12-30T07:31:19Z",
+  "generatedAt": "2026-12-30T07:33:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10178,6 +10178,10 @@
     {
       "number": 4705,
       "title": "Jelly 统一日历与随手记，切换视图保留选中日和编辑位置"
+    },
+    {
+      "number": 4706,
+      "title": "并发请求同一语言工具时只安装一次"
     }
   ]
 }

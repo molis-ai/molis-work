@@ -1,6 +1,6 @@
 {
-  "revision": "76b56e2e16c366f6b0b6a80ca0f871d6fb67af62",
-  "generatedAt": "2026-12-30T08:19:53Z",
+  "revision": "a5b59f82664e0629d925a38cfe493d65834036c0",
+  "generatedAt": "2026-12-30T08:22:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9102,7 +9102,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/76b56e2e16c366f6b0b6a80ca0f871d6fb67af62/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a5b59f82664e0629d925a38cfe493d65834036c0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10150,10 +10150,6 @@
     {
       "number": 4646,
       "title": "右栏整栏切换后，仍能把预览中选中的原文拖进讨论草稿"
-    },
-    {
-      "number": 4666,
-      "title": "117-2 复审：授权卡上的外部会话加「看全文」"
     },
     {
       "number": 4690,

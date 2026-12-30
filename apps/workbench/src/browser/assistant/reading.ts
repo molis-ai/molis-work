@@ -104,7 +104,8 @@ function objectOf(round: Round, item: AssistantActivity, context: ReadingContext
 function wordsOf(round: Round, item: AssistantActivity, context: ReadingContext): ReadingStep["words"] {
   if (!item.title) return { name: stepName(item), doing: activityLine({ ...item, state: "started" }), done: activityLine({ ...item, state: "completed" }), short: stepName(item) };
   const past = pastSearch(item);
-  if (past) return { name: past, doing: say("workbench.past.looking"), done: past, short: item.title };
+  // The folded line has said how much was found; the step inside says what for.
+  if (past) { const name = item.looked?.words ? say("workbench.past.look-for", { query: item.looked.words }) : past; return { name, doing: say("workbench.past.looking"), done: name, short: item.title }; }
   const about = objectOf(round, item, context), values = { action: item.title, ...(about ? { name: about } : {}) };
   const name = say(about ? "workbench.assistant-reading.step-about" : "workbench.assistant-reading.step", values);
   return { name, doing: say(about ? "workbench.assistant-reading.doing-about" : "workbench.assistant-reading.doing", values), done: name, short: item.title };

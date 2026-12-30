@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openConversation } from "./fixtures/coding-conversation.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 
 /**
@@ -98,4 +101,32 @@ test("the Assistant's search is one folded line that says what for and how much;
   await shot("search-everything");
   await evaluate(`document.querySelector("[data-global-search-past]").click()`);
   await waitFor(`document.querySelector('${PAGE} [data-past-find]')?.value === "东门" && document.querySelector('${PAGE} [data-past-row] b')?.textContent === "东门"`);
+});
+
+test("a conversation of Coding's opens on its tab at the round found, and a discussion at the message", { timeout: 300_000 }, async t => {
+  let n = 0;
+  const at = await openConversation(t, () => cogniaModelResponse(`第 ${++n} 次改动。\n\n` + (n === 1 ? "东门的门禁改好了。\n\n" : "") + "这里是改动的说明。\n\n".repeat(30))), { home, page, frame } = at, project = home.project.project_id;
+  for (const task of ["改门禁", "再看看", "收尾"]) await home.ended(await at.start(task, "discuss", { original_input: { input_id: randomUUID(), text: task } }));
+  const post = async <T>(path: string, body: object, cookie = "") => { const answer = await fetch(home.origin + path, { method: "POST", headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(), cookie }, body: JSON.stringify(body) }); assert.equal(answer.status, 200, await answer.clone().text()); return await answer.json() as T; };
+  const cookie = (await fetch(home.origin + "/im/api/session")).headers.get("set-cookie")!.split(";")[0]!;
+  await post("/im/api/session", { display_name: "我", client_id: randomUUID() }, cookie);
+  await post(`/projects/${project}/api/im/connect`, {}, cookie);
+  const { room } = await post<{ room: { id: string } }>(`/im/api/projects/${project}/room`, {}, cookie), said: string[] = [];
+  for (const body of ["先定路线", ...Array.from({ length: 40 }, (_, n) => `第 ${n} 句闲话`)]) said.push((await post<{ message: { id: string } }>(`/im/api/rooms/${room.id}/messages`, { client_id: randomUUID(), body }, cookie)).message.id);
+
+  await page.command("Page.navigate", { url: `${home.origin}/projects/${project}/?openPlugin=memory` });
+  await page.wait(`document.querySelector('${PAGE} [data-memory-act="past"]')?.checkVisibility()`, { timeoutMs: 60_000 });
+  await page.click(`${PAGE} [data-memory-act="past"]`);
+  const look = async (words: string) => {
+    await page.evaluate(`(() => { const box = document.querySelector('${PAGE} [data-past-find]'); box.focus(); box.value = ${JSON.stringify(words)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await page.wait(`document.querySelector('${PAGE} [data-past-row] b')?.textContent === ${JSON.stringify(words)}`, { timeoutMs: 60_000 });
+    await page.click(`${PAGE} [data-past-row] > button`);
+    await page.wait(`document.querySelector('${PAGE} .memory-past__said mark')?.textContent === ${JSON.stringify(words)}`, { timeoutMs: 60_000 });
+  };
+  await look("路线");
+  await page.click(`${PAGE} [data-memory-act="past-go"]`);
+  await page.wait(`(() => { const one = document.querySelector('[data-discussion-messages] > [data-message="${said[0]}"]'), box = one?.closest("[data-discussion-messages]").getBoundingClientRect(), at = one?.getBoundingClientRect(); return at?.height > 0 && at.top >= box.top - 4 && at.bottom <= box.bottom + 4; })()`, { timeoutMs: 60_000 });
+  await look("门禁改好");
+  await page.click(`${PAGE} [data-memory-act="past-go"]`);
+  await frame.waitFor(`(() => { const turns = document.querySelector("[data-coding-turns]"), one = [...document.querySelectorAll("[data-coding-turns] > [data-run]")].find(run => run.innerText.includes("门禁改好了")), box = turns?.getBoundingClientRect(), at = one?.getBoundingClientRect(); return at?.height > 0 && at.top < box.bottom - 40 && at.top >= box.top - 60; })()`, 60_000);
 });

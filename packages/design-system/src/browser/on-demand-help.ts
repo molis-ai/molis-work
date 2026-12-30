@@ -430,7 +430,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
       sideBtn.addEventListener("click", () => {
         const payload = {
           title: topic.title,
-          context: topic.context || word("common.help.looking-at", "Looking at: ") + topic.title,
+          context: topic.context,
           focusId: focusId || null,
           sections: (topic.sections || []).map((section) => ({
             id: String(section.id || ""),

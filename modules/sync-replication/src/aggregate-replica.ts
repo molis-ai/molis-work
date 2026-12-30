@@ -1,4 +1,4 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncAggregateDeclaration, SyncAggregateDefinition as AggregateDefinition, SyncAggregateRecords as AggregateRecords, SyncPortableRow as PortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -100,6 +100,19 @@ export function initializeAggregateReplication(db: ReplicaDatabase, definitions:
       db.exec(compileAggregateTrackingSql(missing));
     }
   });
+}
+
+// Team workbench projections read the current aggregate only. They cannot apply
+// received records or use the personal replication channel to mutate the library.
+export function createWorkbenchExport(db: ReplicaDatabase, definitions: readonly AggregateDefinition[], context: AggregateReplicaContext): SyncReplicaAdapter {
+  const space = readDatabaseSpace(db);
+  const denied = (): never => { throw syncError('scope', 'sync.space_mismatch'); };
+  context.authorize();
+  if (space?.kind !== 'team' || space.spaceId !== context.spaceId ||
+      db.prepare('SELECT project_id FROM sync_context WHERE id=1').get()?.project_id !== PERSONAL_SPACE_PROJECT_ID) denied();
+  const owner = createAggregatePortableOwner(db, definitions, context);
+  const source = createSqliteReplica(db, {...owner, apply: denied});
+  return {...source, receive: denied, resolve: denied, restoreRecovery: denied};
 }
 
 export function createAggregateReplica(db: ReplicaDatabase, definitions: readonly AggregateDefinition[], context: AggregateReplicaContext): SyncReplicaAdapter {

@@ -11,8 +11,9 @@ import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks"
 import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
-import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, HOME_PIECE_MAX_BYTES, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import type { AssetBlobRecord } from "@molis-ai/molis-work-storage";
+import { portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
 import { hasPackage } from "./installed-release.js";
@@ -609,17 +610,20 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         });
       };
       /** What the blocks of an arrangement point at, sent with it, a hidden block's too: its name on the page is what is in it. */
-      const shownPieces = (state: HomeLayoutState): Pick<HomeLayoutAnswer, "pieces"> => {
+      const shownPieces = (state: HomeLayoutState, contents = true): Pick<HomeLayoutAnswer, "pieces" | "stays_here"> => {
         const shown = state.layout?.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []) ?? [];
         if (!shown.length) return {};
         const own = createHomeLayouts(runtime.store.db, caller);
-        return { pieces: Object.fromEntries(shown.flatMap(id => { const piece = own.piece(id); return piece ? [[id, piece]] : []; })) };
+        const pieces = Object.fromEntries(shown.flatMap(id => { const piece = own.piece(id); return piece ? [[id, piece]] : []; }));
+        // The same question the sync asks before it sends one (`homePiecesOwner`).
+        const stays_here = Object.values(pieces).filter(({ content, created_at }) => portableConfigProblem({ content, created_at }, HOME_PIECE_MAX_BYTES, "authored") !== null).map(({ piece_id }) => piece_id);
+        return { ...(contents ? { pieces } : {}), stays_here };
       };
       if (intent.kind === "layout") {
         const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
-        deliver({ ...state, ...(intent.change === "save" ? {} : shownPieces(state)) } satisfies HomeLayoutAnswer);
+        deliver({ ...state, ...shownPieces(state, intent.change !== "save") } satisfies HomeLayoutAnswer);
         return true;
       }
       const ownPiece = (id: string) => createHomeLayouts(runtime.store.db, caller).piece(id);
@@ -647,9 +651,20 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         if ("piece_id" in ask && kept?.kind !== "action") throw homeCardChanged();
         const asked = "reference" in ask ? ask : { reference: (kept as HomeCardAction).reference, input: (kept as HomeCardAction).input };
         const { card, view, input } = await draftHomeAction(context.homeDirectory, client, caller, asked, activeLocale(), { onCard: "piece_id" in ask });
-        requireSynchronous(transport.assert_authority_current?.());
+        const assertCurrent = () => {
+          requireSynchronous(transport.assert_authority_current?.());
+          requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions));
+        };
+        assertCurrent();
         if (intent.kind === "prepare") { deliver(card); return true; }
-        const output = await exactClickClient(client, caller, view).invoke({ ...asked.reference, operation: view.operation, action: view.action }, input, { ...transport, signal });
+        const output = await exactClickClient(client, caller, view).invoke({ ...asked.reference, operation: view.operation, action: view.action }, input, {
+          ...transport, signal, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
+        });
+        try { assertCurrent(); }
+        catch (error) {
+          if (view.operation !== "command") throw error;
+          throw homeOutcomeUnknown(error);
+        }
         deliver({ output: output ?? null });
         return true;
       }

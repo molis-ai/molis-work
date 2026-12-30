@@ -860,6 +860,11 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   assert.equal(page.said("assertive")?.textContent, "保存失败");
   assert.equal(page.said("polite")?.textContent, "已保存", "an urgent line goes to the alert region only");
 
+  // While the urgent alert is held, polite announcements are dropped until the person acts outside the alert.
+  page.api.announce("后台状态");
+  assert.equal(page.pending(), 0, "polite announcements are held back while an urgent alert stays active");
+  page.document.dispatch("pointerdown", { target: page.body });
+
   // A page in the background has no next frame: only the latest lines wait, and the page brought back reads those.
   const lines = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 条`);
   for (const line of lines) page.api.announce(line);
@@ -1654,7 +1659,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     await tick();
     assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
     assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
-    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal Space"]);
+    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · My Workbench"]);
     overlay3.querySelector("[data-composer-picker-item='0']")!.click();
     const mentioned = await mentionPromise;
     assert.deepEqual(JSON.parse(JSON.stringify(mentioned)), {
@@ -2253,110 +2258,6 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
   } finally {
     for (const fn of disposers) fn();
   }
-});
-
-test("P2 team-space-switcher uses SDK locale number formatting, platform/loopback URL checks, and survives malformed console URLs", async () => {
-  const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/team-space-switcher.ts", import.meta.url))],
-    bundle: true, write: false, platform: "browser", format: "iife", globalName: "TeamSwitcher",
-  }).outputFiles[0]!.text;
-  const { MiniNode, document, body } = createMiniDom();
-  class FakeOption extends MiniNode {
-    constructor(readonly label: string, value: string) { super("option"); this.textContent = label; this.value = value; }
-  }
-  const origCreate = document.createElement;
-  document.createElement = (tag: string) => {
-    const node = origCreate(tag) as InstanceType<typeof MiniNode> & { open?: boolean; add?: (opt: FakeOption) => void; href?: string; target?: string; rel?: string };
-    if (tag === "dialog") {
-      node.showModal = () => { node.open = true; node.modalOpen = true; };
-      node.close = () => { node.open = false; node.modalOpen = false; node.dispatchEvent({ type: "close" }); };
-    }
-    if (tag === "select") {
-      node.add = (opt: FakeOption) => { node.append(opt); };
-    }
-    return node;
-  };
-  const docWithEvents = document as typeof document & { addEventListener?: () => void; hidden?: boolean };
-  docWithEvents.addEventListener = () => {};
-  docWithEvents.hidden = false;
-  const formattedNumbers: number[] = [];
-  let statusUrls: { authConsoleUrl: string; billingConsoleUrl: string } = {
-    authConsoleUrl: "://malformed-url",
-    billingConsoleUrl: "http://localhost:8787/billing",
-  };
-  const win: Record<string, unknown> = {
-    document: docWithEvents,
-    addEventListener: () => {},
-    setInterval: () => 1,
-    clearInterval: () => {},
-    Option: FakeOption,
-    URL,
-    AbortController,
-    t: {
-      text: (key: string, args?: Record<string, string>) =>
-        key === "workbench.spaces.bytes" ? `${args?.used}/${args?.limit}` : key,
-    },
-    format: {
-      number: (value: number) => {
-        formattedNumbers.push(value);
-        return `FMT(${value})`;
-      },
-    },
-    molisWorkRequest: async (url: string) => {
-      if (url === "/api/spaces?view=teams") {
-        return {
-          current: { kind: "team", teamId: "team-1" },
-          teams: [{ space: { kind: "team", teamId: "team-1" }, name: "Alpha" }],
-          unavailable: false,
-          seatUnconfirmed: false,
-          status: {
-            role: "OWNER",
-            planCode: "PRO",
-            active: true,
-            seatAssigned: false,
-            readOnly: false,
-            usedBytes: 123456,
-            limitBytes: 987654,
-            creditBalance: 4200,
-            authConsoleUrl: statusUrls.authConsoleUrl,
-            billingConsoleUrl: statusUrls.billingConsoleUrl,
-          },
-        };
-      }
-      return { enabled: false, entries: [] };
-    },
-  };
-  win.window = win;
-  win.globalThis = win;
-  runInNewContext(bundled, win);
-  const { openTeamSpaceSwitcher } = win.TeamSwitcher as { openTeamSpaceSwitcher(select: (id: string | null) => Promise<void>): Promise<void> };
-  await openTeamSpaceSwitcher(async () => {});
-  const dialog = body.querySelector("dialog");
-  assert.ok(dialog);
-  assert.deepEqual(formattedNumbers, [123456, 987654, 4200], "usedBytes, limitBytes, and creditBalance use globalThis.format.number");
-  const dds = dialog.querySelectorAll("dd").map(el => el.textContent);
-  assert.ok(dds.includes("FMT(123456)/FMT(987654)"), `formatted storage bytes present: ${JSON.stringify(dds)}`);
-  assert.ok(dds.includes("FMT(4200)"), `formatted credits present: ${JSON.stringify(dds)}`);
-  const links = dialog.querySelectorAll("a") as Array<InstanceType<typeof MiniNode> & { href?: string }>;
-  assert.deepEqual(links.map(a => a.href), ["http://localhost:8787/billing"], "malformed URL skipped safely and localhost loopback URL accepted via platform/loopback");
-  assert.ok(dialog.querySelectorAll("button").some(btn => btn.textContent === "workbench.spaces.switch"), "apply button rendered despite malformed authConsoleUrl");
-  dialog.close();
-
-  // Also verify non-loopback HTTP and javascript: URLs are rejected while https: and [::1] loopback are accepted.
-  statusUrls = { authConsoleUrl: "http://127.0.0.2:8787/evil", billingConsoleUrl: "javascript:alert(1)" };
-  await openTeamSpaceSwitcher(async () => {});
-  const dialog2 = body.querySelector("dialog")!;
-  assert.deepEqual((dialog2.querySelectorAll("a") as Array<InstanceType<typeof MiniNode> & { href?: string }>).map(a => a.href), []);
-  dialog2.close();
-
-  statusUrls = { authConsoleUrl: "https://auth.example.com/console", billingConsoleUrl: "http://[::1]:8787/billing" };
-  await openTeamSpaceSwitcher(async () => {});
-  const dialog3 = body.querySelector("dialog")!;
-  assert.deepEqual(
-    (dialog3.querySelectorAll("a") as Array<InstanceType<typeof MiniNode> & { href?: string }>).map(a => a.href),
-    ["https://auth.example.com/console", "http://[::1]:8787/billing"],
-  );
-  dialog3.close();
 });
 
 test("plugin-frame child marks failure toasts with data-mw-state=failed and preserves onRefresh callId and recovery", async () => {

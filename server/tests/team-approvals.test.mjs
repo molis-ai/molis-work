@@ -40,6 +40,11 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   await ok(call('/v1/changes', { namespace: JSON.stringify([selection.plugin_uuid, selection.collection_id]), policyRevision: 2, mutation: {
     key: project, operationId: 'create', base: 0, value: { format: 1, spaceId: space, project: { id: project, title: project, created_at:'2026-12-10T12:00:00.000Z', updated_at:'2026-12-10T12:00:00.000Z' }, plugins: [] },
   }, attachments: [] }));
+  let revision=1;
+  for (const userId of ['admin','bob']) {
+    await ok(call('/v1/team/projects',{projectId:project,operationId:userId,action:'invite',revision:revision++,userId,membershipId:'m-'+userId,role:'editor'}));
+    await ok(call('/v1/team/projects',{projectId:project,operationId:'accept',action:'accept',invitationId:userId,revision:revision++},userId));
+  }
   const first = { projectId: project, reviewId: 'review-1', version: 'a'.repeat(64), choice: 'accept' };
   const vote = (user, patch = {}) => call('/v1/team/approvals/vote', { ...first, ...patch }, user);
   assert.deepEqual(await Promise.all(['alice', 'alice-second-device'].map(id => ok(vote(id)))), [

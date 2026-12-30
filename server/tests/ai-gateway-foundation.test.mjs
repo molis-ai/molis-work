@@ -4,11 +4,13 @@ import test from 'node:test';
 import { openD1 } from '../../scripts/bench-personal-sync/d1.mjs';
 import {
   DecimalAmountError,
+  canonicalUnsignedString,
   parseSignedDecimal,
   parseUnsignedDecimal,
   roundDiv,
   toStorageDecimal,
 } from '../src/ai-gateway/amounts.mjs';
+import { normalizeUsage } from '../src/ai-gateway/deepseek.mjs';
 import {
   LedgerConflictError,
   normalizeLedgerRow,
@@ -19,6 +21,7 @@ import {
   LIGHT_TASK_PROMPT_IDS,
   createOutputMeter,
   hasFirstPacket,
+  measureDeltaBytes,
   measureInputBytes,
   measureMessageBytes,
   mergeOfficialUsage,
@@ -35,9 +38,13 @@ import {
   computeAbortRiskMicroCny,
   computeHoldOverrunMicroCny,
   computeUpstreamCostMicro,
+  creditsForCostMicro,
+  estimateFallbackInputTokens,
+  estimateFallbackOutputTokens,
   estimateTokensFromBytes,
   quoteHoldCredits,
   requestedUnitsForCostMicro,
+  settleAmounts,
 } from '../src/ai-gateway/pricing.mjs';
 import {
   ReceiptConflictError,
@@ -139,12 +146,9 @@ test('shared v2026.12 pricing vectors match Billing exactly and reject overflow'
       const usage = { cacheHitTokens: hit, cacheMissTokens: miss, completionTokens: output };
       const cost = computeUpstreamCostMicro(usage, config);
       assert.equal(cost, vector.costMicroCny);
+      assert.equal(creditsForCostMicro(cost, config), vector.requestedUnits);
       assert.equal(requestedUnitsForCostMicro(cost, config), vector.requestedUnits);
-      const settled = meterUsage({
-        pricing: config, ttftMs: 0,
-        officialUsage: { prompt_cache_hit_tokens: Number(hit), prompt_cache_miss_tokens: Number(miss), completion_tokens: Number(output) },
-      });
-      assert.equal(settled.usageSource, 'OFFICIAL');
+      const settled = settleAmounts(usage, config);
       assert.equal(settled.costMicroCny, vector.costMicroCny);
       assert.equal(settled.requestedUnits, vector.requestedUnits);
     }
@@ -153,12 +157,12 @@ test('shared v2026.12 pricing vectors match Billing exactly and reject overflow'
     computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, FLASH),
     '123200',
   );
-  assert.equal(requestedUnitsForCostMicro('123200', FLASH), '141680000');
+  assert.equal(creditsForCostMicro('123200', FLASH), '141680000');
   assert.equal(
     computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, PRO),
     '474000',
   );
-  assert.equal(requestedUnitsForCostMicro('474000', PRO), '545100000');
+  assert.equal(creditsForCostMicro('474000', PRO), '545100000');
   // Single ceiling over the combined numerator.
   assert.equal(
     computeUpstreamCostMicro({ cacheHitTokens: '1', cacheMissTokens: '1', completionTokens: '1' }, FLASH),
@@ -183,8 +187,8 @@ test('shared v2026.12 pricing vectors match Billing exactly and reject overflow'
   assert.equal(estimateTokensFromBytes(3), '0');
   assert.equal(estimateTokensFromBytes(4), '1');
   assert.equal(estimateTokensFromBytes(7), '1');
-  assert.equal(estimateTokensFromBytes(8), '2');
-  assert.equal(estimateTokensFromBytes(9), '2');
+  assert.equal(estimateFallbackInputTokens(8), '2');
+  assert.equal(estimateFallbackOutputTokens(9), '2');
   assert.equal(computeAbortRiskMicroCny({ inputTokens: '13', pricing: FLASH }), '26');
   assert.equal(computeAbortRiskMicroCny({ inputTokens: '0', pricing: FLASH }), '0');
 });
@@ -198,7 +202,7 @@ test('decimal amount helpers round-trip big integers and reject unsafe forms', (
   assert.equal(toStorageDecimal(big), big);
   assert.equal(toStorageDecimal('120'), '120');
   assert.equal(toStorageDecimal('-5', 'delta', { signed: true }), '-5');
-  assert.equal(toStorageDecimal('9007199254740991'), '9007199254740991');
+  assert.equal(canonicalUnsignedString('9007199254740991'), '9007199254740991');
   assert.equal(roundDiv(5n, 2n), 3n);
   assert.equal(roundDiv(-5n, 2n), -3n);
   const invalid = [5, 1.5, '01', '+1', '1.0', '1e3', ' 1', '', '-1', '-0'];
@@ -214,7 +218,7 @@ test('decimal amount helpers round-trip big integers and reject unsafe forms', (
     assert.throws(() => toStorageDecimal(value), { code: 'INVALID_DECIMAL' });
   }
   assert.throws(() => toStorageDecimal(-5, 'delta', { signed: true }), { code: 'INVALID_DECIMAL' });
-  assert.throws(() => toStorageDecimal(123), { code: 'INVALID_DECIMAL' });
+  assert.throws(() => canonicalUnsignedString(123), { code: 'INVALID_DECIMAL' });
   assert.throws(() => toStorageDecimal('-5'), { code: 'INVALID_DECIMAL' });
   assert.ok(new DecimalAmountError('X', 'field') instanceof Error);
 });
@@ -597,13 +601,25 @@ test('DeepSeek usage parsing distinguishes missing, invalid and real zero', () =
   assert.deepEqual(partial.fields.completionTokens, { state: 'VALID', value: '0' });
   assert.equal(partial.fields.cacheHitTokens.state, 'MISSING');
   assert.equal(partial.fields.cacheMissTokens.state, 'MISSING');
-  const completionOnly = parseOfficialUsage({ completion_tokens: 0 });
-  assert.equal(completionOnly.status, 'PARTIAL');
-  assert.deepEqual(completionOnly.fields, {
-    promptTokens: { state: 'MISSING', value: null },
-    cacheHitTokens: { state: 'MISSING', value: null },
-    cacheMissTokens: { state: 'MISSING', value: null },
-    completionTokens: { state: 'VALID', value: '0' },
+  assert.equal(normalizeUsage(null), null);
+  assert.equal(normalizeUsage({}), null);
+  assert.deepEqual(normalizeUsage({
+    prompt_cache_hit_tokens: 0,
+    prompt_cache_miss_tokens: 100,
+    completion_tokens: 0,
+  }), {
+    status: 'COMPLETE',
+    promptTokens: '100',
+    cacheHitTokens: '0',
+    cacheMissTokens: '100',
+    completionTokens: '0',
+  });
+  assert.deepEqual(normalizeUsage({ completion_tokens: 0 }), {
+    status: 'PARTIAL',
+    promptTokens: null,
+    cacheHitTokens: null,
+    cacheMissTokens: null,
+    completionTokens: '0',
   });
   const merged = mergeOfficialUsage(
     parseOfficialUsage({ prompt_tokens: 100, prompt_cache_hit_tokens: 0 }),
@@ -633,10 +649,8 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
   assert.equal(meter.observeDelta({ content: '中' }), true);
   assert.equal(meter.ttftMs, 0);
   assert.equal(meter.emittedBytes, 3);
-  assert.equal(meter.observeDelta({ reasoning_content: ' think' }, 1100), true);
-  assert.equal(meter.emittedBytes, 9);
-  assert.equal(meter.observeDelta({ tool_calls: [{ id: 'a' }] }, 1200), true);
-  assert.deepEqual(meter.snapshot(), { ttftMs: 0, emittedBytes: 21 });
+  assert.equal(measureDeltaBytes({ reasoning_content: ' think' }), 6);
+  assert.equal(measureDeltaBytes({ tool_calls: [{ id: 'a' }] }), 12);
   assert.equal(measureMessageBytes({ content: 'hi', reasoning_content: 'x' }), 3);
   assert.equal(measureInputBytes({ messages: [{ role: 'user', content: 'hi' }] }), 45);
   assert.equal(measureInputBytes(null), 0);

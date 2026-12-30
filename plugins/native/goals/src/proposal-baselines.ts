@@ -24,6 +24,7 @@ export function createGoalTreeBaselineQuery(goals: Pick<GoalsQueryApi, "snapshot
   };
   return self;
 }
+export type GoalTreeBaselineQuery = ReturnType<typeof createGoalTreeBaselineQuery>;
 
 function semanticObject(current: unknown, object: ProposalAffectedObject): unknown {
   if (!current || typeof current !== "object" || Array.isArray(current)) return current;

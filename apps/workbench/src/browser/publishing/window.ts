@@ -419,3 +419,4 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     },
   };
 }
+export type PublishWindow = ReturnType<typeof mountPublishWindow>;

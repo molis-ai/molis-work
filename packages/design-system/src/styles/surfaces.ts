@@ -197,15 +197,30 @@ export const PAGE_HEAD_STYLES = `
   .mw-page-head {
     container: mw-page-head / inline-size; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0;
     h1 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink); font-size: 24px; line-height: 32px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
-    h1 small { margin-inline-start: 10px; color: var(--muted); font-size: 13px; font-weight: var(--weight-body, 400); letter-spacing: 0; }
+    h1 small { margin-inline-start: 10px; color: var(--muted); font-size: 13px; line-height: 1; font-weight: var(--weight-body, 400); letter-spacing: 0; }
   }
   .mw-page-head__actions {
     display: flex; flex: none; align-items: center; gap: 4px;
+    /* A narrow desktop pane still uses the desktop search size. Keep the views under the tools on one baseline. */
+    @media (pointer: fine) {
+      &:has(+ .mw-page-head__views) {
+        .mw-page-head__search {
+          padding-inline: 8px;
+          .mw-input { font-size: 13px; }
+          svg { width: 14px; height: 14px; }
+        }
+      }
+    }
     > .mw-btn--primary { margin-inline-start: 4px; }
-    @media (pointer: coarse) { > .mw-btn--icon-only { min-inline-size: 44px; } }
+    --control-h: var(--compact-h);
+    .mw-btn:not(.mw-btn--link) { min-height: var(--compact-h); }
   }
   .mw-page-head__search { inline-size: 170px; }
-  .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }
+  .mw-page-head__views {
+    display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0;
+    /* Align the label with the page title without trimming its hit area. */
+    > [data-view-switch]:first-child { margin-inline-start: -12px; }
+  }
   @container mw-page-head (max-width: 520px) {
     .mw-page-head__actions:has(> .mw-page-head__search) { flex: 1 0 100%; flex-wrap: wrap; min-inline-size: 0; }
     .mw-page-head__search { flex: 1 1 120px; inline-size: auto; }
@@ -402,6 +417,10 @@ export const CHART_STYLES = `
   .mw-block__progress { margin: 0; font-size: 20px; line-height: 28px; font-weight: var(--weight-title, 600); }
   .mw-block--titled .mw-columns__plot { margin-block-start: 26px; }
   .mw-block .mw-columns__label { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline: 2px; }
+  /* With no current one to point out, all of them are what is said: each in full ink with its value over it, while there is room to read them. */
+  .mw-block .mw-columns__plot:not(:has(> li[data-current="true"])) .mw-columns__bar { background: color-mix(in srgb, var(--ink) 62%, var(--paper)); }
+  .mw-block .mw-columns__plot > li:is(:hover, :focus-visible) .mw-columns__bar.mw-columns__bar { background: var(--accent); }
+  .mw-block .mw-columns__plot:not(:has(> li:nth-child(8))) { .mw-columns__bar { inline-size: clamp(16px, 34%, 40px); } .mw-columns__value { opacity: 1; } }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__bar { background: none; }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__value { color: var(--muted); font-weight: var(--weight-body, 400); }
   .mw-block__rows { margin: 0; padding: 0; list-style: none; li + li { box-shadow: inset 0 1px 0 var(--hairline, var(--line)); } }

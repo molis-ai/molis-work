@@ -13,8 +13,10 @@ import { frameAppearance, frameLanguage } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
 import { childVoice } from "./voice.js";
 import { childNetwork } from "./agent-network.js";
+import { childMemory } from "./memory-kept.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
 import { childLetter } from "./letter.js";
+import { childChecksCard } from "./checks-card.js";
 import { childSendCard } from "./send-card.js";
 import { pageConfirmBox, pageDialogs } from "./dialogs.js";
 import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
@@ -211,7 +213,8 @@ function bindChildMessages(ctx: {
   // Until then the centre counted from the right edge holds at both widths.
   const placeColumn = () => {
     if (!waiting || (fromRight && waiting.center !== null && Math.abs(innerWidth - waiting.frame) >= 1)) return;
-    const { center, width, gap } = waiting;
+    const { center, width, gap, side } = waiting;
+    page.toggleAttribute("data-page-side", !!side);
     waiting = undefined; fromRight = false;
     page.style.setProperty("--mw-page-center", center === null ? null : center + "px");
     page.style.setProperty("--mw-page-width", center === null ? null : width + "px");
@@ -301,11 +304,11 @@ function createChildHost(ctx: {
     runs: frameRunFollower(route("/api/host/plugin-run-stream"), fetchThroughPort, scope.signal),
     boards: frameBoardFollower(route("/api/host/plugin-board-stream"), fetchThroughPort, scope.signal),
     get placeKey() { return ctx.getPlaceKey(); },
-    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), packageInstall: childPackageInstall(port, scope),
+    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), checksCard: childChecksCard(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
-    reviews: childReviews(port, scope), network: childNetwork(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
+    reviews: childReviews(port, scope), network: childNetwork(port, scope), memory: childMemory(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),

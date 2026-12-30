@@ -6,6 +6,7 @@ import { cpSync, existsSync } from "node:fs";
 import { cp, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -130,13 +131,18 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     async restart(cards = false) { closeScenes(); await adapter.close(); slots.close(); slots = placesOf(); if (cards) queue = new AgentReviewQueue({ permissions: queue.permissions }); await open(); },
     /** What is on disk now is what the next `kill` finds. */
     killedNow() { cpSync(join(home, "runtime"), join(home, "then"), { recursive: true }); },
-    /** Killed, not closed, and opened again: what is on disk is what was there at that moment. */
-    async kill() {
-      const runtime = join(home, "runtime"), then = join(home, "then");
-      if (!existsSync(then)) await cp(runtime, then, { recursive: true });
-      closeScenes(); await adapter.close(); slots.close(); slots = placesOf();
-      await rm(runtime, { recursive: true, force: true }); await rename(then, runtime);
+    /** Killed, not closed, and opened again: what is on disk is what was there at that moment. `write`: killed as it closes, right after that one of its writes; false where it made fewer. */
+    async kill(write?: number) {
+      const runtime = join(home, "runtime"), then = join(home, "then"), exec = DatabaseSync.prototype.exec;
+      let writes = 0;
+      if (write !== undefined) DatabaseSync.prototype.exec = function (this: DatabaseSync, sql: string) { exec.call(this, sql); if (sql === "COMMIT" && ++writes === write) cpSync(runtime, then, { recursive: true }); };
+      else if (!existsSync(then)) await cp(runtime, then, { recursive: true });
+      try { closeScenes(); await adapter.close(); } finally { DatabaseSync.prototype.exec = exec; }
+      slots.close(); slots = placesOf();
+      const killed = existsSync(then);
+      if (killed) { await rm(runtime, { recursive: true, force: true }); await rename(then, runtime); }
       await open();
+      return killed;
     },
     /** It is turned off, whether it is up or asleep, or it only goes to sleep. */
     stopPlugin(sleeps = false) {

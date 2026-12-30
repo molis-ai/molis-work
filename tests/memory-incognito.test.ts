@@ -44,7 +44,7 @@ test("in 无痕 an AI keeps nothing, however it asks; it still reads, may forget
   await assert.rejects(service.offer(quiet, { text: asked.text, kind: "convention", basis: "explicit", why: "说过", from: "work" }), SECRET);
   await assert.rejects(service.change(quiet, { memory_id: off.memory_id, action: "enable" }), SECRET);
   assert.deepEqual([(await service.list(person)).items.map(one => one.text).sort(), await service.candidates(person)], [["周报先写风险", "周报用表格"], []]);
-  assert.deepEqual((await service.recall(quiet, { query: "写周报 风险" })).items.map(one => one.text), ["周报先写风险"], "what was kept before is still used");
+  assert.deepEqual((await service.recall(quiet, { card_id: "unfiled" })).items.map(one => one.text), ["周报先写风险"], "what was kept before is still used");
   assert.equal((await service.change(quiet, { memory_id: known.memory_id, action: "disable" })).memory!.state, "disabled", "taking one back leaves nothing new behind");
 
   assert.equal((await service.write(open, asked, { originals: [asked.said] })).outcome, "written", "the conversation next to it is not in it");
@@ -52,12 +52,12 @@ test("in 无痕 an AI keeps nothing, however it asks; it still reads, may forget
 });
 
 test("with nothing from before either, its AI is given no memory at all, by any way of asking", { timeout: 60_000 }, async t => {
-  const { service } = await home(t), quiet = talking("quiet"), query = { query: "写周报 风险" };
+  const { service } = await home(t), quiet = talking("quiet"), query = { card_id: "unfiled" };
   const { memory_id } = (await service.write(person, { spaces: ["*"], text: "周报先写风险" })).memory!;
   service.saveConversation(person, "quiet", { incognito: true, no_earlier: true });
   assert.deepEqual(service.bindableSpaces(quiet), []);
-  const run = await service.forRun({ ...quiet, spaces: undefined }, query);
-  assert.deepEqual([run?.spaces, run?.task], [[], false], "a round started in it binds nothing");
+  const run = await service.forRun({ ...quiet, spaces: undefined }, {});
+  assert.deepEqual([run?.spaces, run?.pinned, run?.directory], [[], [], undefined], "a round started in it binds nothing");
   // A round already running when the person chose it holds the spaces it was started with: its next read is refused.
   for (const read of [service.recall(quiet, query), service.list(quiet)]) await assert.rejects(read, { code: "memory.forbidden" });
   assert.deepEqual((await service.recall(talking("open"), query)).items.map(one => one.memory_id), [memory_id]);
@@ -252,6 +252,14 @@ test("what it hands out, and the new chat it goes on in, are in it too", { timeo
   const next = await f.call<{ work_id: string }>(project, at, { revision: preview.body.revision, omit: [] });
   assert.equal(next.status, 200, JSON.stringify(next.body));
   assert.deepEqual((await f.call<AssistantWorkView>(project, `/api/assistant/works/${next.body.work_id}`)).body.remembering, choice);
+  // What they keep out of a conversation goes along too, also where it never was in 无痕.
+  const { memory_id } = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "对外的通知先给赵敏看", kind: "convention", spaces: [project] })).memory!;
+  const plain = (await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "再看一下" })).body.work.work_id;
+  await finished(f, plain);
+  assert.deepEqual((await f.call(project, `/api/memory/sessions/assistant/${plain}/skip`, { memory_id, skip: true })).body, { skipped: [memory_id] });
+  const from = `/api/assistant/works/${plain}/handoff`, there = await f.call<AssistantHandoffPreview>(project, from), on = await f.call<{ work_id: string }>(project, from, { revision: there.body.revision, omit: [] });
+  assert.equal(on.status, 200, JSON.stringify(on.body));
+  assert.deepEqual((await f.call(project, `/api/memory/sessions/assistant/${on.body.work_id}/skipped`)).body, { skipped: [memory_id] });
 });
 
 // The brief is the AI's: what the person said in 无痕 may be in it, and that is no message of theirs from afterwards.
@@ -321,7 +329,7 @@ test("a branched conversation with a post-incognito message of its own still ref
     task: AFTER, original_input: original,
   }, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [f.directory], original_input: { ...original, install_id: owner.install_id } });
   assert.equal((await f.ended(postOff.ref)).phase, "completed");
-  const recipe = await memoryHostFor(f.host)!.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: CODING, session_id: branch.session_id }, { query: AFTER });
+  const recipe = await memoryHostFor(f.host)!.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: CODING, session_id: branch.session_id }, {});
   assert.ok(recipe);
   const agentCaller: ActionCallContext = { actor_id: "agent:coding-branch", project_id: project, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS],
     runtime_session_id: branch.session_id, runtime_memory: { plugin_id: CODING, current_scene: recipe.current_scene, spaces: recipe.spaces } };

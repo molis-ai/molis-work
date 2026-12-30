@@ -14,7 +14,7 @@ import { syncError, syncNamespace, syncProblem, type SyncProblem } from './sync-
 import { syncTransport, syncTransportBackoff } from './transport.js';
 
 export { blobReference } from './blob-transfer.js';
-export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
+export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_STORE, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
 export { partitionedReplica } from './partitioned-replica.js';
 export { parseSpaceSyncPolicy, parseSyncRound, resolveSyncEndpoint } from './protocol.js';
 export { syncNamespace } from './sync-errors.js';
@@ -76,6 +76,7 @@ export interface SyncAuthority {
   team?: {
     id: string;
     readOnly?(): void;
+    projectEpoch?(): string;
     revoke(reason: TeamRevocationCode): void | Promise<void>;
   };
 }
@@ -187,6 +188,8 @@ export class PersonalSync {
     home: string; spaceId: string; endpoint: string; localOrigin?: string; authority: SyncAuthority;
     registrations: SyncRegistration[]; discover?: () => Promise<readonly SyncRegistration[]>;
     follows?: (selection: SyncSelection) => SyncSelection | null; fetch?: typeof fetch;
+    /** Team-only saved work is committed under the same device opt-in and cancellation fence. */
+    syncWorkbench?(signal: AbortSignal): Promise<void>;
     onTransfer?: () => void; subscribeChanges?(signal: AbortSignal, wake: () => void): void;
   }) {
     validateSyncEndpoint(options.endpoint, options.localOrigin);
@@ -322,6 +325,7 @@ export class PersonalSync {
         });
         // What only the person can settle (a refused item, a full account) is no reason to ask again every 15 seconds: it waits like a quiet round.
         if (errors.length) { this.scheduler.completed(active || errors.some(problem => !WAITS_FOR_PERSON.has(problem.code) || problem.details?.automatic)); this.error = errors; return; }
+        if (this.options.authority.team) await this.options.syncWorkbench?.(signal);
         this.backoff.succeeded();
         this.scheduler.completed(active);
         this.error = null;
@@ -462,7 +466,7 @@ export class PersonalSync {
 }
 
 // The sync engine's replica sections, aggregates, copies and runtime binding, moved here from packages/storage and plugin-runtime (110-2 ⑥).
-export { aggregateTrackingSeedSql, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, initializeAggregateReplication, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
+export { aggregateTrackingSeedSql, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, createWorkbenchExport, initializeAggregateReplication, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
 export { assertPluginSyncDeclarations, compileSyncTrackingSql, createCollectionCopy, createPluginSyncService, firstColumn, syncTrackingSeedSql, validateSyncSections, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { createProjectContentReplicaFactory, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, installProjectReplicaJournal, PROJECT_SECTIONS_INLINE_ENCODING, receiveProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, validateProjectReplicaJournal, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras, type ProjectReplicaExtras, type ProjectSectionsExtras } from './project-replica.js';
 export { borrowedReplicaDatabase, installReplicaTrigger, mapReplicaSequences, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-primitives.js';

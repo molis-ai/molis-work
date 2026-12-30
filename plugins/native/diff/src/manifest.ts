@@ -2,7 +2,7 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import type { ActionMetadata, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { OWNED_TEXT_REF_SCHEMA, type UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { OWNED_TEXT_REF_SCHEMA, type UiContributionDeclaration, type UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   CODING_CHANGESET_TYPE,
   DIFF_CHANGESET_SCHEMA_VERSION,
@@ -33,6 +33,8 @@ export const diffUiContribution: UiPageContribution = definePrimaryPageContribut
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
 });
+
+export const diffUiDescriptor: UiContributionDeclaration = diffUiContribution.descriptor;
 
 const text = { type: "string" } as const, version = { type: "integer", minimum: 1 }, count = { type: "integer", minimum: 0 } as const, boolean = { type: "boolean" };
 const groupOf = { enum: ["snapshots", "change-set", "git-change-set"] } as const;

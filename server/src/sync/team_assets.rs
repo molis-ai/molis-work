@@ -196,6 +196,16 @@ pub(super) async fn validate_write(
     }
     let mutation = &input["mutation"];
     let value = &mutation["value"];
+    if input["namespace"] == CATALOG && (mutation["base"] != 0 || value.is_null()) {
+        team.check_key(
+            db,
+            CATALOG,
+            mutation["key"].as_str().ok_or(DENIED)?,
+            super::projects::MANAGE,
+            true,
+        )
+        .await?;
+    }
     if input["namespace"] == CATALOG && !value.is_null() {
         // Use the same ECMAScript Date round trip as Projects' portable projection.
         for field in ["created_at", "updated_at"] {
@@ -211,7 +221,7 @@ pub(super) async fn validate_write(
         // guessed base can never authorize a change to a different project's plugin set.
         let base = crate::validation::integer(mutation, "base")?;
         if base == 0 {
-            if !plugins(value).is_empty() {
+            if !plugins(value).is_empty() && plugins(&team.template(db).await?) != plugins(value) {
                 team.grant("work.plugin.manage")?;
             }
         } else {

@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { personalDocumentOptions } from './personal-space.js';
 import { assertPersonalSpaceAuthority } from './personal-space.js';
 import type { HostSurfaceRegistration, SyncDocumentStorage } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -8,6 +9,12 @@ import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 export function syncActivation(home: string | undefined, manifest: PluginManifest, context: PluginStartContext, active: () => void, homeDocuments?: HostSurfaceRegistration["syncDocuments"]): PluginSyncContext | undefined {
   if (!home || !manifest.sync) return undefined;
   const space = ensureStorageSpace(home);
+  // Only an owner's tracked records may supply a saved work product. Never lend
+  // a team plugin the personal Home document capability.
+  if (space.kind === 'team' && context.project_id === PERSONAL_SPACE_PROJECT_ID && !homeDocuments
+    && manifest.sync.collections.some(c => c.adapter?.projection === "owner" && c.tracking)
+    && !manifest.sync.collections.some(c => c.private_document || c.owner_document))
+    return copyActivation(home, manifest, context, active);
   if (space.kind !== 'personal') return undefined;
   const assertActive = () => { active(); context.requireGrant('storage:private'); };
   assertActive();

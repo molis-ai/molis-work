@@ -35,13 +35,16 @@ test('tenant catalog and guidance use the personal two-field transport with live
       assert.equal(member, false);
       return Response.json({data: {items: [], nextCursor: null}});
     }
+    if (path.endsWith('/members')) return Response.json({data:{items:['OWNER','ADMIN','MEMBER'].map(userId=>({
+      userId,role:userId,tenantId:teamId,status:'ACTIVE',version:1,membershipId:'m-'+userId,
+    })),nextCursor:null}});
     membershipReads++;
     if (!member) return Response.json({error: {code: 'FORBIDDEN'}}, {status: 403});
     const tenantId = path.split('/').at(-1);
     const etag = `"${tenantId}:${role(bearer)}"`;
     if (req.headers.get('If-None-Match') === etag) return new Response(null, {status: 304, headers: {ETag: etag}});
     return Response.json({
-      data: {tenantId, status: 'ACTIVE', myRole: role(bearer), membershipVersion: 1, version: 1, membershipId: 'membership'},
+      data: {tenantId, status: 'ACTIVE', myRole: role(bearer), membershipVersion: 1, version: 1, membershipId: 'm-'+role(bearer)},
     }, {headers: {ETag: etag}});
   }, origin, 'work', {signed: true, teamAuth: {
     policy(req) {
@@ -64,14 +67,18 @@ test('tenant catalog and guidance use the personal two-field transport with live
       if (url.pathname === '/api/v1/credits/balance') {
         balanceReads++;
         assert.equal(req.method, 'GET');
-        return Response.json({data: {...owner, available: 7}});
+        return Response.json({data: {...owner, available: '7'}});
+      }
+      if (url.pathname === '/internal/v1/work/seat') {
+        const userId=req.headers.get('X-Molis-Seat-Subject');
+        return Response.json({data:{...owner,userId,seatId:mySeatAssigned?'seat-'+userId:null}});
       }
       billingReads++;
       assert.equal(url.pathname, '/api/v1/entitlements/check');
       assert.equal(req.method, 'POST');
       const seatAssigned = active && mySeatAssigned;
       return Response.json({data: {...owner, active, seatAssigned, mySeatAssigned,
-        planId: 'test-team', entitlements: seatAssigned ? {syncEnabled: true, storageLimitBytes: 100_000} : null}});
+        planId: 'test-team', entitlements: seatAssigned ? {syncEnabled: true, storageLimitBytes: '100000'} : null}});
     },
   }});
   t.after(cloud.close);
@@ -133,6 +140,13 @@ test('tenant catalog and guidance use the personal two-field transport with live
   assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   const batch = await ok(call('/v1/changes', {changes: [create, guidanceChange]}));
   const revision = batch.receipts[0].revision;
+  let accessRevision=1;
+  for (const user of ['member','admin']) {
+    assert.deepEqual((await ok(call(read(namespace(catalog)),undefined,{user}))).events,[]);
+    const userId=user.toUpperCase();
+    await ok(call('/v1/team/projects',{projectId:'p',action:'invite',operationId:user,revision:accessRevision++,userId,membershipId:'m-'+userId,role:'manager'}));
+    await ok(call('/v1/team/projects',{projectId:'p',action:'accept',operationId:'accept',revision:accessRevision++,invitationId:user},{user}));
+  }
   assert.equal((await ok(call(read(namespace(catalog)), undefined, {user: 'member'}))).events[0].key, 'p');
   assert.deepEqual(await ok(call(current('p'), undefined, {user: 'member'})), {
     spaceId, namespace: namespace(catalog), key: 'p', event: {...create.mutation, revision, attachments: []},
@@ -227,16 +241,16 @@ test('tenant catalog and guidance use the personal two-field transport with live
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);
   assert.equal(paid.readOnly, false);
-  assert.deepEqual(paid.abilities, {createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
+  assert.deepEqual(paid.abilities, {invokeAI:true,manageAI:true,createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
   assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'admin'}))).abilities,
-    {createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
+    {invokeAI:true,manageAI:true,createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
   assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'member'}))).abilities,
-    {createProject: true, deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
+    {invokeAI:true,manageAI:true,createProject: true, deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
   grants['work.project.create'].OWNER = 'NONE';
   grants['work.sync.purge'].OWNER = 'NONE';
   version++;
   assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
-    {createProject: false, deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
+    {invokeAI:true,manageAI:true,createProject: false, deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
   grants['work.project.create'].OWNER = 'ALL';
   grants['work.sync.purge'].OWNER = 'ALL';
   version++;

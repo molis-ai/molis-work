@@ -9,6 +9,10 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BPS_SCALE = 10_000n;
 
+export function dayUtcOf(timestamp) {
+  return new Date(timestamp).toISOString().slice(0, 10);
+}
+
 function marginBps(revenueMicro, costMicro) {
   if (revenueMicro <= 0n) return 0;
   const value = roundDiv((revenueMicro - costMicro) * BPS_SCALE, revenueMicro, 'margin_bps');

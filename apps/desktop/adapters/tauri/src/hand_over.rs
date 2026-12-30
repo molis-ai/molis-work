@@ -242,16 +242,18 @@ pub fn places(space: &str, carried: Carried) -> Vec<Arc<Place>> {
 
 /// Reads the list ahead of the first drag, when the main window shows another space or language than it was read for.
 pub fn prepare(space: String) {
-    spawn_refresh(CACHE.begin_prepare(space, active_tag()));
+    if let Some(initial) = CACHE.begin_prepare(space, active_tag()) {
+        thread::spawn(move || {
+            CACHE.run_refresh(initial, active_tag, |target| {
+                get_json(&format!("{target}/api/contextual/places"))
+            });
+        });
+    }
 }
 
 /// Reads the list again on a worker. Concurrent calls while a fetch is in flight coalesce and re-fetch the latest space.
 pub fn refresh(space: String) {
-    spawn_refresh(CACHE.begin_refresh(space, active_tag()));
-}
-
-fn spawn_refresh(initial: Option<(String, String)>) {
-    if let Some(initial) = initial {
+    if let Some(initial) = CACHE.begin_refresh(space, active_tag()) {
         thread::spawn(move || {
             CACHE.run_refresh(initial, active_tag, |target| {
                 get_json(&format!("{target}/api/contextual/places"))

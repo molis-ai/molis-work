@@ -374,7 +374,7 @@
     "workflows.start.closed-stopped": "自動実行をオフにしました。今回の実行も自動では続行しません。",
     "workflows.start.counting": "件数を数えています…",
     "workflows.start.cut": "{time} に自動実行の中断を検出しました。完了した分は残っています。未確認の結果は下で確認してください。",
-    "workflows.start.done": "完了",
+    "workflows.start.done": "決定",
     "workflows.start.elsewhere": "別のコンピューターが {time} にこのワークフローを自動実行しました。両方で自動実行をオンにすると、それぞれで実行されます。",
     "workflows.start.find": "対象を探す",
     "workflows.start.gone": "監視していた{thing}が削除されたため、自動実行をオフにしました。",

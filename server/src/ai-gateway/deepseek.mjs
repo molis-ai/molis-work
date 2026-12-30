@@ -1,4 +1,5 @@
 import { GatewayError } from './errors.mjs';
+import { parseOfficialUsage } from './metering.mjs';
 
 const PASS_THROUGH_FIELDS = [
   'messages', 'tools', 'tool_choice', 'response_format', 'temperature', 'top_p', 'stop',
@@ -17,6 +18,34 @@ export function hasImageInput(messages) {
     }
   }
   return false;
+}
+
+/**
+ * Normalize official DeepSeek usage without collapsing missing, invalid and real zero values.
+ * Each token field is a canonical decimal string when present, or null when missing/invalid;
+ * callers that need the distinction use parseOfficialUsage from metering.mjs.
+ */
+export function normalizeUsage(usage) {
+  const parsed = parseOfficialUsage(usage);
+  if (parsed.status === 'MISSING') return null;
+  const fields = parsed.fields;
+  return {
+    status: parsed.status,
+    promptTokens: fields.promptTokens.state === 'VALID' ? fields.promptTokens.value : null,
+    cacheHitTokens: fields.cacheHitTokens.state === 'VALID' ? fields.cacheHitTokens.value : null,
+    cacheMissTokens: fields.cacheMissTokens.state === 'VALID' ? fields.cacheMissTokens.value : null,
+    completionTokens: fields.completionTokens.state === 'VALID' ? fields.completionTokens.value : null,
+  };
+}
+
+export function usageFromNormalized(usage) {
+  if (!usage || typeof usage !== 'object') return null;
+  return {
+    promptTokens: usage.promptTokens ?? null,
+    cacheHitTokens: usage.cacheHitTokens ?? null,
+    cacheMissTokens: usage.cacheMissTokens ?? null,
+    completionTokens: usage.completionTokens ?? null,
+  };
 }
 
 export function buildUpstreamBody(body, pricing, cappedMaxOutput, { forceNonStream = false } = {}) {

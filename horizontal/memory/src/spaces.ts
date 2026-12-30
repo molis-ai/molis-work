@@ -84,6 +84,10 @@ export const usedIn = (spaces: readonly string[], wanted: readonly string[] | un
 /** Whether everything the wanted spaces reach is already reached. */
 export const covers = (spaces: readonly string[], wanted: readonly string[]): boolean =>
   spaces.includes(MEMORY_EVERYWHERE) || wanted.every(space => spaces.includes(space));
+/** Where a memory is used, and by which Character alone if by one. */
+export const placeKey = (place: Pick<MemoryMetaRecord, "spaces" | "character_id">): string => JSON.stringify({ spaces: [...place.spaces].sort(), character_id: place.character_id });
+/** Whether two found to say the same, or otherwise, are still used in the same places: the person is asked about them only while they are. */
+export const stillMeet = (a: Parameters<typeof placeKey>[0], b: Parameters<typeof placeKey>[0]): boolean => placeKey(a) === placeKey(b);
 /** The same places, whatever their order. */
 export const sameSpaces = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every(space => b.includes(space));
 

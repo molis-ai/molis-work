@@ -1,6 +1,6 @@
 import { ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
-import { isRecord, parseRetryAfter } from '@molis-ai/molis-work-plugin-sdk';
+import { parseRetryAfter } from '@molis-ai/molis-work-plugin-sdk';
 import { untilAborted } from '@molis-ai/molis-work-plugin-sdk/execution';
 import type { SyncAuthority } from './index.js';
 import { syncError, syncQuotaError, syncResponseCode, syncResponseDetails, syncResponseKeys } from './sync-errors.js';
@@ -76,6 +76,9 @@ export function syncTransport(ports: {
   backoff: ReturnType<typeof syncTransportBackoff>;
   onWrite(): () => void;
 }) {
+  // A cycle may have prepared several writes before losing authority. A fresh
+  // grant is usable by the next cycle, never by those already-prepared writes.
+  const cycleGrants = new WeakMap<AbortSignal, string>();
   let recovery: { authority: SyncAuthority; token: string; promise: Promise<string> } | undefined;
   const recover = (authority: SyncAuthority, token: string) => {
     if (recovery?.authority === authority && recovery.token === token) return recovery.promise;
@@ -100,6 +103,8 @@ export function syncTransport(ports: {
     const authority = ports.authority();
     const timeout = type === 'application/octet-stream' ? 45_000 : 15_000;
     const cycleSignal = ports.cycleAbort?.();
+    const epoch = authority.team?.projectEpoch?.();
+    if (cycleSignal && epoch && !cycleGrants.has(cycleSignal)) cycleGrants.set(cycleSignal, epoch);
     const signals = [authority.signal, ports.abort(), AbortSignal.timeout(timeout)];
     if (cycleSignal) signals.push(cycleSignal);
     if (partSignal) signals.push(partSignal);
@@ -107,11 +112,15 @@ export function syncTransport(ports: {
     const attempt = async (token: string) => {
       signal.throwIfAborted();
       canSend();
+      if (epoch && (authority.team?.projectEpoch?.() !== epoch || cycleSignal && cycleGrants.get(cycleSignal) !== epoch)) {
+        throw new Error("TEAM_PROJECT_CHANGED");
+      }
       const finishWrite = method === 'GET' || route === '/v1/changes/check' ? undefined : ports.onWrite();
       try {
         return await untilAborted(ports.fetch()(new URL(route, ports.endpoint()), {
           method, signal, redirect: 'error',
-          headers: { Authorization: `Bearer ${token}`, ...(authority.team ? { [TEAM_ID_HEADER]: authority.team.id } : {}), ...(body === undefined ? {} : { 'Content-Type': type }), ...(after === undefined ? {} : { 'x-molis-sync-after': String(after) }) },
+          headers: { Authorization: `Bearer ${token}`, ...(authority.team ? { [TEAM_ID_HEADER]: authority.team.id,
+            ...(epoch && { 'X-Molis-Project-Epoch': epoch }) } : {}), ...(body === undefined ? {} : { 'Content-Type': type }), ...(after === undefined ? {} : { 'x-molis-sync-after': String(after) }) },
           ...(body === undefined ? {} : { body }),
         }), signal);
       } catch {
@@ -153,7 +162,7 @@ export function syncTransport(ports: {
     let result: Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse(text);
-      if (!isRecord(parsed)) throw syncError('invalid', 'sync.response_invalid');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw syncError('invalid', 'sync.response_invalid');
       result = parsed as Record<string, unknown>;
     } catch { throw syncError('invalid', 'sync.response_invalid'); }
     if (!response.ok) {

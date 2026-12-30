@@ -69,10 +69,12 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         </div>
         <input data-shelf-file hidden type="file" multiple>
       </header>
-      <div class="shelf-tabs" role="group" aria-label="${uiText("shelf.directory.name")}">
-        <button type="button" data-shelf-tab="materials" aria-pressed="true">${uiText("shelf.preview.material")}</button>
-        <button type="button" data-shelf-tab="results" aria-pressed="false">${uiText("shelf.preview.result")}</button>
-        <button type="button" data-shelf-tab="clipboard" aria-pressed="false">${uiText("shelf.preview.clipboard")}</button>
+      <div class="shelf-tabs">
+        <div data-view-switch role="group" aria-label="${uiText("shelf.directory.name")}">
+          <button type="button" data-shelf-tab="materials" aria-pressed="true">${uiText("shelf.preview.material")}</button>
+          <button type="button" data-shelf-tab="results" aria-pressed="false">${uiText("shelf.preview.result")}</button>
+          <button type="button" data-shelf-tab="clipboard" aria-pressed="false">${uiText("shelf.preview.clipboard")}</button>
+        </div>
         <button type="button" data-shelf-multi aria-pressed="false">${uiText("shelf.rows.select-multiple-files")}</button>
       </div>
       <div data-shelf-read-error role="alert" hidden></div>

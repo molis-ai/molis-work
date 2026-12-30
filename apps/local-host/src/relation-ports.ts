@@ -34,6 +34,7 @@ export function relationPorts(host: {
   const runtime = async () => { const agents = await host.agents(); return agents?.runs(RUNTIME) ? { agents, adapter: agents.adapter(RUNTIME) } : undefined; };
   return {
     touches: async (caller, since, about) => await host.observation?.layer.objectTouches(caller, since, about) ?? { touches: [], missing: [{ code: "lost" }] },
+    views: async (caller, since) => await host.observation?.layer.objectViews(caller, since) ?? [],
     async conversations(caller, sessions) {
       const kindOf = conversationKinds(await host.manifests(caller));
       const { agents, adapter } = await runtime() ?? {};

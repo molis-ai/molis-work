@@ -6,7 +6,7 @@ import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partit
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardStepWork, type AgentDelegation, type AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
+import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService, AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
@@ -566,6 +566,8 @@ function wireAssistantCollaborators(
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, settleUse: () => usage.today(),
     reads: async work => (await ports.authority(work, { source: "host" })).actions?.(RUNTIME), stop: async work => { await stop(work); } });
+  // Switched off: what is under way ends and what stands is taken back, at once and whoever changed it.
+  store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.withdraw().catch(error => hostLog.warn("assistant", "proactive_withdrawal_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),
     send: (...args) => service.send(...args), takeBack: (...args) => service.takeBack(...args) });
   return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, looks, gate, hosted: forPlugins };

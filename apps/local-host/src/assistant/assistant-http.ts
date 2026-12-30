@@ -69,6 +69,8 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
+import { arriveAtProject, changeProactive, startSuggestion } from "./assistant-proactive-http.js";
+import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 
@@ -149,7 +151,7 @@ export function homeAssistant(home: string): AssistantService {
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */
-const services = new WeakMap<object, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals; reports: AssistantTaskReports; workChanges: () => void }>();
+const services = new WeakMap<object, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals; defaultFolder: HoldFolder; reports: AssistantTaskReports; workChanges: () => void }>();
 
 /** The Host owns the shared Assistant; closing a borrowed HTTP transport does not release it. */
 export function closeAssistantService(host: MolisWorkLocalHost): void {
@@ -161,7 +163,7 @@ export function closeAssistantService(host: MolisWorkLocalHost): void {
   services.delete(host);
 }
 
-export function assistantServiceFor(ports: AssistantHttpPorts): { service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals } {
+export function assistantServiceFor(ports: AssistantHttpPorts): { service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; terminals: AssistantTerminals; defaultFolder: HoldFolder } {
   const existing = services.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing;
   const store = ports.localHost.assistantStore?.();
@@ -344,7 +346,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   let letGoPlace = () => {};
   const workChanges = () => { progressClosed = true; letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); stopLearned(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
-  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
+  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, defaultFolder, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
@@ -469,6 +471,12 @@ const ofSubtaskReview = { ...ofSubtask, properties: { ...ofSubtask.properties, i
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: reviewDecision, required: ["decision", "version"] } } } as const;
 
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
+
+/** The project the workbench is on; a plugin's page has no part in what the Assistant says by itself. */
+const workbenchPartition = (entry: AssistantPageEntry) => {
+  if (entry.page) throw assistantErrors.scope("Only the workbench answers proactive help", { key: "common.error.forbidden" });
+  return pagePartition(entry);
+};
 
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);
@@ -676,6 +684,14 @@ export const assistantPanelActions = {
         beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
+  proactiveArrive: panel("proactive.arrive", "local_write", "Look over the project just opened", ofPanel, async (entry, _input, caller) => arriveAtProject(of(entry), await workbenchPartition(entry), caller), true),
+  proactiveStart: panel("proactive.start", "local_write", "Start on a suggestion", ofPanel, async (entry, { body }, caller) => {
+    const project = await workbenchPartition(entry), control = assistantPermissionCaller(caller, entry.page);
+    return startSuggestion(entry.ports, of(entry), project, String(body.suggestion_id ?? ""), { ...folderAccess(entry), ...entry.language(),
+      beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, { signal: caller.signal, assertCurrent: control.assertCurrent });
+  }, true),
+  proactiveChange: panel("proactive.change", "local_write", "Answer or arrange proactive help", ofPanel, async (entry, { body }, caller) =>
+    changeProactive(entry.ports, of(entry), await workbenchPartition(entry), pageBody<ProactiveChange>(body), caller, { signal: caller.signal, assertCurrent: assistantPermissionCaller(caller, entry.page).assertCurrent })),
 };
 
 export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "Assistant panel", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
@@ -694,6 +710,10 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts.length === 1) {
     const top = named<Panel<typeof ofPanel>>({ send: a.send, cards: a.cards, attachments: a.attachments }, parts[0]);
     return top && run(top.definition, { body });
+  }
+  if (parts.length === 2 && parts[0] === "proactive") {
+    const own = named<Panel<typeof ofPanel>>({ arrive: a.proactiveArrive, start: a.proactiveStart, change: a.proactiveChange }, parts[1]);
+    return own && run(own.definition, { body });
   }
   if (parts.length === 2 && parts[0] === "followups" && parts[1] === "remove") return run(a.followupRemove.definition, { body });
   if (parts[0] !== "works" || !parts[1]) return undefined;

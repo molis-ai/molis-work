@@ -39,11 +39,13 @@ export const assistantReceiptPrefix = (projectId: string | null) => "preferences
 /** The active preferences, their revisions and accepted requests share the Assistant's original SQLite table. */
 export class AssistantSettingRecords {
   constructor(private readonly db: ReturnType<typeof openHomeSqliteDatabase>) {}
-  readonly #budgetChanges = new Set<(actor: string) => void>();
+  readonly #changes = new Map<string, Set<(actor: string) => void>>();
 
-  onBudgetsChanged(notify: (actor: string) => void) {
-    this.#budgetChanges.add(notify);
-    return () => this.#budgetChanges.delete(notify);
+  /** Told once a preference has been written, by the name of its row (`PREFERENCES`). */
+  onChanged(name: "budgets" | "proactive", notify: (actor: string) => void) {
+    const told = this.#changes.get(name) ?? new Set();
+    this.#changes.set(name, told.add(notify));
+    return () => told.delete(notify);
   }
 
   private row(actorId: string, key: string) {
@@ -59,7 +61,8 @@ export class AssistantSettingRecords {
     this.db.prepare(`INSERT INTO assistant_settings(actor_id,key,revision,value) VALUES (?, ?, 1, ?)
       ON CONFLICT(actor_id,key) DO UPDATE SET revision=assistant_settings.revision+1, value=excluded.value`).run(actorId, key, value);
     // Readers run after the surrounding synchronous transaction and always read the committed value.
-    if (key === "budgets") queueMicrotask(() => { for (const notify of this.#budgetChanges) notify(actorId); });
+    const told = this.#changes.get(key);
+    if (told) queueMicrotask(() => { for (const notify of told) notify(actorId); });
   }
 
   remove(actorId: string, key: string) { this.db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(actorId, key); }

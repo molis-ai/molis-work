@@ -247,9 +247,9 @@ export class Notifications<Content extends object> {
   }
   removeQuietRule(ruleId: string): void { this.#set("quiet", ruleId, null); }
 
-  /** The quiet time that holds back this kind's banner now, with this page in front. */
-  quiet(kind: NotificationKindRef, surface: string | null): NotificationQuietRule | undefined {
-    return this.quietRules().find(rule => quietNow(rule, surface, this.#now()) && !rule.except.some(one => kindId(one) === kindId(kind)));
+  /** The quiet time that holds back this kind's banner now, with this page in front. None: something that is no notification, which no rule lets through. */
+  quiet(kind: NotificationKindRef | null, surface: string | null): NotificationQuietRule | undefined {
+    return this.quietRules().find(rule => quietNow(rule, surface, this.#now()) && !(kind && rule.except.some(one => kindId(one) === kindId(kind))));
   }
 
   /** An installation's data is gone, in one space or in all: so is what it said there. */

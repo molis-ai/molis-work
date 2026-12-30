@@ -78,3 +78,31 @@ export interface ProactiveSuggestion {
   /** It has not spoken up above the composer yet. */
   readonly unspoken: boolean;
 }
+
+/** One kind it may bring up: a Skill that may be used proactively, with the person's switch for it. */
+export interface ProactiveKind { readonly install_id: string; readonly skill_id: string; readonly name: string; readonly description: string; readonly on: boolean }
+/** What the settings page says of today, besides the preference itself. */
+export interface ProactiveStatus {
+  readonly today: { readonly projects: number; readonly said: number; /** None when a round did not say what it used. */ readonly tokens: number | null };
+  /** What one look has used lately, on average. None before any did say. */
+  readonly per_look: number | null;
+  readonly paused_until: string | null;
+  /** Why it stopped for today, when a limit the person set did it. */
+  readonly stopped: "used_enough" | "use_unknown" | null;
+  /** Whether there is a model it can look with. */
+  readonly model: boolean;
+  readonly kinds: readonly ProactiveKind[];
+  readonly left_out: readonly { readonly project_id: string; readonly title: string }[];
+}
+
+/** What the person does about it in the page, one at a time. */
+export type ProactiveChange =
+  | { readonly do: "decline" | "reopen"; readonly suggestion_id: string }
+  /** This suggestion and every later one of its kind; `unmute` is the undo of exactly that. */
+  | { readonly do: "mute" | "unmute"; readonly suggestion_id: string }
+  | { readonly do: "speak"; readonly suggestion_ids: readonly string[]; readonly surface: string | null }
+  | { readonly do: "kind"; readonly install_id: string; readonly skill_id: string; readonly on: boolean }
+  | { readonly do: "pause"; readonly on: boolean }
+  | { readonly do: "leave-out"; readonly project_id: string; readonly out: boolean };
+/** 「开始办」: the conversation it went on in, or that what it rested on no longer holds. */
+export type ProactiveStart = { readonly state: "started"; readonly work_id: string } | { readonly state: "gone" };

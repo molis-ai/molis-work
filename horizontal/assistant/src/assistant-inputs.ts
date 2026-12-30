@@ -2,7 +2,7 @@ import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memo
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, PROACTIVE_LOOK, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
+import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, PROACTIVE_LOOK, REFRESH_OFFER, REPORT_ONLY, SUGGESTION_STARTED } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -57,11 +57,14 @@ export interface CorrectionEvent { source: "correction"; person_said: readonly s
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
 export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
 
-export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
+export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef } | SuggestionEvent;
+/** The person pressed Start on something the Assistant had said by itself (decision 141). All of it is what the Assistant wrote and where it stood, none of it the person's words. */
+export interface SuggestionEvent { source: "suggestion"; readonly words: string; readonly inferred?: string; readonly first_step: string;
+  readonly sources: readonly { readonly kind: string; readonly id: string; readonly title: string }[] }
 
 export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
   const event = intent?.event;
-  return event?.source === "browser-returned" || event?.source === "refresh-offer" ? event : undefined;
+  return event?.source === "browser-returned" || event?.source === "refresh-offer" || event?.source === "suggestion" ? event : undefined;
 }
 
 /** The text of this event is somebody's words, to be shown as they were written: a page's for the person, or the person's own to a part. */
@@ -70,7 +73,7 @@ export const relaysWords = (intent?: SendIntent): boolean => pageEventOf(intent)
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, look: PROACTIVE_LOOK, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
+  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, suggestion: SUGGESTION_STARTED, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, look: PROACTIVE_LOOK, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };

@@ -34,6 +34,7 @@ import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID, assistantErrors, checkDelivery, ass
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 import { followAssistantWork, readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-stream.js";
 import { drawAssistantReply, drawAssistantRounds, assistantCardHtml } from "./assistant-view-html.js";
+import { proactiveStatus, readProactive } from "./assistant-proactive-http.js";
 import { assistantConnectionCard } from "./assistant-connection-card.js";
 
 export const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
@@ -270,6 +271,13 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     const project = await pagePartition();
     return withAssistantPageRead(response, ports, project, policyControl.assertCurrent, service.continuations.signal,
       async control => ({ status: 200, body: await service.reads.surfaceKinds(project, control.signal) }));
+  }
+  // What the Assistant says by itself in this project, and what the settings page tells of it (decision 141).
+  if (method === "GET" && parts[0] === "proactive" && (parts.length === 1 || parts.length === 2 && parts[1] === "status")) {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench reads proactive help", { key: "common.error.forbidden" });
+    const project = await pagePartition();
+    return withAssistantPageRead(response, ports, project, policyControl.assertCurrent, service.continuations.signal,
+      async control => ({ status: 200, body: await (parts.length === 1 ? readProactive(ports, entry, project, control) : proactiveStatus(ports, entry, control)) }));
   }
   // What the Assistant's own rounds used today, and the person's daily cap.
   if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: { today: await service.usage.today() } };

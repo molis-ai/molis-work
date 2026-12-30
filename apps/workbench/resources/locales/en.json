@@ -3732,6 +3732,7 @@
     "workbench.settings-assistant.proactive": "Proactive help",
     "workbench.settings-assistant.proactive-invalid": "These proactive help settings aren’t valid. Check them and try again.",
     "workbench.assistant-proactive.look-title": "Looking for what matters",
+    "workbench.assistant-proactive.started": "Started from a suggestion\n{words}",
     "workbench.settings-assistant.budgets-effect": "All projects, conversations and roles share the delegation limit. Changes take effect immediately without interrupting running tasks. Follow-up and turn limits apply on the next action. General execution settings take effect after restart.",
     "workbench.settings-assistant.budget-materials-per-send": "Non-image materials per send",
     "workbench.settings-assistant.budget-material-chars": "Inline characters per attachment",

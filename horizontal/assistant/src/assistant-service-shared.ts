@@ -171,6 +171,7 @@ export interface AssistantCaller {
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
 /** Captions are rendered in the reader's language. Only the event itself goes to a model. */
 export function pageEventText(event: import("./assistant-inputs.js").PageEvent): string {
+  if (event.source === "suggestion") return uiText.text("workbench.assistant-proactive.started", { words: event.words });
   return event.source === "browser-returned"
     ? uiText.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again")
     : uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });

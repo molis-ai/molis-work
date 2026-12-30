@@ -475,7 +475,7 @@ export class AssistantStore extends AssistantStoreEntries {
   /** One pool for this Host, for every AI: the person's one setting is kept here, and a plugin may start before the Assistant is opened. */
   dispatchSlots(person: string) {
     return this.#slots ??= new DispatchSlots({ limit: () => this.preferences.budgets(person).activeDelegations,
-      onLimit: changed => this.preferences.onBudgetsChanged(actor => { if (actor === person) changed(); }), apart: outsideCaller,
+      onLimit: changed => this.preferences.onChanged("budgets", actor => { if (actor === person) changed(); }), apart: outsideCaller,
       changed: (id, helperOf) => { if (helperOf === undefined) this.workChanged(id); else if (helperOf !== null) this.subtasksChanged(helperOf); },
       failures: repeatingFailure("agent-host", "dispatch_slots_unavailable") });
   }

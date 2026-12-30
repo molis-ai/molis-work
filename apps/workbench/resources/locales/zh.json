@@ -3462,6 +3462,7 @@
     "workbench.settings-assistant.proactive": "主动帮手",
     "workbench.settings-assistant.proactive-invalid": "主动帮手的设置无效，请重新填写。",
     "workbench.assistant-proactive.look-title": "看看有什么值得说",
+    "workbench.assistant-proactive.started": "从建议开始\n{words}",
     "workbench.settings-assistant.budgets-effect": "同时可委派的子任务数由所有项目、对话和角色共用。保存后立即生效，调低上限不会中断进行中的任务。追问和轮次限制从下次操作生效，通用运行设置在重启应用后生效。",
     "workbench.settings-assistant.budget-materials-per-send": "每次发送的非图片材料数",
     "workbench.settings-assistant.budget-material-chars": "每份附件直接展示的字符数",

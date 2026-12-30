@@ -18,7 +18,7 @@ export interface StoredSuggestion<Body = unknown> {
   readonly answer: SuggestionAnswer | null; readonly answered_at: string | null; readonly body: Body;
 }
 /** What the looks of one day used. `tokens`: read at full price and written; none when a round did not say. */
-export interface ProactiveUse { readonly tokens: number | null; readonly looks: number }
+export interface ProactiveUse { readonly tokens: number | null; readonly looks: number; readonly projects: number }
 
 /** What the gate is asked with, besides what it keeps itself. */
 export interface ProactiveAsk {
@@ -34,6 +34,8 @@ export interface ProactiveAsk {
 export type ProactiveAnswer = { readonly look: ProactiveLook } | { readonly hold: ProactiveHold };
 
 const COLUMNS = "look_id, project_id, day, nth, started_at, ended_at, work_id";
+const SAID = "suggestion_id, project_id, look_id, said_at, spoken_at, answer, answered_at, body";
+const stored = <Body>(row: Readonly<Record<string, unknown>>): StoredSuggestion<Body> => ({ ...row, body: JSON.parse(String(row.body)) as Body }) as unknown as StoredSuggestion<Body>;
 const pauseKey = "proactive/paused-until", leftOutKey = (project: string) => `proactive/left-out/${project}`;
 type Settings = { get(actor: string, key: string): string | null; set(actor: string, key: string, value: string): void };
 
@@ -59,6 +61,11 @@ export class ProactiveGate {
   leaveOut(project: string, out: boolean): void { this.settings.set(this.actorId, leftOutKey(project), out ? "1" : ""); }
   leftOut(project: string): boolean { return this.settings.get(this.actorId, leftOutKey(project)) === "1"; }
 
+  /** Every project the person left out. */
+  everyLeftOut(): string[] {
+    return this.db.prepare("SELECT key FROM assistant_settings WHERE actor_id=? AND value='1' AND substr(key,1,?)=? ORDER BY key").all(this.actorId, leftOutKey("").length, leftOutKey("")).map(({ key }) => String(key).slice(leftOutKey("").length));
+  }
+
   private looksOf(project: string, day: string): ProactiveLook[] {
     return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth`).all(this.actorId, project, day) as unknown as ProactiveLook[];
   }
@@ -72,10 +79,22 @@ export class ProactiveGate {
   }
   /** Rounds that ended are settled into the usage table first by whoever asks (`UsageStats`). */
   used(day = this.today()): ProactiveUse {
-    const row = this.db.prepare(`SELECT COUNT(DISTINCT l.look_id) AS looks, COALESCE(SUM(u.fresh + u.output), 0) AS tokens,
+    const row = this.db.prepare(`SELECT COUNT(DISTINCT l.look_id) AS looks, COUNT(DISTINCT l.project_id) AS projects, COALESCE(SUM(u.fresh + u.output), 0) AS tokens,
       COUNT(*) FILTER (WHERE l.ended_at IS NOT NULL AND l.work_id IS NOT NULL AND (u.fresh IS NULL OR u.output IS NULL)) AS untold
       FROM assistant_looks l LEFT JOIN assistant_usage u ON u.actor_id=l.actor_id AND u.work_id=l.work_id WHERE l.actor_id=? AND l.day=?`).get(this.actorId, day)!;
-    return { looks: Number(row.looks), tokens: Number(row.untold) ? null : Number(row.tokens) };
+    return { looks: Number(row.looks), projects: Number(row.projects), tokens: Number(row.untold) ? null : Number(row.tokens) };
+  }
+  /** What one of the latest looks used on average; none before any said. */
+  perLook(): number | null {
+    const { tokens } = this.db.prepare(`SELECT AVG(used) AS tokens FROM (SELECT SUM(u.fresh + u.output) AS used FROM assistant_looks l JOIN assistant_usage u ON u.actor_id=l.actor_id AND u.work_id=l.work_id
+      WHERE l.actor_id=? AND l.ended_at IS NOT NULL GROUP BY l.look_id ORDER BY l.started_at DESC LIMIT 10)`).get(this.actorId)!;
+    return tokens === null ? null : Math.round(Number(tokens));
+  }
+  /** Whether the limit on use the person set stops it for today. */
+  spent({ daily_tokens }: AssistantProactive): "used_enough" | "use_unknown" | null {
+    if (daily_tokens === null) return null;
+    const { tokens } = this.used();
+    return tokens === null ? "use_unknown" : tokens >= daily_tokens ? "used_enough" : null;
   }
 
   /** What holds it back by what stands in the records, in the order a person would ask. `again`: it looked already and may only for a change. */
@@ -91,11 +110,8 @@ export class ProactiveGate {
     if (looks.length >= LOOKS_A_DAY) return { hold: "looked" };
     if (last && now.getTime() - Date.parse(last.started_at) < AGAIN_AFTER_MS) return { hold: "looked" };
     if (this.said() >= preference.daily_suggestions) return { hold: "said_enough" };
-    if (preference.daily_tokens !== null) {
-      const { tokens } = this.used();
-      if (tokens === null) return { hold: "use_unknown" };
-      if (tokens >= preference.daily_tokens) return { hold: "used_enough" };
-    }
+    const spent = this.spent(preference);
+    if (spent) return { hold: spent };
     return { ...(last ? { again: last } : {}), nth: looks.length + 1 };
   }
 
@@ -147,8 +163,12 @@ export class ProactiveGate {
   }
   /** What was said in a project, the oldest first; `open`: only what the person has not answered. */
   suggestions<Body>(project: string, open = true): StoredSuggestion<Body>[] {
-    return this.db.prepare(`SELECT suggestion_id, project_id, look_id, said_at, spoken_at, answer, answered_at, body FROM assistant_suggestions WHERE actor_id=? AND project_id=? ${open ? "AND answer IS NULL" : ""} ORDER BY said_at, rowid`)
-      .all(this.actorId, project).map(row => ({ ...row, body: JSON.parse(String(row.body)) as Body }) as unknown as StoredSuggestion<Body>);
+    return this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? ${open ? "AND answer IS NULL" : ""} ORDER BY said_at, rowid`).all(this.actorId, project).map(row => stored<Body>(row));
+  }
+  /** One of them, answered or not; none when it was not said in this project. */
+  suggestion<Body>(project: string, id: string): StoredSuggestion<Body> | undefined {
+    const row = this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? AND suggestion_id=?`).get(this.actorId, project, id);
+    return row && stored<Body>(row);
   }
   /** Whether this one may speak up now: the first to ask, and only while the person has not answered it. */
   speak(id: string): boolean {

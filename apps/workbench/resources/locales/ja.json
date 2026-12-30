@@ -3467,6 +3467,7 @@
     "workbench.settings-assistant.proactive": "先回りの手伝い",
     "workbench.settings-assistant.proactive-invalid": "先回りの手伝いの設定が正しくありません。入力し直してください。",
     "workbench.assistant-proactive.look-title": "気づきを探す",
+    "workbench.assistant-proactive.started": "提案から開始\n{words}",
     "workbench.settings-assistant.budgets-effect": "同時に委任できるサブタスク数は、すべてのプロジェクト、会話、ロールで共通です。保存後すぐに反映され、上限を下げても進行中のタスクは中断されません。追加依頼とターン数の上限は次の操作から、全般の実行設定はアプリの再起動後に適用されます。",
     "workbench.settings-assistant.budget-materials-per-send": "送信あたりの画像以外の資料数",
     "workbench.settings-assistant.budget-material-chars": "添付資料あたりの直接表示文字数",

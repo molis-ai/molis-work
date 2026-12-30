@@ -37,7 +37,7 @@ export { assistantSearchAction, assistantSearchRegistration } from "./assistant-
 export type { AssistantWorkTitler } from "./assistant-send.js";
 export { callingWork,
   ASSISTANT_WORK_KIND, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
-  sessionRef, workPartition, workReference, type AssistantHostParts,
+  sessionRef, workPartition, workReference, type AssistantHostParts, type AssistantSendCaller,
 } from "./assistant-service-shared.js";
 export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";
 export { assistantSettingActions, assistantSettingOwner, assistantSettingsProvider } from "./assistant-setting-records.js";

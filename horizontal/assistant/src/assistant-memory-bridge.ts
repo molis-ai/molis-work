@@ -550,7 +550,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     };
     const originalRun = await readRun(trigger.run_id), spaces = originalRun?.memory_spaces;
     if (!spaces || originalRun.memory_scene !== "assistant") return null;
-    if (!Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6) return null;
+    if (!Array.isArray(body.sources) || !body.sources.length) return null;
     const refs: AssistantMemorySourceRef[] = [];
     for (const raw of body.sources) {
       const ref = object(raw);

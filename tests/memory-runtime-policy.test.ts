@@ -367,7 +367,7 @@ test("candidate receipt reads bind the exact suggestion and version without gran
   assert.equal((await f.bound().candidates.list(STORE.scope, STORE.owner)).length, 2, "the person still manages both unchanged candidates");
 });
 
-test("a plugin's AI gets its own namespace and the open one, a project's facts, and never an experience", async t => {
+test("a plugin's AI gets its own namespace and the open one, and a project's facts and experiences", async t => {
   const f = await fixture(t), plugin = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await f.save("coding", { classification: { scenes: ["coding"], lifecycle: "long-term" } });
   await f.save("assistant", { classification: { scenes: ["assistant"], lifecycle: "long-term" } });
@@ -375,11 +375,12 @@ test("a plugin's AI gets its own namespace and the open one, a project's facts, 
   await f.save("fact", { kind: "fact" }); await f.save("experience", { kind: "experience" });
   const coding: AgentMemoryCaller = { ...task, current_scene: "coding", plugin_id: plugin };
   const texts = async (who: AgentMemoryCaller) => (await f.bound(who).recall({ ...STORE, text: "Convention" })).map(hit => hit.entry.text).sort();
-  // BL-1073 (user 2026-11-12): a plugin's project default adds the project's approved facts; experience stays out.
-  assert.deepEqual(await texts(coding), ["Convention coding", "Convention fact", "Convention own"]);
+  // BL-1073 (user 2026-11-12) and decision 139: a plugin's project default adds the project's facts and experiences.
+  assert.deepEqual(await texts(coding), ["Convention coding", "Convention experience", "Convention fact", "Convention own"]);
   assert.deepEqual(await texts({ ...coding, spaces: ["*"] }), [], "a round not bound to the project gets none of it");
   await assert.rejects(f.bound({ ...coding, spaces: ["b"] }).list(STORE.scope, STORE.owner), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.bound(coding).write({ ...STORE, text: "Cross-project fact", origin: "person", meta: { ...meta, kind: "fact", applies_when: { spaces: ["b"] } }, operation_id: "foreign-project" }), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(f.bound(coding).write({ ...STORE, text: "Cross-project experience", origin: "person", meta: { ...meta, kind: "experience", applies_when: { spaces: ["b"] } }, operation_id: "foreign-lesson" }), { code: "MEMORY_SCOPE_DENIED" });
   f.off.add(plugin);
   await assert.rejects(f.bound(coding).recall({ ...STORE, text: "Convention" }), { code: "MEMORY_SCOPE_DENIED" });
 });

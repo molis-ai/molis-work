@@ -151,7 +151,9 @@ test("in a real Chrome a round looks at the page as a desktop and as a phone sho
   t.after(page.attach({ state: () => undefined, frame: () => undefined }, { width: 420, height: 700, dpr: 1 }));
   await page.navigate(`http://127.0.0.1:${(site.address() as AddressInfo).port}/`);
   const driver = createBrowserSurfaceDriver(page), round = surfaceContext("round"); t.after(() => driver.close());
-  const laid = async () => JSON.parse(String(await page.evaluate("JSON.stringify([visualViewport.width, visualViewport.height, matchMedia('(pointer: coarse)').matches])")));
+  // A desktop's scrollbar takes its width off the visual viewport where the system draws one; a phone's is drawn over the page, and what would shrink it shows there.
+  const laid = async () => JSON.parse(String(await page.evaluate(`(() => { const phone = matchMedia("(pointer: coarse)").matches;
+    return JSON.stringify(phone ? [visualViewport.width, visualViewport.height, phone] : [innerWidth, innerHeight, phone]); })()`)));
   for (let waited = 0; await page.evaluate("!!window.log && document.readyState") !== "complete" && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(await laid(), [420, 700, false]);
 

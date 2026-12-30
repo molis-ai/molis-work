@@ -354,6 +354,13 @@ function evalBoardTasks(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCo
   return fits ? ok(rationale, pointers) : fail(rationale, pointers);
 }
 
+function evalLeftOpen(rule: EvaluationDeterministicRule, ctx: RuleEvaluationContext): RawVerdict {
+  const left = ctx.answer?.left_open;
+  if (left === undefined) return unknown(["evidence_missing"], words("workbench.evaluation.reason.conversation-unsaid"), []);
+  const rationale = words(left ? "workbench.evaluation.reason.conversation-stays" : "workbench.evaluation.reason.conversation-ends");
+  return left === rule.left_open ? ok(rationale, []) : fail(rationale, []);
+}
+
 function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return unknown(["unexposed"], words("workbench.evaluation.reason.unexposed"), []);
@@ -380,6 +387,7 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
       return ok(words("workbench.evaluation.reason.count-in-range", { count: matched.length }), ptrs());
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
+    case "conversation_left_open": return evalLeftOpen(rule, ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);
     case "evidence_text": {

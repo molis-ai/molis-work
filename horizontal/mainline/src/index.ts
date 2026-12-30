@@ -265,7 +265,7 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
         if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "Duplicate or undeclared event subject", { text_key: "common.error.conflict" });
         ids.add(event.event_id);
       }
-      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(event => ({ ...event, content: event.content.length > EVENT_CONTENT_CHARS ? event.summary : event.content, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
+      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(({ left_open, ...event }) => ({ ...event, ...(left_open === undefined || view.provider.plugin_id ? {} : { left_open }), content: event.content.length > EVENT_CONTENT_CHARS ? event.summary : event.content, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return { view, source, failure: { kind: "failed", code: codeOf(error), error } };

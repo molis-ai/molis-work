@@ -122,6 +122,13 @@ test("a matter nothing on the line belongs to has not started; one behind a task
   assert.deepEqual(path.idle, ["B"]);
 });
 
+test("122-4 what was left open rests by itself however old it is; in a matter it is behind now, asked something it is asked, and finished it is done", () => {
+  const over = (id: string, hours: number, left_open: boolean) => event(id, { wing: "done", placement: "occurred", occurred_at: at(hours), left_open });
+  const mainline = { first: null, orders: [], groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }] }] };
+  const path = read({ mainline, events: [over("old", -900, true), over("new", -2, true), { ...over("asked", -3, true), wing: "now", waiting: true }, over("inside", -4, true), over("ended", -5, false)], tasks: [asks("asked", -1)], itemOf: one => one.id === "inside" ? "A" : undefined });
+  assert.deepEqual([path.resting.map(step => step.subject.id), path.done.map(one => one.id), now(path)], [["new", "old"], ["inside", "ended"], [["asked", "asked"]]]);
+});
+
 test("MLN-09 a matter its own plugin calls done has nothing left to begin, for the page and for the Assistant alike", () => {
   const mainline = { first: null, orders: [], groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] };
   assert.deepEqual([read({ mainline }).idle, read({ mainline, finished: ["A"] }).idle], [["A", "B"], ["B"]]);

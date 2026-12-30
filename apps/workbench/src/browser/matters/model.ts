@@ -309,7 +309,7 @@ export function buildPathView(input: PathProjectionInput): PathView {
   return {
     earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => {
       const id = matterOf(view, event.subject);
-      return { key: event.id, ...(id && view.resolved[id]?.state === "ok" ? { itemId: id } : {}), when: dayWords(event.occurred_at), title: event.title };
+      return { key: event.id, ...(id && view.resolved[id]?.state === "ok" ? { itemId: id } : {}), when: dayWords(event.occurred_at), title: event.title, ...(event.left_open === false && !id ? { back: true as const } : {}) };
     }).reverse(),
     earlierMore: !earlierOpen && read.done.length > EARLIER,
     settled: settled.map(({ undo, ...row }) => ({ ...row, undo: Boolean(undo) })),
@@ -317,7 +317,7 @@ export function buildPathView(input: PathProjectionInput): PathView {
     next,
     clear: clearWords(read, view),
     ahead: [...ahead, ...besides.map(one => ({ key: one.key, title: one.title, when: t.text("workbench.matters.not-moving"), ...paired(idOf(one), one.title), ...input.away?.row(one.key) }))],
-    resting: resting(still[0]!),
+    resting: [...resting(still[0]!), ...read.resting.map(({ key, title, event }) => ({ key, title, note: event?.summary ?? "", left: true as const }))],
     idle: resting(still[1]!),
   };
 }

@@ -142,6 +142,22 @@ test("a conversation whose round ended with steps left on its board stays on the
   assert.equal(events.some(event => event.subject.id === "chat"), false);
 });
 
+test("122-4 a conversation the person goes on with is told of however long ago it was, until it is finished; it counts as nothing that waits", async () => {
+  const { invoke, works } = harness(), later = { from: "2026-12-15T00:00:00.000Z", to: "2026-12-16T00:00:00.000Z", now: "2026-12-15T09:00:00.000Z" };
+  const said = async (window = later) => (await invoke<WorkEventCollection>("assistant.events", window)).events.filter(event => event.left_open !== undefined).map(event => [event.subject.id, event.placement, event.needs_attention, event.left_open]);
+  const report = works.find(one => one.work.work_id === "report")!;
+  assert.deepEqual([await said(), await said(WINDOW)], [[], [["chat", "occurred", false, false], ["report", "occurred", false, false]]], "nobody said so: it goes with its window");
+  report.work = { ...report.work, goes_on: true };
+  for (const state of ["completed", "failed", "stopped"] as const) { report.state = state; assert.deepEqual(await said(), [["report", "occurred", false, true]], state); }
+  report.state = "running";
+  assert.deepEqual(await said(), [], "under way it stands as what is under way");
+  Object.assign(report, { state: "completed", work: { ...report.work, archived: true } });
+  assert.deepEqual(await said(), [], "put away it is over");
+  // A reply into a thread and a part that was handed out are no work of the person's own.
+  for (const id of ["thread", "done-errand"]) { const one = works.find(({ work }) => work.work_id === id)!; Object.assign(one, { state: "completed", work: { ...one.work, goes_on: true } }); }
+  assert.deepEqual(await said(), []);
+});
+
 test("S-49 what the person answered and decided is told to the person alone, about the conversation, as something behind now", async () => {
   const { invoke } = harness();
   const passed = async (caller?: Partial<ActionCallContext>) => (await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", WINDOW, { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], ...caller })))
@@ -266,7 +282,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
   assert.deepEqual(table, { unreadable: ["坏掉的提供方"], line: { now: [{ subject: subject("tracked"), title: "整理访谈", work_item_id: "it-1", why: "asked" }],
-    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], quiet: ["it-2"] }, tasks: [
+    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], quiet: ["it-2"], resting: [] }, tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },
     { subject: subject("tracked"), title: "整理访谈", state: "approval", waiting: true, who: "助理", from: "助理", serves: [subject("tracked")], asks: ["把访谈整理成三段"], updated_at: at(47) }] });
   const copy = JSON.stringify(table);

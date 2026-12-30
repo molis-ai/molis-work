@@ -23,7 +23,7 @@ import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-ma
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
+import { ASSISTANT_WORK_LINE_ACTIONS, matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
 import { convertTargets } from "./placement-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
@@ -317,6 +317,7 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/candidates", mainlineItemActions.holdsCandidates as ActionDefinition],
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
   ["elsewhere/read", elsewhereActions.read as ActionDefinition],
+  ["conversations/finish", ASSISTANT_WORK_LINE_ACTIONS.setFinished as ActionDefinition],
   ["relations/find", relationActions.find as ActionDefinition],
   ["relations/decide", relationActions.decide as ActionDefinition],
   ["relations/undo", relationActions.undo as ActionDefinition],

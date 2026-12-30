@@ -55,6 +55,11 @@ export interface WorkEvent {
   needs_attention: boolean; open: OpenTarget | null;
   /** Something settled or noted about its subject along the way, not the subject itself: the line of matters tells it among what happened, a list of what is done leaves it out. */
   along_the_way?: true;
+  /**
+   * Behind now, but not the end of it: the person means to go on with it, and says themselves when it is finished. Told however long ago it was.
+   * `false`: it is finished, and can be left open again. Only what the Assistant says of its conversations is taken; an object of a plugin's has its own `item.complete`.
+   */
+  left_open?: boolean;
 }
 export interface WorkEventCollection {
   revision?: string;
@@ -74,7 +79,7 @@ export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: 
 const WORK_EVENT_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: workEventId, event_kind: workEventId, subject: ACTION_SUBJECT_SCHEMA, occurred_at: workEventInstant, scheduled_at: workEventInstant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: workEventId, summary: workEventText, content: workEventText,
-  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true }, planned: { const: true },
+  facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true }, left_open: { type: "boolean" }, planned: { const: true },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: workEventToken, title: workEventId, icon: workEventToken }, required: ["surface", "title", "icon"] };

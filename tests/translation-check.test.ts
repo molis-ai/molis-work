@@ -220,6 +220,17 @@ test("same-owner named imports carry only exported translation parameters across
   assert.deepEqual(result.dynamicCalls.map(call => [call.file, call.line]), [[UI, 4]]);
 });
 
+test("122-4 a word read through a translator that a neighbour file hands on is checked like one read through the SDK's own", () => {
+  const ui = DIR + "/src/kit.ts", bound = 'import type * as sdk from "@molis-ai/molis-work-plugin-sdk/ui"; type Renderers = Pick<typeof sdk, "t" | "icon">; ';
+  for (const [how, kit] of [["typed as the SDK's", bound + 'export let t: Renderers["t"]; export let icon: Renderers["icon"];'],
+    ["passed on", 'export { t, icon } from "@molis-ai/molis-work-plugin-sdk/ui";'], ["imported, then exported", 'import { t, icon } from "@molis-ai/molis-work-plugin-sdk/ui"; export { t, icon };']] as const) {
+    const result = read({ ...core(), [ui]: kit, [UI]: 'import { t as say, icon } from "./kit.js"; say.text("alpha.page.gone"); say("alpha.page.typo"); icon("alpha.page.icon");' });
+    assert.deepEqual(result.calls.map(call => call.key), ["alpha.page.gone", "alpha.page.typo"], how);
+    assert.equal(result.problems.length, 2, how);
+  }
+  assert.deepEqual(read({ ...core(), [ui]: "export const t = { text: id => id };", [UI]: 'import { t } from "./kit.js"; t.text("alpha.page.id");' }).calls, [], "a neighbour's own thing of the same name reads no word");
+});
+
 test("62-4B-2e a word read through a platform package's entry is checked like one read through a relative import", () => {
   const kit = "packages/alpha-kit", file = "apps/demo/src/use.ts";
   const files: Record<string, string> = {

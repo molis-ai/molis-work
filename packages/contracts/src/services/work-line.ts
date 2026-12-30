@@ -151,6 +151,8 @@ export interface WorkPath {
   ahead: WorkPathAhead[];
   /** Open matters nothing on this line belongs to, in the person's own order. */
   idle: string[];
+  /** What was left open (`WorkEvent.left_open`) and is in no matter, the latest first. In one it is the matter that rests. */
+  resting: WorkPathStep[];
 }
 export interface WorkPathInput {
   events: readonly WorkLineEvent[];
@@ -206,7 +208,10 @@ export function workPathOf({ mainline, itemOf, nameOf, finished = [], completes,
   const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
   const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => actionSubjectKey(one) === actionSubjectKey(subject)));
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
-  const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), now: [], ahead: [], idle: [] };
+  const behind = events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+  const rests = (event: WorkLineEvent) => event.left_open === true && itemOf(event.subject) === undefined;
+  const path: WorkPath = { done: behind.filter(event => !rests(event)), now: [], ahead: [], idle: [],
+    resting: behind.filter(rests).map(event => ({ key: actionSubjectKey(event.subject), subject: event.subject, title: event.title, event, asks: [] })) };
   const { waits, turns } = ordersNow(mainline), waited = new Map<string, string>();
   // Of a chain only its head is waited for, also where it had its own turn: what is behind another one itself is not the person's to go on with yet.
   for (const [then, first] of waits) if (!waits.has(first) && !waited.has(first)) waited.set(first, then);

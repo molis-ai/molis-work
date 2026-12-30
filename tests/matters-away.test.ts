@@ -16,7 +16,7 @@ import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/pag
 const row = (title: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title, subjects: [{ kind: "todo_item", id: title }], way, open: null, ...more });
 const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: "2026-12-20T02:00:00.000Z", past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
 const inChinese = <T>(run: () => T): T => withPagePacks("zh", chinesePagePacks(), run);
-const empty: WorkPath = { done: [], now: [], ahead: [], idle: [] };
+const empty: WorkPath = { done: [], now: [], ahead: [], idle: [], resting: [] };
 
 /** The page's side of the read: each call waits until it is answered here. */
 function page() {
@@ -95,7 +95,7 @@ test("an open project that does not answer is said not to have, not that it was 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {
   const { away, calls } = page(), waits = (title: string) => row(title, { code: "after", first: "x" }, { other: `${title}的前一件` });
   void away.now(); await calls[0]!.answer([project("甲", { line: { ...project("甲").line!, rows: [waits("送印"), waits("寄出")] } }), project("乙", { line: { ...project("乙").line!, rows: [waits("开工")] } })]);
-  const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, sources: [], makes: [] };
+  const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, counts: { items: {}, groups: {} }, sources: [], makes: [] };
   const { ahead } = inChinese(() => buildPathView({ view, path: away.into(empty), just: undefined, starting: "", askingDay: undefined, earlierOpen: false, open: "", settled: [], things: new Map(), pluginTitle: () => "", questions: () => [], linked: undefined, kin: () => "", away } as never));
   assert.deepEqual(ahead.map(one => [one.title, one.of]), [["送印", "项目甲"], ["寄出", "项目甲"], ["开工", "项目乙"]]);
 });
@@ -153,7 +153,7 @@ test("pure YYYY-MM-DD calendar dates do not shift back a day or append a time un
     assert.equal(line?.now?.reason.code, "due", "projectLineNow keeps today's YYYY-MM-DD as due, not overdue");
 
     const path = readPath(
-      { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, subject_items: {}, task_items: {}, sources: [{ kind: "todo_item", complete: true }], makes: [] } as never,
+      { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, counts: { items: {}, groups: {} }, subject_items: {}, task_items: {}, sources: [{ kind: "todo_item", complete: true }], makes: [] } as never,
       {
         state: "ready",
         events: [{ event_id: "e1", id: "e1", subject: { kind: "todo_item", id: "t1" }, title: "交表", summary: "", content: "", facts: [], category: "personal", placement: "active", occurred_at: "2026-12-28T09:00:00.000Z", scheduled_at: "2026-12-28", needs_attention: false, open: null, source: { capability_id: "todo.events", provider_id: "todo" }, origin: { surface: "todo", title: "待办", icon: "check" }, wing: "next", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] } }],

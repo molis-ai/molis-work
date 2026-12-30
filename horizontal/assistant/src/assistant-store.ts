@@ -70,6 +70,11 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
    * field came back (`structure_invalid`), or the reply was cut off. Cleared when the person renames the work. Never shown as the title.
    */
   title_kept?: "structure_invalid" | "truncated" | "cancelled";
+  /**
+   * The person means to go on with it after a round is over, so it stays on their line until it is finished. The text model reads that from their
+   * first message; what they or their Assistant said since (`assistant.conversation.finish`) stands before it. Absent: nobody said.
+   */
+  goes_on?: boolean;
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
   taskboard_id?: string;
   /**
@@ -561,7 +566,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "goes_on" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {

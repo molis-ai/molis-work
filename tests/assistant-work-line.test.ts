@@ -208,10 +208,23 @@ test("a note is one of the Assistant's and can be taken back; what the person se
   assert.deepEqual(f.store.pathSince(PERSON, "2026-12-24T02:02:00.000Z"), []);
 });
 
+test("122-4 whether a conversation is finished is the person's to say, or its own round's for them; it is taken back as it was and moves nothing", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("订场地"), other = f.work("写通知"), me = f.round(work.session_id!), goes = () => f.store.get(PERSON, work.work_id).goes_on;
+  type Finished = { work_id: string; finished: boolean; before: boolean };
+  const stood = f.store.list(PERSON).map(one => one.work_id);
+  assert.deepEqual(await f.call<Finished>("finish", { finished: false }, me), { work_id: work.work_id, finished: false, before: true }, "nobody had said so");
+  const ended = await f.call<Finished>("finish", { finished: true }, me);
+  assert.deepEqual([ended.before, goes()], [false, false]);
+  await f.call("setFinished", { work_id: ended.work_id, finished: ended.before }, f.caller());
+  assert.deepEqual([goes(), f.store.list(PERSON).map(one => one.work_id)], [true, stood], "taken back, and no newer among the conversations than it was");
+  await assert.rejects(f.call("setFinished", { work_id: other.work_id, finished: true }, me), { code: "assistant.not_found" }, "a round speaks for its own conversation");
+  await assert.rejects(f.call("setFinished", { work_id: work.work_id, finished: true }, f.caller({ project_id: f.elsewhere })), { code: "assistant.not_found" });
+});
+
 test("S-notification-source putting something off waits for the person each time; joining an item and a note say how they are undone", () => {
   const offered = Object.values(ASSISTANT_WORK_LINE_ACTIONS).map(definition => ({ ...definition, provider: { provider_id: definition.provider_id }, availability: { available: true } }) as unknown as ActionView);
   const direct = offered.filter(view => directEligible(view, offered, new Set())).map(view => view.capability_id);
-  assert.deepEqual(direct, ["assistant.work-item.join", "assistant.work-line.note"]);
+  assert.deepEqual(direct, ["assistant.work-item.join", "assistant.work-line.note", "assistant.conversation.finish"]);
 });
 
 test("S-notification-source only what waits for the person now is put off, to a later time, under the title they confirmed", { timeout: 90_000 }, async t => {
@@ -248,7 +261,7 @@ test("what the person answered is kept in the words they were asked in and their
 
 test("122-3 the Assistant is told which day is only a plan, so it calls nothing late for having passed one", () => {
   const step = { key: "k", subject: { kind: "todo_item", id: "a" }, title: "写稿", asks: [] }, day = "2026-12-28";
-  const { now, ahead } = lineOrder({ done: [], idle: [], now: [{ ...step, reason: { code: "due", at: day, planned: true } }, { ...step, reason: { code: "due", at: day } }], ahead: [{ ...step, way: { code: "dated", at: day }, event: { planned: true } as never }, { ...step, way: { code: "dated", at: day } }] });
+  const { now, ahead } = lineOrder({ done: [], idle: [], resting: [], now: [{ ...step, reason: { code: "due", at: day, planned: true } }, { ...step, reason: { code: "due", at: day } }], ahead: [{ ...step, way: { code: "dated", at: day }, event: { planned: true } as never }, { ...step, way: { code: "dated", at: day } }] });
   assert.deepEqual([...now, ...ahead].map(one => [one.day, one.planned]), [[day, true], [day, undefined], [day, true], [day, undefined]]);
 });
 

@@ -112,6 +112,8 @@ interface MattersControls {
   showItem(id: string, face: "all" | "line", pinContents?: boolean): void;
   chooseDay(node: HTMLElement, date: string): Promise<void>;
   finish(step: WorkPathNow, completed?: boolean): Promise<void>;
+  /** One of the person's conversations stays with what they go on with, or is finished. */
+  leaveOpen(id: string, title: string, open: boolean): Promise<void>;
   note(name: string): Promise<string>;
   change(to: string, body: Record<string, unknown>, focus?: string): Promise<boolean>;
   /** The matters of other projects, in the personal space. */
@@ -170,6 +172,13 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   const ahead = aheadKey && read.ahead.find(one => one.key === aheadKey);
   if (aheadKey && ctrl.away.go(aheadKey)) return;
   // Reading another step in the menu is local. Only the page's explicit "do first" changes priority.
+  if (data.mtCarry || data.mtOver) {
+    const step = read.resting.find(one => one.key === (data.mtCarry ?? data.mtOver)), place = step && placeOf(step);
+    if (step && data.mtOver) void ctrl.leaveOpen(step.subject.id, step.title, false);
+    else if (place) host.openPlace(place);
+    return;
+  }
+  if (data.mtBackOpen) { const event = read.done.find(one => one.id === data.mtBackOpen); if (event) void ctrl.leaveOpen(event.subject.id, event.title, true); return; }
   if (menu && (data.mtPreview || data.mtStart || data.mtAhead)) {
     if (state.just) return;
     state.menuOrder.clear();
@@ -490,7 +499,7 @@ function paintMatters(
   if (!page) return;
   /** Whose matters are here, at the end of either face; with nothing on it yet, too. */
   const foot = () => (all.mainline.revision && check.any() ? renderMatterCheck(check.view()) : "") + (away.any() ? renderAwayFoot(away.joinedWords(), [...state.face === "line" ? away.notes() : [], ...asleepWords(relations.read().found)]) : "");
-  const empty = !all.mainline.items.length && !read.now.length && !read.ahead.length && !read.done.length && !state.just && !state.settled.length && !away.joinedWords();
+  const empty = !all.mainline.items.length && !read.now.length && !read.ahead.length && !read.resting.length && !read.done.length && !state.just && !state.settled.length && !away.joinedWords();
   const faceHtml = () => {
     if (loadState === "error" && !all.mainline.revision) return renderMattersFailed();
     if (!ready) return waiting();
@@ -794,6 +803,12 @@ export function createMatters(host: MattersHost) {
     if (completed) { state.stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
     else { state.just = undefined; clearTimeout(state.beat); const at = state.settled.findIndex(one => one.key === step.key); if (at >= 0) state.settled.splice(at, 1); state.stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
+  const leaveOpen = async (id: string, name: string, open: boolean, taken = false): Promise<void> => {
+    try { await host.call("/api/mainline/conversations/finish", { work_id: id, finished: !open }); }
+    catch (error) { host.toast(error, true); return; }
+    document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+    if (!taken) host.undoable(t.text(open ? "workbench.matters.put-back-toast" : "workbench.mainline.completed-toast", { name }), () => void leaveOpen(id, name, !open, true));
+  };
   const note = async (name: string) => {
     const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });
     await host.view.refresh();
@@ -808,7 +823,7 @@ export function createMatters(host: MattersHost) {
       view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
       [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
   };
-  const ctrl: MattersControls = { host, state, path: viewedPath, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, closeRelated: () => related.close(), openThing, unfold, showItem, chooseDay, finish, note, change,
+  const ctrl: MattersControls = { host, state, path: viewedPath, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, closeRelated: () => related.close(), openThing, unfold, showItem, chooseDay, finish, leaveOpen, note, change,
     link(id) {
       state.wanted = id; state.opens = true; state.later = state.starting = "";
       related.close();

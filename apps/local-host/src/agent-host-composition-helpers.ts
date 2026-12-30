@@ -45,6 +45,7 @@ import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
+import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 
 /** Single-shot text call answering an aside about the current conversation. */
 export async function answerAside(
@@ -218,6 +219,7 @@ export function prologueAdapterOptions(
     // the Host's search path the way every local program is (C-06).
     ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),
     reviewQueue: agentHost.reviews,
+    actionTitle: ({ provider, capability_id }) => provider.kind === "system" ? SYSTEM_LIBRARY_WORDS[`${provider.provider_id}/${capability_id}`]?.title : undefined,
     unwoken: (what, id, error) => hostLog.warn("agent-host", "waiting_not_woken", error, { what, id }),
     // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
     modelPrice: options.prologue!.modelPrice ?? modelPriceEstimator(home),

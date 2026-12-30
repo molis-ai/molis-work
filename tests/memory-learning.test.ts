@@ -509,7 +509,7 @@ test("what the person said to begin a round is learned with it, not again with t
   assert.deepEqual(memoryLearningSources([{ ...before, phase: "failed" }, after], next.ref.run_id).said, [added], "one that failed gives nothing, and does not cost what was added since");
 });
 
-test("a round of the Assistant's that ended to wait is learned then, once; one only just begun is asked about again", async t => {
+test("a round of the Assistant's that ended to wait is learned then, once; one only just begun is asked about again", async () => {
   const learned: string[] = [], phases = new Map([["work", "completed"]]), rounds = [{ run_id: "run-1" }], over = new Set(["run-1"]);
   const work = { work_id: "work", executor: { kind: "assistant" } } as never, notices = new AssistantNotices(
     { observed: { of: () => "running", set: () => {} }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
